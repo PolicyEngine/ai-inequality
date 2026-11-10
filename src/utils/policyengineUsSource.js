@@ -2,7 +2,10 @@ import snapshot from "../data/policyengineUsSnapshot.json";
 
 // Each source link opens its file at the commit the snapshot pins. Every path
 // the uprating table names exists at that commit, so the links keep working
-// whatever the repository moves or deletes later.
+// whatever the repository moves or deletes later. The file need not show the
+// row's uprating: a variable that takes the default names none, the build
+// grows a variable that names a national total with that total per person,
+// and formulas in uprating_extensions.py grow some parameters.
 export const POLICYENGINE_US_SNAPSHOT = snapshot;
 
 const SOURCE_ROOTS = {
