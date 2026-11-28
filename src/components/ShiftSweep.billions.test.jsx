@@ -42,12 +42,15 @@ test("prints a dash for a value that isn't a finite number", () => {
   }
 });
 
+// Each revenue chart's value axis, in page order: the revenue breakdown, the
+// US income tax breakdown, the deciles and the US state ranking, which lies
+// on its side.
 describe.each([
-  ["US", sweepData, "$"],
-  ["UK", ukSweepData, "£"],
-])("the %s sweep's revenue axes", (_country, data, symbol) => {
+  ["US", sweepData, "$", ["yAxis", "yAxis", "yAxis", "xAxis"]],
+  ["UK", ukSweepData, "£", ["yAxis", "yAxis"]],
+])("the %s sweep's revenue axes", (_country, data, symbol, valueAxes) => {
   it("write signed billions with the sign before the currency symbol", () => {
-    render(
+    const { container } = render(
       <MemoryRouter>
         <ShiftSweep sweepData={data} />
       </MemoryRouter>,
@@ -55,21 +58,30 @@ describe.each([
     fireEvent.click(
       screen.getByRole("radio", { name: /net government revenue change/i }),
     );
-    const ticks = [
-      ...document.querySelectorAll(".recharts-cartesian-axis-tick-value"),
-    ]
-      .map((tick) => tick.textContent)
-      .filter((text) => text.endsWith("B"));
-    expect(ticks.length).toBeGreaterThan(0);
+    const charts = [...container.querySelectorAll(".recharts-wrapper")];
+    expect(charts).toHaveLength(valueAxes.length);
     const symbolAt = `[${symbol}]`;
-    for (const tick of ticks) {
-      expect(tick).toMatch(
-        new RegExp(`^(?:[-+]${symbolAt}[1-9]\\d*|${symbolAt}0)B$`),
-      );
+    const form = new RegExp(`^(?:[-+]${symbolAt}[1-9]\\d*|${symbolAt}0)B$`);
+    const ticksOf = (chart, axis) =>
+      [
+        ...chart.querySelectorAll(
+          `.recharts-${axis}-tick-labels .recharts-cartesian-axis-tick-value`,
+        ),
+      ].map((tick) => tick.textContent);
+    for (const [index, chart] of charts.entries()) {
+      const valueAxis = valueAxes[index];
+      const ticks = ticksOf(chart, valueAxis);
+      expect(ticks.length, `chart ${index}`).toBeGreaterThan(2);
+      for (const tick of ticks) expect(tick, `chart ${index}`).toMatch(form);
+      expect(ticks, `chart ${index}`).toContain(`${symbol}0B`);
+      expect(ticks.some((tick) => tick.startsWith(`-${symbol}`))).toBe(true);
+      expect(ticks.some((tick) => tick.startsWith(`+${symbol}`))).toBe(true);
+      // The other axis names shares, deciles or states, never billions.
+      const otherAxis = valueAxis === "yAxis" ? "xAxis" : "yAxis";
+      const others = ticksOf(chart, otherAxis);
+      expect(others.length, `chart ${index}`).toBeGreaterThan(2);
+      expect(others.filter((tick) => tick.endsWith("B"))).toEqual([]);
     }
-    expect(ticks).toContain(`${symbol}0B`);
-    expect(ticks.some((tick) => tick.startsWith(`-${symbol}`))).toBe(true);
-    expect(ticks.some((tick) => tick.startsWith(`+${symbol}`))).toBe(true);
   });
 });
 

@@ -14,8 +14,8 @@ import { parseModule, sourceFiles, walk } from "./sourceTree";
 //
 // A <style> element's CSS is read as one text, its children joined as React
 // joins them: JSX text loses the whitespace lines around its line breaks, so
-// a colour split across children is still seen. Its declarations may hold
-// none of the above, no CSS named or system colour and no CSS escape. A child
+// a colour split across children is still seen. The scan reads that text
+// whole, skipping no comment, string or selector (see styleColours). A child
 // other than JSX text, a string or a template with no ${} is code the scan
 // can't read, and fails, as does a spread, children or dangerouslySetInnerHTML
 // prop on the element. The scan finds <style> by its tag name: CSS that
@@ -29,7 +29,7 @@ const APP = join(ROOT, "app");
 // CSS allows no space between a function's name and its parenthesis, so
 // prose such as "The Budget Lab (2026)" names no colour.
 const COLOUR_LITERAL =
-  /#[0-9a-f]{3,8}\b|\b(?:color-mix|light-dark|rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(|var\(\s*--[^\s,()]*\s*,/gi;
+  /#[0-9a-f]{3,8}\b|\b(?:color-mix|light-dark|rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(|var\([^,()]*,/gi;
 // A prop that takes a colour: fill, stroke, color, background and any name
 // ending in one of them, such as stopColor, textFill or backgroundColor.
 const COLOUR_PROP = /(?:fill|stroke|colou?r|background)$/i;
@@ -81,18 +81,6 @@ const SYSTEM_COLOURS = new Set(
   threedhighlight threedlightshadow threedshadow window windowframe
   windowtext`.split(/\s+/),
 );
-// Properties that take no colour, whose words are names: a font such as
-// Arial Black, a property such as background in a transition, or a grid area.
-// A property missing here only fails a correct stylesheet, never passes a
-// colour.
-const NAME_ONLY = new Set(
-  `font font-family transition transition-property will-change animation
-  animation-name grid-area grid-template-areas grid-row grid-row-start
-  grid-row-end grid-column grid-column-start grid-column-end counter-reset
-  counter-increment counter-set quotes list-style-type container
-  container-name view-transition-name anchor-name position-anchor`.split(/\s+/),
-);
-
 // The text React renders for a JSX text child, one [text, line] per source
 // line it keeps: tabs read as spaces, a line break drops the spaces around
 // it, a line left empty drops out, and kept lines join with one space (as
@@ -114,49 +102,40 @@ function jsxTextLines(value, firstLine) {
   return kept;
 }
 
-// Each colour in a stylesheet's declarations, as [offset, text]. Comments,
-// quoted strings and unquoted url() are blanked in one pass that takes the
-// leftmost first, as CSS reads them, so a quoted "/*" or one inside url(/a/*)
-// opens no comment. CSS reads \r, \r\n and \f as a line break, and a string
-// ends at a line break, as CSS ends a bad string; a url() ends at its first
-// ")", never later than CSS ends it, and a function such as --furl() is no
-// url(). Text before a "{" is a selector or an at-rule's
-// prelude, which paints nothing; every other run between "{", "}" and ";" is
-// a declaration, at any depth of nesting and in a block left open at the end.
+// A CSS identifier: a run of letters, digits, "-", "_" and any non-ASCII
+// character, as CSS reads one, so var(--αtan) names no tan.
+const CSS_IDENT =
+  /(?:--|-?[A-Za-z_\u0080-\u{10FFFF}])[\w\u0080-\u{10FFFF}-]*/gu;
+// What hands a stylesheet paint from outside the text: an image, a font, a
+// paint worklet or another stylesheet. A data: URL can encode a hex as %23.
+const CSS_RESOURCE =
+  /\b(?:url|src|image|image-set|cross-fade|element|paint)\(|@import\b/gi;
+
+// Each colour a stylesheet could paint, as [offset, text]. The scan reads the
+// whole text and skips nothing: comments, strings, url() and selectors count,
+// since each rule that skips part of a stylesheet is one a declaration can
+// hide behind. It finds hex, colour functions and var() with a fallback; CSS
+// named and system colours as whole identifiers; any backslash, since an
+// escape can spell a colour; and any outside resource. So a colour word in a
+// comment, selector or font name fails a correct stylesheet (#64 lists them).
 function styleColours(css) {
-  const blank = (match) => match.replace(/[^\n]/g, " ");
-  // Line breaks as CSS reads them, keeping each offset in place.
-  const text = css
-    .replace(/\r\n/g, " \n")
-    .replace(/[\r\f]/g, "\n")
-    .replace(
-      /\/\*[\s\S]*?(?:\*\/|$)|"(?:[^"\\\n]|\\[\s\S])*(?:"|(?=\n)|$)|'(?:[^'\\\n]|\\[\s\S])*(?:'|(?=\n)|$)|(?<![\w-])url\(\s*[^\s"'()][^)]*\)?/gi,
-      blank,
-    );
   const found = [];
-  for (const escape of text.matchAll(/\\/g)) {
+  for (const escape of css.matchAll(/\\/g)) {
     found.push([escape.index, "\\ escape"]);
   }
-  for (const run of text.matchAll(/[^{};]+(?=[{};]|$)/g)) {
-    if (text[run.index + run[0].length] === "{") continue;
-    const colon = run[0].indexOf(":");
-    if (colon < 0) continue;
-    const property = run[0].slice(0, colon).trim().toLowerCase();
-    const value = run[0].slice(colon + 1);
-    const valueStart = run.index + colon + 1;
-    for (const match of value.matchAll(COLOUR_LITERAL)) {
-      found.push([valueStart + match.index, match[0]]);
-    }
-    if (NAME_ONLY.has(property)) continue;
-    // Whole identifiers, so var(--color-gray-400) names no gray.
-    for (const word of value.matchAll(/(?:--|-?[a-z_])[\w-]*/gi)) {
-      const name = word[0].toLowerCase();
-      if (NAMED_COLOURS.has(name) || SYSTEM_COLOURS.has(name)) {
-        found.push([valueStart + word.index, `${property}: ${word[0]}`]);
-      }
+  for (const resource of css.matchAll(CSS_RESOURCE)) {
+    found.push([resource.index, resource[0]]);
+  }
+  for (const match of css.matchAll(COLOUR_LITERAL)) {
+    found.push([match.index, match[0]]);
+  }
+  for (const word of css.matchAll(CSS_IDENT)) {
+    const name = word[0].toLowerCase();
+    if (NAMED_COLOURS.has(name) || SYSTEM_COLOURS.has(name)) {
+      found.push([word.index, word[0]]);
     }
   }
-  return found;
+  return found.sort(([a], [b]) => a - b);
 }
 
 // Every colour literal in a module, as "line: text", in line order.
@@ -334,7 +313,7 @@ const CHART_FILES = [...sourceFiles(SRC), ...sourceFiles(APP)].filter(
     path.startsWith(join(SRC, "charts")),
 );
 
-test("the scan finds each kind of colour literal and skips comments", () => {
+test("the scan finds each kind of colour literal and skips code comments", () => {
   const sample = [
     "// #ffffff in a comment",
     "/* rgb(0, 0, 0) in a comment */",
@@ -398,6 +377,11 @@ test("the scan finds each kind of colour literal and skips comments", () => {
     'const au = <style>{`.a { opacity: 1 }`}{".b { color: #f00 }"}</style>;',
     'const av = <style>{".a { content: \\"x\\r} .b { color: red }"}</style>;',
     'const aw = <style>{".a { content: red; background: --furl(red) }"}</style>;',
+    'const ax = <style>{".a { content: \\"x\\\\\\r\\n\\"; color: red }"}</style>;',
+    'const ay = <style>{".a { opacity: 1; color: /*;*/ red; z: /*;font-family:*/ red }"}</style>;',
+    "const az = <style>{\".a { mask: url('data:image/svg+xml,%3Csvg fill=%22%23ff0000%22/%3E') }\"}</style>;",
+    'const ba = <style>{"@import \\"theme.css\\"; .a { color: var(--\\ufeffx, currentcolor) }"}</style>;',
+    'const bb = <style>{".a { opacity: var(--αtan) }"}</style>;',
   ].join("\n");
   expect(colourLiterals(sample)).toEqual([
     "3: #227773",
@@ -422,29 +406,51 @@ test("the scan finds each kind of colour literal and skips comments", () => {
     "21: light-dark(",
     "24: `#fff`",
     "25: <style> #227773",
-    "26: <style> fill: red",
+    "26: <style> red",
+    "26: <style> Tan",
     "27: <style> child the scan can't read",
+    "28: <style> red",
     "29: <style> #227773",
-    "30: <style> color: red",
+    "30: <style> red",
     "31: <style> child the scan can't read",
     "32: <style> child the scan can't read",
-    "33: <style> color: red",
-    "34: <style> color: red",
-    "35: <style> fill: Canvas",
+    "33: <style> red",
+    "34: <style> red",
+    "35: <style> Canvas",
+    "36: <style> #fff",
+    "36: <style> #add",
+    "36: <style> url(",
+    "36: <style> red",
     "37: <style> \\ escape",
-    "41: <style> color: navy",
+    "41: <style> navy",
     "45: <style> sets children, which the scan can't read",
     "46: <style> sets dangerouslySetInnerHTML, which the scan can't read",
     "47: <style> takes a spread the scan can't read",
-    "50: <style> color: red",
-    "54: <style> color: red",
-    "55: <style> color: red",
+    "50: <style> red",
+    "54: <style> background",
+    "54: <style> url(",
+    "54: <style> red",
+    "55: <style> red",
+    "56: <style> Black",
+    "56: <style> background",
     "57: <style> var(--α,",
-    "58: <style> outline-color: ButtonHighlight",
+    "58: <style> ButtonHighlight",
+    "59: <style> #fff",
+    "59: <style> #add",
+    "59: <style> url(",
+    "59: <style> #f00",
     "60: <style> #f00",
-    "61: <style> color: red",
-    "62: <style> content: red",
-    "62: <style> background: red",
+    "61: <style> red",
+    "62: <style> red",
+    "62: <style> background",
+    "62: <style> red",
+    "63: <style> \\ escape",
+    "63: <style> red",
+    "64: <style> red",
+    "64: <style> red",
+    "65: <style> url(",
+    "66: <style> @import",
+    "66: <style> var(--\ufeffx,",
   ]);
 });
 

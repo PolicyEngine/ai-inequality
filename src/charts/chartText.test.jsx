@@ -160,16 +160,23 @@ function expectKitAxes() {
 // read only when nothing else binds its name. Either counts only while every
 // use of it sits where the scan can follow it: a JSX prop's value, a spread
 // or property value in an object that sits there too, a module constant's
-// value, a condition, or text. A kit name used anywhere else, such as in a
-// call, a delete or an alias, fails its module, since code the scan can't
-// read could change the kit's objects. So does any use of XAxis, YAxis or the
-// recharts namespace outside a JSX tag, and any load of recharts other than
-// an import of the package itself, since the scan finds axes by their tags.
+// value, a condition, or text. A JSX prop counts only on an element rendered
+// where it stands, as a child, a return value or an arrow's body, since an
+// element stored in a variable or passed to a call hands its props on. A kit
+// name used anywhere else, such as in a call, a delete or an alias, fails
+// its module, since code the scan can't read could change the kit's objects.
+// So does reading an element's props, any use of XAxis, YAxis or the
+// recharts namespace except as a whole tag, <XAxis> or <Recharts.XAxis>, any
+// load of recharts other than an import of the package itself, and any
+// import() or require() of a path that isn't written out, since the scan
+// finds axes by their tags.
 //
-// The scan reads one module at a time. It doesn't follow a component that
-// changes a prop it receives, another module that changes a constant this
-// one exports, or axes other than XAxis and YAxis, such as CartesianAxis and
-// the polar axes; no chart file draws those.
+// The scan reads syntax, not data flow. It reads one module at a time, and
+// doesn't follow a component that changes a prop it receives, a component
+// called as a function, reflection such as Reflect or Object.assign on an
+// element, another module that changes a constant this one exports, or axes
+// other than XAxis and YAxis, such as CartesianAxis and the polar axes; no
+// chart file draws those.
 const AXIS_COMPONENTS = new Set(["XAxis", "YAxis"]);
 const COLOUR_KEY = /(?:fill|stroke|colou?r|background)$/i;
 const KIT_NAMES = new Set([
@@ -281,8 +288,16 @@ export function axisProblems(source, file = SAMPLE_FILE) {
     resolvePath(dirname(file), path).replace(/\.js$/, "") === KIT_MODULE;
   // Module-level constants, so tick={SMALL_TICK} reads SMALL_TICK's value.
   const constants = new Map();
+  // Whether the module loads recharts or the kit, so draws a chart.
+  let drawsCharts = false;
   for (const statement of ast.body) {
     if (statement.type === "ImportDeclaration") {
+      if (
+        statement.source.value === "recharts" ||
+        fromKit(statement.source.value)
+      ) {
+        drawsCharts = true;
+      }
       for (const specifier of statement.specifiers) {
         const local = specifier.local.name;
         if (statement.source.value === "recharts") {
@@ -396,14 +411,43 @@ export function axisProblems(source, file = SAMPLE_FILE) {
       (name) => bound.get(name) === 1,
     ),
   );
+  // A value rendered where it stands: a child of a rendered element, a
+  // return value, an arrow's body, or a branch or item of one. An element
+  // stored in a variable, passed to a call or set on an object hands its
+  // props to code the scan doesn't follow.
+  const rendered = (node) => {
+    const parent = parents.get(node);
+    switch (parent?.type) {
+      case "JSXElement":
+      case "JSXFragment":
+      case "ConditionalExpression":
+      case "LogicalExpression":
+      case "ArrayExpression":
+        return parent.test !== node && rendered(parent);
+      case "JSXExpressionContainer":
+        return parents.get(parent)?.type === "JSXAttribute"
+          ? rendered(owner(parents.get(parent)))
+          : rendered(parent);
+      case "ReturnStatement":
+        return true;
+      case "ArrowFunctionExpression":
+        return parent.body === node;
+      default:
+        return false;
+    }
+  };
+  // The element a JSX attribute sits on.
+  const owner = (attribute) => parents.get(parents.get(attribute));
   const followed = (expression) => {
     const parent = parents.get(expression);
     const grandparent = parents.get(parent);
     switch (parent?.type) {
       case "JSXExpressionContainer":
-        return grandparent?.type === "JSXAttribute";
+        return (
+          grandparent?.type === "JSXAttribute" && rendered(owner(grandparent))
+        );
       case "JSXSpreadAttribute":
-        return true;
+        return rendered(owner(parent));
       case "SpreadElement":
       case "Property":
         return (
@@ -474,15 +518,45 @@ export function axisProblems(source, file = SAMPLE_FILE) {
       );
     }
   }
+  // An axis tag takes one form: <XAxis> under any import name, or
+  // <Recharts.XAxis> one level into the namespace. Any other tag rooted in an
+  // axis or the namespace, such as <XAxis.type>, draws an axis the scan
+  // can't read.
+  walk(ast, (node) => {
+    if (node.type !== "JSXMemberExpression") return;
+    if (parents.get(node)?.type === "JSXMemberExpression") return;
+    let root = node.object;
+    while (root.type === "JSXMemberExpression") root = root.object;
+    if (
+      root.type === "JSXIdentifier" &&
+      (axisNames.has(root.name) ||
+        (namespaces.has(root.name) && node.object !== root))
+    ) {
+      flag(node, root.name, `${text(node)} draws what the scan can't read`);
+    }
+  });
   // recharts has no exports map, so recharts/lib/cartesian/XAxis loads too.
   const loadsRecharts = (path) =>
     typeof path === "string" && /^recharts(?:\/|$)/.test(path);
+  // A module path written out: a string, or a template with no ${}.
+  const staticPath = (node) =>
+    node?.type === "Literal" && typeof node.value === "string"
+      ? node.value
+      : node?.type === "TemplateLiteral" && node.expressions.length === 0
+        ? (node.quasis[0].value.cooked ?? null)
+        : null;
   walk(ast, (node) => {
+    const loaded =
+      node.type === "ImportExpression"
+        ? node.source
+        : node.type === "CallExpression" && isName(node.callee, "require")
+          ? node.arguments[0]
+          : undefined;
+    if (loaded !== undefined && staticPath(loaded) === null) {
+      flag(node, "import", "loads a module the scan can't name");
+    }
     if (
-      (node.type === "CallExpression" &&
-        isName(node.callee, "require") &&
-        loadsRecharts(node.arguments[0]?.value)) ||
-      (node.type === "ImportExpression" && loadsRecharts(node.source?.value)) ||
+      loadsRecharts(staticPath(loaded)) ||
       (/^Export(?:Named|All)Declaration$/.test(node.type) &&
         loadsRecharts(node.source?.value)) ||
       (node.type === "ImportDeclaration" &&
@@ -490,6 +564,25 @@ export function axisProblems(source, file = SAMPLE_FILE) {
         node.source.value !== "recharts")
     ) {
       flag(node, "recharts", "loads recharts where the scan can't follow it");
+    }
+    // An element's props, read back, are values the scan can't follow.
+    if (
+      drawsCharts &&
+      ((node.type === "MemberExpression" &&
+        (node.computed
+          ? staticPath(node.property) === "props"
+          : isName(node.property, "props"))) ||
+        (node.type === "Property" &&
+          parents.get(node)?.type === "ObjectPattern" &&
+          (node.computed
+            ? staticPath(node.key) === "props"
+            : keyName(node) === "props")))
+    ) {
+      flag(
+        node,
+        "props",
+        "reads an element's props, which the scan can't follow",
+      );
     }
   });
 
@@ -550,13 +643,22 @@ export function axisProblems(source, file = SAMPLE_FILE) {
         isFalse(node) ||
         isKitMember(node, "AXIS_PROPS", "axisLine") ||
         (node?.type === "ObjectExpression" &&
-          node.properties.every(
-            (property) =>
-              plainProperty(property, AXIS_LINE_KEYS) &&
-              (keyName(property) !== "stroke" ||
-                isKitMember(resolve(property.value), "GRID_STYLE", "stroke")),
+          node.properties.every((property) =>
+            property.type === "SpreadElement"
+              ? isKitMember(
+                  resolve(property.argument),
+                  "AXIS_PROPS",
+                  "axisLine",
+                )
+              : plainProperty(property, AXIS_LINE_KEYS) &&
+                (keyName(property) !== "stroke" ||
+                  isKitMember(resolve(property.value), "GRID_STYLE", "stroke")),
           ) &&
-          node.properties.some((property) => keyName(property) === "stroke")),
+          node.properties.some(
+            (property) =>
+              property.type === "SpreadElement" ||
+              keyName(property) === "stroke",
+          )),
     ],
     tickLine: [
       "no tick marks",
@@ -679,37 +781,37 @@ describe("chart axes", () => {
       'import * as Recharts from "recharts";',
       "const SMALL = { ...AXIS_STYLE, fontSize: 11 };",
       "const INKED = { ...AXIS_STYLE, fill: TEXT.primary };",
-      "const a = <XAxis {...AXIS_PROPS} tick={SMALL} />;",
-      "const b = <XAxis axisLine={true} tickLine={false} />;",
-      "const c = <YAxis {...AXIS_PROPS} axisLine />;",
-      "const d = <YAxis {...AXIS_PROPS} tickLine={true} />;",
-      "const e = <X {...AXIS_PROPS} tick={{ fontSize: 11 }} />;",
-      "const f = <X {...AXIS_PROPS} tick={INKED} />;",
-      "const g = <X axisLine={true} {...AXIS_PROPS} />;",
-      'const h = <YAxis {...AXIS_PROPS} label="Billions" />;',
-      "const i = <YAxis {...AXIS_PROPS} label={{ value: 'B', style: { fontSize: 13 } }} />;",
-      "const j = <YAxis {...AXIS_PROPS} label={{ value: 'B', style: AXIS_LABEL_STYLE }} />;",
-      "const k = <YAxis {...AXIS_PROPS} {...rest} />;",
-      "const l = <XAxis tick={AXIS_STYLE} tickLine={false}>{c}</XAxis>;",
-      "const m = <YAxis tick={AXIS_STYLE} axisLine={false} tickLine={false} />;",
-      "const n = <Recharts.YAxis {...AXIS_PROPS} axisLine={{ stroke: TEXT.primary }} />;",
-      "const o = <YAxis {...AXIS_PROPS} {...{ tickLine: true }} />;",
-      "const p = <XAxis {...AXIS_PROPS} label={{ value: 'B', style: AXIS_LABEL_STYLE, fill: TEXT.primary }} />;",
-      'const q = <XAxis {...AXIS_PROPS}><Label value="B" /></XAxis>;',
-      "const r = <YAxis {...AXIS_PROPS} style={{ fill: TEXT.primary }} />;",
-      "const s = <YAxis {...AXIS_PROPS} tickTextProps={{ fill: c }} stroke={c} />;",
-      "const t = <XAxis {...AXIS_PROPS} tick={{ ...AXIS_STYLE, style: { fill: c } }} />;",
-      "const u = <XAxis {...AXIS_PROPS} {...{ style: {} }} />;",
-      "const v = <XAxis {...AXIS_PROPS} axisLine={{ stroke: GRID_STYLE.stroke, style: {} }}>{/* note */}</XAxis>;",
-      "const w = <XAxis {...rest} {...AXIS_PROPS} label={false} />;",
-      'const x = <XAxis {...AXIS_PROPS} children={<Label value="B" />} />;',
-      "const y = <YAxis {...AXIS_PROPS} label={{ value: 'B', style: AXIS_LABEL_STYLE, content: () => null }} />;",
-      "const z = <YAxis {...AXIS_PROPS} label={null} />;",
-      'const aa = <XAxis {...AXIS_PROPS} className="axis" />;',
-      "const ab = <XAxis {...AXIS_PROPS} tick={{ ...AXIS_STYLE, className: 't' }} />;",
-      "const ac = <XAxis {...AXIS_PROPS} label={{ value: <tspan>B</tspan>, style: AXIS_LABEL_STYLE }} />;",
-      "const ad = <YAxis {...AXIS_PROPS} label={{ value: 'B', angle: -90, textAnchor: 'middle', style: AXIS_LABEL_STYLE }} />;",
-      "const ae = <YAxis {...AXIS_PROPS} label={{ value: 'B', style: { ...AXIS_LABEL_STYLE, textAnchor: 'middle' } }} />;",
+      "const a = () => <XAxis {...AXIS_PROPS} tick={SMALL} />;",
+      "const b = () => <XAxis axisLine={true} tickLine={false} />;",
+      "const c = () => <YAxis {...AXIS_PROPS} axisLine />;",
+      "const d = () => <YAxis {...AXIS_PROPS} tickLine={true} />;",
+      "const e = () => <X {...AXIS_PROPS} tick={{ fontSize: 11 }} />;",
+      "const f = () => <X {...AXIS_PROPS} tick={INKED} />;",
+      "const g = () => <X axisLine={true} {...AXIS_PROPS} />;",
+      'const h = () => <YAxis {...AXIS_PROPS} label="Billions" />;',
+      "const i = () => <YAxis {...AXIS_PROPS} label={{ value: 'B', style: { fontSize: 13 } }} />;",
+      "const j = () => <YAxis {...AXIS_PROPS} label={{ value: 'B', style: AXIS_LABEL_STYLE }} />;",
+      "const k = () => <YAxis {...AXIS_PROPS} {...rest} />;",
+      "const l = () => <XAxis tick={AXIS_STYLE} tickLine={false}>{c}</XAxis>;",
+      "const m = () => <YAxis tick={AXIS_STYLE} axisLine={false} tickLine={false} />;",
+      "const n = () => <Recharts.YAxis {...AXIS_PROPS} axisLine={{ stroke: TEXT.primary }} />;",
+      "const o = () => <YAxis {...AXIS_PROPS} {...{ tickLine: true }} />;",
+      "const p = () => <XAxis {...AXIS_PROPS} label={{ value: 'B', style: AXIS_LABEL_STYLE, fill: TEXT.primary }} />;",
+      'const q = () => <XAxis {...AXIS_PROPS}><Label value="B" /></XAxis>;',
+      "const r = () => <YAxis {...AXIS_PROPS} style={{ fill: TEXT.primary }} />;",
+      "const s = () => <YAxis {...AXIS_PROPS} tickTextProps={{ fill: c }} stroke={c} />;",
+      "const t = () => <XAxis {...AXIS_PROPS} tick={{ ...AXIS_STYLE, style: { fill: c } }} />;",
+      "const u = () => <XAxis {...AXIS_PROPS} {...{ style: {} }} />;",
+      "const v = () => <XAxis {...AXIS_PROPS} axisLine={{ stroke: GRID_STYLE.stroke, style: {} }}>{/* note */}</XAxis>;",
+      "const w = () => <XAxis {...rest} {...AXIS_PROPS} label={false} />;",
+      'const x = () => <XAxis {...AXIS_PROPS} children={<Label value="B" />} />;',
+      "const y = () => <YAxis {...AXIS_PROPS} label={{ value: 'B', style: AXIS_LABEL_STYLE, content: () => null }} />;",
+      "const z = () => <YAxis {...AXIS_PROPS} label={null} />;",
+      'const aa = () => <XAxis {...AXIS_PROPS} className="axis" />;',
+      "const ab = () => <XAxis {...AXIS_PROPS} tick={{ ...AXIS_STYLE, className: 't' }} />;",
+      "const ac = () => <XAxis {...AXIS_PROPS} label={{ value: <tspan>B</tspan>, style: AXIS_LABEL_STYLE }} />;",
+      "const ad = () => <YAxis {...AXIS_PROPS} label={{ value: 'B', angle: -90, textAnchor: 'middle', style: AXIS_LABEL_STYLE }} />;",
+      "const ae = () => <YAxis {...AXIS_PROPS} label={{ value: 'B', style: { ...AXIS_LABEL_STYLE, textAnchor: 'middle' } }} />;",
     ].join("\n");
     expect(axisProblems(sample)).toEqual([
       { line: 6, name: "XAxis", problems: [] },
@@ -880,7 +982,7 @@ describe("chart axes", () => {
     const local = [
       "const AXIS_STYLE = { fill: c };",
       "const AXIS_PROPS = { tick: AXIS_STYLE, tickLine: false, axisLine: false };",
-      "const a = <XAxis {...AXIS_PROPS} />;",
+      "const a = () => <XAxis {...AXIS_PROPS} />;",
     ].join("\n");
     expect(axisProblems(local)).toEqual([
       {
@@ -894,7 +996,7 @@ describe("chart axes", () => {
     const shadowed = [
       'import { AXIS_PROPS } from "./theme";',
       'import { AXIS_STYLE, GRID_STYLE } from "./kitTheme";',
-      "const b = <XAxis {...AXIS_PROPS} />;",
+      "const b = () => <XAxis {...AXIS_PROPS} />;",
       "function Chart({ AXIS_STYLE }) {",
       "  return <YAxis tick={AXIS_STYLE} tickLine={false} axisLine={{ stroke: GRID_STYLE.stroke }} />;",
       "}",
@@ -930,13 +1032,13 @@ describe("chart axes", () => {
       'import * as Recharts from "recharts";',
       "const tick = { ...AXIS_STYLE };",
       "delete tick.fill;",
-      "const a = <Axis {...AXIS_PROPS} tick={tick} />;",
+      "const a = () => <Axis {...AXIS_PROPS} tick={tick} />;",
       "delete AXIS_STYLE.fill;",
       "const b = YAxis;",
       "const c = createElement(Recharts.XAxis);",
       "use({ style: AXIS_LABEL_STYLE });",
       'export { XAxis } from "recharts";',
-      "const d = <Axis tickLine />;",
+      "const d = () => <Axis tickLine />;",
       'import XAxisRaw from "recharts/lib/cartesian/XAxis";',
     ].join("\n");
     expect(axisProblems(followed)).toEqual([
@@ -986,7 +1088,7 @@ describe("chart axes", () => {
       },
     ]);
     // Only src/charts/kitTheme counts, read from the importing file's folder.
-    const axis = "const a = <XAxis {...AXIS_PROPS} />;";
+    const axis = "const a = () => <XAxis {...AXIS_PROPS} />;";
     expect(
       axisProblems(`import { AXIS_PROPS } from "./other/kitTheme";\n${axis}`),
     ).toEqual([
@@ -1002,6 +1104,152 @@ describe("chart axes", () => {
         join(process.cwd(), "src", "components", "Chart.jsx"),
       ),
     ).toEqual([{ line: 2, name: "XAxis", problems: [] }]);
+  });
+
+  it("the axis scan reads only elements rendered where they stand", () => {
+    // Round 2's reproducer: a stored element hands its props to code that
+    // changes them.
+    const reproducer = [
+      'import { AXIS_PROPS, AXIS_STYLE } from "./kitTheme";',
+      'import { XAxis } from "recharts";',
+      "const tick = { ...AXIS_STYLE };",
+      "const saved = <div data-style={tick} />;",
+      'delete saved.props["data-style"].fill;',
+      "const a = () => <XAxis {...AXIS_PROPS} tick={tick} />;",
+    ].join("\n");
+    expect(axisProblems(reproducer)).toEqual([
+      {
+        line: 3,
+        name: "AXIS_STYLE",
+        problems: ["3: AXIS_STYLE goes where the scan can't follow it"],
+      },
+      {
+        line: 5,
+        name: "props",
+        problems: ["5: reads an element's props, which the scan can't follow"],
+      },
+      {
+        line: 6,
+        name: "XAxis",
+        problems: ["6: XAxis tick=tick, not tick text in AXIS_STYLE"],
+      },
+    ]);
+    // A stored element fails without the props read too.
+    const stored = [
+      'import { AXIS_PROPS, AXIS_STYLE } from "./kitTheme";',
+      'import { XAxis } from "recharts";',
+      'import * as Recharts from "recharts";',
+      "const tick = { ...AXIS_STYLE };",
+      "const saved = <div data-style={tick} />;",
+      'delete saved.props["data-style"].fill;',
+      "const a = () => <XAxis {...AXIS_PROPS} tick={tick} />;",
+      "const b = <div data-style={AXIS_STYLE} />;",
+      "const c = <XAxis {...AXIS_PROPS} />;",
+      "const d = () => <XAxis.type {...AXIS_PROPS} />;",
+      "const e = () => <Recharts.XAxis.type {...AXIS_PROPS} />;",
+      "const f = ({ props }) => props;",
+      "const g = (el) => el.props;",
+      "const h = (el) => el[`props`];",
+    ].join("\n");
+    expect(axisProblems(stored)).toEqual([
+      {
+        line: 6,
+        name: "props",
+        problems: ["6: reads an element's props, which the scan can't follow"],
+      },
+      {
+        line: 7,
+        name: "XAxis",
+        problems: ["7: XAxis takes a spread the scan can't read"],
+      },
+      {
+        line: 8,
+        name: "AXIS_STYLE",
+        problems: ["8: AXIS_STYLE goes where the scan can't follow it"],
+      },
+      {
+        line: 9,
+        name: "XAxis",
+        problems: ["9: XAxis takes a spread the scan can't read"],
+      },
+      {
+        line: 9,
+        name: "AXIS_PROPS",
+        problems: ["9: AXIS_PROPS goes where the scan can't follow it"],
+      },
+      {
+        line: 10,
+        name: "XAxis",
+        problems: ["10: XAxis.type draws what the scan can't read"],
+      },
+      {
+        line: 11,
+        name: "Recharts",
+        problems: ["11: Recharts.XAxis.type draws what the scan can't read"],
+      },
+      {
+        line: 12,
+        name: "props",
+        problems: ["12: reads an element's props, which the scan can't follow"],
+      },
+      {
+        line: 13,
+        name: "props",
+        problems: ["13: reads an element's props, which the scan can't follow"],
+      },
+      {
+        line: 14,
+        name: "props",
+        problems: ["14: reads an element's props, which the scan can't follow"],
+      },
+    ]);
+    // A module loads by a name the scan can read, or not at all.
+    const loads = [
+      "const { XAxis: Axis } = await import(`recharts`);",
+      "const other = await import(name);",
+      "const more = require(`./${name}`);",
+      "const plain = await import(`./kitTheme`);",
+    ].join("\n");
+    expect(axisProblems(loads)).toEqual([
+      {
+        line: 1,
+        name: "recharts",
+        problems: ["1: loads recharts where the scan can't follow it"],
+      },
+      {
+        line: 2,
+        name: "import",
+        problems: ["2: loads a module the scan can't name"],
+      },
+      {
+        line: 3,
+        name: "import",
+        problems: ["3: loads a module the scan can't name"],
+      },
+    ]);
+  });
+
+  it("the axis scan takes the kit's axis line, spread and widened", () => {
+    const lines = [
+      'import { AXIS_PROPS, GRID_STYLE } from "./kitTheme";',
+      'import { XAxis } from "recharts";',
+      "const a = () => <XAxis {...AXIS_PROPS} axisLine={{ ...AXIS_PROPS.axisLine, strokeWidth: 2 }} />;",
+      "const b = () => <XAxis {...AXIS_PROPS} axisLine={{ ...AXIS_PROPS.axisLine, stroke: TEXT.primary }} />;",
+      "const c = () => <XAxis {...AXIS_PROPS} axisLine={{ ...AXIS_PROPS, strokeWidth: 2 }} />;",
+      "const d = () => <XAxis {...AXIS_PROPS} axisLine={{ ...GRID_STYLE, strokeWidth: 2 }} />;",
+      "const e = () => <XAxis {...AXIS_PROPS} axisLine={{ strokeWidth: 2 }} />;",
+    ].join("\n");
+    const line = (n) =>
+      `${n}: XAxis axisLine=` +
+      lines.split("\n")[n - 1].match(/axisLine=\{(\{.*\})\} \/>/)[1] +
+      ", not an axis line in GRID_STYLE.stroke, or none";
+    expect(axisProblems(lines).map((axis) => axis.problems)).toEqual([
+      [],
+      [line(4)],
+      [line(5)],
+      [line(6)],
+      [line(7)],
+    ]);
   });
 
   it("draw the sweep's axes in the kit's colours", () => {
