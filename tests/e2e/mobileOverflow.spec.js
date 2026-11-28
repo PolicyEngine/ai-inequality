@@ -13,11 +13,12 @@ const HEIGHT = 812;
 
 // A phone, not a narrow desktop window. Chromium then lays the page out at the
 // screen's width only because the page's viewport tag asks it to, as a phone
-// does. Without `screen`, Playwright keeps the desktop's 1920×1080 screen,
-// which reads as landscape.
+// does. Playwright Test has no `screen` option and gives the page a screen the
+// size of the viewport; contextOptions makes that portrait phone screen
+// explicit.
 test.use({
   viewport: { width: WIDTH, height: HEIGHT },
-  screen: { width: WIDTH, height: HEIGHT },
+  contextOptions: { screen: { width: WIDTH, height: HEIGHT } },
   isMobile: true,
   hasTouch: true,
   deviceScaleFactor: 2,
@@ -236,10 +237,13 @@ for (const version of VERSIONS) {
       await expectFits(page, "Benchmarks open");
     }
 
-    // The groups outside the sweep, once.
+    // The groups outside the sweep, once. With none, the page is still in its
+    // on-load state, already measured.
     const outside = (await readGroups(page)).filter((group) => !group.sweep);
     expectGroups(outside, version.outside);
-    await visitEveryCombination(page, outside, "Outside the sweep");
+    if (outside.length > 0) {
+      await visitEveryCombination(page, outside, "Outside the sweep");
+    }
 
     const jurisdiction = page.locator("#jurisdiction-select");
     for (const [label, expected] of Object.entries(version.measures)) {
