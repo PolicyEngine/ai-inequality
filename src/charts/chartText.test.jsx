@@ -165,16 +165,18 @@ function expectKitAxes() {
 // element stored in a variable or passed to a call hands its props on. A kit
 // name used anywhere else, such as in a call, a delete or an alias, fails
 // its module, since code the scan can't read could change the kit's objects.
-// So does reading an element's props, any use of XAxis, YAxis or the
-// recharts namespace except as a whole tag, <XAxis> or <Recharts.XAxis>, any
-// load of recharts other than an import of the package itself, and any
-// import() or require() of a path that isn't written out, since the scan
-// finds axes by their tags.
+// So does reading props, this.props included, by any key the module spells
+// out, since chart code takes its props as parameters. So does any use of
+// XAxis, YAxis or the recharts namespace except as a whole tag, <XAxis> or
+// <Recharts.XAxis>, any load of recharts other than an import of the package
+// itself, and any import() or require() of a path that isn't written out,
+// since the scan finds axes by their tags.
 //
 // The scan reads syntax, not data flow. It reads one module at a time, and
 // doesn't follow a component that changes a prop it receives, a component
-// called as a function, reflection such as Reflect or Object.assign on an
-// element, another module that changes a constant this one exports, or axes
+// called as a function, a props key a function builds at run time,
+// reflection on an element such as Reflect, Object.values or a for...in
+// loop, another module that changes a constant this one exports, or axes
 // other than XAxis and YAxis, such as CartesianAxis and the polar axes; no
 // chart file draws those.
 const AXIS_COMPONENTS = new Set(["XAxis", "YAxis"]);
@@ -525,6 +527,8 @@ export function axisProblems(source, file = SAMPLE_FILE) {
   walk(ast, (node) => {
     if (node.type !== "JSXMemberExpression") return;
     if (parents.get(node)?.type === "JSXMemberExpression") return;
+    // A paired tag names its element twice; read the opening tag.
+    if (parents.get(node)?.type === "JSXClosingElement") return;
     let root = node.object;
     while (root.type === "JSXMemberExpression") root = root.object;
     if (
@@ -545,6 +549,57 @@ export function axisProblems(source, file = SAMPLE_FILE) {
       : node?.type === "TemplateLiteral" && node.expressions.length === 0
         ? (node.quasis[0].value.cooked ?? null)
         : null;
+  // Every value the module gives each name, so a key held in a variable is
+  // read: const key = "props" makes el[key] read props.
+  const values = new Map();
+  const give = (name, value) =>
+    values.set(name, [...(values.get(name) ?? []), value]);
+  walk(ast, (node) => {
+    if (node.type === "VariableDeclarator" && node.id.type === "Identifier") {
+      if (node.init) give(node.id.name, node.init);
+    } else if (
+      node.type === "AssignmentExpression" &&
+      node.left.type === "Identifier"
+    ) {
+      give(node.left.name, node.right);
+    }
+  });
+  // The strings an expression can spell from the module's own text: a
+  // string, a template, a + of two, or a variable given one of those.
+  const spelled = (node, seen = new Set()) => {
+    if (node?.type === "Literal" && typeof node.value === "string") {
+      return [node.value];
+    }
+    if (node?.type === "TemplateLiteral") {
+      return node.quasis.reduce(
+        (heads, quasi, index) => {
+          const tails = [quasi.value.cooked ?? ""].flatMap((cooked) =>
+            index < node.expressions.length
+              ? spelled(node.expressions[index], new Set(seen)).map(
+                  (part) => cooked + part,
+                )
+              : [cooked],
+          );
+          return heads.flatMap((head) => tails.map((tail) => head + tail));
+        },
+        [""],
+      );
+    }
+    if (node?.type === "BinaryExpression" && node.operator === "+") {
+      const right = spelled(node.right, new Set(seen));
+      return spelled(node.left, new Set(seen)).flatMap((left) =>
+        right.map((tail) => left + tail),
+      );
+    }
+    if (node?.type === "Identifier" && !seen.has(node.name)) {
+      seen.add(node.name);
+      return (values.get(node.name) ?? []).flatMap((value) =>
+        spelled(value, new Set(seen)),
+      );
+    }
+    return [];
+  };
+  const spellsProps = (node) => spelled(node).includes("props");
   walk(ast, (node) => {
     const loaded =
       node.type === "ImportExpression"
@@ -570,13 +625,11 @@ export function axisProblems(source, file = SAMPLE_FILE) {
       drawsCharts &&
       ((node.type === "MemberExpression" &&
         (node.computed
-          ? staticPath(node.property) === "props"
+          ? spellsProps(node.property)
           : isName(node.property, "props"))) ||
         (node.type === "Property" &&
           parents.get(node)?.type === "ObjectPattern" &&
-          (node.computed
-            ? staticPath(node.key) === "props"
-            : keyName(node) === "props")))
+          (node.computed ? spellsProps(node.key) : keyName(node) === "props")))
     ) {
       flag(
         node,
@@ -1150,6 +1203,14 @@ describe("chart axes", () => {
       "const f = ({ props }) => props;",
       "const g = (el) => el.props;",
       "const h = (el) => el[`props`];",
+      'const key = "pro" + "ps";',
+      "const i = (el) => el[key];",
+      "const j = (el) => el[`${'pr'}ops`];",
+      "const k = ({ [key]: p }) => p;",
+      "class Old extends React.Component { render() { return this.props.v; } }",
+      'import { XAxis as Aliased } from "recharts";',
+      "const l = () => <Aliased.type {...AXIS_PROPS} />;",
+      "const m = () => <XAxis.type {...AXIS_PROPS}>{null}</XAxis.type>;",
     ].join("\n");
     expect(axisProblems(stored)).toEqual([
       {
@@ -1201,6 +1262,36 @@ describe("chart axes", () => {
         line: 14,
         name: "props",
         problems: ["14: reads an element's props, which the scan can't follow"],
+      },
+      {
+        line: 16,
+        name: "props",
+        problems: ["16: reads an element's props, which the scan can't follow"],
+      },
+      {
+        line: 17,
+        name: "props",
+        problems: ["17: reads an element's props, which the scan can't follow"],
+      },
+      {
+        line: 18,
+        name: "props",
+        problems: ["18: reads an element's props, which the scan can't follow"],
+      },
+      {
+        line: 19,
+        name: "props",
+        problems: ["19: reads an element's props, which the scan can't follow"],
+      },
+      {
+        line: 21,
+        name: "Aliased",
+        problems: ["21: Aliased.type draws what the scan can't read"],
+      },
+      {
+        line: 22,
+        name: "XAxis",
+        problems: ["22: XAxis.type draws what the scan can't read"],
       },
     ]);
     // A module loads by a name the scan can read, or not at all.
