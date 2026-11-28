@@ -284,7 +284,11 @@ function IncomeDistributionBreakdown() {
             </div>
           </div>
 
-          <ResponsiveContainer width="100%" height={520}>
+          <ResponsiveContainer
+            id="chart-income-distribution"
+            width="100%"
+            height={520}
+          >
             <BarChart
               data={rows}
               layout="vertical"

@@ -754,6 +754,7 @@ function summaryForMetric(
 }
 
 function RevenueDecompositionChart({
+  id,
   chartData,
   currencySymbol,
   buckets,
@@ -814,7 +815,7 @@ function RevenueDecompositionChart({
   return (
     <>
       <h3 className="analysis-chart-title">{title}</h3>
-      <ResponsiveContainer width="100%" height={420}>
+      <ResponsiveContainer id={id} width="100%" height={420}>
         <ComposedChart
           data={scaledData}
           margin={{ left: 20, right: 30, top: 10, bottom: 40 }}
@@ -995,7 +996,7 @@ function DecileImpactChart({
         {omitted.length > 0 &&
           ` We leave out ${omitted.slice(0, -1).join(", ")}${omitted.length > 1 ? " and " : ""}${omitted[omitted.length - 1]}, whose baseline mean net ${omitted.length > 1 ? "incomes don't" : "income doesn't"} exceed zero.`}
       </p>
-      <ResponsiveContainer width="100%" height={360}>
+      <ResponsiveContainer id="chart-decile-impact" width="100%" height={360}>
         <BarChart
           data={rows}
           margin={{ left: 20, right: 30, top: 10, bottom: 40 }}
@@ -1194,6 +1195,7 @@ function StateExposureChart({ sweepData, currencySymbol, unit = "dollars" }) {
           : ""}
       </p>
       <ResponsiveContainer
+        id="chart-state-exposure"
         width="100%"
         height={Math.max(320, display.length * 22)}
       >
@@ -1534,6 +1536,7 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
 
         {isRevenue ? (
           <RevenueDecompositionChart
+            id="chart-revenue-decomposition"
             chartData={jurisdictionData}
             currencySymbol={currencySymbol}
             buckets={
@@ -1572,7 +1575,11 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
             <h3 className="analysis-chart-title">
               {config.label} by shift level
             </h3>
-            <ResponsiveContainer width="100%" height={400}>
+            <ResponsiveContainer
+              id="chart-shift-sweep"
+              width="100%"
+              height={400}
+            >
               <LineChart
                 data={chartData}
                 margin={{ left: 20, right: 30, top: 10, bottom: 35 }}
@@ -1652,6 +1659,7 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
           selectedJurisdiction === "federal" &&
           metadata.country_id !== "uk" && (
             <RevenueDecompositionChart
+              id="chart-income-tax-decomposition"
               chartData={chartData}
               currencySymbol={currencySymbol}
               buckets={FED_INCOME_TAX_BUCKETS}

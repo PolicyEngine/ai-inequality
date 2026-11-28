@@ -11,9 +11,10 @@ import { appUrl } from "./basePath";
 //
 // The walk covers every measure, income concept and unit, the national view
 // and one state, every shift of the decile and state charts, and the
-// AI-scenario and income-distribution controls. Each state must draw the
-// charts it should, each with its own titles, so a chart that goes missing
-// fails the spec instead of dropping out of it.
+// AI-scenario and income-distribution controls. Each chart carries an id on
+// its container. Each state must draw exactly the charts it should, each once
+// and each with its own titles and legend, so a chart that goes missing or
+// draws twice fails the spec instead of dropping out of it.
 const PAGES = [
   { page: "/income-shift", country: "us" },
   { page: "/income-shift", country: "uk" },
@@ -60,9 +61,9 @@ const WIDTHS = [
   { width: 320, phone: true, horizontal: false },
 ];
 
-// Each drawn chart: its width, its legend, and each label it draws, with how
-// far the label runs past the chart's edges and the tick labels and legend
-// items it covers. Recharts draws a chart only once it has measured its
+// Each drawn chart: the id on its container, its width, its legend, and each
+// label it draws, with how far the label runs past the chart's edges and the
+// tick labels and legend items it covers. Recharts draws a chart only once it has measured its
 // width. A chart draws its legend inside its wrapper, or in a .chart-legend
 // element right after it. Positions are relative to the chart's top-left
 // corner, so scrolling doesn't change a read.
@@ -137,6 +138,7 @@ function readCharts() {
       },
     );
     charts.push({
+      id: container.id,
       width: Math.round(edges.width),
       legendPast: legend
         .filter(({ box }) => box.left < -1 || box.right > edges.width + 1)
@@ -153,113 +155,150 @@ const DECILE_Y = /^Change in (decile-total|mean household) net income/;
 const INCOME_DISTRIBUTION_X =
   /^(Percent of group total|Aggregate dollars \(\$B\)|Percent of national total)$/;
 
-// The titles a state must draw, by chart, and how many of each. Revenue
-// states draw one decomposition chart, or two for the US federal view, which
-// adds the federal income tax decomposition, then the decile chart and, in
-// the US, the state chart. Other measures draw the sweep chart alone. A
-// decomposition or income-distribution chart must also draw its legend.
-function expectedTitles(view, path, { measure, jurisdiction }) {
-  const revenue = /revenue/i.test(measure);
-  const decompositions = jurisdiction === "federal" ? 2 : 1;
-  const rules = [
-    {
-      chart: "sweep or decomposition x-axis",
-      match: (title) => SWEEP_X.test(title.text),
-      count: revenue ? decompositions : 1,
+// The titles a chart must draw, each exactly once.
+const TITLES = {
+  sweepX: { name: "x-axis title", match: (title) => SWEEP_X.test(title.text) },
+  rotated: { name: "y-axis title", match: (title) => title.rotated },
+  decompositionY: {
+    name: "y-axis title",
+    match: (title) => title.rotated && DECOMPOSITION_Y.test(title.text),
+  },
+  decileY: {
+    name: "y-axis title",
+    match: (title) => title.rotated && DECILE_Y.test(title.text),
+  },
+  decileX: {
+    name: "x-axis title",
+    match: (title) => title.text === "Baseline market-income decile",
+  },
+  stateX: {
+    name: "x-axis title",
+    match: (title) =>
+      title.text.startsWith("Change in state net revenue vs baseline"),
+  },
+  aiY: {
+    name: "y-axis title",
+    match: (title) => title.rotated && title.text === "Revenue change ($B)",
+  },
+  realizationX: {
+    name: "x-axis title",
+    match: (title) => KNOWN_WIDE.test(title.text),
+  },
+  incomeDistributionX: {
+    name: "x-axis title",
+    match: (title) => INCOME_DISTRIBUTION_X.test(title.text),
+  },
+};
+
+// The charts outside the shift sweep that each page draws in every state, by
+// the id on each chart's container, with the titles each must draw and
+// whether it draws a legend.
+const PAGE_CHARTS = {
+  us: {
+    "/income-shift": {
+      "chart-tilt-cost": { titles: [TITLES.aiY] },
+      "chart-variant-revenue": { titles: [] },
+      "chart-variant-poverty": { titles: [] },
+      "chart-realization": { titles: [TITLES.aiY, TITLES.realizationX] },
     },
-    {
-      chart: "sweep-section rotated",
-      match: (title) => title.inSweep && title.rotated,
-      count: revenue ? decompositions + 1 : 1,
-    },
-  ];
-  if (revenue) {
-    rules.push(
-      {
-        chart: "decomposition y-axis",
-        match: (title) => title.rotated && DECOMPOSITION_Y.test(title.text),
-        count: decompositions,
+    "/policy-analysis": {
+      "chart-government-revenue-federal": { titles: [] },
+      "chart-government-revenue-states": { titles: [] },
+      "chart-california-revenue": { titles: [] },
+      "chart-income-distribution": {
+        titles: [TITLES.incomeDistributionX],
         legend: true,
       },
-      {
-        chart: "decile y-axis",
-        match: (title) => title.rotated && DECILE_Y.test(title.text),
-        count: 1,
-      },
-      {
-        chart: "decile x-axis",
-        match: (title) => title.text === "Baseline market-income decile",
-        count: 1,
-      },
-      {
-        chart: "state chart x-axis",
-        match: (title) =>
-          title.text.startsWith("Change in state net revenue vs baseline"),
-        count: view.stateChart ? 1 : 0,
-      },
-    );
+    },
+  },
+  uk: { "/income-shift": {}, "/policy-analysis": {} },
+};
+
+// Every chart a state must draw, by id. Revenue states draw a decomposition
+// chart, plus the federal income tax decomposition in the US federal view,
+// then the decile chart and, in the US, the state chart. Other measures draw
+// the sweep chart alone.
+function expectedCharts(country, path, { measure, jurisdiction }) {
+  const charts = { ...PAGE_CHARTS[country][path] };
+  if (!/revenue/i.test(measure)) {
+    charts["chart-shift-sweep"] = { titles: [TITLES.sweepX, TITLES.rotated] };
+    return charts;
   }
-  if (view.aiScenarios === path) {
-    rules.push(
-      {
-        chart: "AI-scenario y-axis",
-        match: (title) => title.rotated && title.text === "Revenue change ($B)",
-        count: 2,
-      },
-      {
-        chart: "AI realisation x-axis",
-        match: (title) => KNOWN_WIDE.test(title.text),
-        count: 1,
-      },
-    );
+  const decomposition = {
+    titles: [TITLES.sweepX, TITLES.decompositionY],
+    legend: true,
+  };
+  charts["chart-revenue-decomposition"] = decomposition;
+  if (jurisdiction === "federal") {
+    charts["chart-income-tax-decomposition"] = decomposition;
   }
-  if (view.incomeDistribution === path) {
-    rules.push({
-      chart: "income-distribution x-axis",
-      match: (title) => INCOME_DISTRIBUTION_X.test(title.text),
-      count: 1,
-      legend: true,
-    });
+  charts["chart-decile-impact"] = { titles: [TITLES.decileY, TITLES.decileX] };
+  if (country === "us") {
+    charts["chart-state-exposure"] = { titles: [TITLES.stateX] };
   }
-  return rules;
+  return charts;
+}
+
+// What a read still lacks: each expected chart drawn exactly once, no other
+// chart, and each chart's own titles and legend.
+function missingFrom({ undrawn, charts }, expected) {
+  if (undrawn) return [`${undrawn} charts haven't drawn`];
+  const ids = charts.map((chart) => chart.id);
+  return [
+    ...Object.keys(expected)
+      .filter((id) => ids.filter((drawn) => drawn === id).length !== 1)
+      .map(
+        (id) =>
+          `chart ${id} drew ${ids.filter((drawn) => drawn === id).length} times`,
+      ),
+    ...ids
+      .filter((id) => !(id in expected))
+      .map((id) => `an unexpected chart, "${id || "no id"}"`),
+    ...charts
+      .filter((chart) => chart.id in expected)
+      .flatMap((chart) => {
+        const { titles, legend } = expected[chart.id];
+        return [
+          ...titles
+            .map(({ name, match }) => [name, chart.titles.filter(match).length])
+            .filter(([, count]) => count !== 1)
+            .map(
+              ([name, count]) => `chart ${chart.id}: ${count} of its ${name}`,
+            ),
+          ...(legend && chart.legend < 2
+            ? [`chart ${chart.id}: its legend`]
+            : []),
+        ];
+      }),
+  ];
 }
 
 async function expectTitlesInside(
   page,
-  { width, phone, horizontal, rules, label },
+  { width, phone, horizontal, expected, label },
 ) {
   await page.evaluate(() => document.fonts.ready.then(() => true));
   const cap = phone ? width - PHONE_INSET : null;
-  // Wait until every expected title has drawn and two reads in a row match,
-  // so a font swap or a legend that wraps late can't pass on an early read.
+  // Wait until every expected chart has drawn its titles and two reads in a
+  // row match, so a font swap or a legend that wraps late can't pass on an
+  // early read.
   let last = null;
   let settled = null;
   await expect
     .poll(
       async () => {
-        const { undrawn, charts } = await page.evaluate(readCharts);
-        const titles = charts.flatMap((chart) => chart.titles);
-        const waiting = undrawn
-          ? [`${undrawn} charts haven't drawn`]
-          : rules.flatMap(({ chart, match, count, legend }) => {
-              const found = titles.filter(match);
-              if (found.length !== count) {
-                return [`${count} ${chart} titles, found ${found.length}`];
-              }
-              return legend && found.some((title) => title.legend < 2)
-                ? [`the ${chart} chart's legend`]
-                : [];
-            });
+        const read = await page.evaluate(readCharts);
+        const waiting = missingFrom(read, expected);
         if (waiting.length) {
           last = null;
           return waiting;
         }
-        const read = JSON.stringify(charts);
-        if (read !== last) {
-          last = read;
+        const geometry = JSON.stringify(read.charts);
+        if (geometry !== last) {
+          last = geometry;
           return ["the charts are still settling"];
         }
-        settled = charts;
+        settled = read.charts;
         return [];
       },
       { message: `${label}: waiting for its charts`, timeout: 15_000 },
@@ -348,7 +387,7 @@ for (const { width, phone, horizontal } of WIDTHS) {
             width,
             phone,
             horizontal,
-            rules: expectedTitles(view, path, state),
+            expected: expectedCharts(country, path, state),
             label: `${where}: ${detail}`,
           });
         };
