@@ -349,7 +349,7 @@ function IncomeDistributionBreakdown() {
               ))}
             </BarChart>
           </ResponsiveContainer>
-          <div ref={setLegendTarget} />
+          <div className="chart-legend" ref={setLegendTarget} />
 
           <div className="analysis-callout income-breakdown-note">
             <IconInfoCircle size={20} stroke={1.5} />

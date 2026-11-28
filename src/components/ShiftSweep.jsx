@@ -896,7 +896,7 @@ function RevenueDecompositionChart({
           )}
         </ComposedChart>
       </ResponsiveContainer>
-      <div ref={setLegendTarget} />
+      <div className="chart-legend" ref={setLegendTarget} />
       {note && <p className="shift-sweep-description">{note}</p>}
     </>
   );

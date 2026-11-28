@@ -1,17 +1,19 @@
 import { test, expect } from "@playwright/test";
 import { appUrl } from "./basePath";
 
-// Every axis title on the study's charts stays inside its chart and clear of
-// its tick labels and legend, in each state the chart controls reach, for
-// both countries. Recharts' "insideLeft" position anchors a rotated y-axis
-// title at its start, at the axis's middle, so a long title runs up past the
+// Every label on the study's charts stays inside its chart and clear of its
+// tick labels and legend, in each state the chart controls reach, for both
+// countries. Recharts' "insideLeft" position anchors a rotated y-axis title
+// at its start, at the axis's middle, so a long title runs up past the
 // chart's top edge unless the chart anchors it at its middle. A legend drawn
-// inside a chart also takes its height from the plot, so a legend that wraps
-// onto many lines on a phone can leave the axis too short for its title.
+// inside a chart also takes its height from the plot, so on a phone, where it
+// wraps onto many lines, it can leave the axis too short for its title.
 //
 // The walk covers every measure, income concept and unit, the national view
 // and one state, every shift of the decile and state charts, and the
-// AI-scenario and income-distribution controls.
+// AI-scenario and income-distribution controls. Each state must draw the
+// charts it should, each with its own titles, so a chart that goes missing
+// fails the spec instead of dropping out of it.
 const PAGES = [
   { page: "/income-shift", country: "us" },
   { page: "/income-shift", country: "uk" },
@@ -43,11 +45,11 @@ const VIEWS = {
 // The study's padding leaves each sweep chart 74px narrower than a phone's
 // screen: 301px wide at 375px. Until the page fits a phone, rows of tabs
 // widen it and its charts draw wider than that, so at phone width the spec
-// caps each chart at the width a phone leaves it and checks that none drew
-// wider.
+// caps each chart, and the legend drawn below it, at the width a phone
+// leaves them, and checks that no chart drew wider.
 const PHONE_INSET = 74;
 
-// At 1280px and 375px the spec checks every title. Some horizontal titles are
+// At 1280px and 375px the spec checks every label. Some horizontal titles are
 // wider than a phone's chart, which a wrapped title would fix: at 375px it
 // excuses the one that runs past an edge, and at 320px it checks only the
 // rotated y-axis titles.
@@ -58,11 +60,12 @@ const WIDTHS = [
   { width: 320, phone: true, horizontal: false },
 ];
 
-// Each drawn chart's width and axis titles: how far each title runs past its
-// chart's edges, and the tick labels and legend items it covers. Recharts
-// draws a chart only once it has measured its width, and draws every label,
-// annotations included, in one layer. An axis title sits left of the plot or
-// below it; an annotation such as "Forecast range" sits inside or above it.
+// Each drawn chart: its width, its legend, and each label it draws, with how
+// far the label runs past the chart's edges and the tick labels and legend
+// items it covers. Recharts draws a chart only once it has measured its
+// width. A chart draws its legend inside its wrapper, or in a .chart-legend
+// element right after it. Positions are relative to the chart's top-left
+// corner, so scrolling doesn't change a read.
 function readCharts() {
   const crosses = (a, b) =>
     Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 &&
@@ -77,131 +80,223 @@ function readCharts() {
     const chart = container.querySelector(
       ".recharts-wrapper > svg.recharts-surface",
     );
-    const plot = chart?.querySelector("defs clipPath rect");
     const ticks = chart
       ? [...chart.querySelectorAll(".recharts-cartesian-axis-tick-value")]
       : [];
     const edges = chart?.getBoundingClientRect();
-    if (!edges?.width || !plot || ticks.length < 2) {
+    if (
+      !edges?.width ||
+      !chart.querySelector("defs clipPath rect") ||
+      ticks.length < 2
+    ) {
       undrawn += 1;
       continue;
     }
-    const left = edges.left + Number(plot.getAttribute("x"));
-    const bottom =
-      edges.top +
-      Number(plot.getAttribute("y")) +
-      Number(plot.getAttribute("height"));
-    const obstacles = [
-      ...ticks,
-      ...chart.parentElement.querySelectorAll(".recharts-legend-item"),
-    ].map((element) => ({
-      text: element.textContent.trim(),
-      box: element.getBoundingClientRect(),
-    }));
-    const titles = [];
-    for (const label of chart.querySelectorAll("text.recharts-label")) {
-      const box = label.getBoundingClientRect();
-      const x = (box.left + box.right) / 2;
-      const y = (box.top + box.bottom) / 2;
-      if (x >= left && y <= bottom) continue;
-      const past = {
-        top: edges.top - box.top,
-        right: box.right - edges.right,
-        bottom: box.bottom - edges.bottom,
-        left: edges.left - box.left,
+    const place = (element) => {
+      const box = element.getBoundingClientRect();
+      return {
+        left: box.left - edges.left,
+        top: box.top - edges.top,
+        right: box.right - edges.left,
+        bottom: box.bottom - edges.top,
       };
-      titles.push({
-        text: label.textContent,
-        rotated: /rotate/.test(label.getAttribute("transform") ?? ""),
-        inSweep: Boolean(label.closest("#shift-sweep")),
-        box: [box.left, box.top, box.right, box.bottom].map(Math.round),
-        past: Object.entries(past)
-          .filter(([, px]) => px > 1)
-          .map(([edge, px]) => `${edge} by ${Math.round(px)}px`),
-        covers: obstacles
-          .filter((obstacle) => crosses(box, obstacle.box))
-          .map((obstacle) => obstacle.text),
-      });
-    }
-    charts.push({ width: Math.round(edges.width), titles });
+    };
+    const after = container.nextElementSibling;
+    const legend = [
+      ...chart.parentElement.querySelectorAll(".recharts-legend-item"),
+      ...(after?.classList.contains("chart-legend")
+        ? after.querySelectorAll(".recharts-legend-item")
+        : []),
+    ].map((item) => ({ text: item.textContent.trim(), box: place(item) }));
+    const obstacles = [
+      ...ticks.map((tick) => ({ text: tick.textContent, box: place(tick) })),
+      ...legend,
+    ];
+    const titles = [...chart.querySelectorAll("text.recharts-label")].map(
+      (label) => {
+        const box = place(label);
+        const past = {
+          top: -box.top,
+          right: box.right - edges.width,
+          bottom: box.bottom - edges.height,
+          left: -box.left,
+        };
+        return {
+          text: label.textContent,
+          rotated: /rotate/.test(label.getAttribute("transform") ?? ""),
+          inSweep: Boolean(label.closest("#shift-sweep")),
+          legend: legend.length,
+          box: [box.left, box.top, box.right, box.bottom].map(Math.round),
+          past: Object.entries(past)
+            .filter(([, px]) => px > 1)
+            .map(([edge, px]) => `${edge} by ${Math.round(px)}px`),
+          covers: obstacles
+            .filter((obstacle) => crosses(box, obstacle.box))
+            .map((obstacle) => obstacle.text),
+        };
+      },
+    );
+    charts.push({
+      width: Math.round(edges.width),
+      legendPast: legend
+        .filter(({ box }) => box.left < -1 || box.right > edges.width + 1)
+        .map(({ text }) => text),
+      titles,
+    });
   }
   return { undrawn, charts };
 }
 
-// The titles every state must draw before the spec judges it, so a state
-// whose charts haven't drawn can't pass with nothing to check: the sweep's
-// own two titles, and in revenue states the decomposition and decile charts'
-// rotated titles.
-const SWEEP_TITLE = /income shifted to capital/;
-const REVENUE_TITLES = [
-  /^Change vs baseline/,
-  /decile-total net income|mean household net income/,
-];
+const SWEEP_X = /^Share of (labor|labour) income shifted to capital$/;
+const DECOMPOSITION_Y = /^Change vs baseline/;
+const DECILE_Y = /^Change in (decile-total|mean household) net income/;
+const INCOME_DISTRIBUTION_X =
+  /^(Percent of group total|Aggregate dollars \(\$B\)|Percent of national total)$/;
 
-async function expectTitlesInside(page, { width, phone, horizontal, state }) {
+// The titles a state must draw, by chart, and how many of each. Revenue
+// states draw one decomposition chart, or two for the US federal view, which
+// adds the federal income tax decomposition, then the decile chart and, in
+// the US, the state chart. Other measures draw the sweep chart alone. A
+// decomposition or income-distribution chart must also draw its legend.
+function expectedTitles(view, path, { measure, jurisdiction }) {
+  const revenue = /revenue/i.test(measure);
+  const decompositions = jurisdiction === "federal" ? 2 : 1;
+  const rules = [
+    {
+      chart: "sweep or decomposition x-axis",
+      match: (title) => SWEEP_X.test(title.text),
+      count: revenue ? decompositions : 1,
+    },
+    {
+      chart: "sweep-section rotated",
+      match: (title) => title.inSweep && title.rotated,
+      count: revenue ? decompositions + 1 : 1,
+    },
+  ];
+  if (revenue) {
+    rules.push(
+      {
+        chart: "decomposition y-axis",
+        match: (title) => title.rotated && DECOMPOSITION_Y.test(title.text),
+        count: decompositions,
+        legend: true,
+      },
+      {
+        chart: "decile y-axis",
+        match: (title) => title.rotated && DECILE_Y.test(title.text),
+        count: 1,
+      },
+      {
+        chart: "decile x-axis",
+        match: (title) => title.text === "Baseline market-income decile",
+        count: 1,
+      },
+      {
+        chart: "state chart x-axis",
+        match: (title) =>
+          title.text.startsWith("Change in state net revenue vs baseline"),
+        count: view.stateChart ? 1 : 0,
+      },
+    );
+  }
+  if (view.aiScenarios === path) {
+    rules.push(
+      {
+        chart: "AI-scenario y-axis",
+        match: (title) => title.rotated && title.text === "Revenue change ($B)",
+        count: 2,
+      },
+      {
+        chart: "AI realisation x-axis",
+        match: (title) => KNOWN_WIDE.test(title.text),
+        count: 1,
+      },
+    );
+  }
+  if (view.incomeDistribution === path) {
+    rules.push({
+      chart: "income-distribution x-axis",
+      match: (title) => INCOME_DISTRIBUTION_X.test(title.text),
+      count: 1,
+      legend: true,
+    });
+  }
+  return rules;
+}
+
+async function expectTitlesInside(
+  page,
+  { width, phone, horizontal, rules, label },
+) {
   await page.evaluate(() => document.fonts.ready.then(() => true));
   const cap = phone ? width - PHONE_INSET : null;
+  // Wait until every expected title has drawn and two reads in a row match,
+  // so a font swap or a legend that wraps late can't pass on an early read.
   let last = null;
+  let settled = null;
   await expect
     .poll(
       async () => {
         const { undrawn, charts } = await page.evaluate(readCharts);
-        if (undrawn) return [`${undrawn} charts haven't drawn`];
         const titles = charts.flatMap((chart) => chart.titles);
-        const sweep = titles.filter((title) => title.inSweep);
-        const revenue = /revenue/i.test(state.measure);
-        const missing = [
-          sweep.some((title) => SWEEP_TITLE.test(title.text)) ||
-            "the sweep's x-axis title",
-          sweep.some((title) => title.rotated) || "the sweep's y-axis title",
-          ...(revenue
-            ? REVENUE_TITLES.map(
-                (pattern) =>
-                  sweep.some(
-                    (title) => title.rotated && pattern.test(title.text),
-                  ) || `a rotated title matching ${pattern}`,
-              )
-            : []),
-        ].filter((found) => found !== true);
-        if (missing.length) return [`waiting for ${missing.join(", ")}`];
-        // Judge a state only once a second read matches the first, so a font
-        // swap or a legend that wraps late can't pass on an early read.
+        const waiting = undrawn
+          ? [`${undrawn} charts haven't drawn`]
+          : rules.flatMap(({ chart, match, count, legend }) => {
+              const found = titles.filter(match);
+              if (found.length !== count) {
+                return [`${count} ${chart} titles, found ${found.length}`];
+              }
+              return legend && found.some((title) => title.legend < 2)
+                ? [`the ${chart} chart's legend`]
+                : [];
+            });
+        if (waiting.length) {
+          last = null;
+          return waiting;
+        }
         const read = JSON.stringify(charts);
         if (read !== last) {
           last = read;
           return ["the charts are still settling"];
         }
-        return [
-          ...charts
-            .filter((chart) => cap !== null && chart.width > cap)
-            .map(
-              (chart) =>
-                `a chart drew ${chart.width}px wide, past the ${cap}px phone cap`,
-            ),
-          ...titles
-            .filter((title) => title.rotated || horizontal)
-            .filter((title) => !(phone && KNOWN_WIDE.test(title.text)))
-            .flatMap(({ text, past, covers }) => [
-              ...(past.length
-                ? [`"${text}" runs past the ${past.join(", ")}`]
-                : []),
-              ...(covers.length
-                ? [`"${text}" covers ${covers.join(", ")}`]
-                : []),
-            ]),
-        ];
+        settled = charts;
+        return [];
       },
-      { message: state.label, timeout: 15_000 },
+      { message: `${label}: waiting for its charts`, timeout: 15_000 },
     )
     .toEqual([]);
+  expect(
+    [
+      ...settled
+        .filter((chart) => cap !== null && chart.width > cap)
+        .map(
+          (chart) =>
+            `a chart drew ${chart.width}px wide, past the ${cap}px phone cap`,
+        ),
+      ...settled.flatMap((chart) =>
+        chart.legendPast.map(
+          (item) => `legend item "${item}" runs past its chart's edge`,
+        ),
+      ),
+      ...settled
+        .flatMap((chart) => chart.titles)
+        .filter((title) => title.rotated || horizontal)
+        .filter((title) => !(phone && KNOWN_WIDE.test(title.text)))
+        .flatMap(({ text, past, covers }) => [
+          ...(past.length
+            ? [`"${text}" runs past the ${past.join(", ")}`]
+            : []),
+          ...(covers.length ? [`"${text}" covers ${covers.join(", ")}`] : []),
+        ]),
+    ],
+    label,
+  ).toEqual([]);
 }
 
-// The options of a group of radios or tabs, which must number exactly count
-// (or at least two when count is null).
-async function optionsOf(group, role, count = null) {
+// The options of a group of radios or tabs, which must number exactly count.
+async function optionsOf(group, role, count) {
   const options = await group.getByRole(role).allTextContents();
-  if (count === null) expect(options.length).toBeGreaterThan(1);
-  else expect(options).toHaveLength(count);
+  expect(options).toHaveLength(count);
   return options;
 }
 
@@ -236,7 +331,7 @@ for (const { width, phone, horizontal } of WIDTHS) {
         await page.goto(appUrl(`${path}${query}`));
         if (phone) {
           await page.addStyleTag({
-            content: `.recharts-responsive-container { max-width: ${
+            content: `.recharts-responsive-container, .chart-legend { max-width: ${
               width - PHONE_INSET
             }px !important; }`,
           });
@@ -245,7 +340,7 @@ for (const { width, phone, horizontal } of WIDTHS) {
         await expect(measureGroup.getByRole("radio").first()).toBeVisible();
 
         const where = `${path} (${country}) at ${width}px`;
-        let measure = "";
+        const state = { measure: "", jurisdiction: null };
         let visited = 0;
         const check = async (detail) => {
           visited += 1;
@@ -253,7 +348,8 @@ for (const { width, phone, horizontal } of WIDTHS) {
             width,
             phone,
             horizontal,
-            state: { measure, label: `${where}: ${detail}` },
+            rules: expectedTitles(view, path, state),
+            label: `${where}: ${detail}`,
           });
         };
 
@@ -267,7 +363,7 @@ for (const { width, phone, horizontal } of WIDTHS) {
             await expect(group).toHaveCount(0);
             continue;
           }
-          const options = await optionsOf(group, "radio");
+          const options = await optionsOf(group, "radio", 3);
           for (const option of options) {
             await choose(group, "radio", option);
             await check(`${name}: ${option}`);
@@ -285,8 +381,8 @@ for (const { width, phone, horizontal } of WIDTHS) {
           exact: true,
         });
         if (view.incomeDistribution === path) {
-          const concepts = await optionsOf(conceptTabs, "tab");
-          const views = await optionsOf(viewTabs, "tab");
+          const concepts = await optionsOf(conceptTabs, "tab", 2);
+          const views = await optionsOf(viewTabs, "tab", 3);
           for (const concept of concepts) {
             await choose(conceptTabs, "tab", concept);
             for (const option of views) {
@@ -301,7 +397,8 @@ for (const { width, phone, horizontal } of WIDTHS) {
         }
 
         const measures = await optionsOf(measureGroup, "radio", view.measures);
-        for (measure of measures) {
+        for (const measure of measures) {
+          state.measure = measure;
           await choose(measureGroup, "radio", measure);
           const concepts = radiogroup(page, "Income concept");
           if (/poverty/i.test(measure)) {
@@ -336,7 +433,10 @@ for (const { width, phone, horizontal } of WIDTHS) {
                   )
               ).slice(0, 2)
             : [null];
-          if (view.jurisdictions) expect(jurisdictions).toHaveLength(2);
+          if (view.jurisdictions) {
+            expect(jurisdictions).toHaveLength(2);
+            expect(jurisdictions[0]).toBe("federal");
+          }
           const decile = chartCard(page, /market-income decile/);
           const stateChart = chartCard(page, /^State revenue exposure/);
           await expect(stateChart).toHaveCount(view.stateChart ? 1 : 0);
@@ -345,9 +445,11 @@ for (const { width, phone, horizontal } of WIDTHS) {
             if (unit) await choose(unitGroup, "radio", unit);
             const label = `${measure}, ${unit ?? "dollars"}`;
             for (const jurisdiction of jurisdictions) {
+              state.jurisdiction = jurisdiction;
               if (jurisdiction) await select.selectOption(jurisdiction);
               await check(`${label}, ${jurisdiction ?? "national"}`);
             }
+            state.jurisdiction = jurisdictions[0];
             if (jurisdictions.length > 1)
               await select.selectOption(jurisdictions[0]);
             for (const [name, card] of [
