@@ -160,8 +160,8 @@ function expectKitAxes() {
 // What the scan reads. It reads one module's syntax at a time, not its data
 // flow, and it takes React as what renders a component. A component of the
 // module is a capitalised tag, or a member tag, whose root name no import
-// binds; React hands it the element's props and children, which its code
-// could change.
+// binds or the module binds again; React hands it the element's props and
+// children, which its code could change.
 // - Axes: each <XAxis> and <YAxis> tag, with recharts imported as
 //   import { XAxis, … } from "recharts", each name as itself.
 // - Rendering: an element is rendered where it stands when it is a child of
@@ -458,8 +458,9 @@ export function axisProblems(source, file = SAMPLE_FILE) {
     }
   }
   // A tag naming a component of this module: a capitalised tag, or a member
-  // tag, whose root name no import binds. React hands such a component the
-  // element's props and children, which its code could change.
+  // tag, whose root name no import binds, or one the module binds again.
+  // React hands such a component the element's props and children, which its
+  // code could change.
   const imported = new Set(
     ast.body
       .filter((statement) => statement.type === "ImportDeclaration")
@@ -473,7 +474,7 @@ export function axisProblems(source, file = SAMPLE_FILE) {
       return false;
     }
     while (name.type === "JSXMemberExpression") name = name.object;
-    return !imported.has(name.name);
+    return !imported.has(name.name) || bound.get(name.name) !== 1;
   };
   // Every name the module binds, to find one bound twice.
   const bound = new Map();
@@ -2148,6 +2149,14 @@ describe("chart axes", () => {
         [
           "3: AXIS_STYLE goes where the scan can't follow it",
           "8: XAxis tick=TICK, not tick text in AXIS_STYLE",
+        ],
+      ],
+      shadowedImport: [
+        'import Wrap from "./Wrap";\nfunction Chart() {\n  const Wrap = ({ children }) => cloneElement(children, { tickLine: true });\n  return <LineChart><Wrap><XAxis {...AXIS_PROPS} /></Wrap></LineChart>;\n}',
+        [
+          "6: XAxis isn't rendered where it stands",
+          "6: XAxis takes a spread the scan can't read",
+          "6: AXIS_PROPS goes where the scan can't follow it",
         ],
       ],
       provider: [
