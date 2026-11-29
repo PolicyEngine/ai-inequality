@@ -17,8 +17,8 @@ so these tests run in CI without it. They check, over generated inputs:
   in force on some later day differs from the one in force then;
 - following uprating chains from a set of series gives a set that holds every
   series in the system it starts from and every link of each series it holds;
-- each dataset override lands once, as agreeing with, differing from, or
-  missing from the row that ends up holding its column's values.
+- each declared dataset override lands once, as agreeing with, differing
+  from, or missing from the row of the variable that takes its values.
 
 With stand-ins for policyengine-core's parameters, they check that the
 recorder credits each value to the step that set it, and that the run stops on
@@ -294,6 +294,8 @@ def test_category_for_ends_on_every_finite_graph(series, graph):
 def test_every_formula_step_names_a_categorized_index():
     for step, series in table.FORMULA_STEPS.items():
         assert table.named_category(series), step
+    # A copied parameter is no copy itself, so its own step names its index.
+    assert not table.FORMULA_COPIES.keys() & set(table.FORMULA_COPIES.values())
     assert not table.INDEX_STEPS & table.FORMULA_STEPS.keys()
     assert table.formula_spec("gov.ssa.nawi", "extend_x") == "gov.ssa.nawi via extend_x"
 
@@ -608,7 +610,12 @@ class FakeTree(dict):
 
 
 CAP = "gov.irs.payroll.social_security.cap"
+WAGE_BASE = "gov.ssa.social_security.wage_base"
+QC = "gov.ssa.social_security.quarters_of_coverage_threshold"
+WAGE_STEP = "extend_social_security_wage_indexed_parameters"
 FORMULA = {"extend_social_security_payroll_cap": "gov.ssa.nawi"}
+WAGE_FORMULA = {**FORMULA, WAGE_STEP: "gov.ssa.nawi"}
+COPIES = {WAGE_BASE: CAP}
 
 
 def _tree():
@@ -622,6 +629,8 @@ def _tree():
                 CAP, {"2024-01-01": 168_600.0}, {"uprating": "gov.ssa.nawi"}
             ),
             "gov.x.flat": FakeParameter("gov.x.flat", {"2024-01-01": 1.0}),
+            WAGE_BASE: FakeParameter(WAGE_BASE, {"2024-01-01": 168_600.0}),
+            QC: FakeParameter(QC, {"2024-01-01": 1_730.0}),
         }
     )
 
@@ -652,6 +661,17 @@ def set_all_uprating_parameters(tree):
     return tree
 
 
+def extend_social_security_wage_indexed_parameters(tree):
+    nawi = tree["gov.ssa.nawi"]
+    # The wage base copies the cap; its sibling grows by NAWI.
+    _set(tree[WAGE_BASE], "2025-01-01", tree[CAP]("2025-01-01"))
+    _set(
+        tree[QC],
+        "2025-01-01",
+        tree[QC]("2024-01-01") * nawi("2025-01-01") / nawi("2024-01-01"),
+    )
+
+
 def mystery_step(tree):
     _set(tree["gov.x.flat"], "2030-01-01", 2.0)
 
@@ -671,6 +691,22 @@ def entry_that_extends_the_cap_twice(tree):
     extend_parameter_values(tree["gov.ssa.nawi"])
     extend_social_security_payroll_cap(tree)
     extend_parameter_values(tree[CAP])
+    return tree
+
+
+def entry_with_the_wage_base(tree):
+    extend_parameter_values(tree["gov.bls.cpi.cpi_u"])
+    extend_parameter_values(tree["gov.ssa.nawi"])
+    extend_social_security_payroll_cap(tree)
+    extend_social_security_wage_indexed_parameters(tree)
+    return tree
+
+
+def entry_that_copies_the_cap_before_growing_it(tree):
+    extend_parameter_values(tree["gov.bls.cpi.cpi_u"])
+    extend_parameter_values(tree["gov.ssa.nawi"])
+    extend_social_security_wage_indexed_parameters(tree)
+    extend_social_security_payroll_cap(tree)
     return tree
 
 
@@ -702,8 +738,9 @@ def _build(entry=set_all_uprating_parameters, before_uprating=None, after=None):
     return recorder, tree
 
 
-def _growth(monkeypatch, recorder, tree, formula_steps=FORMULA):
+def _growth(monkeypatch, recorder, tree, formula_steps=FORMULA, copies=None):
     monkeypatch.setattr(table, "FORMULA_STEPS", formula_steps)
+    monkeypatch.setattr(table, "FORMULA_COPIES", copies or {})
     report = {}
     formula, index = table.extension_growth(recorder, dict(tree), report)
     return formula, index, report
@@ -775,6 +812,34 @@ def test_extension_growth_stops_on_a_step_it_cant_account_for(
     recorder, tree = _build(entry)
     with pytest.raises(table.TableError, match=message):
         _growth(monkeypatch, recorder, tree, formula_steps)
+
+
+def test_extension_growth_accepts_a_leaf_its_step_sets_to_the_parameter_it_copies(
+    monkeypatch,
+):
+    recorder, tree = _build(entry_with_the_wage_base)
+    formula, _, _ = _growth(monkeypatch, recorder, tree, WAGE_FORMULA, COPIES)
+    assert formula[WAGE_BASE] == formula[QC] == WAGE_STEP
+    assert CAP in recorder.reads[WAGE_STEP]
+
+
+@pytest.mark.parametrize(
+    ("entry", "formula_steps", "copies"),
+    [
+        # The step copies the cap before the cap's own step grows it.
+        (entry_that_copies_the_cap_before_growing_it, WAGE_FORMULA, COPIES),
+        # The entry names a parameter the step doesn't read.
+        (entry_with_the_wage_base, WAGE_FORMULA, {WAGE_BASE: "gov.bls.cpi.cpi_u"}),
+        # No step sets the leaf.
+        (set_all_uprating_parameters, FORMULA, COPIES),
+    ],
+)
+def test_extension_growth_stops_on_a_copy_no_step_makes(
+    monkeypatch, entry, formula_steps, copies
+):
+    recorder, tree = _build(entry)
+    with pytest.raises(table.TableError, match="FORMULA_COPIES entries"):
+        _growth(monkeypatch, recorder, tree, formula_steps, copies)
 
 
 def test_extension_growth_stops_when_metadata_also_grows_a_formula_leaf(monkeypatch):
@@ -1080,7 +1145,23 @@ def test_committed_formula_rows_match_the_formula_steps():
                     assert series in table.DIRECT_INDEX_SERIES, row["path"]
                     assert series == row["path"] or series.startswith(row["path"] + ".")
                 else:
-                    assert table.FORMULA_STEPS.get(step) == series, row["path"]
+                    expected = table.FORMULA_COPIES.get(
+                        row["path"], table.FORMULA_STEPS.get(step)
+                    )
+                    assert series == expected, row["path"]
+
+
+def test_committed_wage_base_row_names_the_cap_it_copies_under_its_category():
+    rows = {row["path"]: row for row in TABLE_ROWS if row["type"] == "parameter"}
+    wage_base = rows["gov.ssa.social_security.wage_base"]
+    assert wage_base["uprating"] == table.formula_spec(
+        "gov.irs.payroll.social_security.cap",
+        "extend_social_security_wage_indexed_parameters",
+    )
+    cap = rows["gov.irs.payroll.social_security.cap"]
+    assert cap["uprating"] == "gov.ssa.nawi via extend_social_security_payroll_cap"
+    assert wage_base["uprating_category"] == cap["uprating_category"]
+    assert wage_base["uprating_category"] == "National average wage index"
 
 
 def test_committed_table_lists_the_direct_index_series_and_no_unread_one():
@@ -1089,7 +1170,7 @@ def test_committed_table_lists_the_direct_index_series_and_no_unread_one():
     assert not paths & table.UNREAD_INDEX_SERIES
 
 
-def test_committed_formula_lines_cover_each_formula_row_at_the_pinned_commit():
+def test_committed_formula_lines_name_the_pinned_commit_and_cover_each_formula_row():
     text = table.FORMULA_LINES_PATH.read_text(encoding="utf-8")
     document = json.loads(text)
     formula_paths = {

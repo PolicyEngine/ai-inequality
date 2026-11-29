@@ -9,6 +9,7 @@ import {
   FORMULA_MODULE,
   OTHER_CARD,
   UPRATING_CARDS,
+  UPRATING_COLUMNS,
   cardForCategory,
   counted,
   formatShare,
@@ -92,6 +93,44 @@ describe("the uprating table", () => {
     expect(() =>
       parseUpratingTable('type,path\nparameter,"unclosed\n'),
     ).toThrow(/Uprating table row/);
+    expect(() => parseUpratingTable("")).toThrow(/^Uprating table: /);
+  });
+
+  const HEADER = UPRATING_COLUMNS.join(",");
+  const ROW = "parameter,CPI-U,gov.a,gov/a.yaml,gov.bls.cpi.cpi_u,A";
+
+  it("refuses a table that lacks a column the page reads", () => {
+    expect(() => parseUpratingTable("type,path\nparameter,example\n")).toThrow(
+      "Uprating table lacks columns: uprating_category, file_path, uprating, description",
+    );
+  });
+
+  it("refuses a table with no rows", () => {
+    expect(() => parseUpratingTable(`${HEADER}\n`)).toThrow(
+      "Uprating table has no rows",
+    );
+  });
+
+  it("refuses a row that is neither a parameter nor a variable", () => {
+    expect(() =>
+      parseUpratingTable(
+        `${HEADER}\n${ROW}\n${ROW.replace("parameter", "widget")}\n`,
+      ),
+    ).toThrow('Uprating table row 1: unknown type "widget"');
+  });
+
+  it("refuses a row without a value the page reads", () => {
+    for (const [index, column] of UPRATING_COLUMNS.slice(1, 5).entries()) {
+      const cells = ROW.split(",");
+      cells[index + 1] = "";
+      expect(() =>
+        parseUpratingTable(`${HEADER}\n${cells.join(",")}\n`),
+      ).toThrow(`Uprating table row 0: no ${column}`);
+    }
+    // A parameter file may have no description.
+    expect(
+      parseUpratingTable(`${HEADER}\n${ROW.replace(/,A$/, ",")}\n`),
+    ).toHaveLength(1);
   });
 });
 
@@ -219,6 +258,52 @@ describe("the uprating cards", () => {
       const source = UPRATING_CARDS.find((entry) => entry.id === card.id);
       expect(card.examples).toEqual(source.examples);
     }
+  });
+
+  // 42 U.S.C. 415(i)(1)-(2): the Commissioner compares July-to-September
+  // prices with that quarter in the year of the last raise, and below a 20%
+  // trust fund ratio raises benefits by the lower of the price and wage rises.
+  // 1382f(a): each such raise also raises SSI's federal payment rates.
+  it("state the law's trigger for Social Security and SSI raises", () => {
+    const { description } = UPRATING_CARDS.find(
+      (card) => card.id === "cpi-w-and-wages",
+    );
+    expect(description).toContain(
+      "compare consumer prices from July through September with those months in the year of the last raise",
+    );
+    expect(description).toContain("less than a fifth of that year's payouts");
+    expect(description).toContain(
+      "With each such raise, the Commissioner also raises the federal payment rates of Supplemental Security Income (SSI)",
+    );
+    expect(description).not.toMatch(
+      /each year that consumer prices rise|run low|whenever benefits rise/i,
+    );
+  });
+
+  it("name the federal Medicaid long-term care limits that CPI-U grows", () => {
+    const limits = rows
+      .filter(
+        (row) =>
+          cardForCategory(row.uprating_category).id === "cpi-u" &&
+          row.path.startsWith("gov.hhs.medicaid.eligibility.long_term_care."),
+      )
+      .map((row) => row.path);
+    expect(limits.length).toBeGreaterThan(0);
+    // Spousal impoverishment standards and home equity limits, all federal.
+    expect(
+      limits.filter(
+        (path) =>
+          !/\.long_term_care\.(financial\.federal|home_equity)\./.test(path),
+      ),
+    ).toEqual([]);
+  });
+
+  it("grow rent before housing assistance, since a formula computes rent", () => {
+    const byPath = new Map(rows.map((row) => [row.path, row]));
+    expect(
+      cardForCategory(byPath.get("pre_subsidy_rent").uprating_category).id,
+    ).toBe("cpi-u");
+    expect(byPath.has("rent")).toBe(false);
   });
 
   it("hold their invariants on generated tables", () => {

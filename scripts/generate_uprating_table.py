@@ -50,10 +50,11 @@ parameter file that YAML can't parse or that the system didn't load, an uprated
 value it can't place in a file, a row whose series its file doesn't declare, a
 value that outruns its file by no mechanism the table knows, an index series
 that nothing grows by and that the script doesn't list, a row that code grows
-by no single call in uprating_extensions.py, a variable defined outside
-policyengine_us/variables, a dataset column that the default
-microsimulation grows by another series than its row shows, or an installed
-file that differs from the pinned commit.
+by no single call in uprating_extensions.py, a leaf that FORMULA_COPIES names
+and that its step doesn't set to the parameter it copies, a variable defined
+outside policyengine_us/variables, an override in data/economic_assumptions.py
+whose series differs from the row of the variable that takes its values, or an
+installed file that differs from the pinned commit.
 """
 
 from __future__ import annotations
@@ -182,6 +183,16 @@ FORMULA_STEPS = {
     "extend_social_security_payroll_cap": "gov.ssa.nawi",
     "extend_social_security_wage_indexed_parameters": "gov.ssa.nawi",
     "extend_wa_millionaires_standard_deduction": "gov.bls.cpi.cpi_w",
+}
+# Leaves a formula step sets to another parameter's value on the same date, in
+# place of growing them by the step's index, each with the parameter it copies.
+# The row names that parameter, and the category follows its chain. The run
+# checks that the step reads the parameter and that each value the step sets
+# after the leaf's last date equals the parameter's value on that date.
+FORMULA_COPIES = {
+    # extend_social_security_wage_indexed_parameters sets the wage base to the
+    # payroll cap, which extend_social_security_payroll_cap grows by NAWI.
+    "gov.ssa.social_security.wage_base": "gov.irs.payroll.social_security.cap",
 }
 # How the table shows a value a formula step grows. The viewer parses this to
 # link the step's module, so change the two together.
@@ -340,7 +351,8 @@ def git_blob_sha(data: bytes) -> str:
 
 
 def formula_spec(series: str, step: str) -> str:
-    """How the table shows a value that a formula step grows from `series`."""
+    """How the table shows a value that a formula step grows from `series`, or
+    copies from it."""
     return f"{series}{FORMULA_SEPARATOR}{step}"
 
 
@@ -882,6 +894,20 @@ def extension_growth(recorder, final: dict, report: dict) -> tuple[dict, dict]:
         elif leaf.metadata.get("uprating") is not None:
             overridden.append(name)
     fail("Leaves a code step and metadata uprating both grow", both)
+    fail(
+        "FORMULA_COPIES entries whose leaf no formula step sets to its source",
+        [
+            f"{name}: {source}"
+            for name, source in FORMULA_COPIES.items()
+            if name not in formula
+            or source not in recorder.reads[formula[name]]
+            or any(
+                value != effective_value(recorder.extended.get(source, ()), start)
+                for start, value in recorder.extended[name]
+                if start > (last_instant(recorder.loaded.get(name, ())) or "")
+            )
+        ],
+    )
     report["metadata_overridden_by_code"] = overridden
 
     unaccounted = [
@@ -992,7 +1018,7 @@ def parameter_rows(
         name = leaf.name
         if name in formula:
             step = formula[name]
-            series = FORMULA_STEPS[step]
+            series = FORMULA_COPIES.get(name, FORMULA_STEPS[step])
             grown = (name, formula_spec(series, step), series, True)
         elif name in direct:
             grown = (name, formula_spec(name, direct[name]), name, True)
@@ -1123,13 +1149,14 @@ def variable_rows(system, variables_dir: Path, links, report: dict) -> list[dict
 
 
 def compare_dataset_growth(overrides, moves, variable_series, resolve):
-    """Pair each dataset override with the variable row whose values it grows.
+    """Pair each override DATASET_MODULE declares with the row it bears on.
 
-    ``overrides`` maps a dataset column to the series that grows it, ``moves``
-    maps a column to the variable that ends up holding its values, and
-    ``variable_series`` maps each variable row to its series. Returns the
-    columns whose series matches their row's, the columns whose series differs,
-    and the columns that no row holds.
+    ``overrides`` maps a variable to the series DATASET_MODULE assigns its
+    dataset column, ``moves`` maps a variable to the one that takes its values,
+    and ``variable_series`` maps each variable row to its series. The pairing
+    reads the declarations, not the dataset, so it can't tell which columns the
+    dataset stores. Returns the overrides whose series matches their row's, the
+    overrides whose series differs, and the overrides that no row covers.
     """
     agree, differ, unlisted = [], [], []
     for column in sorted(overrides):
@@ -1146,15 +1173,17 @@ def compare_dataset_growth(overrides, moves, variable_series, resolve):
 
 
 def dataset_assumptions():
-    """The series DATASET_MODULE grows dataset columns by, the variables that
-    end up holding each column's values, and a function that names the
-    per-person series Microsimulation uses for a national total.
+    """The overrides DATASET_MODULE declares, the variable that takes each
+    overridden variable's values, and a function that names the per-person
+    series Microsimulation uses for a national total.
 
     Microsimulation extends its default dataset to later years before it runs.
-    It grows each stored column by the series DATASET_MODULE's overrides give
-    that column, or by the column's own uprating, then stores an aggregate's
-    values on the pre-response input it adds a response to and each Social
-    Security component's on its reported twin.
+    It grows each column the dataset stores by the series DATASET_MODULE's
+    overrides give that column, or by the column's own uprating, so an override
+    for a column the dataset doesn't store changes nothing. It then moves an
+    aggregate's values to the pre-response input it adds a response to.
+    policyengine-us keeps each Social Security component's values on a hidden
+    branch of the component's own variable, where its reported twin reads them.
     """
     try:
         from policyengine_us.data import economic_assumptions
@@ -1188,8 +1217,9 @@ def dataset_assumptions():
 
 
 def dataset_growth(system, rows, assumptions, report: dict) -> None:
-    """Check that the default microsimulation grows each row's values by the
-    series the row shows, given `assumptions` from dataset_assumptions()."""
+    """Check that each override DATASET_MODULE declares names the series of the
+    row it bears on, given `assumptions` from dataset_assumptions(). The check
+    reads the declarations, not the dataset's columns."""
     overrides, moves, resolve = assumptions
     agree, differ, unlisted = compare_dataset_growth(
         overrides,
@@ -1198,8 +1228,7 @@ def dataset_growth(system, rows, assumptions, report: dict) -> None:
         resolve,
     )
     fail(
-        f"Dataset columns that {DATASET_MODULE} grows by another series than "
-        "their row shows",
+        f"Overrides in {DATASET_MODULE} whose series differs from their row's",
         (
             f"{column} -> {holder}: {series}, row shows {listed}"
             for column, holder, series, listed in differ
@@ -1210,7 +1239,7 @@ def dataset_growth(system, rows, assumptions, report: dict) -> None:
     ]
     fail(f"Series {DATASET_MODULE} names that the built system lacks", missing)
     report["dataset_overrides_agreeing"] = len(agree)
-    report["dataset_only_columns"] = unlisted
+    report["dataset_overrides_without_row"] = unlisted
 
 
 def build_table(snapshot: dict) -> tuple[str, dict]:
@@ -1290,7 +1319,9 @@ def build_table(snapshot: dict) -> tuple[str, dict]:
         # A formula step's values override a leaf's metadata uprating to the
         # end of the projection, so the leaf follows the step's index.
         if name in formula:
-            return metadata.get(DERIVED_FROM), FORMULA_STEPS[formula[name]]
+            return metadata.get(DERIVED_FROM), FORMULA_COPIES.get(
+                name, FORMULA_STEPS[formula[name]]
+            )
         return metadata.get(DERIVED_FROM), uprating_index(metadata.get("uprating"))
 
     assumptions = dataset_assumptions()
@@ -1406,11 +1437,11 @@ def print_report(snapshot: dict, report: dict) -> None:
         for category in others:
             print(f"  {category}")
     print(
-        f"  {report['dataset_overrides_agreeing']} dataset columns grow by their "
-        f"row's series; {len(report['dataset_only_columns'])} grow only in "
-        f"{DATASET_MODULE} and get no row:"
+        f"  {report['dataset_overrides_agreeing']} overrides in {DATASET_MODULE} "
+        f"name their row's series; {len(report['dataset_overrides_without_row'])} "
+        "name a variable with no row:"
     )
-    for column, series in report["dataset_only_columns"]:
+    for column, series in report["dataset_overrides_without_row"]:
         print(f"    {column}: {series}")
     if report["declared_without_effect"]:
         print("Files that declare uprating the built system never applies:")

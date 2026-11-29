@@ -1,7 +1,11 @@
 import { useEffect, useState } from "react";
 
 import { withBasePath } from "./basePath";
-import { UPRATING_TABLE_PATH, parseUpratingTable } from "./upratingTable";
+import {
+  UPRATING_TABLE_PATH,
+  UPRATING_TABLE_QUERY,
+  parseUpratingTable,
+} from "./upratingTable";
 
 // Loads public/data/uprating_analysis.csv once per mount. A component whose
 // parent already holds the table passes enabled: false, and the hook skips
@@ -16,7 +20,7 @@ export function useUpratingTable({ enabled = true } = {}) {
   useEffect(() => {
     if (!enabled) return undefined;
     let cancelled = false;
-    fetch(withBasePath(UPRATING_TABLE_PATH))
+    fetch(withBasePath(UPRATING_TABLE_PATH) + UPRATING_TABLE_QUERY)
       .then((response) => {
         if (!response.ok) {
           throw new Error(`HTTP ${response.status}`);

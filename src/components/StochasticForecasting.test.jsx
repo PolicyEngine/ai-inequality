@@ -4,6 +4,8 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import Papa from "papaparse";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+import { withBasePath } from "../utils/basePath";
+import { POLICYENGINE_US_SNAPSHOT } from "../utils/policyengineUsSource";
 import { OTHER_CARD, UPRATING_CARDS } from "../utils/upratingTable";
 import StochasticForecasting from "./StochasticForecasting";
 
@@ -36,7 +38,9 @@ const cards = () => [
 
 test("counts the parameters and variables the table lists", async () => {
   render(<StochasticForecasting />);
-  const intro = await screen.findByText(/over time with economic indexes/);
+  const intro = await screen.findByText(
+    /over time with indexes and projections/,
+  );
   await within(intro).findByText(`${parameters} parameter files`);
   expect(intro).toHaveTextContent(
     `PolicyEngine-US grows values in ${parameters} parameter files and ${variables} input variables over time`,
@@ -97,11 +101,30 @@ test("loads the table once, with the explorer open too", async () => {
   expect(await screen.findByText(/grows over time/)).toBeTruthy();
   expect(document.querySelectorAll("#uprating-viewer")).toHaveLength(1);
   expect(fetch).toHaveBeenCalledTimes(1);
+  // Under the bundle's commit, so a cached table from another release misses.
+  expect(fetch).toHaveBeenCalledWith(
+    withBasePath(
+      `/data/uprating_analysis.csv?commit=${POLICYENGINE_US_SNAPSHOT.commit}`,
+    ),
+  );
 });
 
 test("says so when the table fails to load", async () => {
   respond = async () => ({ ok: false, status: 404, text: async () => "" });
   render(<StochasticForecasting />);
   expect(await screen.findByText(/Error loading data: HTTP 404/)).toBeTruthy();
+  expect(cards()).toEqual([]);
+});
+
+test("says so when the table lacks a column", async () => {
+  respond = async () => ({
+    ok: true,
+    status: 200,
+    text: async () => "type,path\nparameter,example\n",
+  });
+  render(<StochasticForecasting />);
+  expect(
+    await screen.findByText(/Error loading data: Uprating table lacks columns/),
+  ).toBeTruthy();
   expect(cards()).toEqual([]);
 });

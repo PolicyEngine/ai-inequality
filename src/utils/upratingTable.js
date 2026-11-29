@@ -7,17 +7,59 @@ import { POLICYENGINE_US_SNAPSHOT } from "./policyengineUsSource";
 // PolicyEngine-US release: a row for each parameter file whose values grow
 // over time and for each variable whose uprating is set.
 export const UPRATING_TABLE_PATH = "/data/uprating_analysis.csv";
+// The page asks for the table under the commit its bundle pins, so a browser
+// or CDN cache that still holds another release's table misses.
+export const UPRATING_TABLE_QUERY = `?commit=${POLICYENGINE_US_SNAPSHOT.commit}`;
 
+// The generator's COLUMNS and row types. A parameter file may have no
+// description; every row has a value in each other column.
+export const UPRATING_COLUMNS = [
+  "type",
+  "uprating_category",
+  "path",
+  "file_path",
+  "uprating",
+  "description",
+];
+const ROW_TYPES = ["parameter", "variable"];
+const REQUIRED_VALUES = UPRATING_COLUMNS.filter(
+  (column) => column !== "description",
+);
+
+// The table's rows, or an error that names what the page can't read: the
+// page counts and groups every row by these columns, so a table that lacks
+// one shows an error instead of wrong counts.
 export function parseUpratingTable(text) {
-  const { data, errors } = Papa.parse(text, {
+  const { data, errors, meta } = Papa.parse(text, {
     header: true,
     skipEmptyLines: true,
   });
   if (errors.length) {
+    const [{ row, message }] = errors;
     throw new Error(
-      `Uprating table row ${errors[0].row}: ${errors[0].message}`,
+      row === undefined
+        ? `Uprating table: ${message}`
+        : `Uprating table row ${row}: ${message}`,
     );
   }
+  const missing = UPRATING_COLUMNS.filter(
+    (column) => !meta.fields.includes(column),
+  );
+  if (missing.length) {
+    throw new Error(`Uprating table lacks columns: ${missing.join(", ")}`);
+  }
+  if (!data.length) throw new Error("Uprating table has no rows");
+  data.forEach((row, index) => {
+    if (!ROW_TYPES.includes(row.type)) {
+      throw new Error(
+        `Uprating table row ${index}: unknown type "${row.type}"`,
+      );
+    }
+    const empty = REQUIRED_VALUES.filter((column) => !row[column]);
+    if (empty.length) {
+      throw new Error(`Uprating table row ${index}: no ${empty.join(", ")}`);
+    }
+  });
   return data;
 }
 
@@ -86,7 +128,7 @@ export const UPRATING_CARDS = [
     title: "CBO income projections",
     includes: (category) => category.startsWith("CBO "),
     description:
-      "PolicyEngine-US grows wages, self-employment income, capital gains, dividends, interest, pensions, Social Security benefits and unemployment compensation in its microdata with the IRS's total for each, per person. It extends those totals with CBO's projections, and grows other dollar inputs with CBO's projection of adjusted gross income per person.",
+      "PolicyEngine-US grows wages, self-employment, farm and rental income, capital gains, dividends, interest, pensions, alimony, Social Security benefits and unemployment compensation in its microdata with the IRS's total for each, per person. It extends those totals with CBO's projections, and grows other dollar inputs with CBO's projection of adjusted gross income per person.",
     examples: [
       { label: "Employment income", path: "employment_income_before_lsr" },
       {
@@ -111,7 +153,7 @@ export const UPRATING_CARDS = [
       "Federal poverty guidelines (CPI-U)",
     ),
     description:
-      "PolicyEngine-US grows the federal poverty guidelines, SNAP, WIC and school meal amounts, Medicaid's long-term care limits and several state and city tax amounts with CPI-U. It grows many household expenses, assets and debts, such as rent, utilities, mortgage interest, auto loans and bank balances, with the same index.",
+      "PolicyEngine-US grows the federal poverty guidelines, SNAP, WIC and school meal amounts, the federal Medicaid long-term care limits on home equity and on what a spouse at home keeps, and several state and city tax amounts with CPI-U. It grows many household expenses, assets and debts, such as rent before housing assistance, utilities, mortgage interest, auto loans and bank balances, with the same index.",
     examples: [
       { label: "Federal poverty guidelines", path: "gov.hhs.fpg" },
       {
@@ -156,7 +198,7 @@ export const UPRATING_CARDS = [
       "National average wage index",
     ),
     description:
-      "In each year that consumer prices rise, the Social Security Act requires the Commissioner of Social Security to raise Social Security benefits by that rise, unless the program's trust funds run low. Whenever benefits rise, the Commissioner must also raise SSI payments by the rise in prices. PolicyEngine-US measures the rise with CPI-W, projects it for later years with CBO's forecast of CPI-U, and grows SSI payments, state supplements and veterans benefits with it. It grows the Social Security benefits in its microdata with the IRS's total of those benefits per person instead, which it extends with CBO's projections. It grows the payroll tax cap, the bend points in Social Security's benefit formula and other wage-indexed amounts with the national average wage index.",
+      "Each year, the Social Security Act requires the Commissioner of Social Security to compare consumer prices from July through September with those months in the year of the last raise. If prices have risen, the Commissioner raises Social Security benefits by that rise, rounded to a tenth of a percent. When Social Security's trust funds start the year holding less than a fifth of that year's payouts, the Commissioner uses the rise in average wages instead if wages rose less. With each such raise, the Commissioner also raises the federal payment rates of Supplemental Security Income (SSI) by the price rise, rounded down to a whole dollar a month. PolicyEngine-US measures prices with CPI-W, which it projects past the latest data with CBO's forecast of CPI-U, and grows SSI's federal payment rates, state supplements and veterans benefits with that index. It grows the Social Security benefits in its microdata with the IRS's total of those benefits per person instead, which it extends with CBO's projections. It grows the payroll tax cap, the bend points in Social Security's benefit formula and other wage-indexed amounts with the national average wage index.",
     examples: [
       {
         label: "Maximum federal SSI payment",

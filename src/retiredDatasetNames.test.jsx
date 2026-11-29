@@ -371,10 +371,11 @@ function linksIn(path) {
 
 // Every way site code can ask the network for something, and the one form the
 // site uses: a fetch of a file that public/ serves, named in the call or in a
-// string constant that site code defines.
+// string constant that site code defines, with any query a constant appends.
 const REQUESTS =
   /\b(?:fetch|XMLHttpRequest|EventSource|WebSocket|sendBeacon|axios)\b/g;
-const SERVED_FETCH = /\bfetch\(withBasePath\((?:"([^"]+)"|(\w+))\)\)/g;
+const SERVED_FETCH =
+  /\bfetch\(withBasePath\((?:"([^"]+)"|(\w+))\)(?: \+ \w+)?\)/g;
 const STRING_CONSTANT = /\bconst (\w+) = "([^"]*)";/g;
 
 // The file a served fetch asks for, or null when it names a constant that site
@@ -1720,7 +1721,14 @@ describe("retired dataset names", () => {
       file("fetch(withBasePath(TABLE))"),
       file("fetch(withBasePath(SPLIT))"),
       file("fetch(withBasePath(MISSING))"),
-    ]).toEqual(["/data/x.csv", "/data/table.csv", null, null]);
+      file("fetch(withBasePath(TABLE) + QUERY)"),
+    ]).toEqual([
+      "/data/x.csv",
+      "/data/table.csv",
+      null,
+      null,
+      "/data/table.csv",
+    ]);
   });
 
   it("counts a request word in code, strings and copy but not in comments", () => {

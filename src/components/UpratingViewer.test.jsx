@@ -73,7 +73,7 @@ test("names the release its links open", async () => {
   const parameters = rows.filter((row) => row.type === "parameter").length;
   const variables = rows.filter((row) => row.type === "variable").length;
   expect(intro).toHaveTextContent(
-    `Explore the values that PolicyEngine-US ${POLICYENGINE_US_SNAPSHOT.version} (${formatReleaseMonth(POLICYENGINE_US_SNAPSHOT.date)}) grows over time with economic indexes, in ${parameters} parameter files and ${variables} input variables.`,
+    `Explore the values that PolicyEngine-US ${POLICYENGINE_US_SNAPSHOT.version} (${formatReleaseMonth(POLICYENGINE_US_SNAPSHOT.date)}) grows over time with indexes and projections, in ${parameters} parameter files and ${variables} input variables.`,
   );
 });
 
@@ -86,8 +86,14 @@ test("counts what a search finds, in the singular for one", async () => {
     `Showing ${rows.length} items (${parameters} parameter files, ${variables} variables)`,
   );
 
-  const path = "gov.irs.payroll.social_security.cap";
-  expect(rows.filter((row) => row.path === path)).toHaveLength(1);
+  // The search reads each row's path, description and uprating, and the
+  // payroll tax cap's path also appears in the wage base's uprating.
+  const path = "gov.ssa.social_security.wage_base";
+  const searched = (row) =>
+    [row.path, row.description, row.uprating].some((text) =>
+      text?.toLowerCase().includes(path),
+    );
+  expect(rows.filter(searched)).toHaveLength(1);
   fireEvent.change(screen.getByPlaceholderText(/search/i), {
     target: { value: path },
   });

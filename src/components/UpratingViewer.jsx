@@ -157,7 +157,7 @@ function UpratingViewer({ table }) {
         Explore the values that PolicyEngine-US{" "}
         {POLICYENGINE_US_SNAPSHOT.version} (
         {formatReleaseMonth(POLICYENGINE_US_SNAPSHOT.date)}) grows over time
-        with economic indexes, in{" "}
+        with indexes and projections, in{" "}
         <strong>{datasetCounts.parameters} parameter files</strong> and{" "}
         <strong>{datasetCounts.variables} input variables</strong>.
       </p>
@@ -252,7 +252,13 @@ function UpratingViewer({ table }) {
         </div>
 
         <p
-          style={{ textAlign: "center", color: "#718096", fontSize: "0.95rem" }}
+          style={{
+            textAlign: "center",
+            color: "#718096",
+            fontSize: "0.95rem",
+            // The summary repeats the search, which can be a long path.
+            overflowWrap: "anywhere",
+          }}
         >
           Showing {counted(totalCounts.total, "item")} (
           {counted(totalCounts.parameters, "parameter file")},{" "}
@@ -376,6 +382,8 @@ function UpratingViewer({ table }) {
                               fontSize: "0.9rem",
                               color: "#4a5568",
                               marginBottom: "0.25rem",
+                              // A description can name a parameter path.
+                              overflowWrap: "anywhere",
                             }}
                           >
                             {param.description}
