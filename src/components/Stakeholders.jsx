@@ -124,8 +124,10 @@ function Stakeholders() {
   };
 
   // Category colours from the kit, each 5:1 or more on white. The kit has
-  // no violet, amber, pink, emerald or indigo, so those categories take the
-  // nearest kit text colour.
+  // no violet, amber, pink, emerald or indigo. Amber and pink take the kit's
+  // warning and error text. For violet, emerald and indigo the nearest kit
+  // text colour already holds another category, so they take blue-800,
+  // teal-700 and gray-700.
   const categoryColors = {
     "AI Research": "var(--color-blue-800)",
     "AI Companies": "var(--primary)",

@@ -274,17 +274,24 @@ const CHANNEL_WORDS = new Set(
 );
 
 // A colour made only from tokens: var() naming a custom property that isn't
-// a foreign --color-*; transparent; currentColor; or color-mix(),
-// light-dark() or a relative colour made of those.
+// a foreign --color-*, with any fallback made only of tokens too;
+// transparent; currentColor; or color-mix(), light-dark() or a relative
+// colour made of those.
 function tokenColour(expr) {
   const text = expr.trim();
   if (/^(transparent|currentcolor)$/i.test(text)) return true;
-  const variable = /^var\(\s*(--[\w-]+)\s*\)$/i.exec(text);
-  if (variable) return !foreignColour(variable[1]);
   const fn = /^([\w-]+)\(/.exec(text);
   if (!fn || closingParen(text, fn[0].length - 1) !== text.length) return false;
   const name = fn[1].toLowerCase();
   const inner = text.slice(fn[0].length, -1).trim();
+  if (name === "var") {
+    const [property, ...fallback] = splitTop(inner, /,/);
+    return (
+      /^--[\w-]+$/.test(property ?? "") &&
+      !foreignColour(property) &&
+      (!fallback.length || tokenColour(fallback.join(", ")))
+    );
+  }
   if (name === "color-mix") {
     const [space, ...colours] = splitTop(inner, /,/);
     // A colour may carry an amount: 40%, or calc(var(--k) * 1%).
@@ -336,13 +343,17 @@ export function valueLiterals(value, property, { forcedColors = false } = {}) {
   const outside = (i) => !taken.some(([a, b]) => i >= a && i < b);
 
   // Tailwind's theme(), read at build time: theme(--color-white),
-  // theme("colors.red.500").
+  // theme("colors.red.500"), theme(colors[red][500]).
   for (const match of raw.matchAll(
-    /(?<![\w-])(?:--)?theme\(\s*["']?\s*(--color-[\w-]+|colors\.[\w.-]+)/gi,
+    /(?<![\w-])(?:--)?theme\(\s*["']?\s*(--color-[\w-]+|colors(?:\.[\w-]+|\[\s*["']?[\w.-]+["']?\s*\])+)/gi,
   )) {
+    const path = match[1]
+      .slice("colors".length)
+      .replace(/\[\s*["']?([\w.-]+)["']?\s*\]/g, ".$1")
+      .slice(1);
     const name = match[1].startsWith("--")
       ? match[1]
-      : `--color-${match[1].slice("colors.".length).replace(/\./g, "-")}`;
+      : `--color-${path.replace(/\./g, "-")}`;
     if (foreignColour(name)) found.push([match.index, `theme(${match[1]})`]);
   }
   // A data: SVG or stylesheet paints colours that no token reaches.
@@ -416,11 +427,12 @@ export function valueLiterals(value, property, { forcedColors = false } = {}) {
 // A Tailwind utility that sets a colour from outside the kit: bg-red-500,
 // hover:text-white/80, bg-red-500!, border-x-[#fff], text-[color:#db2777],
 // fill-(--color-white), text-(color:--color-red-500), a gradient such as
-// bg-linear-[to_bottom,#fff,transparent], or an arbitrary property such as
+// bg-linear-[to_bottom,#fff,transparent], a mask stop such as
+// mask-linear-to-[#fafafa], or an arbitrary property such as
 // [color:rebeccapurple]. The kit's own names (bg-primary, text-teal-700)
 // pass.
 const UTILITY =
-  /^(?:bg|text|border(?:-[xyserbtl])?|outline|ring(?:-offset)?|inset-ring|shadow|inset-shadow|drop-shadow|text-shadow|decoration|fill|stroke|accent|caret|divide|placeholder|from|via|to)-(.+)$/;
+  /^(?:bg|text|border(?:-[xyserbtl])?|outline|ring(?:-offset)?|inset-ring|shadow|inset-shadow|drop-shadow|text-shadow|decoration|fill|stroke|accent|caret|divide|placeholder|from|via|to|mask-(?:linear|radial|conic|[xytrbl])-(?:from|to))-(.+)$/;
 // The utility after any variants: md:hover:text-white is text-white, and
 // [&:hover]:text-[color:red] is text-[color:red]. Colons inside brackets or
 // parentheses belong to the utility.
@@ -481,12 +493,20 @@ function where(node) {
   return parts.join(" ");
 }
 
+// Inside @media (forced-colors: active), where system colours are the
+// point. Every query in the list must require forced colours, and none may
+// negate or offer an alternative: not (forced-colors: active), not print
+// and (forced-colors: active), (forced-colors: active) or (hover), and a
+// list that adds print all apply without them.
+const forcedQuery = (query) =>
+  !/\b(not|or)\b/i.test(query) &&
+  /\(\s*forced-colors\s*:\s*active\s*\)/i.test(query);
 const inForcedColors = (node) => {
   for (let p = node.parent; p; p = p.parent) {
     if (
       p.type === "atrule" &&
       p.name === "media" &&
-      /forced-colors\s*:\s*active/i.test(p.params)
+      splitTop(p.params, /,/).every(forcedQuery)
     )
       return true;
   }
@@ -1120,7 +1140,7 @@ export function jsColourLiterals(source) {
       if (up.type === "JSXAttribute") {
         const name = up.name.name ?? "";
         if (!strict) return { link: URL_ATTRIBUTE.test(name) };
-        const element = up.parent?.name;
+        const element = parents.get(up)?.name;
         const tag = element?.property?.name ?? element?.name ?? "";
         return {
           link:
@@ -1430,6 +1450,13 @@ test("the CSS scan finds each kind of colour literal", () => {
     .z6 { @apply shadow-[0_0_0_1px_white] [box-shadow:0_0_0_1px_white] fill-(--color-white) text-(color:--color-red-500) bg-linear-[to_bottom,#e6fffa,transparent] text-teal-700; }
     .z7 { --cols: [tan] 1fr [navy] 2fr; border: 1px solid highlight; background: url("data:text/css,a"); }
     .z8 { color: attr(data-tone type(<color>), var(--primary)); background: \\" white; }
+    .z9 { color: color-mix(in srgb, var(--color-teal-500, var(--primary)) 30%, transparent); background: color-mix(in srgb, var(--primary, #fff) 30%, transparent); stop-color: theme(colors[red][500]); fill: theme(colors[teal][500]); }
+    @media not (forced-colors: active) { .z10 { color: ButtonText; } }
+    @media not print and (forced-colors: active) { .z10 { background-color: ButtonText; } }
+    @media (forced-colors: active) or (hover) { .z10 { stroke: Highlight; } }
+    @media print, (forced-colors: active) { .z10 { outline-color: Highlight; } }
+    @media only screen and (forced-colors: active) { .z10 { border-color: ButtonText; } }
+    .z11 { @apply text-[color:initial] mask-linear-from-white/50 mask-linear-to-[#fafafa] mask-linear-from-50% mask-t-from-[10px] mask-radial-from-primary; }
   `;
   expect(
     cssColourLiterals(sample).map(
@@ -1478,6 +1505,13 @@ test("the CSS scan finds each kind of colour literal", () => {
     ".z7 background: url(data:text/css…)",
     ".z8 color: attr(… type(<color>))",
     ".z8 background: white",
+    ".z9 background: color-mix(in srgb, var(--primary, #fff) 30%, transparent)",
+    ".z9 stop-color: theme(colors[red][500])",
+    "@media not (forced-colors: active) .z10 color: ButtonText",
+    "@media not print and (forced-colors: active) .z10 background-color: ButtonText",
+    "@media (forced-colors: active) or (hover) .z10 stroke: Highlight",
+    "@media print, (forced-colors: active) .z10 outline-color: Highlight",
+    ".z11 @apply: text-[color:initial] mask-linear-from-white/50 mask-linear-to-[#fafafa]",
   ]);
 });
 
@@ -1553,6 +1587,7 @@ test("the component scan finds colour literals in strings and styles", () => {
     'location.hash = "#add"; switch (tone) { case "red": break; } const ay = "#".concat("e53e3e"); const az = String.fromCharCode(35, 102, 48, 48); const ba = "#" + (16711680).toString(16);',
     'const bb = flag ? "#add" : bc; const bc = bb;',
     'const aw = { __html: "<style>.a{}</style>" };',
+    'const probe = "#2030"; const bd = <Link to={probe}>2030</Link>; const probe2 = "#fed"; const be = <Nav.Link to={probe2}>x</Nav.Link>;',
   ].join("\n");
   expect(jsColourLiterals(sample)).toEqual([
     "2: #e53e3e",

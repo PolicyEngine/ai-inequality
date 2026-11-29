@@ -358,7 +358,8 @@
     in srgb,
     var(--primary-foreground) 95%,
     transparent
-  ); /* High opacity for good contrast */
+  ); /* White at 95%, for the stats strip on dark teal. This rule is
+    unscoped, so it also paints the home hero's captions, white on white. */
   font-weight: 500;
   text-transform: uppercase;
   letter-spacing: 0.05em;
