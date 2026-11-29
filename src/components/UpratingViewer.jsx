@@ -78,8 +78,8 @@ function UpratingViewer({ table }) {
   const filteredData = useMemo(() => {
     let filtered = groupedData;
 
-    // If a new table drops the selected category, React's select falls back to
-    // its first option, "All categories", and the cards follow it.
+    // A selection the table lacks picks nothing here: a table still loading
+    // keeps it, and a loaded one shows every card until the reset below runs.
     if (
       selectedCategory !== ALL_CATEGORIES &&
       groupedData.has(selectedCategory)
@@ -146,6 +146,16 @@ function UpratingViewer({ table }) {
         <p style={{ color: "#e53e3e" }}>Error loading data: {error}</p>
       </div>
     );
+  }
+
+  // When a loaded table drops the selected category, the filter goes back to
+  // "All categories" and stays there if a later table brings the category
+  // back. While a table loads, the viewer returns above and keeps the choice.
+  if (
+    selectedCategory !== ALL_CATEGORIES &&
+    !groupedData.has(selectedCategory)
+  ) {
+    setSelectedCategory(ALL_CATEGORIES);
   }
 
   return (
