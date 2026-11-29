@@ -81,12 +81,12 @@ function Ecosystem({ countryKey = "us" }) {
         {
           name: "Windfall Trust",
           desc: "Policy accelerator for the age of AI. Building global dividend fund mechanisms. FLI-funded.",
-          url: "https://windfallclause.org/",
+          url: "https://windfalltrust.org/",
         },
         {
           name: "AGI Social Contract",
           desc: "Expert anthology on AI economic governance. Part of Windfall Trust.",
-          url: "https://windfallclause.org/agi-social-contract",
+          url: "https://www.agisocialcontract.org/",
         },
         {
           name: "Convergence Analysis",
@@ -134,7 +134,7 @@ function Ecosystem({ countryKey = "us" }) {
         {
           name: "Don\u2019t Lose Your Job (Clay Wren)",
           desc: "Task-dependent AI displacement forecasting model.",
-          url: "https://dontloseyour.job",
+          url: "https://dontloseyourjob.com/",
         },
       ],
     },

@@ -168,8 +168,8 @@ function Research() {
           url: "https://policyengine.github.io/policyengine-us/",
         },
         {
-          text: "Tax Policy Center: Microsimulation Introduction",
-          url: "https://www.taxpolicycenter.org/resources/brief-introduction-microsimulation",
+          text: "Tax Policy Center: Brief Description of the Tax Model",
+          url: "https://taxpolicycenter.org/resources/tax-model-resources/brief-description-tax-model",
         },
       ],
     },
@@ -180,7 +180,7 @@ function Research() {
       links: [
         {
           text: "IMF: Automation and Welfare (OLG) (2024)",
-          url: "https://www.imf.org/-/media/Files/Publications/WP/2024/English/wpiea2024011-print-pdf.ashx",
+          url: "https://www.imf.org/-/media/files/publications/wp/2024/english/wpiea2024011-print-pdf.pdf",
         },
         {
           text: "Penn Wharton: Dynamic OLG Model",

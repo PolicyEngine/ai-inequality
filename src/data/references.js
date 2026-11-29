@@ -140,7 +140,7 @@ export const references = [
     author: "Nordhaus, William D.",
     title: "Are We Approaching an Economic Singularity?",
     year: 2021,
-    url: "https://williamnordhaus.com/files/williamdnordhaus/files/singularity-2021.pdf",
+    url: "https://www.aeaweb.org/articles?id=10.1257/mac.20170105",
   },
   {
     id: "MookherjeeandRay2022",
