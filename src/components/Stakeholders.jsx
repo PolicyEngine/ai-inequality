@@ -169,7 +169,7 @@ function Stakeholders() {
               color:
                 selectedCategory === category
                   ? categoryColors[category]
-                  : "var(--color-gray-500)",
+                  : "var(--muted-foreground)",
             }}
           >
             <span className="filter-icon">{categoryIcons[category]}</span>

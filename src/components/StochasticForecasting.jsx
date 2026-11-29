@@ -180,7 +180,7 @@ function StochasticForecasting() {
               <span
                 style={{
                   fontSize: "0.9rem",
-                  color: "var(--color-teal-500)",
+                  color: "var(--primary)",
                   fontWeight: "normal",
                 }}
               >
@@ -216,7 +216,7 @@ function StochasticForecasting() {
             cursor: "pointer",
             transition: "all 0.2s",
             textAlign: "left",
-            color: "var(--color-teal-500)",
+            color: "var(--primary)",
           }}
         >
           {showUpratingViewer ? "▼" : "▶"} Interactive Uprating Explorer
@@ -274,7 +274,7 @@ function StochasticForecasting() {
                   rel="noopener noreferrer"
                   onClick={(e) => e.stopPropagation()}
                   style={{
-                    color: "var(--color-teal-500)",
+                    color: "var(--primary)",
                     textDecoration: "underline",
                     display: "inline-block",
                     marginTop: "0.5rem",

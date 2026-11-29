@@ -313,7 +313,7 @@ function UpratingViewer() {
                 <span
                   style={{
                     fontSize: "0.85rem",
-                    color: "var(--color-teal-500)",
+                    color: "var(--primary)",
                     fontWeight: "normal",
                     display: "flex",
                     alignItems: "center",
@@ -411,7 +411,7 @@ function UpratingViewer() {
                           rel="noopener noreferrer"
                           style={{
                             fontSize: "0.85rem",
-                            color: "var(--color-teal-500)",
+                            color: "var(--primary)",
                             textDecoration: "none",
                             marginTop: "0.5rem",
                             display: "inline-block",
