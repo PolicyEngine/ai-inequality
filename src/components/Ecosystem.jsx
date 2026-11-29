@@ -19,7 +19,7 @@ function Ecosystem({ countryKey = "us" }) {
         },
         {
           name: "Project Iceberg (MIT Media Lab)",
-          desc: "Ayush Chopra, Ramesh Raskar and colleagues in the Camera Culture group, with Oak Ridge National Laboratory. Built the Iceberg Index of skills-based AI exposure.",
+          desc: "Ayush Chopra, Ramesh Raskar and co-authors at MIT, Oak Ridge National Laboratory and Utah and North Carolina state government built the Iceberg Index of skills-based AI exposure.",
           url: "https://iceberg.mit.edu/",
         },
         {

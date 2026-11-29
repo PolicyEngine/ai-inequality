@@ -36,6 +36,33 @@ function recordFor(href) {
   return references.find((ref) => ref.url === href);
 }
 
+// The source a hero stat or evidence card names, without its year or arrow:
+// "Stanford DEL 2026 →" and "Stanford DEL (2026)" both give "Stanford DEL".
+function sourceName(text) {
+  return text
+    .replace("\u2192", "")
+    .trim()
+    .replace(/\(?\b\d{4}\)?$/, "")
+    .trim();
+}
+
+// Each hero stat and evidence card as [the source it names, the page it opens].
+function namedSourceLinks() {
+  const hero = [...document.querySelectorAll(".hero-stats a.stat-box")].map(
+    (link) => [
+      sourceName(link.querySelector(".stat-source").textContent),
+      link.getAttribute("href"),
+    ],
+  );
+  const evidence = [...document.querySelectorAll(".evidence-card")].map(
+    (card) => [
+      sourceName(card.querySelector(".evidence-source").textContent),
+      card.querySelector("a.evidence-link").getAttribute("href"),
+    ],
+  );
+  return [...hero, ...evidence];
+}
+
 // Wording the overview used before its figures were checked against their
 // current sources (November 2026). Each one overstated or outdated its source.
 const RETIRED_CLAIMS = [
@@ -50,8 +77,9 @@ const RETIRED_CLAIMS = [
   /percentage points per doubling/i,
   // The IMF paper reports model scenarios; "always" is not its claim.
   /always increase/i,
-  // The page cited no Metaculus question for this forecast.
-  /83\.5%|metaculus/i,
+  // The page cited no Metaculus question for this forecast. (The Ecosystem
+  // section still lists Metaculus as an organisation, so match the claim.)
+  /83\.5%|labor force participation dropping/i,
   // w34256 calls for scenario planning, not probabilistic analysis.
   /probabilistic policy analysis/i,
   // IPPR's report names neither scenario this way.
@@ -97,19 +125,14 @@ describe.each(OVERVIEWS)("the %s overview", (_country, entry) => {
     expect(unknown).toEqual([]);
   });
 
-  test("opens one page per source wherever the page cites it", () => {
+  test("opens the named source's own record wherever a card names it", () => {
     renderOverview(entry);
-    const hrefsByRecord = new Map();
-    for (const link of citationLinks()) {
-      const href = link.getAttribute("href");
-      const ref = recordFor(href);
-      if (!ref) continue;
-      hrefsByRecord.set(ref.id, [
-        ...new Set([...(hrefsByRecord.get(ref.id) ?? []), href]),
-      ]);
-    }
-    for (const [id, hrefs] of hrefsByRecord) {
-      expect(hrefs, id).toHaveLength(1);
+    const pairs = namedSourceLinks();
+    expect(pairs.length).toBeGreaterThanOrEqual(8);
+    for (const [name, href] of pairs) {
+      const named = references.filter((ref) => (ref.label ?? ref.author) === name);
+      expect(named.map((ref) => ref.id), name).toHaveLength(1);
+      expect(href, name).toBe(named[0].url);
     }
   });
 

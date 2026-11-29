@@ -342,7 +342,7 @@ export const references = [
     title:
       "The Iceberg Index: Measuring Skills-centered Exposure in the AI Economy",
     year: 2025,
-    note: "arXiv preprint 2510.25137v2, MIT and Oak Ridge National Laboratory",
+    note: "arXiv preprint 2510.25137v2",
     label: "MIT Iceberg Index",
     url: "https://arxiv.org/abs/2510.25137",
   },
@@ -384,7 +384,7 @@ export const references = [
   {
     id: "PWBM2025",
     type: "techreport",
-    author: "Penn Wharton Budget Model",
+    author: "Arnon, Alexander",
     title: "The Projected Impact of Generative AI on Future Productivity Growth",
     year: 2025,
     institution: "Penn Wharton Budget Model",
@@ -450,12 +450,12 @@ export const references = [
   {
     id: "WarwickIER2026",
     type: "techreport",
-    author: "Warwick Institute for Employment Research",
+    author: "Bosworth, Derek and Cárdenas-Rubio, Jeisson",
     title:
       "AI Skills for Life and Work: Labour Market and Skills Projections",
     year: 2026,
     institution: "Department for Culture, Media and Sport and Department for Science, Innovation and Technology",
-    note: "January 28, 2026",
+    note: "Warwick Institute for Employment Research, January 28, 2026",
     label: "GOV.UK AI skills projections",
     url: "https://www.gov.uk/government/publications/ai-skills-for-life-and-work-labour-market-and-skills-projections/ai-skills-for-life-and-work-labour-market-and-skills-projections",
   },
@@ -463,7 +463,8 @@ export const references = [
     id: "PwCUK2026",
     type: "misc",
     author: "PwC UK",
-    title: "UK AI Hiring and Wages Surge as They Outpace Jobs Market",
+    title:
+      "UK AI Hiring and Wages Surge as They Outpace Jobs Market: PwC AI Jobs Barometer",
     year: 2026,
     note: "Press release on the 2026 AI Jobs Barometer, June 15, 2026",
     label: "PwC UK",

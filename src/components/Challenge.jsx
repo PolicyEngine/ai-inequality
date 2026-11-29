@@ -29,12 +29,11 @@ function Challenge({ countryKey = "us" }) {
           title: "Wage inequality",
           description: (
             <>
-              UK evidence is still emerging, but{" "}
               <Source id="PwCUK2026">PwC's 2026 AI Jobs Barometer</Source> finds
               a 34.2% UK wage premium for workers with AI skills in 2025, up
-              from 11% in 2024, while job postings for the most AI-exposed roles
-              have stayed broadly flat since 2012 and postings for the least
-              exposed have more than doubled.
+              from 11% in 2024. By 2025, job postings for the most AI-exposed
+              quarter of occupations had returned to about their 2012 level,
+              while postings for the least exposed quarter had more than doubled.
             </>
           ),
         },
@@ -43,12 +42,12 @@ function Challenge({ countryKey = "us" }) {
           title: "Capital-labour shift",
           description: (
             <>
-              We do not yet have a strong UK-specific forecast for AI shifting
-              income from labour to capital. The prototype therefore
-              stress-tests that mechanism directly in the UK tax-benefit system,
-              while <Source id="Rockalletal2025">IMF research</Source>{" "}
-              calibrated to UK household data suggests AI can widen wealth gaps
-              even where it narrows wage gaps.
+              An <Source id="Rockalletal2025">IMF working paper</Source>{" "}
+              calibrated to UK household data assumes AI raises the capital
+              share as much as automation did from 1980 to 2014, and finds AI
+              could widen wealth gaps even where it narrows wage gaps. The
+              prototype runs stylised shifts of labour income to capital
+              through the UK tax-benefit system.
             </>
           ),
         },
@@ -95,8 +94,8 @@ function Challenge({ countryKey = "us" }) {
               <Source id="Minnitietal2025">
                 Minniti, Prettner and Venturini (2025)
               </Source>{" "}
-              estimate that each doubling of a region's AI patents per worker
-              lowered its labor share by 0.5–1.6%. An{" "}
+              estimate that a region's labor share falls by 0.5–1.6% of its
+              level for each doubling of its AI patent stock per worker. An{" "}
               <Source id="Rockalletal2025">IMF working paper (2025)</Source>{" "}
               calibrated to UK data finds AI could narrow wage inequality but
               widen wealth inequality, most when firms choose how much AI to
@@ -109,30 +108,31 @@ function Challenge({ countryKey = "us" }) {
           title: "Labor displacement",
           description: (
             <>
-              <Source id="Chopraetal2025">MIT's Iceberg Index</Source> estimates
-              that AI can technically perform skills worth 11.7% of US wage
-              value, about $1.2 trillion. It measures exposure, not job loss.
+              <Source id="Chopraetal2025">MIT's 2025 Iceberg Index</Source>{" "}
+              estimates that AI can technically perform skills worth 11.7% of US
+              wage value, about $1.2 trillion. It measures exposure, not job
+              loss.
             </>
           ),
         },
       ];
   const callout = isUK ? (
     <>
-      UK-specific research is thinner than the US evidence base. In January
-      2026 the government reported setting up a{" "}
+      In January 2026 the government reported setting up a{" "}
       <Source id="DSIT2026">Future of Work Unit</Source> to provide evidence on
       AI's labour-market effects, and in June 2026 it announced an{" "}
       <Source id="HMTDSIT2026">AI Economics Institute</Source> that
-      incorporates the unit. This prototype shows how that evidence can feed
-      distributional policy analysis.
+      incorporates the unit.
     </>
   ) : (
     <>
-      <Source id="CBO2025">CBO</Source> scores bills with a point estimate,
-      not a range, against a single current-law baseline. AI amplifies the
-      need for{" "}
-      <Source id="BrynjolfssonKorinekAgrawal2025">scenario planning</Source>{" "}
-      across multiple growth trajectories.
+      <Source id="CBO2025">CBO</Source> gives nearly every bill a full
+      committee approves a point estimate, not a range, against its
+      current-law baseline. For transformative AI,{" "}
+      <Source id="BrynjolfssonKorinekAgrawal2025">
+        Brynjolfsson, Korinek and Agrawal
+      </Source>{" "}
+      recommend scenario planning across several plausible futures.
     </>
   );
 
@@ -142,8 +142,8 @@ function Challenge({ countryKey = "us" }) {
         <span className="eyebrow">Why this matters</span>
         <h2>The challenge</h2>
         <p className="section-intro">
-          AI could reshape market incomes through three mechanisms, each
-          creating profound uncertainty:
+          AI could reshape market incomes through three mechanisms, each of
+          uncertain size:
         </p>
       </div>
 
