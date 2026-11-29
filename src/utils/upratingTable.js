@@ -42,6 +42,14 @@ export function parseUpratingTable(text) {
         : `Uprating table row ${row}: ${message}`,
     );
   }
+  const duplicates = Object.values(meta.renamedHeaders ?? {}).filter((name) =>
+    UPRATING_COLUMNS.includes(name),
+  );
+  if (duplicates.length) {
+    throw new Error(
+      `Uprating table repeats columns: ${[...new Set(duplicates)].join(", ")}`,
+    );
+  }
   const missing = UPRATING_COLUMNS.filter(
     (column) => !meta.fields.includes(column),
   );
@@ -55,7 +63,7 @@ export function parseUpratingTable(text) {
         `Uprating table row ${index}: unknown type "${row.type}"`,
       );
     }
-    const empty = REQUIRED_VALUES.filter((column) => !row[column]);
+    const empty = REQUIRED_VALUES.filter((column) => !row[column].trim());
     if (empty.length) {
       throw new Error(`Uprating table row ${index}: no ${empty.join(", ")}`);
     }
@@ -110,7 +118,7 @@ export const UPRATING_CARDS = [
     title: "Chained CPI-U",
     includes: among("IRS chained CPI-U", "Chained CPI-U"),
     description:
-      "The IRS adjusts federal income tax brackets, deductions and credits for inflation each year with chained CPI-U. PolicyEngine-US grows them, and many state tax amounts, with the same index.",
+      "The IRS adjusts federal income tax brackets and many deductions and credits for inflation each year with chained CPI-U. PolicyEngine-US grows them, and many state tax amounts, with the same index.",
     examples: [
       { label: "Federal income tax brackets", path: "gov.irs.income.bracket" },
       {
@@ -199,7 +207,7 @@ export const UPRATING_CARDS = [
       "National average wage index",
     ),
     description:
-      "Each year, under the Social Security Act, the Commissioner of Social Security compares consumer prices from July through September with those months in the year of the last cost-of-living raise. When Social Security's trust funds start the year holding less than a fifth of that year's payouts, the Commissioner uses the rise in average wages instead if wages rose less. If the chosen rise, rounded to a tenth of a percent, comes to more than zero, the Commissioner raises benefits by that percentage from December. If Congress passes a law raising all benefits, the Commissioner makes no cost-of-living raise in the year after the law passes or in the year after its raise takes effect. When that raise takes effect outside July through September, the Commissioner next compares prices with those in the quarter it took effect. With each cost-of-living raise, the federal payment rates of Supplemental Security Income (SSI) rise by the same percentage, or by the price rise if wages set it. Each rate rounds down to a whole dollar a month. PolicyEngine-US measures prices with CPI-W, which it projects past the latest data with CBO's forecast of CPI-U, and grows SSI's federal payment rates, state supplements and veterans benefits with that index. It grows the Social Security benefits in its microdata with the IRS's total of those benefits per person instead, which it extends with CBO's projections. It grows the payroll tax cap, the bend points in Social Security's benefit formula and other wage-indexed amounts with the national average wage index.",
+      "Under the Social Security Act, the Commissioner compares average CPI-W from July through September with the most recent qualifying quarter. That is usually the third quarter of the last cost-of-living adjustment (COLA) year, but a later qualifying quarter can be the quarter when a general benefit increase takes effect. If the Social Security trust funds start the year below 20% of estimated annual outlays, the lower of price and wage growth applies. The wage comparison uses the national average wage index for the years before the two comparison years. An increase, rounded to the nearest tenth of a percentage point, must be positive for a December COLA. There is no COLA in the year after a law providing a general benefit increase is enacted or in the year after that increase takes effect. Federal Supplemental Security Income (SSI) rates rise the month after the Social Security COLA takes effect. SSI applies the COLA to the prior unrounded annual rate, using the price increase if it exceeds a wage-based COLA, then rounds down to a multiple of $12 a year. PolicyEngine-US grows federal SSI payment rates and veterans benefits with its Social Security uprating series, and some state supplements follow SSI. The series uses third-quarter CPI-W and projects it with CBO's forecast of CPI-U. PolicyEngine-US grows Social Security benefits in its microdata with the IRS's total of those benefits per person, which it extends with CBO's projections. It grows the payroll tax cap, the bend points in Social Security's benefit formula and other wage-indexed amounts with the national average wage index.",
     examples: [
       {
         label: "Maximum federal SSI payment",

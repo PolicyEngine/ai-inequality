@@ -377,9 +377,17 @@ const REQUESTS =
 const SERVED_FETCH =
   /\bfetch\(withBasePath\((?:"([^"]+)"|(\w+))\)(?: \+ (\w+))?\)/g;
 const STRING_CONSTANT = /\bconst (\w+) = "([^"]*)";/g;
-// Each constant that site code defines, with the text of the string or
-// template literal that sets it when one alone does.
-const DEFINITION = /\b(?:const|let|var) (\w+) =\s+(?:(["`])([^"`]*)\2;)?/g;
+// Count mutable declarations as shadowing, but accept query text only from const.
+const DEFINITION =
+  /\b(const|let|var)\s+(\w+)\b(?:\s*=\s*(?:(["`])([^"`]*)\3;)?)?/g;
+
+function collectQueryDefinitions(code, definitions) {
+  for (const [, kind, name, , text] of code.matchAll(DEFINITION)) {
+    const values = definitions.get(name) ?? [];
+    values.push(kind === "const" ? text : undefined);
+    definitions.set(name, values);
+  }
+}
 
 // The file a served fetch asks for, or null when it names a constant that site
 // code never defines or defines with more than one value. A fetch may append
@@ -1736,10 +1744,9 @@ describe("retired dataset names", () => {
       "const BUILT = makeQuery();",
       'export const SHADOW = "?a";',
       'let SHADOW = ".missing";',
+      'let MUTABLE = "?a"; MUTABLE = ".missing";',
     ].join("\n");
-    for (const [, name, , text] of source.matchAll(DEFINITION)) {
-      definitions.set(name, [...(definitions.get(name) ?? []), text]);
-    }
+    collectQueryDefinitions(source, definitions);
     const file = (call) =>
       fetchedFile([...call.matchAll(SERVED_FETCH)][0], constants, definitions);
     expect([
@@ -1754,12 +1761,14 @@ describe("retired dataset names", () => {
       file("fetch(withBasePath(TABLE) + TWICE)"),
       file("fetch(withBasePath(TABLE) + BUILT)"),
       file("fetch(withBasePath(TABLE) + SHADOW)"),
+      file("fetch(withBasePath(TABLE) + MUTABLE)"),
     ]).toEqual([
       "/data/x.csv",
       "/data/table.csv",
       null,
       null,
       "/data/table.csv",
+      null,
       null,
       null,
       null,
@@ -2408,9 +2417,7 @@ describe("retired dataset names", () => {
       for (const [, name, value] of code.matchAll(STRING_CONSTANT)) {
         constants.set(name, (constants.get(name) ?? new Set()).add(value));
       }
-      for (const [, name, , text] of code.matchAll(DEFINITION)) {
-        definitions.set(name, [...(definitions.get(name) ?? []), text]);
-      }
+      collectQueryDefinitions(code, definitions);
     }
     expect(
       codeByPath.flatMap(([path, code]) => {
