@@ -31,17 +31,24 @@ const SOURCES = [
     text: readFileSync(path, "utf8"),
   }));
 
-// Comments can name a token without using it, so drop block comments and
-// whole-line // comments before scanning.
-function withoutComments(text) {
-  return text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+// Comments can name a token without using it, so drop them before scanning.
+// Strings stay, since a comment marker inside one is text. CSS has only block
+// comments; JavaScript has // comments and template strings too.
+const CSS_COMMENTS =
+  /("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|\/\*[\s\S]*?\*\//g;
+const JS_COMMENTS =
+  /("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g;
+
+function withoutComments(text, path) {
+  const comments = path.endsWith(".css") ? CSS_COMMENTS : JS_COMMENTS;
+  return text.replace(comments, (match, string) => string ?? "");
 }
 
 function tokensNamed() {
   const found = new Map();
   for (const { path, text } of SOURCES) {
     // var(--x), and Tailwind's shorthand for it in class names, bg-(--x).
-    for (const [, name] of withoutComments(text).matchAll(
+    for (const [, name] of withoutComments(text, path).matchAll(
       /(?:\bvar|\w-)\(\s*(--[\w-]+)/g,
     )) {
       if (!found.has(name)) found.set(name, path);
@@ -52,6 +59,17 @@ function tokensNamed() {
 
 const OUT = join(ROOT, "out");
 
+// The newest modification time of a file, or of any file under a directory:
+// an edit inside a directory doesn't touch the directory's own time.
+function newestChange(path) {
+  const stat = statSync(path);
+  if (!stat.isDirectory()) return stat.mtimeMs;
+  return Math.max(
+    stat.mtimeMs,
+    ...readdirSync(path).map((name) => newestChange(join(path, name))),
+  );
+}
+
 // Each exported page and the stylesheets it links. A token counts as defined
 // for a page only if a stylesheet that page links defines it, so a definition
 // in an unlinked or leftover chunk doesn't count.
@@ -61,8 +79,22 @@ function exportedPages() {
     .filter((name) => name.endsWith(".html"))
     .map((name) => {
       const html = readFileSync(join(OUT, name), "utf8");
-      const sheets = [...html.matchAll(/href="[^"]*?(\/_next\/[^"]+\.css)"/g)]
-        .map(([, href]) => join(OUT, href))
+      // Only <link rel="stylesheet">: a preload or another link to a .css
+      // file applies nothing.
+      const sheets = [...html.matchAll(/<link\b[^>]*>/gi)]
+        .map(([tag]) => tag)
+        .filter((tag) =>
+          (/\brel=["']([^"']*)["']/i.exec(tag)?.[1] ?? "")
+            .toLowerCase()
+            .split(/\s+/)
+            .includes("stylesheet"),
+        )
+        .map(
+          (tag) =>
+            /\bhref=["'][^"']*?(\/_next\/[^"']+\.css)["']/.exec(tag)?.[1],
+        )
+        .filter(Boolean)
+        .map((href) => join(OUT, href))
         .filter((path, i, all) => all.indexOf(path) === i);
       return { name, sheets };
     })
@@ -70,21 +102,20 @@ function exportedPages() {
 }
 
 // A rule defines page-wide tokens when one of its selectors is the document
-// root (:root, :host, html or body, with :not() guards allowed). That leaves
-// out the kit's dark theme (:root.dark, .dark), which nothing on the site
-// turns on, and tokens scoped to a component.
+// root as such: :root, html or body, with nothing added. That leaves out the
+// kit's dark theme (:root.dark, .dark), which nothing on the site turns on,
+// guarded selectors such as html:not(...), :host, and component scopes.
 function rootRule(prelude) {
-  return prelude.split(",").some((part) => {
-    const bare = part.replace(/:not\([^)]*\)/g, "").trim();
-    return /^(:root|:host|html|body)$/.test(bare);
-  });
+  return prelude
+    .split(",")
+    .some((part) => /^(:root|html|body)$/.test(part.trim()));
 }
 
-// Custom properties a stylesheet defines page-wide: in a root rule wrapped in
-// nothing but @layer. @media, @supports and the like make a definition
-// conditional, so it doesn't count.
-function definedTokens(css) {
-  const defined = new Set();
+// Custom properties a stylesheet defines page-wide, with every value each one
+// is given: in a root rule wrapped in nothing but @layer. @media, @supports
+// and the like make a definition conditional, so it doesn't count.
+function rootDefinitions(css) {
+  const defined = new Map();
   const open = [];
   let text = "";
   for (let i = 0; i < css.length; i++) {
@@ -104,7 +135,8 @@ function definedTokens(css) {
       open.push(text.trim());
       text = "";
     } else if (ch === ";" || ch === "}") {
-      const name = /^(--[\w-]+)\s*:/.exec(text.trim())?.[1];
+      const [, name, value] =
+        /^(--[\w-]+)\s*:([\s\S]*)$/.exec(text.trim()) ?? [];
       const wrappers = open.slice(0, -1);
       if (
         name &&
@@ -112,7 +144,7 @@ function definedTokens(css) {
         rootRule(open[open.length - 1]) &&
         wrappers.every((prelude) => prelude.startsWith("@layer"))
       )
-        defined.add(name);
+        defined.set(name, [...(defined.get(name) ?? []), value]);
       if (ch === "}") open.pop();
       text = "";
     } else {
@@ -120,6 +152,29 @@ function definedTokens(css) {
     }
   }
   return defined;
+}
+
+// Tokens that resolve to a value. A definition that reads another token
+// through var() with no fallback resolves only if that token does; so does
+// every other definition of the same name, since any of them could win.
+function definedTokens(css) {
+  const definitions = rootDefinitions(css);
+  const state = new Map();
+  const resolves = (name) => {
+    if (state.has(name)) return state.get(name) === true;
+    state.set(name, "visiting");
+    const values = definitions.get(name) ?? [];
+    const ok =
+      values.length > 0 &&
+      values.every((value) =>
+        [...value.matchAll(/var\(\s*(--[\w-]+)\s*(,)?/g)].every(
+          ([, ref, fallback]) => fallback || resolves(ref),
+        ),
+      );
+    state.set(name, ok);
+    return ok;
+  };
+  return new Set([...definitions.keys()].filter(resolves));
 }
 
 const RETIRED_PALETTE = /--pe-[\w-]+/;
@@ -146,9 +201,10 @@ test("the page names kit tokens, which the scan finds", () => {
 
 test("the site's sources build no custom property name at runtime", () => {
   // The scan below reads var() names from the source text, so it can't see a
-  // name assembled at runtime.
-  const built = SOURCES.filter(({ text }) =>
-    /var\(\s*(--[\w-]*)?(\$\{|["'`]\s*\+)/.test(withoutComments(text)),
+  // name assembled at runtime: a var( whose name breaks off into an
+  // interpolation or the end of a string.
+  const built = SOURCES.filter(({ path, text }) =>
+    /var\(\s*(--[\w-]*)?(\$\{|["'`])/.test(withoutComments(text, path)),
   ).map(({ path }) => path);
   expect(built).toEqual([]);
 });
@@ -173,7 +229,7 @@ describe.skipIf(!PAGES && !process.env.CI)("the export", () => {
       ),
     ].filter((path) => existsSync(join(ROOT, path)));
     const newer = inputs.filter(
-      (path) => statSync(join(ROOT, path)).mtimeMs > built,
+      (path) => newestChange(join(ROOT, path)) > built,
     );
     expect(newer, "rebuild the export (bun run build)").toEqual([]);
   });
