@@ -180,7 +180,7 @@ function Research() {
       links: [
         {
           text: "IMF: Automation and Welfare (OLG) (2024)",
-          url: "https://www.imf.org/-/media/files/publications/wp/2024/english/wpiea2024011-print-pdf.pdf",
+          url: "https://www.imf.org/en/Publications/WP/Issues/2024/01/12/Automation-and-Welfare-The-Role-of-Bequests-and-Education-543706",
         },
         {
           text: "Penn Wharton: Dynamic OLG Model",
