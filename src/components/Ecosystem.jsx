@@ -85,7 +85,7 @@ function Ecosystem({ countryKey = "us" }) {
       orgs: [
         {
           name: "Windfall Trust",
-          desc: "Policy accelerator for the age of AI. Building global dividend fund mechanisms. FLI-funded.",
+          desc: "Policy accelerator for the age of AI. Prepares governments for AI-driven economic disruption.",
           url: "https://windfallclause.org/",
         },
         {
@@ -154,7 +154,7 @@ function Ecosystem({ countryKey = "us" }) {
         },
         {
           name: "Future of Life Institute",
-          desc: "Funds Windfall Trust and AI governance work.",
+          desc: "Grants and policy advocacy on AI governance. Windfall Trust grew out of an FLI project.",
           url: "https://futureoflife.org/",
         },
         {
