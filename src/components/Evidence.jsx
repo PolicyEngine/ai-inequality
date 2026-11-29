@@ -10,7 +10,7 @@ const FINDINGS = {
       ref: "BrynjolfssonChandarandChen2026",
       title: "19% employment gap for young workers in AI-exposed jobs",
       detail:
-        "In ADP payroll data from November 2022 to June 2026, employment of workers aged 22–25 in the two most AI-exposed quintiles of occupations fell 19% behind where it would be had it kept pace with same-age workers in the three least-exposed quintiles. Experienced workers show no comparable gap, and the shortfall comes mainly from less hiring rather than more exits.",
+        "In payroll data for a panel of ADP client firms, from November 2022 to June 2026, employment of workers aged 22–25 in the two most AI-exposed quintiles of occupations ended 19% below where it would be had it kept pace with employment of same-age workers in the three least-exposed quintiles. Experienced workers show no comparable gap. The authors trace the divergence mainly to less hiring rather than more exits, and find it more pronounced in this sample than in national surveys.",
     },
     {
       ref: "Chopraetal2025",
@@ -26,9 +26,10 @@ const FINDINGS = {
     },
     {
       ref: "AnthropicEconomicIndex2026",
-      title: "Claude use has reached at least a quarter of tasks in 49% of occupations",
+      title:
+        "Claude conversations have involved at least a quarter of the tasks in 49% of occupations",
       detail:
-        "Pooling its samples of Claude conversations through February 2026, Anthropic finds about 49% of occupations have seen at least a quarter of their tasks performed using Claude, little changed from its previous report. In February 2026, 53% of Claude.ai conversations followed augmentation patterns and 44% followed automation patterns.",
+        "Pooling its samples through February 2026, Anthropic finds that Claude conversations have involved at least a quarter of the listed tasks for about 49% of occupations, little changed from its previous report. In February 2026, 53% of Claude.ai conversations followed augmentation patterns and 44% followed automation patterns.",
     },
     {
       ref: "PWBM2025",
@@ -40,7 +41,7 @@ const FINDINGS = {
       ref: "KorinekandLockwood2026",
       title: "AI threatens the labor taxes behind most federal tax revenue",
       detail:
-        "Citing 2023 congressional data, Korinek and Lockwood note that labor supplies about three quarters of US federal tax revenue. They recommend shifting the main revenue base from labor to consumption; some reforms make sense now, while others would be counterproductive until AI systems become far more autonomous.",
+        "Citing a congressional report's 2023 data, Korinek and Lockwood note that about three quarters of US federal tax revenue came from labor. They recommend shifting the main revenue base from labor to consumption, and find that some reforms make sense now, while others would be counterproductive until AI systems become far more autonomous.",
     },
   ],
   uk: [
@@ -66,9 +67,9 @@ const FINDINGS = {
     {
       ref: "PwCUK2026",
       title:
-        "The UK wage premium for AI skills tripled, while postings for the most exposed roles fell back to 2012 levels",
+        "The UK wage premium for specialist AI skills tripled, while postings for the most exposed roles fell back to about their 2012 level",
       detail:
-        "PwC's 2026 AI Jobs Barometer, which analyses job adverts, finds an average UK wage premium of 34.2% for AI skills in 2025, up from 11% in 2024. By 2025, job postings for the least AI-exposed quarter of occupations had more than doubled from 2012, while postings for the most exposed quarter had returned to about their 2012 level.",
+        "PwC's 2026 AI Jobs Barometer, which analyses job adverts, finds an average UK wage premium of 34.2% for specialist AI skills in 2025, up from 11% in 2024. By 2025, job postings for the least AI-exposed quarter of occupations had more than doubled from 2012, while postings for the most exposed quarter had returned to about their 2012 level.",
     },
     {
       ref: "DSIT2026",

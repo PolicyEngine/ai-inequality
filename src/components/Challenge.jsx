@@ -32,10 +32,10 @@ function Challenge({ countryKey = "us" }) {
             <>
               <Source id="PwCUK2026">PwC's 2026 AI Jobs Barometer</Source>, which
               analyses job adverts, finds an average UK wage premium of 34.2% for
-              AI skills in 2025, up from 11% in 2024. By 2025, job postings for
-              the most AI-exposed quarter of occupations had returned to about
-              their 2012 level, while postings for the least exposed quarter had
-              more than doubled.
+              specialist AI skills in 2025, up from 11% in 2024. By 2025, job
+              postings for the most AI-exposed quarter of occupations had
+              returned to about their 2012 level, while postings for the least
+              exposed quarter had more than doubled.
             </>
           ),
         },
@@ -44,11 +44,12 @@ function Challenge({ countryKey = "us" }) {
           title: "Capital-labour shift",
           description: (
             <>
-              An <Source id="Rockalletal2025">IMF working paper</Source>{" "}
-              calibrated to UK household data assumes, in its baseline, that AI
-              raises the capital share from 2014 to 2048 by as much as
-              automation did from 1980 to 2014, and finds AI could widen wealth
-              gaps even where it narrows wage gaps. PolicyEngine's{" "}
+              In an <Source id="Rockalletal2025">IMF working paper</Source>, the
+              authors calibrate a model to UK data and assume, in their
+              baseline, that AI raises the aggregate capital share from 2014 to
+              2048 by as much as automation did from 1980 to 2014. They find AI
+              could widen wealth gaps even as it narrows wage gaps.
+              PolicyEngine's{" "}
               <a
                 href={incomeShiftUrl("uk")}
                 target="_top"
@@ -83,7 +84,8 @@ function Challenge({ countryKey = "us" }) {
           description: (
             <>
               AI may widen or narrow wage gaps depending on which tasks it
-              complements and which it automates.{" "}
+              complements and which it automates. In payroll data for a panel
+              of ADP client firms,{" "}
               <Source id="BrynjolfssonChandarandChen2026">
                 Stanford DEL (2026)
               </Source>{" "}
@@ -91,8 +93,8 @@ function Challenge({ countryKey = "us" }) {
               aged 22–25 fell about 11% in the two most AI-exposed quintiles of
               occupations and grew about 10% in the three least-exposed
               quintiles, leaving the exposed group 19% below where it would be
-              had it kept pace. Experienced workers show no comparable gap, and base pay
-              trends differ little by age or exposure.
+              had it kept pace. Experienced workers show no comparable gap, and
+              base pay trends differ little by age or exposure.
             </>
           ),
         },
@@ -108,10 +110,10 @@ function Challenge({ countryKey = "us" }) {
               </Source>{" "}
               estimate that a region's labor share falls by 0.5–1.6% of its
               level for each doubling of its AI patent stock per worker. An{" "}
-              <Source id="Rockalletal2025">IMF working paper (2025)</Source>{" "}
-              calibrated to UK data finds AI could narrow wage inequality but
-              widen wealth inequality, most when firms choose how much AI to
-              adopt.
+              <Source id="Rockalletal2025">IMF working paper (2025)</Source> that
+              calibrates its model to UK data finds AI could narrow wage
+              inequality but widen wealth inequality, most when firms choose how
+              much AI to adopt.
             </>
           ),
         },

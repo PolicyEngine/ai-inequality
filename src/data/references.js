@@ -53,7 +53,8 @@ export const references = [
     journal: "Economic Policy",
     volume: 40,
     number: 121,
-    pages: "13-63",
+    pages: "13-58",
+    doi: "10.1093/epolic/eiae042",
     url: "https://academic.oup.com/economicpolicy/article/40/121/13/7728473",
   },
   {
@@ -160,11 +161,15 @@ export const references = [
     url: "https://williamnordhaus.com/files/williamdnordhaus/files/singularity-2021.pdf",
   },
   {
-    id: "MookherjeeandRay2022",
+    id: "RayandMookherjee2022",
     type: "article",
-    author: "Mookherjee, Dilip and Ray, Debraj",
-    title: "Capital-Labor Substitution, Inequality, and Growth",
+    author: "Ray, Debraj and Mookherjee, Dilip",
+    title: "Growth, Automation, and the Long-Run Share of Labor",
     year: 2022,
+    journal: "Review of Economic Dynamics",
+    volume: 46,
+    pages: "1-26",
+    doi: "10.1016/j.red.2021.09.003",
     url: "https://www.sciencedirect.com/science/article/pii/S1094202521000661",
   },
   {

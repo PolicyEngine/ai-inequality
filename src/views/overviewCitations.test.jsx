@@ -2,7 +2,13 @@ import { cleanup, render } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 import Home from "./Home";
-import { cite, formatBibTeX, references } from "../data/references";
+import References from "./References";
+import {
+  cite,
+  formatBibTeX,
+  getAllReferences,
+  references,
+} from "../data/references";
 
 const OVERVIEWS = [
   ["US", "/"],
@@ -44,6 +50,32 @@ function sourceName(text) {
     .trim()
     .replace(/\(?\b\d{4}\)?$/, "")
     .trim();
+}
+
+// The one card of a kind whose name matches: a challenge card by its heading,
+// an evidence card by the source it names, a hero stat by its value, an
+// Ecosystem card by its organisation.
+const CARDS = {
+  challenge: [".mechanism-card", (card) => card.querySelector("h3")],
+  evidence: [".evidence-card", (card) => card.querySelector(".evidence-source")],
+  hero: [".hero-stats a.stat-box", (card) => card.querySelector(".stat-value")],
+  ecosystem: [
+    ".ecosystem-org-card",
+    (card) => card.querySelector(".ecosystem-org-name"),
+  ],
+};
+
+function cardsNamed(kind, name) {
+  const [selector, nameOf] = CARDS[kind];
+  return [...document.querySelectorAll(selector)].filter(
+    (card) => sourceName(nameOf(card).textContent) === name,
+  );
+}
+
+function cardText(kind, name) {
+  const cards = cardsNamed(kind, name);
+  expect(cards, `${kind} card "${name}"`).toHaveLength(1);
+  return cards[0].textContent.replace(/\s+/g, " ");
 }
 
 // Each hero stat and evidence card as [the source it names, the page it opens].
@@ -90,7 +122,10 @@ const RETIRED_CLAIMS = [
   // The projections report's 12.4% measures a different group of jobs.
   /12\.4%/,
   // Anthropic's 52%/45% split is November 2025's; February 2026's is 53%/44%.
-  /\b52%[^.]*\b45%/,
+  /\b52%[\s\S]{0,60}\b45%/,
+  // Anthropic counts tasks that appear in conversations, not tasks Claude
+  // performed.
+  /performed using Claude/i,
   // PwC's premium comes from its analysis of job adverts, not of workers' pay.
   /AI skills earn a premium|premium for workers with AI skills/i,
   // No public record shows FLI funding Windfall Trust.
@@ -117,25 +152,74 @@ const CHALLENGE_SOURCES = {
   ],
 };
 
-// Qualifiers each overview must keep, because the figure next to each one
-// overstates its source without it.
+// Qualifiers each card must keep, because its figure overstates its source
+// without them: [kind of card, its name, what it must say, what it must not].
 const QUALIFIERS = {
   US: [
-    /19% below where it would be had it kept pace/,
-    /two most AI-exposed quintiles of occupations/,
-    /measures exposure, not job loss/,
-    /measures technical exposure, not job loss/,
-    /calibrated to UK data/,
-    /2023 congressional data/,
-    /53% of Claude\.ai conversations followed augmentation patterns and 44%/,
+    [
+      "challenge",
+      "Wage inequality",
+      [
+        /In payroll data for a panel of ADP client firms/,
+        /two most AI-exposed quintiles of occupations/,
+        /19% below where it would be had it kept pace/,
+      ],
+    ],
+    [
+      "evidence",
+      "Stanford DEL",
+      [
+        /a panel of ADP client firms/,
+        /two most AI-exposed quintiles of occupations/,
+        /19% below where it would be had it kept pace/,
+        /more pronounced in this sample than in national surveys/,
+      ],
+    ],
+    ["challenge", "Capital-labor shift", [/calibrates its model to UK data/]],
+    ["challenge", "Labor displacement", [/measures exposure, not job loss/]],
+    [
+      "evidence",
+      "MIT Iceberg Index",
+      [/measures technical exposure, not job loss/],
+    ],
+    [
+      "evidence",
+      "Anthropic Economic Index",
+      [
+        /conversations have involved at least a quarter of the listed tasks/,
+        /53% of Claude\.ai conversations followed augmentation patterns and 44%/,
+      ],
+      [/\b52%/, /\b45%/],
+    ],
+    ["evidence", "Brookings", [/2023 data/, /came from labor\./]],
   ],
   UK: [
-    /analyses job adverts, finds an average UK wage premium of 34\.2%/,
-    /in its baseline/,
-    /positive labour income/,
-    /illustrative full-displacement scenario/,
-    /experimental AI adjustment of the Technological Opportunities scenario/,
-    /experimental AI-adjusted projection/,
+    [
+      "challenge",
+      "Wage inequality",
+      [/analyses job adverts/, /34\.2% for specialist AI skills/],
+    ],
+    [
+      "evidence",
+      "PwC UK",
+      [/analyses job adverts/, /34\.2% for specialist AI skills/],
+    ],
+    [
+      "challenge",
+      "Capital-labour shift",
+      [/in their baseline/, /from 2014 to 2048/, /positive labour income/],
+    ],
+    [
+      "challenge",
+      "Labour displacement",
+      [/illustrative full-displacement scenario/],
+    ],
+    [
+      "evidence",
+      "GOV.UK AI skills projections",
+      [/experimental AI adjustment of the Technological Opportunities scenario/],
+    ],
+    ["hero", "3.9m", [/experimental AI-adjusted projection/]],
   ],
 };
 
@@ -186,18 +270,38 @@ describe.each(OVERVIEWS)("the %s overview", (country, entry) => {
 
   test("opens the same page from the overview and the References list", () => {
     renderOverview(entry);
-    // References.jsx links a record's DOI when it has one, and its url if not.
-    for (const link of citationLinks()) {
-      const ref = recordFor(link.getAttribute("href"));
-      if (ref?.doi) expect(ref.url, ref.id).toBe(`https://doi.org/${ref.doi}`);
+    const cited = [
+      ...new Set(citationLinks().map((link) => link.getAttribute("href"))),
+    ].map((href) => [href, recordFor(href)]);
+    cleanup();
+    render(
+      <MemoryRouter>
+        <References />
+      </MemoryRouter>,
+    );
+    // The References list renders getAllReferences() in order, one link each.
+    const listed = getAllReferences();
+    const anchors = [
+      ...document.querySelectorAll(".reference-item a.reference-citation-link"),
+    ];
+    expect(anchors).toHaveLength(listed.length);
+    for (const [href, ref] of cited) {
+      const anchor = anchors[listed.indexOf(ref)];
+      expect(anchor.textContent, ref.id).toContain(ref.year.toString());
+      expect(anchor.getAttribute("href"), ref.id).toBe(href);
     }
   });
 
-  test("keeps the qualifiers its figures need", () => {
+  test("keeps the qualifiers each card's figure needs", () => {
     renderOverview(entry);
-    const text = document.body.textContent.replace(/\s+/g, " ");
-    for (const qualifier of QUALIFIERS[country]) {
-      expect(text, String(qualifier)).toMatch(qualifier);
+    for (const [kind, name, required, retired = []] of QUALIFIERS[country]) {
+      const text = cardText(kind, name);
+      for (const pattern of required) {
+        expect(text, `${name}: ${pattern}`).toMatch(pattern);
+      }
+      for (const pattern of retired) {
+        expect(text, `${name}: ${pattern}`).not.toMatch(pattern);
+      }
     }
   });
 
@@ -214,14 +318,20 @@ describe.each(OVERVIEWS)("the %s overview", (country, entry) => {
 
   test("sends every Iceberg Index link to its authors, not MIT FutureTech", () => {
     renderOverview(entry);
-    const iceberg = [...document.querySelectorAll("a")].filter((link) =>
-      /iceberg/i.test(link.textContent ?? ""),
+    // The Ecosystem section lists Project Iceberg once, at the project's site.
+    const [project] = cardsNamed("ecosystem", "Project Iceberg (MIT Media Lab)");
+    expect(
+      cardsNamed("ecosystem", "Project Iceberg (MIT Media Lab)"),
+    ).toHaveLength(1);
+    expect(project.getAttribute("href")).toBe("https://iceberg.mit.edu/");
+    // Every other link that names the index opens the paper.
+    const others = [...document.querySelectorAll("a")].filter(
+      (link) => link !== project && /iceberg/i.test(link.textContent ?? ""),
     );
-    // The Ecosystem section lists Project Iceberg on both overviews.
-    expect(iceberg.length).toBeGreaterThan(0);
-    const authors = [cite("Chopraetal2025").url, "https://iceberg.mit.edu/"];
-    for (const link of iceberg) {
-      expect(authors, link.textContent).toContain(link.getAttribute("href"));
+    for (const link of others) {
+      expect(link.getAttribute("href"), link.textContent).toBe(
+        cite("Chopraetal2025").url,
+      );
     }
   });
 
