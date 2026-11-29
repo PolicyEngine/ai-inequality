@@ -74,12 +74,12 @@ const SYSTEM_COLOURS = new Set(
   threedhighlight threedlightshadow threedshadow window windowframe
   windowtext`.split(/\s+/),
 );
-// Chromium takes these vendor keywords as colours too.
+// Chromium takes these vendor keywords as colours too. -webkit-text, the
+// element's own colour, passes as currentColor does.
 const VENDOR_COLOURS = new Set([
   "-webkit-link",
   "-webkit-activelink",
   "-webkit-focus-ring-color",
-  "-webkit-text",
 ]);
 const isColourWord = (word) => {
   const lower = word.toLowerCase();
@@ -1286,7 +1286,6 @@ test("the CSS scan finds each kind of colour literal", () => {
     ".m color: light-dark(red, blue)",
     ".n outline: -webkit-focus-ring-color",
     ".n color: -webkit-link",
-    ".n border-color: -webkit-text",
     ".o color: var(--color-red-500)",
     ".p color: color-mix(in oklab, var(--color-white) 20%, transparent)",
     ".q @apply: bg-red-500 text-white/80",
