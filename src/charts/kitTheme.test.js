@@ -1,7 +1,14 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
-import { SERIES, tokensUsed } from "./kitTheme";
+import {
+  SERIES,
+  TOOLTIP_CONTENT_STYLE,
+  TOOLTIP_ITEM_STYLE,
+  TOOLTIP_LABEL_STYLE,
+  fitTooltipProps,
+  tokensUsed,
+} from "./kitTheme";
 
 // The CSS next build exported, or null before a build. CI builds before it
 // tests; locally, rebuild (bun run build) to check current code.
@@ -26,6 +33,61 @@ test("the theme names its tokens, including the kit's own styles", () => {
   expect(tokens).toContain("--color-gray-600");
   expect(tokens).toContain("--foreground");
   expect(tokens).toContain("--border");
+});
+
+// The plot is the chart less its left and right margins and its y-axis, so
+// the tooltip's cap takes all three off the chart's width.
+describe("fitTooltipProps", () => {
+  it("caps the tooltip at the plot's width", () => {
+    const cap = (...args) => fitTooltipProps(...args).wrapperStyle;
+    expect(cap({ left: 20, right: 30, top: 10 })).toEqual({
+      maxWidth: "calc(100% - 110px)",
+    });
+    expect(cap({ left: 12, right: 12, top: 10 }).maxWidth).toBe(
+      "calc(100% - 84px)",
+    );
+    expect(cap({ left: 10, right: 30, top: 10, bottom: 30 }, 40).maxWidth).toBe(
+      "calc(100% - 80px)",
+    );
+    expect(cap({ left: 28, right: 30, top: 20, bottom: 30 }, 92).maxWidth).toBe(
+      "calc(100% - 150px)",
+    );
+    // LinePanel's margin and y-axis.
+    expect(cap({ top: 8, right: 16, bottom: 4, left: 0 }, 68).maxWidth).toBe(
+      "calc(100% - 84px)",
+    );
+  });
+
+  it("reads the margin and axis width as Recharts does", () => {
+    const cap = (...args) => fitTooltipProps(...args).wrapperStyle.maxWidth;
+    // A side the margin leaves out counts as 0, not as the default 5px.
+    expect(cap({ top: 10 })).toBe("calc(100% - 60px)");
+    expect(cap({ right: 30 }, 40)).toBe("calc(100% - 70px)");
+    // No margin keeps Recharts' 5px a side; no width keeps its 60px axis.
+    expect(cap()).toBe("calc(100% - 70px)");
+    expect(cap(undefined, 0)).toBe("calc(100% - 10px)");
+  });
+
+  it("keeps the kit's styles and lets the text wrap", () => {
+    const props = fitTooltipProps({ left: 20, right: 30 });
+    expect(Object.keys(props).sort()).toEqual([
+      "contentStyle",
+      "itemStyle",
+      "labelStyle",
+      "wrapperStyle",
+    ]);
+    // Rows wrap at spaces, and a word wider than the box breaks inside it.
+    expect(props.contentStyle).toEqual({
+      ...TOOLTIP_CONTENT_STYLE,
+      whiteSpace: "normal",
+      overflowWrap: "anywhere",
+    });
+    expect(props.labelStyle).toBe(TOOLTIP_LABEL_STYLE);
+    expect(props.itemStyle).toBe(TOOLTIP_ITEM_STYLE);
+    // The kit's own style object stays as the kit wrote it.
+    expect(TOOLTIP_CONTENT_STYLE).not.toHaveProperty("whiteSpace");
+    expect(TOOLTIP_CONTENT_STYLE).not.toHaveProperty("overflowWrap");
+  });
 });
 
 it.skipIf(!BUILT_CSS && !process.env.CI)(

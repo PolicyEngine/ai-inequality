@@ -73,32 +73,195 @@ describe("chart legends", () => {
   });
 });
 
-// Recharts writes each tooltip row in its series' colour unless the Tooltip
-// sets itemStyle, so every Tooltip in the site's chart code takes the kit's.
-describe("chart tooltips", () => {
-  const ROOT = process.cwd();
-  const DIRS = ["src/components", "src/charts", "src/views"];
-  const files = DIRS.flatMap((dir) =>
-    readdirSync(join(ROOT, dir))
-      .filter((name) => /\.jsx$/.test(name) && !/\.test\./.test(name))
-      .map((name) => join(dir, name)),
+// The site's code, tests aside: every script under src and app, at any depth,
+// as [path, source] pairs.
+const ROOT = process.cwd();
+function sourceFiles(dir) {
+  return readdirSync(join(ROOT, dir), { withFileTypes: true }).flatMap(
+    (entry) => {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) return sourceFiles(path);
+      return /\.jsx?$/.test(entry.name) && !/\.test\./.test(entry.name)
+        ? [path]
+        : [];
+    },
   );
+}
+const SOURCES = ["src", "app"]
+  .flatMap(sourceFiles)
+  .map((path) => [path, readFileSync(join(ROOT, path), "utf8")]);
+
+// Recharts writes each tooltip row in its series' colour unless the Tooltip
+// sets itemStyle, and its default tooltip keeps each row on one line, so a
+// long series name can run past the chart and widen a phone's page. Every
+// Tooltip in the site's chart code takes the kit's styles, text that wraps
+// and a box capped at its plot's width, through kitTheme's fitTooltipProps.
+describe("chart tooltips", () => {
+  const tooltips = SOURCES.flatMap(([path, code]) =>
+    [...code.matchAll(/<Tooltip\b[\s\S]*?\/>/g)].map(([tag]) => [path, tag]),
+  );
+  // Each chart's container, which holds the chart, its axes and its tooltip.
+  const charts = SOURCES.flatMap(([path, code]) =>
+    [
+      ...code.matchAll(
+        /<ResponsiveContainer\b[\s\S]*?<\/ResponsiveContainer>/g,
+      ),
+    ].map(([block]) => [path, block]),
+  );
+  const FITS = /\{\.\.\.fitTooltipProps\(/;
+  // Any other spread, which could set a box style over the helper's.
+  const OTHER_SPREAD = /\{\.\.\.(?!fitTooltipProps\()\w/;
+  // Props that swap out the content that wraps, fix the box's position or let
+  // it leave the plot. Recharts keeps the box inside the plot only without
+  // the last two.
+  const ESCAPES = /\b(?:content|position|allowEscapeViewBox)=/;
+  const where = ([path, tag]) => `${path}: ${tag.slice(0, 60)}`;
+
+  it("find the tooltips in every file that draws one", () => {
+    const paths = tooltips.map(([path]) => path);
+    for (const path of [
+      "src/charts/LinePanel.jsx",
+      "src/components/AIScenarios.jsx",
+      "src/components/IncomeDistributionBreakdown.jsx",
+      "src/components/ShiftSweep.jsx",
+    ]) {
+      expect(paths).toContain(path);
+    }
+  });
 
   it("each set the kit's label and item styles", () => {
-    const missing = files.flatMap((path) => {
-      const code = readFileSync(join(ROOT, path), "utf8");
-      const tooltips = [...code.matchAll(/<Tooltip\b[\s\S]*?\/>/g)].map(
-        (match) => match[0],
-      );
-      return tooltips
-        .filter(
-          (tag) =>
-            !tag.includes("{...TOOLTIP_PROPS}") &&
-            !(tag.includes("itemStyle=") && tag.includes("labelStyle=")),
-        )
-        .map((tag) => `${path}: ${tag.slice(0, 60)}`);
-    });
+    const missing = tooltips
+      .filter(
+        ([, tag]) =>
+          !FITS.test(tag) &&
+          !tag.includes("{...TOOLTIP_PROPS}") &&
+          !(tag.includes("itemStyle=") && tag.includes("labelStyle=")),
+      )
+      .map(where);
     expect(missing).toEqual([]);
+  });
+
+  // A Tooltip that spreads fitTooltipProps sets no box style of its own,
+  // which would undo the wrap or the cap. One that doesn't spread it sets
+  // both itself. Neither spreads anything else, swaps in its own content,
+  // fixes its position or lets its box escape the plot.
+  it("each wrap their text and cap their box", () => {
+    const loose = tooltips
+      .filter(
+        ([, tag]) =>
+          ESCAPES.test(tag) ||
+          OTHER_SPREAD.test(tag) ||
+          (FITS.test(tag)
+            ? /\b(?:contentStyle|wrapperStyle)=/.test(tag)
+            : !(
+                /wrapperStyle=\{\{[^}]*\bmaxWidth:/.test(tag) &&
+                /contentStyle=\{\{[^}]*\bwhiteSpace:\s*["']normal["']/.test(
+                  tag,
+                ) &&
+                /contentStyle=\{\{[^}]*\boverflowWrap:\s*["']anywhere["']/.test(
+                  tag,
+                )
+              )),
+      )
+      .map(where);
+    expect(loose).toEqual([]);
+  });
+
+  // fitTooltipProps caps a tooltip at its plot only when it reads the margin
+  // and the y-axis width that its own chart reads. So each chart passes a
+  // named margin, draws one y-axis, and hands its tooltip that margin and,
+  // when the axis sets a width, that width too. The axis spreads nothing but
+  // the kit's axis props, which set no width. No legend sits beside the plot:
+  // Recharts would take its width off the plot too, and the cap doesn't count
+  // it. A legend drawn in a portal takes no room in the chart.
+  it("each take their cap from their own chart's margin and y-axis width", () => {
+    const sideLegend = (block) =>
+      [...block.matchAll(/<Legend\b[\s\S]*?\/>/g)].some(
+        ([tag]) =>
+          !/\bportal=/.test(tag) &&
+          /\balign=\W*(?:left|right)\b/.test(tag) &&
+          /\b(?:layout=\W*vertical|verticalAlign=\W*middle)\b/.test(tag),
+      );
+    const fitFor = (block) => {
+      const margin = block.match(/\bmargin=\{(\w+)\}/)?.[1];
+      const axes = [...block.matchAll(/<YAxis\b[\s\S]*?\/>/g)];
+      if (!margin || axes.length !== 1 || sideLegend(block)) return null;
+      if (/\{\.\.\.(?!AXIS_PROPS\})\w/.test(axes[0][0])) return null;
+      const width = axes[0][0].match(/\bwidth=(\S+)/)?.[1];
+      if (width === undefined) return `{...fitTooltipProps(${margin})}`;
+      const name = width.match(/^\{(\w+)\}$/)?.[1];
+      return name ? `{...fitTooltipProps(${margin}, ${name})}` : null;
+    };
+    const withTooltips = charts
+      .map(([path, block]) => [
+        path,
+        block,
+        block.match(/<Tooltip\b[\s\S]*?\/>/),
+      ])
+      .filter(([, , tooltip]) => tooltip);
+    // Every tooltip sits in a chart's container, so the check reaches each.
+    expect(withTooltips.length).toBe(tooltips.length);
+    const loose = withTooltips
+      .filter(([, block, [tag]]) => {
+        const fit = fitFor(block);
+        return !fit || !tag.includes(fit);
+      })
+      .map(([path, , [tag]]) => where([path, tag]));
+    expect(loose).toEqual([]);
+  });
+});
+
+// The scans above read the source. These renders check what Recharts draws:
+// in each chart they reach, the tooltip's box wraps its text, and its cap
+// takes off the chart's width exactly what Recharts took off to draw the
+// plot, read from the width of the plot's clip rectangle. Recharts keeps a
+// hidden tooltip's box in the page, so the box is there to read.
+function expectTooltipsFitTheirPlots() {
+  const boxes = [...document.querySelectorAll(".recharts-tooltip-wrapper")];
+  expect(boxes.length).toBeGreaterThan(0);
+  for (const box of boxes) {
+    const surface = [...box.closest(".recharts-wrapper").children].find(
+      (child) => child.tagName.toLowerCase() === "svg",
+    );
+    const clip = [...surface.querySelectorAll("[id]")].find(({ id }) =>
+      /^recharts\d+-clip$/.test(id),
+    );
+    expect(clip, "the plot's clip rectangle").toBeDefined();
+    const chartWidth = Number(surface.getAttribute("width"));
+    const plotWidth = Number(clip.querySelector("rect").getAttribute("width"));
+    expect(box.style.maxWidth).toBe(`calc(100% - ${chartWidth - plotWidth}px)`);
+    const content = box.querySelector(".recharts-default-tooltip");
+    expect(content.style.whiteSpace).toBe("normal");
+    expect(content.style.overflowWrap).toBe("anywhere");
+  }
+}
+
+describe("chart tooltips, as drawn", () => {
+  it("fit the sweep's plots, before and after Revenue opens", () => {
+    render(
+      <MemoryRouter>
+        <ShiftSweep sweepData={sweepData} />
+      </MemoryRouter>,
+    );
+    expectTooltipsFitTheirPlots();
+    fireEvent.click(
+      screen.getByRole("radio", { name: /net government revenue change/i }),
+    );
+    expectTooltipsFitTheirPlots();
+  });
+
+  it("fit the income components' plot", () => {
+    render(<IncomeDistributionBreakdown />);
+    expectTooltipsFitTheirPlots();
+  });
+
+  it("fit the AI scenarios' plots", () => {
+    render(
+      <MemoryRouter>
+        <AIScenarios />
+      </MemoryRouter>,
+    );
+    expectTooltipsFitTheirPlots();
   });
 });
 
@@ -172,18 +335,11 @@ describe("chart axes", () => {
   // The renders above reach some of each file's charts; this reaches every
   // axis in the site's chart code.
   it("each take the kit's axis props", () => {
-    const ROOT = process.cwd();
-    const files = ["src/components", "src/charts", "src/views"].flatMap((dir) =>
-      readdirSync(join(ROOT, dir))
-        .filter((name) => /\.jsx$/.test(name) && !/\.test\./.test(name))
-        .map((name) => join(dir, name)),
-    );
-    const axes = files.flatMap((path) =>
-      [
-        ...readFileSync(join(ROOT, path), "utf8").matchAll(
-          /<(?:XAxis|YAxis)\b[\s\S]*?\/>/g,
-        ),
-      ].map((match) => [path, match[0]]),
+    const axes = SOURCES.flatMap(([path, code]) =>
+      [...code.matchAll(/<(?:XAxis|YAxis)\b[\s\S]*?\/>/g)].map((match) => [
+        path,
+        match[0],
+      ]),
     );
     expect(axes.length).toBeGreaterThan(0);
     const missing = axes

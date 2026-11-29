@@ -21,12 +21,10 @@ import {
   LEGEND_PROPS,
   LOSS,
   SERIES,
-  TOOLTIP_ITEM_STYLE,
-  TOOLTIP_LABEL_STYLE,
   ZERO_LINE,
+  fitTooltipProps,
 } from "../charts/kitTheme";
 import BottomTitle from "../charts/BottomTitle";
-import { TOOLTIP_STYLE } from "../utils/chartStyles";
 import { niceTicks } from "../utils/chartTicks";
 
 const CONCEPTS = {
@@ -191,6 +189,11 @@ function CapitalBenchmarkDisclosure() {
   );
 }
 
+// The chart's margin and the width of its group-name axis, which its
+// tooltip's cap reads too.
+const CHART_MARGIN = { left: 28, right: 30, top: 20, bottom: 30 };
+const GROUP_AXIS_WIDTH = 92;
+
 function IncomeDistributionBreakdown() {
   const [conceptKey, setConceptKey] = useState("market");
   const [viewKey, setViewKey] = useState("composition");
@@ -293,7 +296,7 @@ function IncomeDistributionBreakdown() {
             <BarChart
               data={rows}
               layout="vertical"
-              margin={{ left: 28, right: 30, top: 20, bottom: 30 }}
+              margin={CHART_MARGIN}
               stackOffset="sign"
             >
               <CartesianGrid {...GRID_STYLE} />
@@ -315,13 +318,11 @@ function IncomeDistributionBreakdown() {
                 {...AXIS_PROPS}
                 type="category"
                 dataKey="group"
-                width={92}
+                width={GROUP_AXIS_WIDTH}
               />
               <ReferenceLine x={0} {...ZERO_LINE} />
               <Tooltip
-                contentStyle={TOOLTIP_STYLE}
-                labelStyle={TOOLTIP_LABEL_STYLE}
-                itemStyle={TOOLTIP_ITEM_STYLE}
+                {...fitTooltipProps(CHART_MARGIN, GROUP_AXIS_WIDTH)}
                 formatter={(value, name) => {
                   const component = concept.components.find(
                     (item) => item.key === name,
