@@ -45,9 +45,10 @@ function Challenge({ countryKey = "us" }) {
               An <Source id="Rockalletal2025">IMF working paper</Source>{" "}
               calibrated to UK household data assumes AI raises the capital
               share as much as automation did from 1980 to 2014, and finds AI
-              could widen wealth gaps even where it narrows wage gaps. The
-              prototype runs stylised shifts of labour income to capital
-              through the UK tax-benefit system.
+              could widen wealth gaps even where it narrows wage gaps.
+              PolicyEngine's income-shift experiment runs stylised shifts of
+              labour income to capital, from 0% to 100%, through the UK
+              tax-benefit system.
             </>
           ),
         },
