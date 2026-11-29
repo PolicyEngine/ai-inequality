@@ -126,20 +126,49 @@ function jurisdictionCharts(value) {
     : [`${value} state revenue decomposition`];
 }
 
-// How wide the page is once React and Recharts have drawn the current state.
+// How wide the page is once React and Recharts have drawn the current state,
+// and whether any AI-scenario stat tile's text runs past the tile's padding.
+// The tiles' grid columns can shrink below their text (minmax(0, 1fr)), so a
+// spill stays inside the page and the width check alone wouldn't see it.
 async function expectFits(page, state) {
   const { width } = page.viewportSize();
-  const { innerWidth, scrollWidth, clientWidth } = await page.evaluate(
+  const { innerWidth, scrollWidth, clientWidth, spills } = await page.evaluate(
     async () => {
       const frame = () =>
         new Promise((resolve) => requestAnimationFrame(resolve));
       await frame();
       await frame();
       const root = document.documentElement;
+      const spills = [...document.querySelectorAll(".ai-scenarios-stat")]
+        .flatMap((tile, index) => {
+          const box = tile.getBoundingClientRect();
+          const style = getComputedStyle(tile);
+          const left =
+            box.left +
+            parseFloat(style.borderLeftWidth) +
+            parseFloat(style.paddingLeft);
+          const right =
+            box.right -
+            parseFloat(style.borderRightWidth) -
+            parseFloat(style.paddingRight);
+          // Each line of text, measured by its glyphs rather than its block.
+          return [...tile.children].map((line) => {
+            if (line.textContent.trim() === "") return null;
+            const range = document.createRange();
+            range.selectNodeContents(line);
+            const text = range.getBoundingClientRect();
+            const past = Math.max(left - text.left, text.right - right);
+            return past > 0.5
+              ? `tile ${index + 1}'s "${line.textContent.trim()}" runs ${Math.round(past)}px past its padding`
+              : null;
+          });
+        })
+        .filter(Boolean);
       return {
         innerWidth: window.innerWidth,
         scrollWidth: root.scrollWidth,
         clientWidth: root.clientWidth,
+        spills,
       };
     },
   );
@@ -153,6 +182,9 @@ async function expectFits(page, state) {
       `${state}: the page is ${scrollWidth}px wide on a ${clientWidth}px screen`,
     )
     .toBeLessThanOrEqual(clientWidth);
+  expect
+    .soft(spills, `${state}: a stat tile's text runs out of it`)
+    .toEqual([]);
 }
 
 // The chart under this heading has drawn its plot. A chart that fails to draw
