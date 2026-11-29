@@ -547,6 +547,7 @@ async function awaitTooltip({ id, previous, minFrames, timeout }) {
       innerWidth: window.innerWidth,
       scrollWidth: root.scrollWidth,
       clientWidth: root.clientWidth,
+      scrollY: window.scrollY,
     };
     const wrapper = document
       .getElementById(id)
@@ -615,11 +616,19 @@ async function awaitTooltip({ id, previous, minFrames, timeout }) {
 }
 
 // Runs in the page. Scrolls the chart's plot point at these fractions of the
-// plot's width and height to the middle of the screen, and returns where it
-// is on the screen and what lies on top there, or null for a chart with no
-// plot. The plot's box is the rect in the clip path Recharts draws first in
-// the chart's svg.
-function plotPoint({ id, fx, fy }) {
+// plot's width and height to the middle of the screen, waits for the page to
+// stop moving, and returns where the point is on the screen and what lies on
+// top there, or null for a chart with no plot. The plot's box is the rect in
+// the clip path Recharts draws first in the chart's svg.
+// The site scrolls smoothly (index.css gives html scroll-behavior: smooth), so
+// the focus() that starts the keyboard's walk can start a scroll that is still
+// running here. An instant scroll lands, and then the running scroll moves the
+// page on by another 18-29px (measured in a 320px Chromium page). The first
+// click sits 25px above the tilt-cost plot's foot at 320px, so a move that size
+// can put it below the plot, where Recharts opens no tooltip; on CI that click
+// opened none on three charts at 320px. So the point is read only once the
+// page has held still for 150ms.
+async function plotPoint({ id, fx, fy }) {
   const svg = document
     .getElementById(id)
     ?.querySelector(
@@ -627,16 +636,34 @@ function plotPoint({ id, fx, fy }) {
     );
   const plot = svg?.querySelector(":scope > defs > clipPath > rect");
   if (!plot) return null;
-  const box = svg.getBoundingClientRect();
   const at = (name) => Number(plot.getAttribute(name));
-  const x = box.left + window.scrollX + at("x") + fx * at("width");
-  const y = box.top + window.scrollY + at("y") + fy * at("height");
+  const onScreen = () => {
+    const box = svg.getBoundingClientRect();
+    return {
+      x: box.left + at("x") + fx * at("width"),
+      y: box.top + at("y") + fy * at("height"),
+    };
+  };
   window.scrollTo({
     left: 0,
-    top: y - window.innerHeight / 2,
+    top: window.scrollY + onScreen().y - window.innerHeight / 2,
     behavior: "instant",
   });
-  const point = { x: x - window.scrollX, y: y - window.scrollY };
+  const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+  const start = performance.now();
+  let last = window.scrollY;
+  let stillSince = start;
+  while (
+    performance.now() - stillSince < 150 &&
+    performance.now() - start < 2000
+  ) {
+    await frame();
+    if (window.scrollY !== last) {
+      last = window.scrollY;
+      stillSince = performance.now();
+    }
+  }
+  const point = onScreen();
   const top = document.elementFromPoint(point.x, point.y);
   const hit = !top
     ? "nothing"
@@ -647,7 +674,7 @@ function plotPoint({ id, fx, fy }) {
             ? `.${top.className.trim().split(/\s+/).join(".")}`
             : ""
         }`;
-  return { ...point, hit };
+  return { ...point, hit, scrollY: window.scrollY };
 }
 
 // Runs in the page. A point in the screen's side margin, beside the charts and
@@ -742,13 +769,19 @@ async function expectTooltipsFit(page, state, ids) {
       `#${id} .recharts-wrapper > svg.recharts-surface[role=application]`,
     );
     const problems = [];
-    const check = (read, how, hit) => {
+    // `clicked` is where a click went: what lay there, and how far the page
+    // had scrolled when the test read the point.
+    const check = (read, how, clicked) => {
       if (!read.settled) {
+        const moved =
+          clicked && read.scrollY !== clicked.scrollY
+            ? `, and the page then moved ${Math.round(read.scrollY - clicked.scrollY)}px`
+            : "";
         const why = read.stale
           ? "the tooltip stays at the last click's point"
           : read.shown
             ? "the tooltip doesn't settle"
-            : `no tooltip shows${hit ? ` (the click lands on ${hit})` : ""}`;
+            : `no tooltip shows${clicked ? ` (the click lands on ${clicked.hit}${moved})` : ""}`;
         problems.push(`${how}: ${why}`);
         return;
       }
@@ -877,7 +910,7 @@ async function expectTooltipsFit(page, state, ids) {
         clicked += 1;
         lastClick = read.text;
       }
-      check(read, `click ${index + 1}`, point.hit);
+      check(read, `click ${index + 1}`, point);
     }
 
     // The overflow found, listed before the checks below can stop the test,
@@ -1417,6 +1450,12 @@ test.describe("with motion on", () => {
             await page.evaluate(watchWidth, 700);
             await page.mouse.click(point.x, point.y);
             const widest = await page.evaluate(() => window.__widest);
+            if (at) {
+              softExpect(
+                await page.evaluate(openTooltips),
+                `${where}, ${step}: the chart's tooltip shows`,
+              ).toContain(id);
+            }
             softExpect(
               widest.innerWidth,
               `${where}, ${step}: the page lays out ${widest.innerWidth}px wide`,
