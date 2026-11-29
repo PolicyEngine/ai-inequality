@@ -5,7 +5,7 @@
 .policy-analysis-hero-card {
   background:
     radial-gradient(circle at top left, var(--color-teal-50), transparent 32%),
-    linear-gradient(180deg, white 0%, #fbfffe 100%);
+    var(--background);
   border: 1px solid var(--border);
   border-radius: var(--radius-2xl);
   box-shadow: var(--shadow-lg);
@@ -55,7 +55,7 @@
 
 .policy-analysis-brief-card,
 .policy-analysis-context-card {
-  background: white;
+  background: var(--card);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   padding: var(--space-5);

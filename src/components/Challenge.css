@@ -50,7 +50,7 @@
 }
 
 .mechanism-card {
-  background: white;
+  background: var(--card);
   border-radius: var(--radius-xl);
   padding: var(--space-10) var(--space-8);
   border: 1px solid var(--border);
