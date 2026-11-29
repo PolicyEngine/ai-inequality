@@ -8,8 +8,8 @@
       - Refactor Research cards to read topics, blurbs, and references from `references.js`, so the Research page and References page can no longer drift apart.
       - Order Research cards by topic relevance per country.
     fixed:
-      - Replace broken Metaculus "/questions/" link in Challenge.jsx with a sourced IMF (2024) Gen-AI Staff Discussion Note reference.
-      - Update MIT Iceberg Index link from `futuretech.mit.edu/research` to the canonical `iceberg.mit.edu`.
+      - Add the IMF (2024) Gen-AI Staff Discussion Note to the bibliography.
+      - Use the Iceberg Index paper as the shared citation for the overview and research pages.
       - Replace fragile Google Doc URL for Trammell & Mazlish course materials with the Stanford DEL program page.
       - Preserve `?country=uk` across Research and References back-navigation links.
       - Remove duplicate "Canaries in the Coal Mine" entry that had incorrect author attribution (Ahn et al.) for the Brynjolfsson, Chandar, Chen paper.

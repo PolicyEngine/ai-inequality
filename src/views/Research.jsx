@@ -3,12 +3,18 @@ import { Link, useSearchParams } from "react-router-dom";
 import Research from "../components/Research";
 import StochasticForecasting from "../components/StochasticForecasting";
 import TechnicalRequirements from "../components/TechnicalRequirements";
-import { countryFromSearchParams } from "../utils/countryConfig";
+import {
+  countryFromSearchParams,
+  countrySearchParams,
+} from "../utils/countryConfig";
 
 function ResearchPage() {
   const [searchParams] = useSearchParams();
   const countryKey = countryFromSearchParams(searchParams);
-  const homePath = countryKey === "us" ? "/" : `/?country=${countryKey}`;
+  const countrySearch = new URLSearchParams(
+    countrySearchParams(countryKey),
+  ).toString();
+  const homePath = { pathname: "/", search: countrySearch };
   return (
     <>
       <div
@@ -18,7 +24,7 @@ function ResearchPage() {
         <Link
           to={homePath}
           style={{
-            color: "var(--pe-teal-600)",
+            color: "var(--primary)",
             fontSize: "0.95rem",
             textDecoration: "none",
             fontWeight: 500,
@@ -36,7 +42,7 @@ function ResearchPage() {
             textAlign: "center",
             marginBottom: "1rem",
             fontSize: "clamp(2rem, 5vw, 3rem)",
-            color: "var(--pe-gray-900)",
+            color: "var(--foreground)",
             letterSpacing: "-0.03em",
           }}
         >
@@ -48,7 +54,7 @@ function ResearchPage() {
             fontSize: "clamp(1rem, 2.5vw, 1.2rem)",
             maxWidth: "800px",
             margin: "0 auto 3rem",
-            color: "var(--pe-gray-500)",
+            color: "var(--muted-foreground)",
             lineHeight: 1.7,
           }}
         >
@@ -56,7 +62,7 @@ function ResearchPage() {
           forecasting for microsimulation
         </p>
       </div>
-      <Research countryKey={countryKey} />
+      <Research countryKey={countryKey} countrySearch={countrySearch} />
       <StochasticForecasting />
       <TechnicalRequirements />
       <div
@@ -66,7 +72,7 @@ function ResearchPage() {
         <Link
           to={homePath}
           style={{
-            color: "var(--pe-teal-600)",
+            color: "var(--primary)",
             fontSize: "1.05rem",
             textDecoration: "none",
             fontWeight: 500,

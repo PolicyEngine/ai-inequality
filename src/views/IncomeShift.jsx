@@ -1,14 +1,28 @@
 import React from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
+import AIScenarios from "../components/AIScenarios";
 import BaselineDistributionSummary from "../components/BaselineDistributionSummary";
 import ShiftSweep from "../components/ShiftSweep";
+import aiScenariosData from "../data/aiScenariosData.json";
 import {
   aiInequalityUrl,
   COUNTRIES,
   countryFromSearchParams,
+  countrySearchParams,
+  EXPERIMENT_LIMITS,
 } from "../utils/countryConfig";
-import { policyEngineLabel } from "../utils/modelMetadata";
+import { forecastBand } from "../utils/forecastEquivalence";
+import {
+  baselineYearLabel,
+  policyEngineLabel,
+  predatesHeadStartCorrection,
+} from "../utils/modelMetadata";
 import { useRovingRadioGroup } from "../utils/useRovingRadioGroup";
+
+// The scenario calibration is US-specific (Karger et al. survey via The
+// Budget Lab), so the scenarios section and the forecast band on the sweep
+// render for the US view only.
+const US_FORECAST_BAND = forecastBand(aiScenariosData);
 
 const COUNTRY_KEYS = Object.keys(COUNTRIES);
 
@@ -81,15 +95,20 @@ function IncomeShift() {
   const sweepData = country.sweepData;
   const metadata = sweepData.metadata ?? {};
   const baselineFacts = metadata.baseline_facts ?? {};
-  const docsUrl = metadata.model_url ?? "https://www.policyengine.org/us/model";
+  const docsUrl =
+    metadata.model_url ?? "https://policyengine.github.io/policyengine-us/";
   const modelLabel = policyEngineLabel(metadata);
   const currencySymbol = metadata.currency_symbol ?? "$";
   const laborTerm = metadata.labor_label ?? "labor";
   const overviewUrl = aiInequalityUrl(countryKey);
+  const yearLabel = baselineYearLabel(
+    metadata,
+    metadata.year ?? sweepData.year,
+  );
   const countryNav = useRovingRadioGroup(COUNTRY_KEYS, countryKey);
 
   const selectCountry = (key) => {
-    setSearchParams(key === "us" ? {} : { country: key });
+    setSearchParams(countrySearchParams(key));
   };
 
   return (
@@ -127,18 +146,28 @@ function IncomeShift() {
             ))}
           </div>
           <p className="policy-analysis-subtitle">
-            A direct view of the prototype experiment: remove positive{" "}
-            {laborTerm} income, route the same dollars through existing positive
-            capital income, and measure distributional and fiscal effects under
-            current law.
+            {countryKey === "us" ? (
+              <>
+                First, the three AI futures forecasters actually expect, scored
+                through the full tax and benefit system. Then the mechanism at
+                full range: shift 0–100% of {laborTerm} income into capital and
+                watch how current law responds.
+              </>
+            ) : (
+              <>
+                A direct view of the prototype experiment: remove positive{" "}
+                {laborTerm} income, route the same amount through existing
+                positive capital income, and measure distributional and fiscal
+                effects under current law.
+              </>
+            )}
           </p>
 
           <div className="policy-analysis-brief">
             <div className="policy-analysis-brief-card">
               <h2>Baseline facts</h2>
               <p>
-                The {metadata.year ?? sweepData.year} {country.label} baseline
-                contains{" "}
+                The {yearLabel} {country.label} baseline contains{" "}
                 <strong>
                   {formatTrillions(
                     baselineFacts.labor_income_t,
@@ -165,21 +194,32 @@ function IncomeShift() {
               <h2>The experiment</h2>
               <p>
                 We reduce positive employment and self-employment income by 0%
-                to 100% in 10-point steps, then redistribute the same weighted
-                total to positive capital income in proportion to existing
-                holdings.
+                to 100% in 10-point steps, then add the same weighted total to
+                positive capital income. We scale every positive amount by one
+                common factor, so each person gains in proportion to the capital
+                income they already receive. {EXPERIMENT_LIMITS[countryKey]}
               </p>
             </div>
             <div className="policy-analysis-brief-card">
               <h2>Model</h2>
               <p>
                 Results shown here come from <strong>{modelLabel}</strong> on a{" "}
-                <strong>{metadata.year ?? sweepData.year}</strong> baseline. See
-                the{" "}
+                <strong>{yearLabel}</strong> baseline. See the{" "}
                 <a href={docsUrl} target="_blank" rel="noreferrer">
                   PolicyEngine model documentation
                 </a>
                 .
+                {predatesHeadStartCorrection(metadata) && (
+                  <>
+                    {" "}
+                    The shift experiment predates the{" "}
+                    <Link to="/budget-lab">
+                      September 2026 Head Start correction
+                    </Link>
+                    : its benefits and net income still include Head Start and
+                    Early Head Start, which the AI scenarios leave out.
+                  </>
+                )}
               </p>
             </div>
           </div>
@@ -190,6 +230,12 @@ function IncomeShift() {
           />
         </div>
       </div>
+
+      {countryKey === "us" && (
+        <div className="section">
+          <AIScenarios />
+        </div>
+      )}
 
       {(() => {
         const findings = headlineFindings(sweepData);
@@ -207,18 +253,20 @@ function IncomeShift() {
                   shift.
                 </p>
               </div>
-              <div className="policy-analysis-brief-card">
-                <h2>Poverty</h2>
-                <p>
-                  SPM poverty rises from{" "}
-                  <strong>{formatPct1(findings.baselinePoverty)}</strong> to{" "}
-                  <strong>{formatPct1(findings.hundredPoverty)}</strong>.
-                </p>
-              </div>
+              {findings.hundredPoverty > 0 && (
+                <div className="policy-analysis-brief-card">
+                  <h2>Poverty</h2>
+                  <p>
+                    SPM poverty rises from{" "}
+                    <strong>{formatPct1(findings.baselinePoverty)}</strong> to{" "}
+                    <strong>{formatPct1(findings.hundredPoverty)}</strong>.
+                  </p>
+                </div>
+              )}
               <div className="policy-analysis-brief-card">
                 <h2>Government revenue</h2>
                 <p>
-                  Net revenue bottoms at{" "}
+                  The change in net revenue bottoms out at{" "}
                   <strong>
                     {formatBillionsChange(
                       findings.troughRevenueB,
@@ -228,32 +276,40 @@ function IncomeShift() {
                   at a {findings.troughShift}% shift under current law.
                 </p>
               </div>
-              <div className="policy-analysis-brief-card">
-                <h2>Winners and losers</h2>
-                <p>
-                  At a 100% shift, the top decile's mean net income rises{" "}
-                  <strong>
-                    {findings.topDecilePct != null
-                      ? `${findings.topDecilePct >= 0 ? "+" : ""}${findings.topDecilePct.toFixed(0)}%`
-                      : "-"}
-                  </strong>
-                  {findings.worstPct != null && findings.worstDecile ? (
-                    <>
-                      {" "}
-                      while decile {findings.worstDecile} loses{" "}
-                      <strong>{formatPct1(findings.worstPct)}</strong>.
-                    </>
-                  ) : (
-                    "."
-                  )}
-                </p>
-              </div>
+              {findings.topDecilePct != null && (
+                <div className="policy-analysis-brief-card">
+                  <h2>Winners and losers</h2>
+                  <p>
+                    At a 100% shift, the top decile&apos;s mean net income{" "}
+                    {findings.topDecilePct >= 0 ? "rises" : "falls"}{" "}
+                    <strong>
+                      {`${Math.abs(findings.topDecilePct).toFixed(0)}%`}
+                    </strong>
+                    {findings.worstPct != null && findings.worstDecile ? (
+                      <>
+                        {" "}
+                        while decile {findings.worstDecile}&apos;s{" "}
+                        {findings.worstPct < 0 ? "falls" : "rises"}{" "}
+                        <strong>
+                          {formatPct1(Math.abs(findings.worstPct))}
+                        </strong>
+                        .
+                      </>
+                    ) : (
+                      "."
+                    )}
+                  </p>
+                </div>
+              )}
             </div>
           </div>
         );
       })()}
 
-      <ShiftSweep sweepData={sweepData} />
+      <ShiftSweep
+        sweepData={sweepData}
+        forecastBand={countryKey === "us" ? US_FORECAST_BAND : null}
+      />
     </>
   );
 }

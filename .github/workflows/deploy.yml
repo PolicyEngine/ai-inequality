@@ -19,7 +19,10 @@ concurrency:
 
 jobs:
   lint-and-test:
-    runs-on: ubuntu-latest
+    # GitHub is moving ubuntu-latest to Ubuntu 26.04, where Playwright 1.56.0
+    # (bun.lock's pin) can't install Chromium. Both jobs stay on 24.04 until we
+    # move to Playwright 1.61 or later.
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -32,7 +35,7 @@ jobs:
       - name: Install analysis test dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install numpy pandas pytest
+          python -m pip install numpy pandas pytest hypothesis openpyxl
 
       - name: Run analysis tests
         run: pytest analysis/tests -q
@@ -51,17 +54,24 @@ jobs:
       - name: Run linter
         run: bun run lint -- --max-warnings=0
 
+      # The retired-names guard reads the pages the export writes, so build
+      # them before the tests.
+      - name: Build the static export
+        run: bun run build
+
       - name: Run tests
         run: bun run test:run
 
       - name: Install Playwright browsers
         run: bunx playwright install chromium
 
-      - name: Run E2E image tests
-        run: bunx playwright test tests/e2e/images.spec.js --project=chromium
+      # Playwright finds every spec in tests/e2e, apart from the two that
+      # playwright.config.js leaves out in CI, so a new spec needs no edit here.
+      - name: Run E2E tests
+        run: bunx playwright test --project=chromium
 
   build-and-deploy:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: lint-and-test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     steps:
@@ -83,6 +93,17 @@ jobs:
         run: bun run build
         env:
           NEXT_PUBLIC_BASE_PATH: /${{ github.event.repository.name }}
+
+      # lint-and-test checked the pages built for policyengine.org's base path.
+      # This build uses another, so check the pages it wrote before they go up.
+      - name: Check the built pages for retired names
+        run: |
+          bun run test:run src/retiredDatasetNames.test.jsx \
+            -t "keeps retired names out of every page the export writes" \
+            --reporter=default --reporter=json \
+            --outputFile.json="$RUNNER_TEMP/export-check.json"
+          # A filter that matches no test passes, so make sure the check ran.
+          jq -e '.numPassedTests == 1' "$RUNNER_TEMP/export-check.json"
 
       - name: Setup Pages
         uses: actions/configure-pages@v6

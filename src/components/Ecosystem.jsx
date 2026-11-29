@@ -18,8 +18,13 @@ function Ecosystem({ countryKey = "us" }) {
           url: "https://digitaleconomy.stanford.edu/",
         },
         {
-          name: "MIT Future Tech Lab",
-          desc: "Job displacement modeling by skill category. Iceberg Index.",
+          name: "Project Iceberg (MIT Media Lab)",
+          desc: "Ayush Chopra, Ramesh Raskar and their co-authors built the Iceberg Index, which maps where AI capabilities overlap with human skills.",
+          url: "https://iceberg.mit.edu/",
+        },
+        {
+          name: "MIT FutureTech",
+          desc: "Led by Neil Thompson at MIT CSAIL. Economics of computing progress, including which tasks AI can cost-effectively automate.",
           url: "https://futuretech.mit.edu/",
         },
         {
@@ -80,13 +85,13 @@ function Ecosystem({ countryKey = "us" }) {
       orgs: [
         {
           name: "Windfall Trust",
-          desc: "Policy accelerator for the age of AI. Building global dividend fund mechanisms. FLI-funded.",
-          url: "https://windfallclause.org/",
+          desc: "Policy accelerator for the age of AI. Prepares governments for AI-driven economic disruption.",
+          url: "https://windfalltrust.org/",
         },
         {
           name: "AGI Social Contract",
           desc: "Expert anthology on AI economic governance. Part of Windfall Trust.",
-          url: "https://windfallclause.org/agi-social-contract",
+          url: "https://www.agisocialcontract.org/",
         },
         {
           name: "Convergence Analysis",
@@ -124,7 +129,7 @@ function Ecosystem({ countryKey = "us" }) {
         {
           name: "PolicyEngine",
           desc: "Open-source microsimulation for US, UK, Canada. This project.",
-          url: `https://policyengine.org/${countryKey}/model`,
+          url: `https://policyengine.org/${countryKey}`,
         },
         {
           name: "OG-USA (DeBacker & Evans)",
@@ -134,7 +139,7 @@ function Ecosystem({ countryKey = "us" }) {
         {
           name: "Don\u2019t Lose Your Job (Clay Wren)",
           desc: "Task-dependent AI displacement forecasting model.",
-          url: "https://dontloseyour.job",
+          url: "https://dontloseyourjob.com/",
         },
       ],
     },
@@ -149,7 +154,7 @@ function Ecosystem({ countryKey = "us" }) {
         },
         {
           name: "Future of Life Institute",
-          desc: "Funds Windfall Trust and AI governance work.",
+          desc: "Grants and policy advocacy on AI governance. Windfall Trust grew out of an FLI project.",
           url: "https://futureoflife.org/",
         },
         {

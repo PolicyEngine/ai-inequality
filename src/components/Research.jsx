@@ -64,14 +64,14 @@ function ReferenceItem({ reference }) {
   );
 }
 
-function TopicCard({ slug, isExpanded, onToggle }) {
+function TopicCard({ slug, isExpanded, onClick }) {
   const topic = TOPICS[slug];
   const refs = getReferencesByTopic(slug);
   if (!topic || refs.length === 0) return null;
   return (
     <div
       className={`card ${isExpanded ? "expanded" : ""}`}
-      onClick={onToggle}
+      onClick={onClick}
       style={{ cursor: "pointer" }}
     >
       <h3
@@ -87,7 +87,7 @@ function TopicCard({ slug, isExpanded, onToggle }) {
           aria-hidden="true"
           style={{
             fontSize: "1.4rem",
-            color: "var(--pe-teal-600, #319795)",
+            color: "var(--primary)",
             flexShrink: 0,
           }}
         >
@@ -98,7 +98,7 @@ function TopicCard({ slug, isExpanded, onToggle }) {
       <p
         style={{
           fontSize: "0.85rem",
-          color: "var(--pe-gray-500, #718096)",
+          color: "var(--muted-foreground)",
           marginTop: "-0.25rem",
         }}
       >
@@ -109,9 +109,6 @@ function TopicCard({ slug, isExpanded, onToggle }) {
           style={{
             marginTop: "1rem",
             paddingLeft: "1.25rem",
-            display: "flex",
-            flexDirection: "column",
-            gap: "1rem",
           }}
         >
           {refs.map((ref) => (
@@ -123,9 +120,12 @@ function TopicCard({ slug, isExpanded, onToggle }) {
   );
 }
 
-function Research({ countryKey = "us" }) {
+function Research({ countryKey = "us", countrySearch = "" }) {
   const [expanded, setExpanded] = useState(null);
-  const order = countryKey === "uk" ? UK_TOPIC_ORDER : TOPIC_ORDER;
+  const order =
+    countryKey === "uk"
+      ? [...new Set([...UK_TOPIC_ORDER, ...TOPIC_ORDER])]
+      : TOPIC_ORDER;
   return (
     <div id="research" className="section section-alt">
       <h2>Relevant research</h2>
@@ -146,11 +146,14 @@ function Research({ countryKey = "us" }) {
           maxWidth: "800px",
           margin: "0 auto 2rem",
           fontSize: "0.95rem",
-          color: "var(--pe-gray-500, #718096)",
+          color: "var(--muted-foreground)",
         }}
       >
         For the full bibliography (with BibTeX export), see the{" "}
-        <Link to="/references">references page</Link>.
+        <Link to={{ pathname: "/references", search: countrySearch }}>
+          references page
+        </Link>
+        .
       </p>
       <div className="grid">
         {order.map((slug) => (
@@ -158,7 +161,7 @@ function Research({ countryKey = "us" }) {
             key={slug}
             slug={slug}
             isExpanded={expanded === slug}
-            onToggle={() => setExpanded(expanded === slug ? null : slug)}
+            onClick={() => setExpanded(expanded === slug ? null : slug)}
           />
         ))}
       </div>

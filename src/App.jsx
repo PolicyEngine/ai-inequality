@@ -5,11 +5,12 @@ import ResearchPage from "./views/Research";
 import PolicyAnalysis from "./views/PolicyAnalysis";
 import IncomeShift from "./views/IncomeShift";
 import References from "./views/References";
-import { basePath } from "./utils/basePath";
+import BudgetLabMemo from "./views/BudgetLabMemo";
+import { currentBasePath } from "./utils/basePath";
 
 function App() {
   return (
-    <Router basename={basePath || undefined}>
+    <Router basename={currentBasePath() || undefined}>
       <div className="App">
         <Routes>
           <Route path="/" element={<Home />} />
@@ -17,6 +18,7 @@ function App() {
           <Route path="/policy-analysis" element={<PolicyAnalysis />} />
           <Route path="/income-shift" element={<IncomeShift />} />
           <Route path="/references" element={<References />} />
+          <Route path="/budget-lab" element={<BudgetLabMemo />} />
         </Routes>
       </div>
     </Router>

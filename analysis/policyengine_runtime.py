@@ -2,6 +2,210 @@
 
 from __future__ import annotations
 
+import hashlib
+import importlib.metadata
+import json
+
+#: Stored input columns that policyengine-us has since renamed, mapped to the
+#: live input. policyengine-us 1.777.0 replaced ``would_claim_wic`` with
+#: ``takes_up_wic_if_eligible`` (Person, MONTH, default True), and ``wic`` is
+#: ``defined_for`` the new flag. Microcosm's certified US default, its
+#: 15 September 2026 release, is build p plus one column, so it still stores
+#: the old name; the 2.x engine ignores it and every WIC-eligible person takes
+#: WIC up. Mapping the stored draw restores the seeded take-up. The rename is
+#: skipped on an engine that still knows the old name, and on data that already
+#: carries the new one, so it retires itself once the data is re-cut.
+LEGACY_INPUT_RENAMES = {"would_claim_wic": "takes_up_wic_if_eligible"}
+
+#: Programs kept out of household net income. policyengine-us 1.764.x lists
+#: ``head_start`` and ``early_head_start`` in ``gov.household.household_benefits``
+#: and values each enrollee at per-enrollee program cost; Early Head Start
+#: take-up is not seeded, so it defaults to every eligible person (children
+#: under the age limit and pregnant people). That put $124B of Early Head Start
+#: and $5B of Head Start into the 2030 baseline's net income on build p
+#: (analysis/outputs/transfer_detail_buildp_published.json) and let it respond
+#: to the wage shocks. policyengine-us 2.x lists only
+#: ``household_head_start_benefits``, which is zero unless
+#: ``gov.simulation.include_head_start_benefits_in_net_income`` is set (default
+#: false). Dropping these names from the list counts Head Start the 2.x way on
+#: either engine; on 2.x the names are not listed and nothing is applied.
+#: Neither engine counts Head Start in SPM resources, so poverty rates do not
+#: change.
+NET_INCOME_EXCLUDED_BENEFITS = ("head_start", "early_head_start")
+
+#: Bump when anything that changes computed values without changing a package
+#: version is added here (for example a new legacy rename), so resume stores
+#: written before the change are not reused after it. Revision 2 excluded
+#: ``NET_INCOME_EXCLUDED_BENEFITS`` from household benefits through ``reform=``,
+#: which also put simulations into reform mode (see
+#: ``net_income_exclusion_system``); revision 3 applies it through the
+#: tax-benefit system instead.
+RUNTIME_REVISION = 3
+
+
+def drop_excluded_benefits(parameters, removed: set[str]):
+    """Drop ``NET_INCOME_EXCLUDED_BENEFITS`` from every dated benefits list.
+
+    Filters each dated value of ``gov.household.household_benefits`` in place,
+    keeping the order of the other names, and adds each name it removed to
+    ``removed``. A tree without that parameter is returned unchanged.
+    """
+
+    household = getattr(getattr(parameters, "gov", None), "household", None)
+    node = getattr(household, "household_benefits", None)
+    for at_instant in getattr(node, "values_list", ()):
+        kept = [
+            name
+            for name in at_instant.value
+            if name not in NET_INCOME_EXCLUDED_BENEFITS
+        ]
+        removed.update(set(at_instant.value) - set(kept))
+        at_instant.value = kept
+    return parameters
+
+
+def net_income_exclusion_reform(removed: set[str] | None = None):
+    """Return a reform class that applies ``drop_excluded_benefits``.
+
+    Each name the loaded engine actually listed and the reform removed is added
+    to ``removed``, so a caller can record what was excluded.
+    """
+
+    from policyengine_core.reforms import Reform
+
+    removed = set() if removed is None else removed
+
+    class ExcludeFromHouseholdBenefits(Reform):
+        def apply(self):
+            self.modify_parameters(
+                lambda parameters: drop_excluded_benefits(parameters, removed)
+            )
+
+    return ExcludeFromHouseholdBenefits
+
+
+def listed_excluded_benefits(system) -> set[str]:
+    """The ``NET_INCOME_EXCLUDED_BENEFITS`` names a tax-benefit system lists.
+
+    Reads every dated value of ``gov.household.household_benefits``; a system
+    without that parameter lists none.
+    """
+
+    parameters = getattr(system, "parameters", None)
+    household = getattr(getattr(parameters, "gov", None), "household", None)
+    node = getattr(household, "household_benefits", None)
+    listed = {
+        name
+        for at_instant in getattr(node, "values_list", ())
+        for name in at_instant.value
+    }
+    return listed & set(NET_INCOME_EXCLUDED_BENEFITS)
+
+
+def net_income_exclusion_system(removed: set[str] | None = None):
+    """A policyengine-us tax-benefit system with the exclusion applied.
+
+    Returns None when the installed engine lists none of
+    ``NET_INCOME_EXCLUDED_BENEFITS`` (policyengine-us 2.x), so nothing is
+    applied there. Otherwise the system is built with the reform and passed to
+    the simulation as ``tax_benefit_system``, never as ``reform=``:
+    policyengine-core's ``Simulation.__init__`` puts a simulation given
+    ``reform=`` into reform mode (``simulation.baseline`` is a cloned baseline
+    branch), every branch cloned from it inherits that, and policyengine-us's
+    ``medicaid_slcsp_state_denominator`` then reads each scenario branch's
+    denominator from the unshocked baseline branch. That would change Medicaid
+    valuation in every scenario, which has nothing to do with Head Start.
+    """
+
+    from policyengine_us.system import system as default_system
+
+    if not listed_excluded_benefits(default_system):
+        return None
+    from policyengine_us import CountryTaxBenefitSystem
+
+    return CountryTaxBenefitSystem(reform=net_income_exclusion_reform(removed))
+
+
+def apply_legacy_input_renames(sim) -> dict[str, str]:
+    """Set each renamed live input from the stored legacy column, every period.
+
+    Reads the per-year person tables the dataset loaded (they keep columns the
+    engine ignored), checks they line up with the simulation's persons, and
+    sets the live input for every month (or year) of every dataset year.
+    Returns the renames applied.
+    """
+
+    variables = sim.tax_benefit_system.variables
+    datasets = getattr(getattr(sim, "dataset", None), "datasets", None)
+    if not isinstance(datasets, dict):
+        return {}
+    applied: dict[str, str] = {}
+    for legacy, live in LEGACY_INPUT_RENAMES.items():
+        if legacy in variables or live not in variables:
+            continue
+        periods_by_year = {}
+        for year, single_year in sorted(datasets.items()):
+            person = getattr(single_year, "person", None)
+            columns = getattr(person, "columns", ())
+            if legacy not in columns or live in columns:
+                continue
+            periods_by_year[year] = person
+        if not periods_by_year:
+            continue
+        definition_period = str(variables[live].definition_period)
+        for year, person in periods_by_year.items():
+            stored_ids = person["person_id"].to_numpy()
+            simulated_ids = sim.calculate("person_id", period=year).values
+            if (
+                len(stored_ids) != len(simulated_ids)
+                or (stored_ids != simulated_ids).any()
+            ):
+                raise ValueError(
+                    f"Cannot map {legacy!r} onto {live!r} for {year}: the "
+                    "stored person table is not in the simulation's person order."
+                )
+            values = person[legacy].to_numpy().astype(bool)
+            if definition_period == "month":
+                for month in range(1, 13):
+                    sim.set_input(live, f"{year}-{month:02d}", values)
+            else:
+                sim.set_input(live, str(year), values)
+        applied[legacy] = live
+    return applied
+
+
+def runtime_fingerprint() -> dict:
+    """Identify the runtime whose results a resume store may reuse.
+
+    Each policyengine.py release certifies one default dataset, so the package
+    versions plus ``RUNTIME_REVISION`` pin what a managed run computes. The
+    digest is what resume stores compare.
+    """
+
+    packages = {}
+    # spm-calculator owns the SPM threshold formulas under policyengine-us
+    # 2.x, and policyengine-us accepts more than one version of it.
+    for package in (
+        "policyengine",
+        "policyengine-us",
+        "policyengine-core",
+        "spm-calculator",
+    ):
+        try:
+            packages[package] = importlib.metadata.version(package)
+        except importlib.metadata.PackageNotFoundError:
+            packages[package] = None
+    fingerprint = {
+        "packages": packages,
+        "legacy_input_renames": dict(sorted(LEGACY_INPUT_RENAMES.items())),
+        "net_income_excluded_benefits": sorted(NET_INCOME_EXCLUDED_BENEFITS),
+        "runtime_revision": RUNTIME_REVISION,
+    }
+    fingerprint["digest"] = hashlib.sha256(
+        json.dumps(fingerprint, sort_keys=True).encode()
+    ).hexdigest()[:16]
+    return fingerprint
+
 
 def managed_us_microsimulation(
     *,
@@ -9,15 +213,44 @@ def managed_us_microsimulation(
     allow_unmanaged: bool = False,
     **kwargs,
 ):
-    """Construct a US Microsimulation pinned to the current PolicyEngine bundle."""
+    """Construct a US Microsimulation pinned to the current PolicyEngine bundle.
+
+    Stored inputs the engine has renamed are mapped onto their live names (see
+    ``LEGACY_INPUT_RENAMES``), and household benefits leave out
+    ``NET_INCOME_EXCLUDED_BENEFITS``. The bundle metadata that every output
+    carries records the renames applied and the benefit names removed.
+    """
 
     from policyengine.tax_benefit_models.us import managed_microsimulation
 
-    return managed_microsimulation(
+    if "reform" in kwargs or "tax_benefit_system" in kwargs:
+        raise ValueError(
+            "managed_us_microsimulation builds its own tax-benefit system for "
+            "the net-income exclusion; compose any other reform into "
+            "net_income_exclusion_system() instead of passing reform= or "
+            "tax_benefit_system=."
+        )
+    removed: set[str] = set()
+    system = net_income_exclusion_system(removed)
+    if system is not None:
+        kwargs["tax_benefit_system"] = system
+    sim = managed_microsimulation(
         dataset=dataset,
         allow_unmanaged=allow_unmanaged,
         **kwargs,
     )
+    if getattr(sim, "baseline", None) is not None:
+        raise RuntimeError(
+            "managed_us_microsimulation built a simulation in reform mode "
+            "(simulation.baseline is set); scenario branches would read the "
+            "unshocked baseline's Medicaid denominator."
+        )
+    applied = apply_legacy_input_renames(sim)
+    bundle = getattr(sim, "policyengine_bundle", None)
+    if isinstance(bundle, dict):
+        bundle["legacy_input_renames"] = applied
+        bundle["net_income_excluded_benefits"] = sorted(removed)
+    return sim
 
 
 def managed_uk_microsimulation(

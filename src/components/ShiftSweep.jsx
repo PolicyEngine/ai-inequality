@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   Area,
   Bar,
@@ -6,9 +7,11 @@ import {
   CartesianGrid,
   Cell,
   ComposedChart,
+  DefaultLegendContent,
   Legend,
   Line,
   LineChart,
+  ReferenceArea,
   ReferenceLine,
   ResponsiveContainer,
   Tooltip,
@@ -17,113 +20,219 @@ import {
 } from "recharts";
 import { IconArrowsExchange, IconInfoCircle } from "@tabler/icons-react";
 import defaultSweepData from "../data/shiftSweepData.json";
+import {
+  AXIS_LABEL_STYLE,
+  AXIS_PROPS,
+  AXIS_STYLE,
+  BAND_EDGE,
+  GAIN,
+  GRID_STYLE,
+  LEGEND_PROPS,
+  LINE,
+  LOSS,
+  SERIES,
+  TEXT,
+  TOOLTIP_ITEM_STYLE,
+  TOOLTIP_LABEL_STYLE,
+  ZERO_LINE,
+} from "../charts/kitTheme";
+import BottomTitle from "../charts/BottomTitle";
 import { TOOLTIP_STYLE } from "../utils/chartStyles";
 import { niceTicks } from "../utils/chartTicks";
-import { policyEngineLabel } from "../utils/modelMetadata";
+import {
+  countsHealthTanf,
+  federalRow,
+  stateDeltaRow,
+  stateRow,
+} from "../utils/sweepRevenue";
+import {
+  baselineYearLabel,
+  policyEngineLabel,
+  predatesHeadStartCorrection,
+} from "../utils/modelMetadata";
 import { useRovingRadioGroup } from "../utils/useRovingRadioGroup";
 
 const FEDERAL_BUCKETS_US = [
   {
     key: "rev_fed_income_tax_net",
     label: "Net federal income tax (after refundable credits)",
-    color: "#17354F",
   },
   {
     key: "rev_payroll_all",
     label: "Payroll tax (employee + employer + self-employment)",
-    color: "#DD6B20",
   },
   {
     key: "rev_fed_benefits",
     label: "Federal benefits (negated)",
-    color: "#B45309",
   },
 ];
 
 const NATIONAL_BUCKETS_UK = [
   {
     key: "rev_fed_income_tax_net",
-    label: "Income tax",
-    color: "#17354F",
+    label: "Income Tax and Capital Gains Tax",
   },
   {
     key: "rev_payroll_all",
     label: "National Insurance",
-    color: "#DD6B20",
   },
   {
     key: "rev_fed_benefits",
     label: "Benefits (negated)",
-    color: "#B45309",
   },
 ];
 
-function federalBuckets(countryId) {
-  return countryId === "uk" ? NATIONAL_BUCKETS_UK : FEDERAL_BUCKETS_US;
+// Bands for runs that count health coverage and TANF (countsHealthTanf).
+const FEDERAL_BUCKETS_US_HEALTH_TANF = [
+  FEDERAL_BUCKETS_US[0],
+  FEDERAL_BUCKETS_US[1],
+  {
+    key: "rev_fed_benefits",
+    label: "Federal benefits other than TANF (negated)",
+  },
+  {
+    key: "rev_fed_health",
+    label: "Federal health coverage (negated)",
+  },
+];
+
+// What the US federal decomposition holds. It adds up its own bands rather
+// than taking the all-government total less the states, so some taxes that
+// the total counts sit in no chart's bands.
+const OUTSIDE_CHART_TAXES_NOTE =
+  "We count three groups of taxes only in the net government revenue total: workers' state payroll taxes such as California's SDI, the Additional Medicare Tax, and local taxes on income and occupations. We put New York City's and Maryland's local income taxes in those states' charts instead.";
+
+const FEDERAL_LINE_NOTE_US = `The payroll band includes employers' state unemployment insurance and other state and local payroll taxes, and the benefits band includes TANF. ${OUTSIDE_CHART_TAXES_NOTE}`;
+
+// revenueDescriptionUsHealthTanf, above the chart, names the taxes outside the
+// charts, so this note leaves them out.
+const FEDERAL_LINE_NOTE_US_HEALTH_TANF =
+  "The payroll band includes employers' state unemployment insurance and other state and local payroll taxes. The health band includes what the federal government spends on ACA premium tax credits, the Basic Health Program, and its matching share of Medicaid, CHIP and the Medicare Savings Programs. Congress sets each state's TANF block grant at a fixed amount, so we charge every change in TANF benefits to the states.";
+
+// Display names for the health programs a state runs on its own, and the state
+// that runs each, keyed by the policyengine-us variable that the sweep's
+// metadata.health_tanf_programs.state lists (analysis/health_tanf.py's
+// STATE_HEALTH).
+const OWN_HEALTH_PROGRAMS = {
+  co_omnisalud: { name: "OmniSalud", state: "Colorado" },
+  or_healthier_oregon_cost: { name: "Healthier Oregon", state: "Oregon" },
+};
+
+// Why we leave out each program that metadata.health_tanf_programs.excluded
+// lists (analysis/health_tanf.py's EXCLUDED_HEALTH).
+const EXCLUDED_HEALTH_PROGRAM_NOTES = {
+  co_omnisalud:
+    "We don't yet model Colorado's OmniSalud program for the people it covers, so we leave it out.",
+};
+
+function joinWithAnd(items) {
+  if (items.length < 2) return items.join("");
+  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
+// The state a state health program belongs to: each variable starts with its
+// state's code, after the "assigned_" that some later releases put in front.
+export function healthProgramState(variable) {
+  return variable
+    .replace(/^assigned_/, "")
+    .split("_", 1)[0]
+    .toUpperCase();
+}
+
+export function stateLineNoteHealthTanf(stateCode, statePrograms = []) {
+  const own = statePrograms.filter(
+    (variable) => healthProgramState(variable) === stateCode,
+  );
+  const named = own
+    .map((variable) => OWN_HEALTH_PROGRAMS[variable]?.name)
+    .filter(Boolean);
+  let ownClause = "";
+  if (own.length > 0 && named.length === own.length) {
+    ownClause = `, and on its own ${named.join(" and ")} ${named.length > 1 ? "programs" : "program"}`;
+  } else if (named.length > 0) {
+    ownClause = `, and on ${named.join(" and ")} and other health programs it runs on its own`;
+  } else if (own.length > 0) {
+    ownClause = ", and on health programs it runs on its own";
+  }
+  return `The health band includes what the state spends on its matching share of Medicaid, CHIP and the Medicare Savings Programs${ownClause}. Where the state covers people whose immigration status bars federal matching, we charge it the federal share as well. Congress sets each state's TANF block grant at a fixed amount, so we charge the state every change in its TANF benefits.`;
+}
+
+function federalBuckets(countryId, withHealthTanf = false) {
+  if (countryId === "uk") return NATIONAL_BUCKETS_UK;
+  return withHealthTanf ? FEDERAL_BUCKETS_US_HEALTH_TANF : FEDERAL_BUCKETS_US;
 }
 
 const STATE_BUCKETS = [
   {
     key: "rev_state_income_tax_net",
     label: "Net state income tax (after refundable credits)",
-    color: "#17354F",
   },
   {
     key: "rev_state_benefits",
     label: "State benefits (negated)",
-    color: "#B45309",
   },
 ];
+
+// Bands take SERIES by position, so this order gives benefits other than TANF
+// and health coverage the colours they have in the federal chart.
+const STATE_BUCKETS_HEALTH_TANF = [
+  STATE_BUCKETS[0],
+  {
+    key: "rev_state_tanf",
+    label: "TANF (negated)",
+  },
+  {
+    key: "rev_state_benefits",
+    label: "State benefits other than TANF (negated)",
+  },
+  {
+    key: "rev_state_health",
+    label: "State health coverage (negated)",
+  },
+];
+
+function stateBuckets(withHealthTanf = false) {
+  return withHealthTanf ? STATE_BUCKETS_HEALTH_TANF : STATE_BUCKETS;
+}
 
 const FED_INCOME_TAX_BUCKETS = [
   {
     key: "rev_fed_main",
     label: "Main ordinary-rate tax",
-    color: "#17354F",
   },
   {
     key: "rev_fed_capgains",
     label: "Preferential capital gains / qualified div tax",
-    color: "#2C6496",
   },
   {
     key: "rev_fed_amt",
     label: "Alternative minimum tax",
-    color: "#39C6C0",
   },
   {
     key: "rev_fed_niit",
     label: "Net investment income tax (3.8%)",
-    color: "#227773",
   },
   {
     key: "rev_fed_nonref",
     label: "Nonrefundable credits reduction (−Δ)",
-    color: "#D7F6F4",
   },
   {
     key: "rev_fed_other",
     label: "Other (recapture, unreported payroll, retirement penalty)",
-    color: "#85E0DC",
   },
 ];
 
-const MTR_SOURCE_COLORS = {
-  // US
-  employment_income: "#DD6B20",
-  self_employment_income: "#B45309",
-  long_term_capital_gains: "#17354F",
-  short_term_capital_gains: "#2C6496",
-  qualified_dividend_income: "#39C6C0",
-  non_qualified_dividend_income: "#227773",
-  taxable_interest_income: "#5DD4CF",
-  rental_income: "#8B5CF6",
-  // UK
-  dividend_income: "#17354F",
-  savings_interest_income: "#5DD4CF",
-  property_income: "#8B5CF6",
-  capital_gains: "#2C6496",
-};
+// Legend names stay in ink; the swatch beside each carries the series colour.
+// Recharts colours an area's legend swatch with its stroke, which for a band is
+// BAND_EDGE, so a band's swatch takes its fill instead.
+function BandLegend(props) {
+  const payload = (props.payload ?? []).map((entry) =>
+    entry.payload?.stroke === BAND_EDGE.stroke
+      ? { ...entry, color: entry.payload.fill }
+      : entry,
+  );
+  return <DefaultLegendContent {...props} payload={payload} />;
+}
 
 const billionFmt = (value, { precision = 0, currencySymbol = "$" } = {}) => {
   const sign = value >= 0 ? "+" : "";
@@ -153,17 +262,65 @@ const PROPORTION_FALLBACK_TICKS = [0, 0.2, 0.4, 0.6, 0.8, 1];
 const CONCEPTS = {
   market: {
     label: "Market income",
-    color: "#DD6B20",
     description: "pre-tax, pre-transfer household market income",
   },
   net: {
     label: "Net income",
-    color: "#319795",
     description: "household net income after taxes and transfers",
   },
 };
 
-function measuresForMetadata(metadata) {
+const REVENUE_DESCRIPTION_US =
+  "Net government revenue change = taxes (household tax before refundable credits + employer payroll) minus transfers (refundable credits + benefits), across federal, state and local governments. We leave out health coverage such as Medicaid, CHIP and ACA premium tax credits.";
+
+// The US revenue callout's last sentence: its totals leave out the corporate
+// channel. A payload with its own revenue_summary_note (the UK's) skips it.
+const CORPORATE_TAX_NOTE_US =
+  "PolicyEngine-US doesn't model corporate income tax, so these estimates leave out any change in corporate tax revenue.";
+
+// analysis/uk_shift_sweep.py's net_fiscal_impact totals these and nothing else.
+const CORPORATION_TAX_NOTE_UK =
+  "These estimates count Income Tax, Capital Gains Tax, National Insurance and household benefits, so they leave out any change in Corporation Tax revenue.";
+
+const REVENUE_DESCRIPTION_US_HEALTH_TANF_REST =
+  "We price each new Medicaid enrollee at the baseline cost of an enrollee in their state with the same ACA benchmark premium. The federal and state charts add up to the total, apart from three groups of taxes. We count workers' state payroll taxes such as California's SDI, the Additional Medicare Tax, and local taxes on income and occupations only in the total. We put New York City's and Maryland's local income taxes in those states' charts instead.";
+
+// The revenue description once health coverage and TANF count, naming the
+// state health programs the run's metadata.health_tanf_programs counts and
+// leaves out.
+export function revenueDescriptionUsHealthTanf(programs) {
+  const { state = [], excluded = [] } = programs ?? {};
+  const own = state.map((variable) => OWN_HEALTH_PROGRAMS[variable]);
+  const counted = [
+    "Medicaid",
+    "CHIP",
+    "the Medicare Savings Programs",
+    "ACA premium tax credits",
+    "the Basic Health Program",
+    ...own
+      .filter(Boolean)
+      .map(({ name, state }) => `${state}'s ${name} program`),
+  ];
+  if (own.some((program) => !program)) {
+    counted.push("other health programs that states run on their own");
+  }
+  const notes = excluded
+    .map((variable) => EXCLUDED_HEALTH_PROGRAM_NOTES[variable])
+    .filter(Boolean);
+  if (notes.length < excluded.length) {
+    notes.push(
+      `We leave out ${notes.length ? "other " : ""}state health programs that we don't yet model.`,
+    );
+  }
+  return [
+    "Net government revenue change = taxes (household tax before refundable credits + employer payroll) minus transfers (refundable credits + benefits + health coverage), across federal, state and local governments.",
+    `We count what governments spend on ${joinWithAnd(counted)}.`,
+    ...notes,
+    REVENUE_DESCRIPTION_US_HEALTH_TANF_REST,
+  ].join(" ");
+}
+
+function measuresForMetadata(metadata, withHealthTanf = false) {
   const currencySymbol = metadata.currency_symbol ?? "$";
   return {
     gini: {
@@ -209,7 +366,6 @@ function measuresForMetadata(metadata) {
           : "SPM poverty rate",
       field: "Poverty",
       dataKey: "poverty",
-      color: "#DD6B20",
       axisLabel: "Share of people in poverty",
       valueFormatter: shareFmt,
       tooltipFormatter: shareTooltipFmt,
@@ -219,10 +375,9 @@ function measuresForMetadata(metadata) {
           : "Share of people with household resources below the Supplemental Poverty Measure threshold.",
     },
     revenue: {
-      label: metadata.revenue_label ?? "Net federal revenue change",
+      label: metadata.revenue_label ?? "Net government revenue change",
       field: "Revenue",
       dataKey: "revenue",
-      color: "#2C6496",
       axisLabel:
         metadata.revenue_axis_label ??
         `Change vs baseline (${currencySymbol}B)`,
@@ -231,7 +386,9 @@ function measuresForMetadata(metadata) {
         billionFmt(value, { precision: 1, currencySymbol }),
       description:
         metadata.revenue_description ??
-        "Net government revenue change = taxes (household tax before refundable credits + employer payroll) minus transfers (refundable credits + benefits). Reconciles to the household net-income identity.",
+        (withHealthTanf
+          ? revenueDescriptionUsHealthTanf(metadata.health_tanf_programs)
+          : REVENUE_DESCRIPTION_US),
     },
   };
 }
@@ -245,45 +402,6 @@ const MEASURE_OPTIONS = [
   "revenue",
 ];
 const CONCEPT_OPTIONS = ["market", "net"];
-
-function buildFederalRow(scenario) {
-  const fedRefundable =
-    (scenario.refundable_credits_change_b ?? 0) -
-    (scenario.state_refundable_credits_change_b ?? 0);
-  const rev_fed_income_tax_net =
-    (scenario.fed_income_tax_before_refundable_credits_change_b ?? 0) -
-    fedRefundable;
-  const rev_payroll_all =
-    (scenario.employer_payroll_change_b ?? 0) +
-    (scenario.employee_ss_tax_change_b ?? 0) +
-    (scenario.employee_medicare_tax_change_b ?? 0) +
-    (scenario.self_employment_tax_change_b ?? 0);
-  // Federal benefits = total household benefits − state-funded benefits.
-  const fedBenefitsChange =
-    (scenario.benefits_change_b ?? 0) -
-    (scenario.state_benefits_change_b ?? 0);
-  const rev_fed_benefits = -fedBenefitsChange;
-  return {
-    rev_fed_income_tax_net,
-    rev_payroll_all,
-    rev_fed_benefits,
-    revenue:
-      rev_fed_income_tax_net + rev_payroll_all + rev_fed_benefits,
-  };
-}
-
-function buildStateRow(scenario, stateCode) {
-  const state = scenario.state_deltas?.[stateCode] ?? {};
-  const rev_state_income_tax_net =
-    (state.state_tax_before_refundable_credits_change_b ?? 0) -
-    (state.state_refundable_credits_change_b ?? 0);
-  const rev_state_benefits = -(state.state_benefits_change_b ?? 0);
-  return {
-    rev_state_income_tax_net,
-    rev_state_benefits,
-    revenue: rev_state_income_tax_net + rev_state_benefits,
-  };
-}
 
 function dataForChart(sweepData) {
   return sweepData.scenarios.map((scenario) => ({
@@ -315,14 +433,53 @@ function dataForChart(sweepData) {
   }));
 }
 
-function decompositionDataForJurisdiction(chartData, jurisdiction) {
+function decompositionDataForJurisdiction(
+  chartData,
+  jurisdiction,
+  withHealthTanf = false,
+) {
   return chartData.map((row) => {
     const extras =
       jurisdiction === "federal"
-        ? buildFederalRow(row._scenario)
-        : buildStateRow(row._scenario, jurisdiction);
+        ? federalRow(row._scenario, withHealthTanf)
+        : stateRow(row._scenario, jurisdiction, withHealthTanf);
     return { ...row, ...extras };
   });
+}
+
+// Every revenue decomposition chart the page can draw from a sweep file, as
+// the page builds it: its bands in stacking order and the rows it reads.
+// Tests use it to find the bands the data draws next to each other.
+export function decompositionCharts(sweepData) {
+  const countryId = sweepData.metadata?.country_id;
+  const withHealthTanf = countsHealthTanf(sweepData);
+  const chartData = dataForChart(sweepData);
+  const charts = [
+    {
+      name: "federal",
+      buckets: federalBuckets(countryId, withHealthTanf),
+      rows: decompositionDataForJurisdiction(
+        chartData,
+        "federal",
+        withHealthTanf,
+      ),
+    },
+  ];
+  if (countryId === "uk") return charts;
+  charts.push({
+    name: "federal income tax",
+    buckets: FED_INCOME_TAX_BUCKETS,
+    rows: chartData,
+  });
+  const last = sweepData.scenarios[sweepData.scenarios.length - 1];
+  for (const code of Object.keys(last?.state_deltas ?? {}).sort()) {
+    charts.push({
+      name: code,
+      buckets: stateBuckets(withHealthTanf),
+      rows: decompositionDataForJurisdiction(chartData, code, withHealthTanf),
+    });
+  }
+  return charts;
 }
 
 function metricConfig(measures, measureKey, conceptKey) {
@@ -336,7 +493,6 @@ function metricConfig(measures, measureKey, conceptKey) {
     ...measure,
     label: `${concept.label} ${measure.label}`,
     dataKey: `${conceptKey}${measure.field}`,
-    color: concept.color,
     description: `${measure.description} Uses ${concept.description}.`,
   };
 }
@@ -368,23 +524,181 @@ function yTicksForConfig(config, chartData) {
   return niceTicks(low, high, 6);
 }
 
-function summaryForMetric(measureKey, conceptKey, config, chartData, metadata) {
+// The size prose prints for an amount in billions: whole billions from $10B
+// up, tenths below. It rounds before it picks, so $9.96B prints "$10B".
+function proseSize(value) {
+  const size = Math.abs(value);
+  const tenths = Math.round(size * 10) / 10;
+  return tenths >= 10 ? Math.round(size) : tenths;
+}
+
+// The amount prose states, with its sign: the words that compare amounts
+// ("rises", "its low point") compare what a reader sees, so an amount that
+// prints as $0.0B counts as no change.
+function proseValue(value) {
+  return Math.sign(value) * proseSize(value) || 0;
+}
+
+// Billions for prose: "$1,322B", or "$5.3B" under $10B.
+function proseBillions(value, currencySymbol = "$") {
+  const size = proseSize(value);
+  const digits = size >= 10 ? 0 : 1;
+  return `${currencySymbol}${size.toLocaleString("en-US", {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  })}B`;
+}
+
+// "at a 50% shift", or "at an 80% shift": "an" before 8, 11, 18 and 80 to 89,
+// decimals included, which a reader says with a vowel sound first.
+function atShift(shift) {
+  const article = /^(8|11|18|8\d)(\.\d+)?$/.test(String(shift)) ? "an" : "a";
+  return `at ${article} ${shift}% shift`;
+}
+
+// "falls by $969B at a 50% shift and by $2,011B at a 100% shift": each point's
+// change from baseline, in order, without repeating a verb. A point that
+// prints as $0.0B stays at the baseline, or returns to it after a change.
+// Three points take commas: "falls by $195B at a 10% shift, by $969B at a 50%
+// shift and by $2,011B at a 100% shift". revenuePath passes three only when
+// all three fall, so a dropped verb never comes before a new one.
+function revenueChanges(points, currencySymbol) {
+  let previous = null;
+  const clauses = points.map(({ value, shift }) => {
+    const shown = proseValue(value);
+    if (shown === 0) {
+      const lead =
+        previous === "stays"
+          ? ""
+          : `${previous === null ? "stays at" : "returns to"} its baseline `;
+      previous = "stays";
+      return `${lead}${atShift(shift)}`;
+    }
+    const verb = shown > 0 ? "rises" : "falls";
+    const lead = verb === previous ? "" : `${verb} `;
+    previous = verb;
+    return `${lead}by ${proseBillions(value, currencySymbol)} ${atShift(shift)}`;
+  });
+  const last = clauses.pop();
+  return clauses.length ? `${clauses.join(", ")} and ${last}` : last;
+}
+
+// The revenue callout's first sentence, worded from the amounts as it prints
+// them: "We estimate net government revenue falls by $195B at a 10% shift, by
+// $969B at a 50% shift and by $2,011B at a 100% shift." Every form names the
+// sweep's last shift last.
+// An end clause states something else at that shift. It joins the sentence
+// that opens on the last shift after a low point, and otherwise follows "At
+// that shift," so no two sentences open on the same shift.
+export function revenuePath(
+  chartData,
+  label,
+  currencySymbol = "$",
+  endClause = "",
+) {
+  const rows = chartData.map((row) => ({
+    shift: row.shift,
+    value: proseValue(row.revenue ?? 0),
+  }));
+  if (rows.length === 0) return "";
+  // The label names the change ("Net government revenue change"); the path
+  // names what changes.
+  const measure = label.replace(/ change$/i, "");
+  const subject = measure.charAt(0).toLowerCase() + measure.slice(1);
+  const end = rows[rows.length - 1];
+  // The last row at the lowest amount, so a flat bottom runs to its end and
+  // the path never claims a recovery the amounts don't show.
+  const low = rows.reduce((found, row) =>
+    row.value <= found.value ? row : found,
+  );
+  // The 50% point, when the sweep has one short of its last shift.
+  const midway = rows.find((row) => row.shift === 50 && row !== end) ?? null;
+  // The 10% point, when the sweep has one short of its last shift.
+  const opening = rows.find((row) => row.shift === 10 && row !== end) ?? null;
+  const changes = (...points) =>
+    revenueChanges(points.filter(Boolean), currencySymbol);
+  const close = (sentence) =>
+    endClause ? `${sentence} At that shift, ${endClause}.` : sentence;
+  if (low.value >= 0) {
+    if (rows.every((row) => row.value === 0)) {
+      return close(
+        `We estimate ${subject} stays at its baseline ${atShift(end.shift).replace(/^at /, "through ")}.`,
+      );
+    }
+    return close(
+      end.value > 0
+        ? `We estimate ${subject} never falls below its baseline and ${changes(end)}.`
+        : `We estimate ${subject} never falls below its baseline and returns to it ${atShift(end.shift)}.`,
+    );
+  }
+  if (low === end) {
+    // The 10% point joins the list only when every point it names falls, so
+    // one verb carries it.
+    const fallsThroughout = [opening, midway, end]
+      .filter(Boolean)
+      .every((row) => row.value < 0);
+    return close(
+      `We estimate ${subject} ${changes(fallsThroughout ? opening : null, midway, end)}.`,
+    );
+  }
+  const toLow = low.shift > 50 && midway ? changes(midway, low) : changes(low);
+  const atEnd = atShift(end.shift);
+  const atEndStart = `${atEnd.charAt(0).toUpperCase()}${atEnd.slice(1)}`;
+  let afterLow;
+  if (end.value < 0) {
+    afterLow = `${atEndStart}, the fall narrows to ${proseBillions(end.value, currencySymbol)}`;
+  } else if (end.value === 0) {
+    afterLow = `${atEndStart}, it returns to its baseline`;
+  } else {
+    afterLow = `${atEndStart}, it exceeds its baseline by ${proseBillions(end.value, currencySymbol)}`;
+  }
+  const joined = endClause ? `, and ${endClause}` : "";
+  return `We estimate ${subject} ${toLow}, its low point. ${afterLow}${joined}.`;
+}
+
+// The revenue path's end clause for a run that counts health coverage and
+// TANF. It says how much more each level of government spends on health
+// coverage at the sweep's last shift, and every form of the path names that
+// shift last.
+function healthSpendingClause(endPoint, currencySymbol) {
+  const scenario = endPoint?._scenario ?? {};
+  const federal = scenario.federal_health_change_b ?? 0;
+  const states = scenario.state_health_change_b ?? 0;
+  const amount = (value) => {
+    const shown = proseValue(value);
+    if (shown === 0) return "the same";
+    return `${proseBillions(value, currencySymbol)} ${shown > 0 ? "more" : "less"}`;
+  };
+  return `the federal government spends ${amount(federal)} on health coverage and the states ${amount(states)}`;
+}
+
+function summaryForMetric(
+  measureKey,
+  conceptKey,
+  config,
+  chartData,
+  metadata,
+  withHealthTanf = false,
+) {
   const basePoint = chartData[0];
   const endPoint = chartData[chartData.length - 1];
-  const shift50 = chartData.find((scenario) => scenario.shift === 50);
-  const shift100 = chartData.find((scenario) => scenario.shift === 100);
   const startValue = basePoint?.[config.dataKey];
   const endValue = endPoint?.[config.dataKey];
   const laborTerm = metadata.labor_label ?? "labor";
 
   if (measureKey === "gini") {
+    // Taxes and benefits dampen the shock only if net-income inequality rises
+    // less than market-income inequality. In the UK sweep it rises more.
+    const marketRise = endPoint?.marketGini - basePoint?.marketGini;
+    const dampens = endValue - startValue < marketRise;
     return (
       <>
         {config.label} rises from {startValue.toFixed(3)} at baseline to{" "}
-        {endValue.toFixed(3)} at a 100% shift.{" "}
+        {endValue.toFixed(3)} at a 100% shift.
         {conceptKey === "net"
-          ? "Current law dampens the shock, but it does not come close to offsetting it."
-          : `This is the pre-tax, pre-transfer distributional effect of routing ${laborTerm} income through existing capital holdings.`}
+          ? dampens &&
+            " Current law dampens the shock, but it does not come close to offsetting it."
+          : ` We move ${laborTerm} income to people in proportion to the capital income they already receive.`}
       </>
     );
   }
@@ -394,8 +708,8 @@ function summaryForMetric(measureKey, conceptKey, config, chartData, metadata) {
       <>
         The SPM poverty rate rises from {shareTooltipFmt(startValue)} at
         baseline to {shareTooltipFmt(endValue)} at a 100% shift. Refundable
-        credits and benefits cushion the very bottom, but as wages disappear
-        an increasing share of households fall below the SPM threshold.
+        credits and benefits cushion the very bottom, but as wages disappear an
+        increasing share of households fall below the SPM threshold.
       </>
     );
   }
@@ -405,30 +719,43 @@ function summaryForMetric(measureKey, conceptKey, config, chartData, metadata) {
     return (
       <>
         {config.label} {direction} from {config.valueFormatter(startValue)} at
-        baseline to {config.valueFormatter(endValue)} at a 100% shift. This
-        traces how the income distribution changes when {laborTerm} income is
-        rerouted through existing capital holdings.
+        baseline to {config.valueFormatter(endValue)} at a 100% shift. We move{" "}
+        {laborTerm} income to people in proportion to the capital income they
+        already receive.
       </>
     );
   }
 
-  const trough = chartData.reduce(
-    (min, row) => (row.revenue < min.revenue ? row : min),
-    chartData[0],
-  );
+  const currencySymbol = metadata.currency_symbol ?? "$";
+  const corporate =
+    metadata.country_id === "uk"
+      ? ` ${CORPORATION_TAX_NOTE_UK}`
+      : metadata.revenue_summary_note == null
+        ? ` ${CORPORATE_TAX_NOTE_US}`
+        : "";
+  if (metadata.revenue_summary_note == null && withHealthTanf) {
+    const path = revenuePath(
+      chartData,
+      config.label,
+      currencySymbol,
+      healthSpendingClause(endPoint, currencySymbol),
+    );
+    return `${path}${corporate}`;
+  }
+  const path = revenuePath(chartData, config.label, currencySymbol);
+  const note =
+    metadata.revenue_summary_note ??
+    "Capital-gains tax and NIIT accelerate at the top of the sweep, while EITC and refundable CTC collapse once labor income approaches zero.";
   return (
     <>
-      {config.label} reaches {config.valueFormatter(shift50?.revenue ?? 0)} at a
-      50% shift, bottoms out at {config.valueFormatter(trough?.revenue ?? 0)} at
-      a {trough?.shift ?? 80}% shift, and rebounds to{" "}
-      {config.valueFormatter(shift100?.revenue ?? 0)} at a 100% shift.{" "}
-      {metadata.revenue_summary_note ??
-        "Capital-gains tax and NIIT accelerate at the top of the sweep, while EITC and refundable CTC collapse once labor income approaches zero."}
+      {path} {note}
+      {corporate}
     </>
   );
 }
 
 function RevenueDecompositionChart({
+  id,
   chartData,
   currencySymbol,
   buckets,
@@ -438,7 +765,12 @@ function RevenueDecompositionChart({
   unit = "dollars",
   denominatorB = null, // denominator in $B, used when unit === "share"
   laborTerm = "labor",
+  note = null,
 }) {
+  // A legend drawn inside the chart takes its height from the plot. On a
+  // phone it wraps onto many lines and left the axis too short for its
+  // title, so the legend draws in an element below the chart instead.
+  const [legendTarget, setLegendTarget] = useState(null);
   // Share mode scales each bucket value by 100 / denominatorB.
   const scale = unit === "share" && denominatorB ? 100 / denominatorB : 1;
   const scaledData = chartData.map((row) => {
@@ -461,7 +793,11 @@ function RevenueDecompositionChart({
       .reduce((a, b) => a + b, 0);
     return [pos, neg, showTotalLine ? row.revenue : 0];
   });
-  const absMax = Math.max(Math.abs(Math.min(0, ...values)), Math.abs(Math.max(0, ...values))) || 1;
+  const absMax =
+    Math.max(
+      Math.abs(Math.min(0, ...values)),
+      Math.abs(Math.max(0, ...values)),
+    ) || 1;
   const ticks = niceTicks(-absMax, absMax, 7);
 
   const tickFormatter = (v) =>
@@ -472,64 +808,78 @@ function RevenueDecompositionChart({
     unit === "share"
       ? `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`
       : `${currencySymbol}${v >= 0 ? "+" : ""}${v.toFixed(1)}B`;
+  // The units toggle names the taxes in full. The axis keeps a short title,
+  // centred on the axis, so it fits the chart in either country.
   const resolvedAxisLabel =
-    unit === "share"
-      ? "Change vs baseline (% of income + payroll tax revenue)"
-      : axisLabel;
+    unit === "share" ? "Change vs baseline (% of tax revenue)" : axisLabel;
 
   return (
     <>
       <h3 className="analysis-chart-title">{title}</h3>
-      <ResponsiveContainer width="100%" height={420}>
+      <ResponsiveContainer id={id} width="100%" height={420}>
         <ComposedChart
           data={scaledData}
           margin={{ left: 20, right: 30, top: 10, bottom: 40 }}
           stackOffset="sign"
         >
-          <CartesianGrid stroke="#e2e8f0" strokeDasharray="3 3" />
+          <CartesianGrid {...GRID_STYLE} />
           <XAxis
+            {...AXIS_PROPS}
             dataKey="shift"
             tickFormatter={(value) => `${value}%`}
-            tick={{ fontSize: 12 }}
             label={{
               value: `Share of ${laborTerm} income shifted to capital`,
               position: "bottom",
               offset: 0,
-              style: { fontSize: 13 },
+              style: AXIS_LABEL_STYLE,
+              content: BottomTitle,
             }}
           />
           <YAxis
+            {...AXIS_PROPS}
             ticks={ticks}
             domain={[ticks[0], ticks[ticks.length - 1]]}
             tickFormatter={tickFormatter}
-            tick={{ fontSize: 12 }}
             label={{
               value: resolvedAxisLabel,
               angle: -90,
               position: "insideLeft",
               offset: -10,
-              style: { fontSize: 13 },
+              textAnchor: "middle",
+              style: AXIS_LABEL_STYLE,
             }}
           />
-          <ReferenceLine y={0} stroke="#718096" strokeDasharray="4 4" />
+          <ReferenceLine y={0} {...ZERO_LINE} />
           <Tooltip
             contentStyle={TOOLTIP_STYLE}
+            labelStyle={TOOLTIP_LABEL_STYLE}
+            itemStyle={TOOLTIP_ITEM_STYLE}
             formatter={(value, name) => [tooltipFormatter(value), name]}
             labelFormatter={(value) =>
               scaledData.find((row) => row.shift === value)?.label ??
               `${value}% shift`
             }
           />
-          <Legend wrapperStyle={{ fontSize: 12, paddingTop: 8 }} />
-          {buckets.map((bucket) => (
+          {legendTarget && (
+            <Legend
+              {...LEGEND_PROPS}
+              content={BandLegend}
+              portal={legendTarget}
+            />
+          )}
+          {/* Band i fills with SERIES[i]; no bucket list holds more than six.
+              Each band draws BAND_EDGE along its outer edge, because a band
+              near zero lets two bands that are not list neighbours touch. */}
+          {buckets.map((bucket, i) => (
             <Area
               key={bucket.key}
               type="linear"
               dataKey={bucket.key}
               stackId="decomposition"
-              stroke={bucket.color}
-              fill={bucket.color}
+              {...BAND_EDGE}
+              fill={SERIES[i]}
               fillOpacity={0.75}
+              activeDot={{ fill: SERIES[i], stroke: BAND_EDGE.stroke }}
               name={bucket.label}
               isAnimationActive={false}
             />
@@ -538,10 +888,10 @@ function RevenueDecompositionChart({
             <Line
               type="monotone"
               dataKey="revenue"
-              stroke="#1a202c"
+              stroke={TEXT.primary}
               strokeWidth={3}
               strokeDasharray="4 2"
-              dot={{ r: 3, fill: "#1a202c" }}
+              dot={{ r: 3, fill: TEXT.primary }}
               activeDot={{ r: 5 }}
               name="Net (sum of components)"
               isAnimationActive={false}
@@ -549,148 +899,17 @@ function RevenueDecompositionChart({
           )}
         </ComposedChart>
       </ResponsiveContainer>
+      <div className="chart-legend" ref={setLegendTarget} />
+      {note && <p className="shift-sweep-description">{note}</p>}
     </>
   );
 }
 
-function FederalMtrChart({ sweepData, metric }) {
-  // metric: "fed_income_tax_mtr" (after refundable credits) or
-  //         "fed_income_tax_before_refundable_credits_mtr"
-  const scenarios = useMemo(
-    () => sweepData.scenarios ?? [],
-    [sweepData],
-  );
-  const laborTerm = sweepData?.metadata?.labor_label ?? "labor";
-  const perSource = useMemo(() => {
-    const bySource = new Map();
-    for (const scenario of scenarios) {
-      const shift = scenario.shift_pct;
-      const mtrs = scenario.federal_mtrs ?? [];
-      for (const row of mtrs) {
-        const key = row.source;
-        if (!bySource.has(key)) {
-          bySource.set(key, { source: key, label: row.label, points: [] });
-        }
-        const value = row[metric];
-        if (Number.isFinite(value)) {
-          bySource.get(key).points.push({ shift, value });
-        }
-      }
-    }
-    return Array.from(bySource.values());
-  }, [scenarios, metric]);
-
-  const chartData = scenarios
-    .filter((s) => (s.federal_mtrs ?? []).length > 0)
-    .map((s) => {
-      const row = { shift: s.shift_pct, label: s.label };
-      for (const mtrRow of s.federal_mtrs ?? []) {
-        const value = mtrRow[metric];
-        if (Number.isFinite(value)) {
-          row[mtrRow.source] = value;
-        }
-      }
-      return row;
-    });
-
-  if (perSource.length === 0 || chartData.length === 0) {
-    return null;
-  }
-
-  const values = chartData.flatMap((r) =>
-    perSource.map((s) => r[s.source]).filter((v) => Number.isFinite(v)),
-  );
-  const dataMin = Math.min(0, ...values);
-  const dataMax = Math.max(...values);
-  const ticks = niceTicks(dataMin, Math.max(dataMax, 0.05), 6);
-
-  const countryId = sweepData?.metadata?.country_id;
-  const isUk = countryId === "uk";
-  const titleByMetric = isUk
-    ? {
-        fed_income_tax_mtr: "Dollar-weighted UK income tax MTR",
-        fed_income_plus_payroll_tax_mtr:
-          "Dollar-weighted UK income tax + National Insurance MTR",
-      }
-    : {
-        fed_income_tax_mtr:
-          "Dollar-weighted federal income tax MTR (after refundable credits)",
-        fed_income_tax_before_refundable_credits_mtr:
-          "Dollar-weighted federal income tax MTR (before refundable credits)",
-        fed_income_plus_payroll_tax_mtr:
-          "Dollar-weighted federal income + payroll tax MTR",
-      };
-  const title = titleByMetric[metric] ?? "Dollar-weighted MTR";
-  const description = isUk
-    ? "Each line shows the dollar-weighted marginal tax rate on a +1% bump in that UK income source against income tax + National Insurance. Employment and self-employment income bear NI on top of income tax; other sources don't."
-    : metric === "fed_income_plus_payroll_tax_mtr"
-      ? "Each line shows the dollar-weighted marginal tax rate on a +1% bump in that income source against federal income tax (after refundable credits) + employer + employee payroll + self-employment tax. Labor sources bear FICA on top of income tax; capital sources don't, so the gap reverses relative to income-tax-only."
-      : "Each line shows the dollar-weighted marginal tax rate on a +1% bump in that income source. Labor sources typically pay lower rates than concentrated capital sources when measured on income tax alone because capital income is held predominantly by top-bracket households.";
-
-  return (
-    <div className="shift-sweep-mtr-chart">
-      <h3 className="analysis-chart-title">{title}</h3>
-      <p className="shift-sweep-description">{description}</p>
-      <ResponsiveContainer width="100%" height={380}>
-        <LineChart
-          data={chartData}
-          margin={{ left: 20, right: 30, top: 10, bottom: 40 }}
-        >
-          <CartesianGrid stroke="#e2e8f0" strokeDasharray="3 3" />
-          <XAxis
-            dataKey="shift"
-            tickFormatter={(value) => `${value}%`}
-            tick={{ fontSize: 12 }}
-            label={{
-              value: `Share of ${laborTerm} income shifted to capital`,
-              position: "bottom",
-              offset: 0,
-              style: { fontSize: 13 },
-            }}
-          />
-          <YAxis
-            ticks={ticks}
-            domain={[ticks[0], ticks[ticks.length - 1]]}
-            tickFormatter={(v) => `${(v * 100).toFixed(0)}%`}
-            tick={{ fontSize: 12 }}
-            label={{
-              value: "Dollar-weighted MTR",
-              angle: -90,
-              position: "insideLeft",
-              offset: -10,
-              style: { fontSize: 13 },
-            }}
-          />
-          <ReferenceLine y={0} stroke="#718096" strokeDasharray="4 4" />
-          <Tooltip
-            contentStyle={TOOLTIP_STYLE}
-            formatter={(value, name) => [`${(value * 100).toFixed(1)}%`, name]}
-            labelFormatter={(value) =>
-              chartData.find((row) => row.shift === value)?.label ??
-              `${value}% shift`
-            }
-          />
-          <Legend wrapperStyle={{ fontSize: 12, paddingTop: 8 }} />
-          {perSource.map((s) => (
-            <Line
-              key={s.source}
-              type="monotone"
-              dataKey={s.source}
-              stroke={MTR_SOURCE_COLORS[s.source] ?? "#4a5568"}
-              strokeWidth={2}
-              dot={{ r: 2.5 }}
-              activeDot={{ r: 4 }}
-              name={s.label}
-              isAnimationActive={false}
-            />
-          ))}
-        </LineChart>
-      </ResponsiveContainer>
-    </div>
-  );
-}
-
-function DecileImpactChart({ sweepData, unit = "dollars" }) {
+function DecileImpactChart({
+  sweepData,
+  unit = "dollars",
+  currencySymbol = "$",
+}) {
   const [selectedShift, setSelectedShift] = useState(50);
   const decileImpacts =
     sweepData?.metadata?.baseline_facts?.decile_impacts ?? null;
@@ -701,22 +920,32 @@ function DecileImpactChart({ sweepData, unit = "dollars" }) {
         .filter((pct) => pct > 0),
     [decileImpacts],
   );
-  const rows = useMemo(() => {
-    if (!decileImpacts) return [];
-    const scenario =
+  const scenario = useMemo(() => {
+    if (!decileImpacts) return null;
+    return (
       decileImpacts.scenarios.find((s) => s.shift_pct === selectedShift) ??
-      decileImpacts.scenarios[decileImpacts.scenarios.length - 1];
-    if (!scenario) return [];
-    return scenario.deciles
-      .filter((d) => Number.isFinite(d.pct_change))
-      .map((d) => ({
-        decile: `D${d.decile}`,
-        pct: d.pct_change,
-        dollars_b: (d.delta_mean_net * d.weight) / 1e9,
-        delta_mean: d.delta_mean_net,
-        baseline_mean: d.baseline_mean_net,
-      }));
+      decileImpacts.scenarios[decileImpacts.scenarios.length - 1] ??
+      null
+    );
   }, [decileImpacts, selectedShift]);
+  const rows = useMemo(
+    () =>
+      (scenario?.deciles ?? [])
+        .filter((d) => Number.isFinite(d.pct_change))
+        .map((d) => ({
+          decile: `D${d.decile}`,
+          pct: d.pct_change,
+          dollars_b: (d.delta_mean_net * d.weight) / 1e9,
+          delta_mean: d.delta_mean_net,
+          baseline_mean: d.baseline_mean_net,
+        })),
+    [scenario],
+  );
+  // compute_decile_impacts gives no percentage change for a decile whose
+  // baseline mean net income is zero or less, and the chart drops it.
+  const omitted = (scenario?.deciles ?? [])
+    .filter((d) => !Number.isFinite(d.pct_change))
+    .map((d) => `D${d.decile}`);
 
   if (!decileImpacts || rows.length === 0) {
     return null;
@@ -725,7 +954,10 @@ function DecileImpactChart({ sweepData, unit = "dollars" }) {
   const field = unit === "share" ? "pct" : "dollars_b";
   const values = rows.map((r) => r[field]);
   const absMax =
-    Math.max(Math.abs(Math.min(0, ...values)), Math.abs(Math.max(0, ...values))) || 1;
+    Math.max(
+      Math.abs(Math.min(0, ...values)),
+      Math.abs(Math.max(0, ...values)),
+    ) || 1;
   const ticks = niceTicks(-absMax, absMax, 7);
 
   return (
@@ -758,55 +990,62 @@ function DecileImpactChart({ sweepData, unit = "dollars" }) {
         </div>
       </div>
       <p className="shift-sweep-description">
-        Households are bucketed into deciles by weighted baseline market
-        income; decile membership is held fixed across scenarios.
+        We sort households into deciles by weighted baseline market income and
+        keep each household in its baseline decile in every scenario.
         {unit === "share"
-          ? " Bars show the change in each decile's mean household net income as % of its baseline mean. D1 is omitted because its baseline mean is negative (losses dominate)."
-          : " Bars show the aggregate dollar change in each decile's total net income ($B)."}
+          ? " Bars show the change in each decile's mean household net income, as a percentage of its baseline mean."
+          : ` Bars show the total change in each decile's net income (${currencySymbol}B).`}
+        {omitted.length > 0 &&
+          ` We leave out ${omitted.slice(0, -1).join(", ")}${omitted.length > 1 ? " and " : ""}${omitted[omitted.length - 1]}, whose baseline mean net ${omitted.length > 1 ? "incomes don't" : "income doesn't"} exceed zero.`}
       </p>
-      <ResponsiveContainer width="100%" height={360}>
+      <ResponsiveContainer id="chart-decile-impact" width="100%" height={360}>
         <BarChart
           data={rows}
-          margin={{ left: 10, right: 30, top: 10, bottom: 40 }}
+          margin={{ left: 20, right: 30, top: 10, bottom: 40 }}
         >
-          <CartesianGrid stroke="#e2e8f0" strokeDasharray="3 3" />
+          <CartesianGrid {...GRID_STYLE} />
           <XAxis
+            {...AXIS_PROPS}
             dataKey="decile"
-            tick={{ fontSize: 12, fontWeight: 600 }}
+            tick={{ ...AXIS_STYLE, fontWeight: 600 }}
             label={{
               value: "Baseline market-income decile",
               position: "bottom",
               offset: 0,
-              style: { fontSize: 13 },
+              style: AXIS_LABEL_STYLE,
+              content: BottomTitle,
             }}
           />
           <YAxis
+            {...AXIS_PROPS}
             ticks={ticks}
             domain={[ticks[0], ticks[ticks.length - 1]]}
             tickFormatter={(v) =>
               unit === "share"
                 ? `${v >= 0 ? "+" : ""}${v.toFixed(0)}%`
-                : `$${v >= 0 ? "+" : ""}${v.toFixed(0)}B`
+                : billionFmt(v, { currencySymbol })
             }
-            tick={{ fontSize: 12 }}
             label={{
               value:
                 unit === "share"
                   ? "Change in mean household net income (%)"
-                  : "Change in decile-total net income ($B)",
+                  : `Change in decile-total net income (${currencySymbol}B)`,
               angle: -90,
               position: "insideLeft",
               offset: -10,
-              style: { fontSize: 13 },
+              textAnchor: "middle",
+              style: AXIS_LABEL_STYLE,
             }}
           />
-          <ReferenceLine y={0} stroke="#718096" />
+          <ReferenceLine y={0} {...ZERO_LINE} />
           <Tooltip
             contentStyle={TOOLTIP_STYLE}
+            labelStyle={TOOLTIP_LABEL_STYLE}
+            itemStyle={TOOLTIP_ITEM_STYLE}
             formatter={(value, name) => [
               unit === "share"
                 ? `${value >= 0 ? "+" : ""}${value.toFixed(1)}%`
-                : `$${value >= 0 ? "+" : ""}${value.toFixed(1)}B`,
+                : billionFmt(value, { precision: 1, currencySymbol }),
               name,
             ]}
             labelFormatter={(label) => label}
@@ -817,10 +1056,7 @@ function DecileImpactChart({ sweepData, unit = "dollars" }) {
             isAnimationActive={false}
           >
             {rows.map((row, i) => (
-              <Cell
-                key={`cell-${i}`}
-                fill={row[field] >= 0 ? "#227773" : "#DD6B20"}
-              />
+              <Cell key={`cell-${i}`} fill={row[field] >= 0 ? GAIN : LOSS} />
             ))}
           </Bar>
         </BarChart>
@@ -832,6 +1068,7 @@ function DecileImpactChart({ sweepData, unit = "dollars" }) {
 function StateExposureChart({ sweepData, currencySymbol, unit = "dollars" }) {
   const [selectedShift, setSelectedShift] = useState(50);
   const baselineTotals = sweepData?.metadata?.baseline_facts?.totals;
+  const withHealthTanf = countsHealthTanf(sweepData);
 
   const { ranked, availableShifts } = useMemo(() => {
     const withDeltas = sweepData.scenarios.filter(
@@ -847,18 +1084,13 @@ function StateExposureChart({ sweepData, currencySymbol, unit = "dollars" }) {
       const stateTax = d.state_tax_before_refundable_credits_change_b ?? 0;
       const stateRef = d.state_refundable_credits_change_b ?? 0;
       const stateBen = d.state_benefits_change_b ?? 0;
-      const netDollarsB = stateTax - stateRef - stateBen;
-      // Denominator in $B for share mode: state's own baseline net state
-      // revenue (tax − refundable credits − state benefits).
-      const baseline = baselineTotals?.per_state?.[code];
-      const denominatorB = baseline
-        ? ((baseline.household_state_tax_before_refundable_credits ?? 0) -
-            (baseline.household_refundable_state_tax_credits ?? 0) -
-            (baseline.household_state_benefits ?? 0)) /
-          1e9
-        : null;
+      const netDollarsB = stateDeltaRow(d, withHealthTanf).revenue;
+      // Denominator in $B for share mode: the state's own baseline net state
+      // revenue (tax − refundable credits − state benefits), when positive.
+      const baseline = stateBaseDenominator(baselineTotals, code);
+      const denominatorB = baseline ? baseline / 1e9 : null;
       const shareValue =
-        unit === "share" && denominatorB && denominatorB !== 0
+        unit === "share" && denominatorB
           ? (netDollarsB / denominatorB) * 100
           : null;
       return {
@@ -866,9 +1098,8 @@ function StateExposureChart({ sweepData, currencySymbol, unit = "dollars" }) {
         stateTax,
         stateRef,
         stateBen,
-        stateNet: unit === "share" && shareValue != null
-          ? shareValue
-          : netDollarsB,
+        stateNet:
+          unit === "share" && shareValue != null ? shareValue : netDollarsB,
         stateNetDollarsB: netDollarsB,
         stateNetShare: shareValue,
         denominatorB,
@@ -880,7 +1111,7 @@ function StateExposureChart({ sweepData, currencySymbol, unit = "dollars" }) {
     );
     valid.sort((a, b) => b.stateNet - a.stateNet);
     return { ranked: valid, availableShifts: shifts };
-  }, [sweepData, selectedShift, baselineTotals, unit]);
+  }, [sweepData, selectedShift, baselineTotals, unit, withHealthTanf]);
 
   if (ranked.length === 0) {
     return null;
@@ -888,7 +1119,11 @@ function StateExposureChart({ sweepData, currencySymbol, unit = "dollars" }) {
 
   const display = ranked;
   const values = display.map((r) => r.stateNet);
-  const absMax = Math.max(Math.abs(Math.min(0, ...values)), Math.abs(Math.max(0, ...values))) || 1;
+  const absMax =
+    Math.max(
+      Math.abs(Math.min(0, ...values)),
+      Math.abs(Math.max(0, ...values)),
+    ) || 1;
   const ticks = niceTicks(-absMax, absMax, 7);
 
   return (
@@ -920,22 +1155,61 @@ function StateExposureChart({ sweepData, currencySymbol, unit = "dollars" }) {
         </div>
       </div>
       <p className="shift-sweep-description">
-        All states with a state income tax, sorted descending by net change
-        in state revenue at the selected shift level. Net = state income tax
-        before refundable credits − refundable state credits − state-funded
-        benefits. Teal gains, orange loses.
+        The chart ranks every state and DC by its net change in state revenue at
+        the selected shift level, largest first.{" "}
+        {withHealthTanf ? (
+          <>
+            Net = state income and use tax before refundable credits −
+            refundable state credits − other state-paid benefits − TANF − state
+            health coverage spending. We count state SSI supplements, child care
+            subsidies and other programs, such as New Jersey&apos;s property tax
+            relief, as state-paid. For health coverage, we count the programs
+            the state runs on its own and its matching share of Medicaid, CHIP
+            and the Medicare Savings Programs. Where a state covers people whose
+            immigration status bars federal matching, we charge it the federal
+            share as well. The federal government still matches their emergency
+            care, so we likely overstate the state&apos;s cost. In states that
+            cover unborn children through CHIP, the federal government also
+            matches a pregnant woman&apos;s prenatal care whatever her
+            immigration status, so we leave her federal share in place. For
+            children a state covers through Medicaid with CHIP funds, the
+            federal government pays CHIP&apos;s higher rate, and we use
+            Medicaid&apos;s regular rate. That overstates the state&apos;s share
+            of their cost, and the error in the state&apos;s change can run
+            either way.
+          </>
+        ) : (
+          <>
+            Net = state income and use tax before refundable credits −
+            refundable state credits − state-paid benefits. We count state SSI
+            supplements, child care subsidies and other programs, such as New
+            Jersey&apos;s property tax relief, as state-paid. We leave Medicaid,
+            CHIP and TANF out of these figures, apart from Massachusetts&apos;s
+            TAFDC.
+          </>
+        )}{" "}
+        New York&apos;s and Maryland&apos;s figures include New York City&apos;s
+        income tax and refundable credits, Maryland&apos;s county income taxes
+        and Montgomery County&apos;s earned income credit. California&apos;s
+        include San Francisco&apos;s Working Families Tax Credit. Teal gains,
+        gray loses.
         {unit === "share"
-          ? " In share mode, each state's change is expressed as % of its own baseline net state revenue — states without income tax (FL, TX, etc.) are dropped."
+          ? " In share mode, we divide each state's change by its own baseline net state revenue and leave out states whose baseline doesn't exceed zero."
           : ""}
       </p>
-      <ResponsiveContainer width="100%" height={Math.max(320, display.length * 22)}>
+      <ResponsiveContainer
+        id="chart-state-exposure"
+        width="100%"
+        height={Math.max(320, display.length * 22)}
+      >
         <BarChart
           data={display}
           layout="vertical"
           margin={{ left: 10, right: 30, top: 10, bottom: 30 }}
         >
-          <CartesianGrid stroke="#e2e8f0" strokeDasharray="3 3" />
+          <CartesianGrid {...GRID_STYLE} />
           <XAxis
+            {...AXIS_PROPS}
             type="number"
             ticks={ticks}
             domain={[ticks[0], ticks[ticks.length - 1]]}
@@ -944,7 +1218,6 @@ function StateExposureChart({ sweepData, currencySymbol, unit = "dollars" }) {
                 ? `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`
                 : `${currencySymbol}${v >= 0 ? "+" : ""}${v.toFixed(0)}B`
             }
-            tick={{ fontSize: 12 }}
             label={{
               value:
                 unit === "share"
@@ -952,19 +1225,23 @@ function StateExposureChart({ sweepData, currencySymbol, unit = "dollars" }) {
                   : `Change in state net revenue vs baseline (${currencySymbol}B)`,
               position: "bottom",
               offset: 0,
-              style: { fontSize: 13 },
+              style: AXIS_LABEL_STYLE,
+              content: BottomTitle,
             }}
           />
           <YAxis
+            {...AXIS_PROPS}
             type="category"
             dataKey="state"
             width={40}
             interval={0}
-            tick={{ fontSize: 11, fontWeight: 600 }}
+            tick={{ ...AXIS_STYLE, fontSize: 11, fontWeight: 600 }}
           />
-          <ReferenceLine x={0} stroke="#718096" />
+          <ReferenceLine x={0} {...ZERO_LINE} />
           <Tooltip
             contentStyle={TOOLTIP_STYLE}
+            labelStyle={TOOLTIP_LABEL_STYLE}
+            itemStyle={TOOLTIP_ITEM_STYLE}
             formatter={(value, name) => [
               unit === "share"
                 ? `${value >= 0 ? "+" : ""}${value.toFixed(1)}%`
@@ -979,10 +1256,7 @@ function StateExposureChart({ sweepData, currencySymbol, unit = "dollars" }) {
             isAnimationActive={false}
           >
             {display.map((row, i) => (
-              <Cell
-                key={`cell-${i}`}
-                fill={row.stateNet >= 0 ? "#227773" : "#DD6B20"}
-              />
+              <Cell key={`cell-${i}`} fill={row.stateNet >= 0 ? GAIN : LOSS} />
             ))}
           </Bar>
         </BarChart>
@@ -991,10 +1265,21 @@ function StateExposureChart({ sweepData, currencySymbol, unit = "dollars" }) {
   );
 }
 
-const UNIT_OPTIONS = [
-  { key: "dollars", label: "$ billions" },
-  { key: "share", label: "% of income + payroll tax revenue" },
-];
+// The unit toggle's options, in the run's currency and its country's tax names.
+// The UK file keeps Income Tax with Capital Gains Tax under fed_income_tax and
+// National Insurance under the payroll keys federalBaseDenominator adds.
+function shareTaxes(metadata) {
+  return metadata.country_id === "uk"
+    ? "Income Tax, Capital Gains Tax and National Insurance revenue"
+    : "income + payroll tax revenue";
+}
+
+function unitOptions(metadata) {
+  return [
+    { key: "dollars", label: `${metadata.currency_symbol ?? "$"} billions` },
+    { key: "share", label: `% of ${shareTaxes(metadata)}` },
+  ];
+}
 
 function federalBaseDenominator(totals) {
   if (!totals?.national) return null;
@@ -1011,26 +1296,34 @@ function federalBaseDenominator(totals) {
 function stateBaseDenominator(totals, code) {
   const state = totals?.per_state?.[code];
   if (!state) return null;
-  const own = (
+  const own =
     (state.household_state_tax_before_refundable_credits ?? 0) -
     (state.household_refundable_state_tax_credits ?? 0) -
-    (state.household_state_benefits ?? 0)
-  );
-  // Fall back to federal base if the state has no income tax (e.g. TX, FL).
+    (state.household_state_benefits ?? 0);
+  // Null when the state's baseline net revenue doesn't exceed zero, so share
+  // mode leaves the state out.
   return own > 0 ? own : null;
 }
 
-function ShiftSweep({ sweepData = defaultSweepData }) {
+function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
   const [selectedMeasure, setSelectedMeasure] = useState("gini");
   const [selectedConcept, setSelectedConcept] = useState("net");
   const [selectedJurisdiction, setSelectedJurisdiction] = useState("federal");
   const [selectedUnit, setSelectedUnit] = useState("dollars");
   const metadata = useMemo(() => sweepData.metadata ?? {}, [sweepData]);
-  const docsUrl = metadata.model_url ?? "https://www.policyengine.org/us/model";
+  const docsUrl =
+    metadata.model_url ?? "https://policyengine.github.io/policyengine-us/";
   const modelLabel = policyEngineLabel(metadata);
   const laborTerm = metadata.labor_label ?? "labor";
   const laborTitle = metadata.labor_title ?? "Labor";
-  const measures = useMemo(() => measuresForMetadata(metadata), [metadata]);
+  const withHealthTanf = useMemo(
+    () => countsHealthTanf(sweepData),
+    [sweepData],
+  );
+  const measures = useMemo(
+    () => measuresForMetadata(metadata, withHealthTanf),
+    [metadata, withHealthTanf],
+  );
   const chartData = useMemo(() => dataForChart(sweepData), [sweepData]);
   const stateOptions = useMemo(() => {
     const last = sweepData.scenarios[sweepData.scenarios.length - 1];
@@ -1038,7 +1331,8 @@ function ShiftSweep({ sweepData = defaultSweepData }) {
     return Object.keys(deltas).sort();
   }, [sweepData]);
   const hasPovertyData = useMemo(
-    () => chartData.some((row) => Number.isFinite(row.poverty) && row.poverty > 0),
+    () =>
+      chartData.some((row) => Number.isFinite(row.poverty) && row.poverty > 0),
     [chartData],
   );
   const measureOptions = useMemo(
@@ -1065,8 +1359,13 @@ function ShiftSweep({ sweepData = defaultSweepData }) {
     }
   }, [stateOptions, measureOptions, selectedJurisdiction, selectedMeasure]);
   const jurisdictionData = useMemo(
-    () => decompositionDataForJurisdiction(chartData, selectedJurisdiction),
-    [chartData, selectedJurisdiction],
+    () =>
+      decompositionDataForJurisdiction(
+        chartData,
+        selectedJurisdiction,
+        withHealthTanf,
+      ),
+    [chartData, selectedJurisdiction, withHealthTanf],
   );
   const config = useMemo(
     () => metricConfig(measures, selectedMeasure, selectedConcept),
@@ -1078,11 +1377,7 @@ function ShiftSweep({ sweepData = defaultSweepData }) {
   );
   const shiftTicks = useMemo(
     () =>
-      niceTicks(
-        chartData[0].shift,
-        chartData[chartData.length - 1].shift,
-        11,
-      ),
+      niceTicks(chartData[0].shift, chartData[chartData.length - 1].shift, 11),
     [chartData],
   );
   const isRevenue = selectedMeasure === "revenue";
@@ -1096,7 +1391,11 @@ function ShiftSweep({ sweepData = defaultSweepData }) {
     [sweepData],
   );
   const baselineTotals = metadata?.baseline_facts?.totals;
-  const hasBaselineTotals = Boolean(baselineTotals?.national);
+  // Share mode divides by baseline revenue that counts no health coverage or
+  // TANF charge, so runs that count them keep to dollars.
+  const shareModeAvailable =
+    Boolean(baselineTotals?.national) && !withHealthTanf;
+  const unit = shareModeAvailable ? selectedUnit : "dollars";
   const decompositionDenominatorB = useMemo(() => {
     const dollars =
       selectedJurisdiction === "federal"
@@ -1125,7 +1424,7 @@ function ShiftSweep({ sweepData = defaultSweepData }) {
             <div className="shift-sweep-control-group">
               <div className="shift-sweep-label">Measure</div>
               <div
-                className="analysis-tabs shift-sweep-tabs"
+                className="analysis-tabs shift-sweep-tabs shift-sweep-measure-tabs"
                 role="radiogroup"
                 aria-label="Measure"
               >
@@ -1199,7 +1498,7 @@ function ShiftSweep({ sweepData = defaultSweepData }) {
                 </select>
               </div>
             )}
-            {isRevenue && hasBaselineTotals && (
+            {isRevenue && shareModeAvailable && (
               <div className="shift-sweep-control-group">
                 <div className="shift-sweep-label">Units</div>
                 <div
@@ -1207,7 +1506,7 @@ function ShiftSweep({ sweepData = defaultSweepData }) {
                   role="radiogroup"
                   aria-label="Units"
                 >
-                  {UNIT_OPTIONS.map((option) => (
+                  {unitOptions(metadata).map((option) => (
                     <button
                       key={option.key}
                       type="button"
@@ -1224,16 +1523,30 @@ function ShiftSweep({ sweepData = defaultSweepData }) {
             )}
           </div>
           <p className="shift-sweep-description">{config.description}</p>
+          {forecastBand && (
+            <p className="shift-sweep-description">
+              For scale: the tilt forecasters actually expect by 2030 is
+              equivalent to shifting{" "}
+              {forecastBand.markers
+                .map(
+                  (marker) => `${marker.shiftPct.toFixed(1)}% (${marker.name})`,
+                )
+                .join(", ")}{" "}
+              of labor income — the shaded sliver at the left edge. Everything
+              beyond it is stress test, not forecast.
+            </p>
+          )}
         </div>
 
         {isRevenue ? (
           <RevenueDecompositionChart
+            id="chart-revenue-decomposition"
             chartData={jurisdictionData}
             currencySymbol={currencySymbol}
             buckets={
               selectedJurisdiction === "federal"
-                ? federalBuckets(metadata.country_id)
-                : STATE_BUCKETS
+                ? federalBuckets(metadata.country_id, withHealthTanf)
+                : stateBuckets(withHealthTanf)
             }
             title={
               selectedJurisdiction === "federal"
@@ -1243,71 +1556,107 @@ function ShiftSweep({ sweepData = defaultSweepData }) {
                 : `${selectedJurisdiction} state revenue decomposition`
             }
             axisLabel={config.axisLabel}
-            unit={selectedUnit}
+            unit={unit}
             denominatorB={decompositionDenominatorB}
             laborTerm={laborTerm}
+            note={
+              selectedJurisdiction !== "federal"
+                ? withHealthTanf
+                  ? stateLineNoteHealthTanf(
+                      selectedJurisdiction,
+                      metadata.health_tanf_programs?.state,
+                    )
+                  : null
+                : metadata.country_id === "uk"
+                  ? null
+                  : withHealthTanf
+                    ? FEDERAL_LINE_NOTE_US_HEALTH_TANF
+                    : FEDERAL_LINE_NOTE_US
+            }
           />
         ) : (
           <>
-        <h3 className="analysis-chart-title">{config.label} by shift level</h3>
-        <ResponsiveContainer width="100%" height={400}>
-          <LineChart
-            data={chartData}
-            margin={{ left: 20, right: 30, top: 10, bottom: 35 }}
-          >
-            <CartesianGrid stroke="#e2e8f0" strokeDasharray="3 3" />
-            <XAxis
-              type="number"
-              dataKey="shift"
-              domain={[shiftTicks[0], shiftTicks[shiftTicks.length - 1]]}
-              ticks={shiftTicks}
-              tickFormatter={(value) => `${value}%`}
-              tick={{ fontSize: 12 }}
-              label={{
-                value: `Share of ${laborTerm} income shifted to capital`,
-                position: "bottom",
-                offset: 0,
-                style: { fontSize: 13 },
-              }}
-            />
-            <YAxis
-              ticks={yTicks}
-              domain={[yTicks[0], yTicks[yTicks.length - 1]]}
-              tickFormatter={isRevenue ? revenueFormatter : axisPctFmt}
-              tick={{ fontSize: 12 }}
-              label={{
-                value: config.axisLabel,
-                angle: -90,
-                position: "insideLeft",
-                offset: -10,
-                style: { fontSize: 13 },
-              }}
-            />
-            {isRevenue && (
-              <ReferenceLine y={0} stroke="#718096" strokeDasharray="4 4" />
-            )}
-            <Tooltip
-              contentStyle={TOOLTIP_STYLE}
-              formatter={(value) => [
-                config.tooltipFormatter(value),
-                config.label,
-              ]}
-              labelFormatter={(value) =>
-                chartData.find((row) => row.shift === value)?.label ??
-                `${value}% shift`
-              }
-            />
-            <Line
-              type="monotone"
-              dataKey={config.dataKey}
-              name={config.label}
-              stroke={config.color}
-              strokeWidth={3}
-              dot={{ r: 4 }}
-              activeDot={{ r: 6 }}
-            />
-          </LineChart>
-        </ResponsiveContainer>
+            <h3 className="analysis-chart-title">
+              {config.label} by shift level
+            </h3>
+            <ResponsiveContainer
+              id="chart-shift-sweep"
+              width="100%"
+              height={400}
+            >
+              <LineChart
+                data={chartData}
+                margin={{ left: 20, right: 30, top: 10, bottom: 35 }}
+              >
+                <CartesianGrid {...GRID_STYLE} />
+                <XAxis
+                  {...AXIS_PROPS}
+                  type="number"
+                  dataKey="shift"
+                  domain={[shiftTicks[0], shiftTicks[shiftTicks.length - 1]]}
+                  ticks={shiftTicks}
+                  tickFormatter={(value) => `${value}%`}
+                  label={{
+                    value: `Share of ${laborTerm} income shifted to capital`,
+                    position: "bottom",
+                    offset: 0,
+                    style: AXIS_LABEL_STYLE,
+                    content: BottomTitle,
+                  }}
+                />
+                <YAxis
+                  {...AXIS_PROPS}
+                  ticks={yTicks}
+                  domain={[yTicks[0], yTicks[yTicks.length - 1]]}
+                  tickFormatter={isRevenue ? revenueFormatter : axisPctFmt}
+                  label={{
+                    value: config.axisLabel,
+                    angle: -90,
+                    position: "insideLeft",
+                    offset: -10,
+                    textAnchor: "middle",
+                    style: AXIS_LABEL_STYLE,
+                  }}
+                />
+                {isRevenue && <ReferenceLine y={0} {...ZERO_LINE} />}
+                {forecastBand && (
+                  <ReferenceArea
+                    x1={0}
+                    x2={forecastBand.maxPct}
+                    fill={SERIES[0]}
+                    fillOpacity={0.14}
+                    label={{
+                      value: "Forecast range",
+                      position: "insideTopLeft",
+                      fontSize: 11,
+                      fill: TEXT.muted,
+                    }}
+                  />
+                )}
+                <Tooltip
+                  contentStyle={TOOLTIP_STYLE}
+                  labelStyle={TOOLTIP_LABEL_STYLE}
+                  itemStyle={TOOLTIP_ITEM_STYLE}
+                  formatter={(value) => [
+                    config.tooltipFormatter(value),
+                    config.label,
+                  ]}
+                  labelFormatter={(value) =>
+                    chartData.find((row) => row.shift === value)?.label ??
+                    `${value}% shift`
+                  }
+                />
+                <Line
+                  type="monotone"
+                  dataKey={config.dataKey}
+                  name={config.label}
+                  stroke={LINE.main}
+                  strokeWidth={3}
+                  dot={{ r: 4 }}
+                  activeDot={{ r: 6 }}
+                />
+              </LineChart>
+            </ResponsiveContainer>
           </>
         )}
 
@@ -1315,15 +1664,16 @@ function ShiftSweep({ sweepData = defaultSweepData }) {
           selectedJurisdiction === "federal" &&
           metadata.country_id !== "uk" && (
             <RevenueDecompositionChart
+              id="chart-income-tax-decomposition"
               chartData={chartData}
               currencySymbol={currencySymbol}
               buckets={FED_INCOME_TAX_BUCKETS}
               title="Federal income tax decomposition"
               axisLabel={`Change vs baseline (${currencySymbol}B)`}
               showTotalLine={false}
-              unit={selectedUnit}
+              unit={unit}
               denominatorB={
-                selectedUnit === "share" && baselineTotals
+                unit === "share" && baselineTotals
                   ? federalBaseDenominator(baselineTotals) / 1e9
                   : null
               }
@@ -1331,26 +1681,19 @@ function ShiftSweep({ sweepData = defaultSweepData }) {
             />
           )}
 
-        {isRevenue &&
-          selectedJurisdiction === "federal" &&
-          sweepData.scenarios.some(
-            (s) => (s.federal_mtrs ?? []).length > 0,
-          ) && (
-            <FederalMtrChart
-              sweepData={sweepData}
-              metric="fed_income_plus_payroll_tax_mtr"
-            />
-          )}
-
         {isRevenue && (
-          <DecileImpactChart sweepData={sweepData} unit={selectedUnit} />
+          <DecileImpactChart
+            sweepData={sweepData}
+            unit={unit}
+            currencySymbol={currencySymbol}
+          />
         )}
 
         {isRevenue && hasStateDeltas && (
           <StateExposureChart
             sweepData={sweepData}
             currencySymbol={currencySymbol}
-            unit={selectedUnit}
+            unit={unit}
           />
         )}
 
@@ -1363,12 +1706,15 @@ function ShiftSweep({ sweepData = defaultSweepData }) {
               config,
               chartData,
               metadata,
+              withHealthTanf,
             )}
           </div>
         </div>
 
         <p className="analysis-metadata">
-          {modelLabel}, {metadata.year ?? sweepData.year} baseline.{" "}
+          {modelLabel},{" "}
+          {baselineYearLabel(metadata, metadata.year ?? sweepData.year)}{" "}
+          baseline.{" "}
           <a
             className="shift-sweep-link"
             href={docsUrl}
@@ -1378,6 +1724,17 @@ function ShiftSweep({ sweepData = defaultSweepData }) {
             Learn more about the model
           </a>
           .
+          {predatesHeadStartCorrection(metadata) && (
+            <>
+              {" "}
+              These results predate the{" "}
+              <Link to="/budget-lab">
+                September 2026 Head Start correction
+              </Link>{" "}
+              to the AI scenarios: benefit outlays and net income here still
+              include Head Start and Early Head Start.
+            </>
+          )}
         </p>
       </div>
     </div>

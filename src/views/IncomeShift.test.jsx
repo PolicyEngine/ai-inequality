@@ -41,6 +41,9 @@ test("renders standalone income-shift page with overview navigation", () => {
   expect(document.body).toHaveTextContent(
     `${(positiveCapitalTop01 * 100).toFixed(1)}%`,
   );
+  expect(document.body).toHaveTextContent(
+    "We reduce positive employment and self-employment income by 0% to 100% in 10-point steps, then add the same weighted total to positive capital income. We scale every positive amount by one common factor, so each person gains in proportion to the capital income they already receive.",
+  );
 });
 
 test("renders UK income-shift data from the country selector", () => {
@@ -68,4 +71,25 @@ test("renders UK income-shift data from the country selector", () => {
   expect(document.body).toHaveTextContent(
     `${(ukFacts.positive_capital_top_10_share * 100).toFixed(1)}%`,
   );
+});
+
+test("shows no Head Start note on the US sweep, which reran after the correction", () => {
+  renderIncomeShift();
+
+  // IncomeShift.headStartNote.test.jsx checks that a sweep run before the
+  // correction still gets the note.
+  expect(document.body).not.toHaveTextContent(
+    /predates? the September 2026 Head Start correction/i,
+  );
+  expect(
+    screen.queryAllByRole("link", {
+      name: /September 2026 Head Start correction/i,
+    }),
+  ).toHaveLength(0);
+});
+
+test("does not show the Head Start note on the UK sweep", () => {
+  renderIncomeShift("/income-shift?country=uk");
+
+  expect(document.body).not.toHaveTextContent(/Head Start/i);
 });

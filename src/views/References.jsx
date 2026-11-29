@@ -5,13 +5,19 @@ import {
   formatAPACitation,
   formatBibTeX,
 } from "../data/references";
-import { countryFromSearchParams } from "../utils/countryConfig";
+import {
+  countryFromSearchParams,
+  countrySearchParams,
+} from "../utils/countryConfig";
 
 function References() {
   const references = getAllReferences();
   const [searchParams] = useSearchParams();
   const countryKey = countryFromSearchParams(searchParams);
-  const homePath = countryKey === "us" ? "/" : `/?country=${countryKey}`;
+  const countrySearch = new URLSearchParams(
+    countrySearchParams(countryKey),
+  ).toString();
+  const homePath = { pathname: "/", search: countrySearch };
 
   return (
     <div className="references-page">
@@ -22,7 +28,7 @@ function References() {
         <Link
           to={homePath}
           style={{
-            color: "var(--pe-teal-600)",
+            color: "var(--primary)",
             fontSize: "0.95rem",
             textDecoration: "none",
             fontWeight: 500,
@@ -40,7 +46,7 @@ function References() {
             textAlign: "center",
             marginBottom: "1rem",
             fontSize: "clamp(2rem, 5vw, 3rem)",
-            color: "var(--pe-gray-900)",
+            color: "var(--foreground)",
             letterSpacing: "-0.03em",
           }}
         >
@@ -52,7 +58,7 @@ function References() {
             fontSize: "clamp(1rem, 2.5vw, 1.2rem)",
             maxWidth: "800px",
             margin: "0 auto 3rem",
-            color: "var(--pe-gray-500)",
+            color: "var(--muted-foreground)",
             lineHeight: 1.7,
           }}
         >

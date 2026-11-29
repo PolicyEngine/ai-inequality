@@ -2,10 +2,13 @@
  * References database for the AI inequality site.
  *
  * This is the single source of truth for both the /references page and the
- * topic-organized cards on the Research page. Each entry has:
+ * topic-organized cards on the Research page. The overview also links
+ * to entries here through cite(id). Each entry has:
  *   - id:       unique identifier (LastnameYYYY / LastnameLastnameYYYY style)
  *   - type:     BibTeX-style type (article, techreport, misc, book, ...)
- *   - author, title, year: required
+ *   - author, title: required
+ *   - year:    optional for undated sources
+ *   - label:   optional short name for the overview, omitted from BibTeX
  *   - journal/volume/number/pages/institution/note: when applicable
  *   - url:      canonical link (prefer DOI url > publisher > working paper PDF)
  *   - doi:      optional, used for the citation link if present
@@ -169,14 +172,14 @@ export const references = [
     id: "HumlumandVestergaard2024",
     type: "techreport",
     author: "Humlum, Anders and Vestergaard, Emilie",
-    title:
-      "The Impact of ChatGPT on High-Skilled Work: Evidence from Freelancers",
+    title: "The Adoption of ChatGPT",
     year: 2024,
-    institution: "SSRN",
-    url: "https://papers.ssrn.com/sol3/papers.cfm?abstract_id=4807516",
-    topics: ["productivity_empirical"],
+    institution: "IZA",
+    note: "Discussion Paper No. 16992, May 2024",
+    url: "https://www.iza.org/publications/dp/16992",
+    topics: ["ai_adoption"],
     summary:
-      "Danish high-skilled freelancers: ChatGPT adoption produced small earnings effects despite large self-reported time savings, suggesting markets absorb productivity gains.",
+      "Surveys Danish workers in occupations exposed to ChatGPT to measure adoption and the barriers to using it at work.",
   },
 
   // -------------------------------------------------------------------------
@@ -259,14 +262,17 @@ export const references = [
   {
     id: "AnthropicEconomicIndex2026",
     type: "techreport",
-    author: "Anthropic",
-    title: "Anthropic Economic Index",
+    author:
+      "Massenkoff, Maxim and Lyubich, Eva and McCrory, Peter and Appel, Ruth and Heller, Ryan",
+    title: "Anthropic Economic Index Report: Learning Curves",
     year: 2026,
     institution: "Anthropic",
-    url: "https://www.anthropic.com/economic-index",
+    note: "March 24, 2026",
+    label: "Anthropic Economic Index",
+    url: "https://www.anthropic.com/research/economic-index-march-2026-report",
     topics: ["ai_adoption"],
     summary:
-      "Quarterly index of Claude usage by occupation. Share of jobs using AI for 25%+ of tasks rose from 36% (Jan 2025) to 49% by late 2025; 52% augmentation vs. 45% automation.",
+      "Claude conversations through February 2026 involved at least a quarter of listed tasks for about 49% of occupations. In February, 53% of Claude.ai conversations followed augmentation patterns and 44% followed automation patterns.",
   },
 
   // -------------------------------------------------------------------------
@@ -315,17 +321,19 @@ export const references = [
       "Patent-based analysis of 200 years of innovation. AI is the first wave that favors low-education jobs and threatens high-skill workers — reversing the historical pattern.",
   },
   {
-    id: "BrynjolfssonChandarandChen2025",
+    id: "BrynjolfssonChandarandChen2026",
     type: "techreport",
-    author: "Brynjolfsson, Erik and Chandar, Bharat and Chen, Sida",
+    author: "Brynjolfsson, Erik and Chandar, Bharat and Chen, Ruyu",
     title:
-      "Canaries in the Coal Mine: Early Indicators of Labor Market Transformation",
-    year: 2025,
+      "Canaries in the Coal Mine? Six Facts about the Recent Employment Effects of Artificial Intelligence",
+    year: 2026,
     institution: "Stanford Digital Economy Lab",
-    url: "https://digitaleconomy.stanford.edu/publications/canaries-in-the-coal-mine/",
+    note: "Working paper, revised August 12, 2026",
+    label: "Stanford DEL",
+    url: "https://digitaleconomy.stanford.edu/publication/canaries-in-the-coal-mine-six-facts-about-the-recent-employment-effects-of-artificial-intelligence/",
     topics: ["labor_markets"],
     summary:
-      "Early-career workers in AI-exposed occupations saw a 16% relative employment decline since late 2022; software developers aged 22-25 saw employment fall 20%.",
+      "In an ADP client-firm panel, full-time employment for workers aged 22–25 in the most AI-exposed occupations ended 19% below where it would have been in June 2026 had it kept pace with same-age workers in less-exposed occupations since November 2022.",
   },
   {
     id: "Bessen2018",
@@ -339,16 +347,19 @@ export const references = [
     topics: ["labor_markets"],
   },
   {
-    id: "MITIcebergIndex2025",
-    type: "techreport",
-    author: "MIT FutureTech and Oak Ridge National Laboratory",
-    title: "Iceberg Index: Measuring AI's Impact on the Labor Market",
+    id: "Chopraetal2025",
+    type: "misc",
+    author:
+      "Chopra, Ayush and Bhattacharya, Santanu and Salvador, DeAndrea and Paul, Ayan and Wright, Teddy and Garg, Aditi and Ahmad, Feroz and Schwarze, Alice C. and Raskar, Ramesh and Balaprakash, Prasanna",
+    title:
+      "The Iceberg Index: Measuring Skills-centered Exposure in the AI Economy",
     year: 2025,
-    institution: "MIT",
-    url: "https://iceberg.mit.edu/",
+    note: "arXiv preprint 2510.25137, version 2 (November 26, 2025)",
+    label: "MIT Iceberg Index",
+    url: "https://arxiv.org/abs/2510.25137",
     topics: ["labor_markets", "exposure_measurement"],
     summary:
-      "Simulates 151M US workers across 32,000+ skills. AI can currently automate 11.7% of the US labor market (~$1.2T in wage value).",
+      "The index estimates that AI can technically perform skills worth 11.7% of US wage value, about $1.2 trillion. It measures exposure, not job loss.",
   },
 
   // -------------------------------------------------------------------------
@@ -363,7 +374,7 @@ export const references = [
     journal: "Economic Policy",
     volume: 40,
     number: 121,
-    pages: "13-63",
+    pages: "13-58",
     doi: "10.1093/epolic/eiae042",
     url: "https://academic.oup.com/economicpolicy/article/40/121/13/7728473",
     topics: ["growth_theory"],
@@ -532,9 +543,15 @@ export const references = [
     id: "Nordhaus2021",
     type: "article",
     author: "Nordhaus, William D.",
-    title: "Are We Approaching an Economic Singularity?",
+    title:
+      "Are We Approaching an Economic Singularity? Information Technology and the Future of Economic Growth",
+    journal: "American Economic Journal: Macroeconomics",
+    volume: 13,
+    number: 1,
+    pages: "299-332",
+    doi: "10.1257/mac.20170105",
     year: 2021,
-    url: "https://williamnordhaus.com/files/williamdnordhaus/files/singularity-2021.pdf",
+    url: "https://www.aeaweb.org/articles?id=10.1257/mac.20170105",
     topics: ["growth_theory", "transformative_ai"],
   },
   {
@@ -594,11 +611,13 @@ export const references = [
   {
     id: "PWBM2025",
     type: "techreport",
-    author: "Penn Wharton Budget Model",
-    title: "Projected Impact of Generative AI on Future Productivity Growth",
+    author: "Arnon, Alexander",
+    title: "The Projected Impact of Generative AI on Future Productivity Growth",
     year: 2025,
     institution: "Penn Wharton Budget Model",
-    url: "https://budgetmodel.wharton.upenn.edu/issues/2025/9/8/projected-impact-of-generative-ai-on-future-productivity-growth",
+    note: "September 8, 2025",
+    label: "Penn Wharton Budget Model",
+    url: "https://budgetmodel.wharton.upenn.edu/p/2025-09-08-the-projected-impact-of-generative-ai-on-future-productivity-growth/",
     topics: ["growth_theory", "general_equilibrium"],
     summary:
       "Generative AI projected to raise US GDP 1.5% by 2035, ~3% by 2055. About 40% of current GDP could be substantially affected.",
@@ -672,12 +691,15 @@ export const references = [
       "Survey of growth-model results under transformative AI: the elasticity of substitution between capital and labor is the single most decisive parameter.",
   },
   {
-    id: "MookherjeeandRay2022",
+    id: "RayandMookherjee2022",
     type: "article",
-    author: "Mookherjee, Dilip and Ray, Debraj",
-    title: "Capital-Labor Substitution, Inequality, and Growth",
+    author: "Ray, Debraj and Mookherjee, Dilip",
+    title: "Growth, Automation, and the Long-Run Share of Labor",
     year: 2022,
-    journal: "Research in Economics",
+    journal: "Review of Economic Dynamics",
+    volume: 46,
+    pages: "1-26",
+    doi: "10.1016/j.red.2021.09.003",
     url: "https://www.sciencedirect.com/science/article/pii/S1094202521000661",
     topics: ["capital_labor", "growth_theory"],
   },
@@ -699,14 +721,14 @@ export const references = [
     type: "techreport",
     author: "Korinek, Anton and Stiglitz, Joseph E.",
     title:
-      "Artificial Intelligence and Its Implications for Income Distribution and Unemployment",
+      "Artificial Intelligence, Globalization, and Strategies for Economic Development",
     year: 2021,
     institution: "NBER",
     number: "28453",
-    url: "https://www.nber.org/papers/w28453",
+    url: "https://www.nber.org/system/files/working_papers/w28453/w28453.pdf",
     topics: ["capital_labor", "inequality_distribution"],
     summary:
-      "Foundational analytic taxonomy: AI may raise productivity yet immiserate workers if technical change is sufficiently labor-replacing. Lays out the policy menu.",
+      "Examines how AI and related technologies may change comparative advantage and discusses policy responses for developing economies.",
   },
   {
     id: "KorinekandJuelfs2024",
@@ -787,11 +809,13 @@ export const references = [
   },
   {
     id: "Nordhaus2009",
-    type: "article",
+    type: "techreport",
     author: "Nordhaus, William D.",
-    title: "The Economics of an Integrated World Carbon Dioxide Market",
+    title: "An Analysis of the Dismal Theorem",
     year: 2009,
-    url: "https://elischolar.library.yale.edu/cgi/viewcontent.cgi?article=3002&context=cowles-discussion-paper-series",
+    institution: "Cowles Foundation, Yale University",
+    note: "Discussion Paper No. 1686",
+    url: "https://elischolar.library.yale.edu/cowles-discussion-paper-series/2003/",
     topics: ["existential_risk"],
   },
   {
@@ -820,15 +844,30 @@ export const references = [
   {
     id: "Rockalletal2025",
     type: "techreport",
-    author: "Rockall, Erik and Tavares, Marina M. and Pizzinelli, Carlo",
+    author: "Rockall, Emma and Tavares, Marina M. and Pizzinelli, Carlo",
     title: "AI Adoption and Inequality",
     year: 2025,
     institution: "IMF",
     number: "WP/25/68",
-    url: "https://www.imf.org/en/publications/wp/issues/2025/04/04/ai-adoption-and-inequality-565729",
+    label: "IMF Working Paper",
+    url: "https://www.imf.org/en/Publications/WP/Issues/2025/04/04/AI-Adoption-and-Inequality-565729",
     topics: ["inequality_distribution", "capital_labor"],
     summary:
-      "AI can reduce wage inequality (because high-income tasks are most exposed) but reliably raises capital-income and wealth inequality. The wealth channel always dominates over time.",
+      "In the authors' model, AI can reduce wage inequality while increasing wealth inequality, particularly when firms choose how much AI to adopt.",
+  },
+  {
+    id: "Minnitietal2025",
+    type: "article",
+    author: "Minniti, Antonio and Prettner, Klaus and Venturini, Francesco",
+    title: "AI Innovation and the Labor Share in European Regions",
+    year: 2025,
+    journal: "European Economic Review",
+    volume: 177,
+    pages: "105043",
+    doi: "10.1016/j.euroecorev.2025.105043",
+    label: "Minniti, Prettner and Venturini",
+    url: "https://doi.org/10.1016/j.euroecorev.2025.105043",
+    topics: ["capital_labor", "inequality_distribution"],
   },
   {
     id: "CazzanigaIMF2024",
@@ -842,7 +881,7 @@ export const references = [
     url: "https://www.imf.org/en/Publications/Staff-Discussion-Notes/Issues/2024/01/14/Gen-AI-Artificial-Intelligence-and-the-Future-of-Work-542379",
     topics: ["inequality_distribution"],
     summary:
-      "Globally, ~40% of jobs are exposed to AI; in advanced economies, ~60%. About half of exposed jobs benefit and half face displacement risk.",
+      "About 40% of jobs globally and 60% in advanced economies are exposed to AI. In advanced economies, about half of exposed jobs could benefit from AI and the rest could face reduced demand.",
   },
   {
     id: "OECD2024",
@@ -865,6 +904,17 @@ export const references = [
     topics: ["inequality_distribution"],
   },
   {
+    id: "Ghazanchyanetal2024",
+    type: "techreport",
+    author: "Ghazanchyan, Manuk and Goumilevski, Alexei and Mourmouras, Alex",
+    title: "Automation and Welfare: The Role of Bequests and Education",
+    year: 2024,
+    institution: "IMF",
+    number: "WP/24/11",
+    url: "https://www.imf.org/en/Publications/WP/Issues/2024/01/12/Automation-and-Welfare-The-Role-of-Bequests-and-Education-543706",
+    topics: ["general_equilibrium"],
+  },
+  {
     id: "BenzellKotlikoffYe2025",
     type: "article",
     author: "Benzell, Seth G. and Kotlikoff, Laurence J. and Ye, Yifan",
@@ -879,13 +929,13 @@ export const references = [
   // Tax policy and UBI
   // -------------------------------------------------------------------------
   {
-    id: "BrookingsTaxPolicy2026",
-    type: "article",
-    author: "Brookings Institution",
-    title:
-      "The Future of Tax Policy: A Public Finance Framework for the Age of AI",
+    id: "KorinekandLockwood2026",
+    type: "misc",
+    author: "Korinek, Anton and Lockwood, Lee M.",
+    title: "The Future of Tax Policy: A Public Finance Framework for the Age of AI",
     year: 2026,
-    institution: "Brookings Institution",
+    note: "Brookings Institution, January 8, 2026",
+    label: "Brookings",
     url: "https://www.brookings.edu/articles/future-tax-policy-a-public-finance-framework-for-the-age-of-ai/",
     topics: ["tax_policy"],
     summary:
@@ -922,6 +972,22 @@ export const references = [
   // Microsimulation methodology
   // -------------------------------------------------------------------------
   {
+    id: "PolicyEngineUS",
+    type: "misc",
+    author: "PolicyEngine",
+    title: "PolicyEngine US Model Documentation",
+    url: "https://policyengine.github.io/policyengine-us/",
+    topics: ["microsimulation"],
+  },
+  {
+    id: "TaxPolicyCenterModel",
+    type: "misc",
+    author: "Tax Policy Center",
+    title: "Brief Description of the Tax Model",
+    url: "https://taxpolicycenter.org/resources/tax-model-resources/brief-description-tax-model",
+    topics: ["microsimulation"],
+  },
+  {
     id: "BourguignonandSpadaro2006",
     type: "article",
     author: "Bourguignon, François and Spadaro, Amedeo",
@@ -956,6 +1022,19 @@ export const references = [
   // Stochastic forecasting methodology
   // -------------------------------------------------------------------------
   {
+    id: "CBO2025",
+    type: "techreport",
+    author: "Congressional Budget Office",
+    title:
+      "CBO Explains Common Sources of Uncertainty in Cost Estimates for Legislation",
+    year: 2025,
+    institution: "Congressional Budget Office",
+    note: "Budget primer, February 2025",
+    label: "CBO",
+    url: "https://www.cbo.gov/publication/60984",
+    topics: ["stochastic_forecasting"],
+  },
+  {
     id: "AdrianBoyarchenkoGiannone2019",
     type: "article",
     author: "Adrian, Tobias and Boyarchenko, Nina and Giannone, Domenico",
@@ -976,65 +1055,89 @@ export const references = [
   // UK evidence
   // -------------------------------------------------------------------------
   {
-    id: "IPPR2024",
+    id: "JungandSrinivasaDesikan2024",
     type: "techreport",
-    author: "Jung, Carsten and Desai, Bhargav",
+    author: "Jung, Carsten and Srinivasa Desikan, Bhargav",
     title:
-      "Transformed by AI: How Generative Artificial Intelligence Could Affect Work in the UK",
+      "Transformed by AI: How Generative Artificial Intelligence Could Affect Work in the UK, and How to Manage It",
     year: 2024,
-    institution: "Institute for Public Policy Research",
+    institution: "IPPR",
+    note: "March 27, 2024",
+    label: "IPPR",
     url: "https://www.ippr.org/articles/transformed-by-ai",
     topics: ["uk"],
     summary:
-      "IPPR estimates 11% of UK tasks are exposed to current generative AI, rising to 59% under deeper integration. Central second-wave scenario: 4.4M jobs displaced, £144bn annual GDP gains.",
+      "IPPR estimates existing generative AI exposes tasks that make up 11% of UK hours worked, rising to 59% with deeper integration. Its central integrated-AI scenario displaces 4.4 million jobs and raises GDP by £144bn.",
   },
   {
-    id: "GovUKAIExposure2023",
+    id: "DfE2023",
     type: "techreport",
-    author: "Department for Education (UK)",
+    author: "Unit for Future Skills, Department for Education",
     title: "The Impact of AI on UK Jobs and Training",
     year: 2023,
-    institution: "GOV.UK",
-    url: "https://www.gov.uk/government/publications/the-impact-of-ai-on-uk-jobs-and-training",
+    institution: "Department for Education",
+    note: "November 2023",
+    label: "DfE Unit for Future Skills",
+    url: "https://assets.publishing.service.gov.uk/media/656856b8cc1ec500138eef49/Gov.UK_Impact_of_AI_on_UK_Jobs_and_Training.pdf",
     topics: ["uk", "exposure_measurement"],
     summary:
       "UK government exposure study: professional occupations, finance, information and communication, education, and London are relatively more exposed to AI.",
   },
   {
-    id: "GovUKAISkills2026",
+    id: "WarwickIER2026",
     type: "techreport",
-    author: "Department for Education (UK)",
-    title: "AI Skills for Life and Work: Labour Market and Skills Projections",
+    author: "Bosworth, Derek and Cárdenas-Rubio, Jeisson",
+    title:
+      "AI Skills for Life and Work: Labour Market and Skills Projections",
     year: 2026,
-    institution: "GOV.UK",
-    url: "https://www.gov.uk/government/publications/ai-skills-for-life-and-work-labour-market-and-skills-projections",
+    institution: "Department for Culture, Media and Sport and Department for Science, Innovation and Technology",
+    note: "Warwick Institute for Employment Research, January 28, 2026",
+    label: "GOV.UK AI skills projections",
+    url: "https://www.gov.uk/government/publications/ai-skills-for-life-and-work-labour-market-and-skills-projections/ai-skills-for-life-and-work-labour-market-and-skills-projections",
     topics: ["uk"],
     summary:
-      "Projects UK jobs directly involving AI activities rising from 158,000 in 2024 to 3.9M by 2035 under the adjusted Technological Opportunities scenario.",
+      "An experimental adjustment of the Technological Opportunities scenario projects UK jobs directly involving AI activities rising from 158,000 in 2024 to 3.9 million by 2035.",
   },
   {
-    id: "GovUKAIActionPlan2026",
+    id: "DSIT2026",
     type: "techreport",
-    author: "GOV.UK",
+    author: "Department for Science, Innovation and Technology",
     title: "AI Opportunities Action Plan: One Year On",
     year: 2026,
-    institution: "GOV.UK",
+    institution: "Department for Science, Innovation and Technology",
+    note: "January 29, 2026",
+    label: "GOV.UK AI Opportunities Action Plan",
     url: "https://www.gov.uk/government/publications/ai-opportunities-action-plan-one-year-on/ai-opportunities-action-plan-one-year-on",
     topics: ["uk"],
     summary:
       "Reports on the UK's Future of Work Unit and progress toward upskilling 10M workers in AI by 2030.",
   },
   {
-    id: "PwC2025",
-    type: "techreport",
-    author: "PwC United Kingdom",
-    title: "AI Jobs Barometer: UK Edition",
-    year: 2025,
-    institution: "PwC",
-    url: "https://www.pwc.co.uk/press-room/press-releases/research-commentary/2024/ai-exposed-sectors-see-pay-and-productivity-uplift--but-job-open.html",
+    id: "PwCUK2026",
+    type: "misc",
+    author: "PwC UK",
+    title:
+      "UK AI Hiring and Wages Surge as They Outpace Jobs Market: PwC AI Jobs Barometer",
+    year: 2026,
+    note: "Press release on the 2026 AI Jobs Barometer, June 15, 2026",
+    label: "PwC UK",
+    url: "https://www.pwc.co.uk/press-room/press-releases/research-commentary/2026/ai-jobs-barometer-2026.html",
     topics: ["uk"],
     summary:
-      "11% wage premium for UK roles requiring AI skills; vacancies in AI-exposed occupations grew 12% from 2019-2024 vs. 50% for less-exposed occupations.",
+      "PwC's analysis of UK job adverts finds an average wage premium of 34.2% for specialist AI skills in 2025, up from 11% in 2024.",
+  },
+  {
+    id: "HMTDSIT2026",
+    type: "techreport",
+    author:
+      "HM Treasury and Department for Science, Innovation and Technology",
+    title: "Introducing the AI Economics Institute",
+    year: 2026,
+    institution: "HM Treasury",
+    note: "June 8, 2026",
+    label: "AI Economics Institute",
+    url: "https://www.gov.uk/government/publications/introducing-the-ai-economics-institute",
+    topics: ["uk"],
   },
 
   // -------------------------------------------------------------------------
@@ -1053,15 +1156,15 @@ export const references = [
   {
     id: "BrynjolfssonKorinekAgrawal2025",
     type: "techreport",
-    author: "Brynjolfsson, Erik and Korinek, Anton and Agrawal, Ajay",
-    title: "Nine Grand Challenges for the Economics of Artificial Intelligence",
+    author: "Brynjolfsson, Erik and Korinek, Anton and Agrawal, Ajay K.",
+    title: "A Research Agenda for the Economics of Transformative AI",
     year: 2025,
     institution: "NBER",
     number: "34256",
     url: "https://www.nber.org/papers/w34256",
     topics: ["growth_theory", "inequality_distribution"],
     summary:
-      "Research agenda from three leading economists. Calls out probabilistic policy analysis, distributional outcomes, and capital-share dynamics as priority gaps.",
+      "Sets out research priorities for transformative AI, including scenario planning and the distribution of gains between labor and capital.",
   },
   {
     id: "TrammellandMazlish2025",
@@ -1083,24 +1186,32 @@ export function getReferenceById(id) {
 }
 
 /**
- * Get references for a topic, in display order (year desc, then author).
+ * Resolve a reference for the overview: the label to show beside a figure,
+ * the page to link, and the record. An unknown id throws, so a typo fails the
+ * tests instead of shipping a dead link.
  */
-export function getReferencesByTopic(topic) {
-  return references
-    .filter((ref) => (ref.topics ?? []).includes(topic))
-    .sort((a, b) => {
-      if (b.year !== a.year) return b.year - a.year;
-      return a.author.localeCompare(b.author);
-    });
+export function cite(id) {
+  const ref = getReferenceById(id);
+  if (!ref) {
+    throw new Error(`Unknown reference id: ${id}`);
+  }
+  return { ref, label: ref.label ?? ref.author, url: ref.url };
 }
 
 /**
- * Get all references sorted by year (desc) then author.
+ * Get references for a topic, in display order (year desc, then author).
+ */
+export function getReferencesByTopic(topic) {
+  return getAllReferences().filter((ref) => (ref.topics ?? []).includes(topic));
+}
+
+/**
+ * Get all references sorted by year (desc, undated last) then author.
  */
 export function getAllReferences() {
   return [...references].sort((a, b) => {
-    if (b.year !== a.year) return b.year - a.year;
-    return a.author.localeCompare(b.author);
+    const yearOrder = (b.year ?? 0) - (a.year ?? 0);
+    return yearOrder || a.author.localeCompare(b.author);
   });
 }
 
@@ -1136,7 +1247,7 @@ export function formatAPACitation(reference) {
     note,
   } = reference;
 
-  let citation = `${author} (${year}).`;
+  let citation = `${author} (${year ?? "n.d."}).`;
 
   if (title) {
     citation += ` ${title}.`;

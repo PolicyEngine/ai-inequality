@@ -1,0 +1,101 @@
+/* Stat tiles, crossover note, and capital-scope table for the AI scenarios
+ * section. Layout-only additions; colours come from @policyengine/ui-kit
+ * and radii from index.css. */
+
+.ai-scenarios-stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--space-4);
+  margin-bottom: var(--space-6);
+}
+
+.ai-scenarios-stat {
+  background: var(--background-secondary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-4);
+}
+
+.ai-scenarios-stat-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+  margin-bottom: var(--space-1);
+}
+
+.ai-scenarios-stat-value {
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: var(--foreground);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.ai-scenarios-stat-delta {
+  font-size: 0.8rem;
+  color: var(--muted-foreground);
+  margin-top: var(--space-1);
+  font-variant-numeric: tabular-nums;
+}
+
+.ai-scenarios-crossover {
+  font-size: 0.9rem;
+  color: var(--color-gray-700);
+  background: var(--color-teal-50);
+  border: 1px solid var(--color-teal-100);
+  border-radius: var(--radius-md);
+  padding: var(--space-3) var(--space-4);
+  margin: 0 0 var(--space-6);
+}
+
+/* Scope note under the stat tiles: what the headline number does and does not
+   contain. Quieter than the crossover callout — it clarifies, not alerts. */
+.ai-scenarios-stat-note {
+  font-size: 0.85rem;
+  line-height: 1.55;
+  color: var(--muted-foreground);
+  border-left: 2px solid var(--border);
+  padding-left: var(--space-4);
+  margin: var(--space-4) 0 var(--space-6);
+}
+
+.ai-scenarios-pair {
+  margin-top: var(--space-8);
+}
+
+.ai-scenarios-scope {
+  margin-top: var(--space-8);
+}
+
+.ai-scenarios-scope-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.ai-scenarios-scope-table th,
+.ai-scenarios-scope-table td {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border);
+  text-align: right;
+}
+
+.ai-scenarios-scope-table th[scope="col"]:first-child,
+.ai-scenarios-scope-table th[scope="row"] {
+  text-align: left;
+}
+
+.ai-scenarios-scope-table thead th {
+  color: var(--muted-foreground);
+  font-weight: 600;
+  font-size: 0.8rem;
+}
+
+@media (max-width: 768px) {
+  .ai-scenarios-stats {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}

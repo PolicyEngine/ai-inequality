@@ -1,87 +1,81 @@
 import React from "react";
 
+import { cite } from "../data/references";
+
+// Each finding names its record in src/data/references.js; the card's source
+// label, year and link come from that record.
 const FINDINGS = {
   us: [
     {
-      source: "Stanford DEL (2025)",
-      title: "Canaries in the Coal Mine",
+      ref: "BrynjolfssonChandarandChen2026",
+      title: "19% employment gap for young workers in AI-exposed jobs",
       detail:
-        "Early-career workers in AI-exposed occupations saw 16% relative employment decline since late 2022. Software developers ages 22-25 saw employment fall 20%.",
-      url: "https://digitaleconomy.stanford.edu/publications/canaries-in-the-coal-mine/",
+        "In payroll data for a panel of ADP client firms, from November 2022 to June 2026, full-time employment among workers aged 22–25 in the two most AI-exposed quintiles of occupations ended 19% below where it would be had it kept pace with full-time employment of same-age workers in the three least-exposed quintiles. Experienced workers show no comparable gap. The authors trace the divergence mainly to less hiring rather than more exits. From 2022 to 2024, the American Community Survey showed a smaller employment-growth gap between the highest and lowest AI-exposure quintiles than the ADP panel did.",
     },
     {
-      source: "MIT Iceberg Index (2025)",
-      title: "11.7% of the US labor market automatable by AI",
+      ref: "Chopraetal2025",
+      title: "AI can technically perform skills worth 11.7% of US wage value",
       detail:
-        "AI currently capable of automating 11.7% of the US labor market (~$1.2T in wage value). Simulated 151 million workers across 32,000+ skills.",
-      url: "https://iceberg.mit.edu",
+        "The paper puts that at about $1.2 trillion in wage value. Its model represents 151 million workers across 3,000 counties and 32,000+ skills; the index measures technical exposure, not job loss.",
     },
     {
-      source: "IMF Working Paper (2025)",
+      ref: "Rockalletal2025",
+      title: "AI may narrow wage gaps while widening wealth gaps",
+      detail:
+        "In a model calibrated to UK household data, AI could reduce wage inequality by displacing high-income workers, unlike earlier waves of automation. Wealth inequality rises in each AI scenario in its main results, most when firms choose how much AI to adopt.",
+    },
+    {
+      ref: "AnthropicEconomicIndex2026",
       title:
-        "AI may reduce wage inequality but always increases wealth inequality",
+        "Claude conversations have involved at least a quarter of the tasks in 49% of occupations",
       detail:
-        "Unlike previous automation, AI could reduce wage inequality (by hitting high-income tasks), but capital income and wealth inequality always increase with AI adoption.",
-      url: "https://www.imf.org/en/Publications/WP/Issues/2025/04/04/AI-Adoption-and-Inequality-565729",
+        "Pooling its samples through February 2026, Anthropic finds that Claude conversations have involved at least a quarter of the listed tasks for about 49% of occupations, little changed from its previous report. In February 2026, 53% of Claude.ai conversations followed augmentation patterns and 44% followed automation patterns.",
     },
     {
-      source: "Anthropic Economic Index (2026)",
-      title: "AI adoption accelerating across occupations",
+      ref: "PWBM2025",
+      title: "PWBM projects generative AI will raise GDP 1.5% by 2035",
       detail:
-        "Share of jobs using AI for 25%+ of tasks rose from 36% (Jan 2025) to 49%. 52% augmentation vs. 45% automation. AI delivers largest productivity gains on college-level work.",
-      url: "https://www.anthropic.com/economic-index",
+        "PWBM estimates generative AI will raise the level of productivity and GDP by 1.5% by 2035 and nearly 3% by 2055, relative to a path without AI. It estimates generative AI could substantially affect 40% of current GDP; because only some exposed tasks will pay to automate, it expects AI to affect just under 10% of current GDP over time, rising to about 15% within two decades.",
     },
     {
-      source: "Penn Wharton Budget Model (2025)",
-      title: "Generative AI projected to boost GDP 1.5% by 2035",
+      ref: "KorinekandLockwood2026",
+      title: "AI threatens the labor taxes behind most federal tax revenue",
       detail:
-        "Generative AI will increase productivity/GDP by 1.5% by 2035, ~3% by 2055. 40% of current GDP could be substantially affected.",
-      url: "https://budgetmodel.wharton.upenn.edu/issues/2025/9/8/projected-impact-of-generative-ai-on-future-productivity-growth",
-    },
-    {
-      source: "Brookings (2026)",
-      title: "Future of tax policy in the age of AI",
-      detail:
-        "AI threatens to erode labor-based tax revenue. Consumption taxation becomes primary instrument as labor income erodes. Some reforms make sense now, others would be premature.",
-      url: "https://www.brookings.edu/articles/future-tax-policy-a-public-finance-framework-for-the-age-of-ai/",
+        "Citing a congressional report's 2023 data, Korinek and Lockwood note that about three quarters of US federal tax revenue came from labor. They recommend shifting the main revenue base from labor to consumption, and find that some reforms make sense now, while others would be counterproductive until AI systems become far more autonomous.",
     },
   ],
   uk: [
     {
-      source: "IPPR (2024)",
-      title: "UK GenAI exposure depends heavily on policy choices",
+      ref: "JungandSrinivasaDesikan2024",
+      title: "GenAI's effects on UK jobs depend heavily on policy choices",
       detail:
-        "IPPR estimates 11% of UK tasks are exposed to current generative AI and 59% under deeper integration. Its central second-wave scenario has 4.4 million jobs displaced alongside £144bn in annual GDP gains.",
-      url: "https://www.ippr.org/media-office/up-to-8-million-uk-jobs-at-risk-from-ai-unless-government-acts-finds-ippr",
+        "IPPR estimates existing generative AI exposes tasks that make up 11% of UK hours worked, rising to 59% if organisations integrate it more deeply. Its central integrated-AI scenario displaces 4.4 million jobs and raises GDP by £144bn (6.3%).",
     },
     {
-      source: "GOV.UK / DfE (2023)",
+      ref: "DfE2023",
       title:
-        "Finance, professional services, education, and London are more exposed",
+        "Professional occupations, finance, education and London face more AI exposure",
       detail:
-        "The UK government's AI exposure study finds professional occupations, finance and insurance, information and communication, public administration, education, London, and the South East are relatively more exposed to AI and LLM applications.",
-      url: "https://assets.publishing.service.gov.uk/media/656856b8cc1ec500138eef49/Gov.UK_Impact_of_AI_on_UK_Jobs_and_Training.pdf",
+        "The Department for Education's AI exposure study finds professional occupations, finance and insurance, information and communication, public administration, education, London and the South East relatively more exposed to AI, with a very similar pattern for large language models.",
     },
     {
-      source: "GOV.UK AI skills projections (2026)",
-      title: "AI-related UK jobs could grow sharply by 2035",
+      ref: "WarwickIER2026",
+      title: "UK jobs directly involving AI could reach 3.9 million by 2035",
       detail:
-        "The AI Skills for Life and Work projections show jobs directly involving AI activities rising from 158,000 in 2024 to 3.9 million by 2035, with AI occupations projected to grow 12.4% in the adjusted Technological Opportunities scenario.",
-      url: "https://www.gov.uk/government/publications/ai-skills-for-life-and-work-labour-market-and-skills-projections/ai-skills-for-life-and-work-labour-market-and-skills-projections",
+        "In projections that DSIT and DCMS supported, Warwick IER has jobs directly involving AI activities rising from 158,000 in 2024 to 3.9 million by 2035, in an experimental AI adjustment of the Technological Opportunities scenario, the one of four the report judges most plausible. The report states its findings do not represent government views.",
     },
     {
-      source: "PwC UK (2025)",
-      title: "AI-exposed UK roles show wage premia but slower vacancy growth",
+      ref: "PwCUK2026",
+      title:
+        "The UK wage premium for specialist AI skills tripled, while postings for the most exposed roles fell back to about their 2012 level",
       detail:
-        "PwC reports an 11% UK wage premium for roles requiring AI skills, while vacancies in AI-exposed occupations grew 12% from 2019 to 2024 compared with 50% for less exposed occupations.",
-      url: "https://www.pwc.co.uk/press-room/press-releases/research-commentary/2024/ai-exposed-sectors-see-pay-and-productivity-uplift--but-job-open.html",
+        "PwC's 2026 AI Jobs Barometer, which analyses job adverts, finds an average UK wage premium of 34.2% for specialist AI skills in 2025, up from 11% in 2024. By 2025, job postings for the least AI-exposed quarter of occupations had more than doubled from 2012, while postings for the most exposed quarter had returned to about their 2012 level.",
     },
     {
-      source: "GOV.UK AI Opportunities Action Plan (2026)",
-      title: "UK policy is starting to build the evidence pipeline",
+      ref: "DSIT2026",
+      title: "The UK government set up a unit to study AI's labour-market effects",
       detail:
-        "The government has created a Future of Work Unit to provide evidence on AI's impact on the economy and labour market, and reports more than one million AI courses delivered toward a 10 million worker upskilling goal by 2030.",
-      url: "https://www.gov.uk/government/publications/ai-opportunities-action-plan-one-year-on/ai-opportunities-action-plan-one-year-on",
+        "In January 2026 the government reported that it had set up a Future of Work Unit to provide evidence on AI's impact on the labour market, and that it had worked with industry to deliver more than one million AI courses toward its goal of upskilling 10 million workers by 2030.",
     },
   ],
 };
@@ -101,22 +95,25 @@ function Evidence({ countryKey = "us" }) {
       </div>
 
       <div className="evidence-grid">
-        {findings.map((finding, idx) => (
-          <div key={idx} className="evidence-card">
-            <span className="evidence-source">{finding.source}</span>
-            <h3>{finding.title}</h3>
-            <p className="evidence-detail">{finding.detail}</p>
-            <a
-              href={finding.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="evidence-link"
-            >
-              Read source{" "}
-              <span className="evidence-link-arrow">{"\u2192"}</span>
-            </a>
-          </div>
-        ))}
+        {findings.map((finding) => {
+          const { ref, label, url } = cite(finding.ref);
+          return (
+            <div key={finding.ref} className="evidence-card">
+              <span className="evidence-source">{`${label} (${ref.year})`}</span>
+              <h3>{finding.title}</h3>
+              <p className="evidence-detail">{finding.detail}</p>
+              <a
+                href={url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="evidence-link"
+              >
+                Read source{" "}
+                <span className="evidence-link-arrow">{"\u2192"}</span>
+              </a>
+            </div>
+          );
+        })}
       </div>
     </div>
   );

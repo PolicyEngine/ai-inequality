@@ -10,6 +10,7 @@ import GetInvolved from "../components/GetInvolved";
 import {
   COUNTRIES,
   countryFromSearchParams,
+  countrySearchParams,
   incomeShiftUrl,
 } from "../utils/countryConfig";
 
@@ -17,10 +18,9 @@ function Home() {
   const [searchParams] = useSearchParams();
   const countryKey = countryFromSearchParams(searchParams);
   const country = COUNTRIES[countryKey];
-  const researchPath =
-    countryKey === "us" ? "/research" : `/research?country=${countryKey}`;
-  const referencesPath =
-    countryKey === "us" ? "/references" : `/references?country=${countryKey}`;
+  const countrySearch = new URLSearchParams(
+    countrySearchParams(countryKey),
+  ).toString();
 
   return (
     <main>
@@ -47,10 +47,16 @@ function Home() {
           >
             Income-shift experiment {"→"}
           </a>
-          <Link to={researchPath} className="cta-button primary">
+          <Link
+            to={{ pathname: "/research", search: countrySearch }}
+            className="cta-button primary"
+          >
             Research context {"→"}
           </Link>
-          <Link to={referencesPath} className="cta-button secondary">
+          <Link
+            to={{ pathname: "/references", search: countrySearch }}
+            className="cta-button secondary"
+          >
             References {"→"}
           </Link>
         </div>

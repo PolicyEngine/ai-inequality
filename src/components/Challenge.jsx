@@ -5,9 +5,14 @@ import {
   IconUsers,
 } from "@tabler/icons-react";
 
-const Source = ({ href, children }) => (
+import { cite } from "../data/references";
+import { incomeShiftUrl } from "../utils/countryConfig";
+
+// An inline link to a record in src/data/references.js, so the page and the
+// references list always open the same document.
+const Source = ({ id, children }) => (
   <a
-    href={href}
+    href={cite(id).url}
     target="_blank"
     rel="noopener noreferrer"
     className="inline-source"
@@ -25,13 +30,12 @@ function Challenge({ countryKey = "us" }) {
           title: "Wage inequality",
           description: (
             <>
-              UK evidence is still emerging, but{" "}
-              <Source href="https://www.pwc.co.uk/press-room/press-releases/research-commentary/2024/ai-exposed-sectors-see-pay-and-productivity-uplift--but-job-open.html">
-                PwC's 2025 AI Jobs Barometer
-              </Source>{" "}
-              finds an 11% UK wage premium for roles requiring AI skills, while
-              vacancies in AI-exposed occupations grew more slowly than less
-              exposed roles from 2019 to 2024.
+              <Source id="PwCUK2026">PwC's 2026 AI Jobs Barometer</Source>, which
+              analyses job adverts, finds an average UK wage premium of 34.2% for
+              specialist AI skills in 2025, up from 11% in 2024. By 2025, job
+              postings for the most AI-exposed quarter of occupations had
+              returned to about their 2012 level, while postings for the least
+              exposed quarter had more than doubled.
             </>
           ),
         },
@@ -40,15 +44,21 @@ function Challenge({ countryKey = "us" }) {
           title: "Capital-labour shift",
           description: (
             <>
-              We do not yet have a strong UK-specific forecast for AI shifting
-              income from labour to capital. The prototype therefore
-              stress-tests that mechanism directly in the UK tax-benefit system,
-              while global{" "}
-              <Source href="https://www.imf.org/en/Publications/WP/Issues/2025/04/04/AI-Adoption-and-Inequality-565729">
-                IMF research
-              </Source>{" "}
-              suggests AI adoption can raise capital-income and wealth
-              inequality.
+              In an <Source id="Rockalletal2025">IMF working paper</Source>, the
+              authors calibrate a model to UK data and assume, in their
+              baseline, that AI raises the aggregate capital share from 2014 to
+              2048 by as much as automation did from 1980 to 2014. They find AI
+              could widen wealth gaps even as it narrows wage gaps.
+              PolicyEngine's{" "}
+              <a
+                href={incomeShiftUrl("uk")}
+                target="_top"
+                className="inline-page-link"
+              >
+                labour-to-capital shift experiment
+              </a>{" "}
+              runs stylised shifts of 0% to 100% of positive labour income into
+              capital income through the UK tax-benefit system.
             </>
           ),
         },
@@ -57,13 +67,12 @@ function Challenge({ countryKey = "us" }) {
           title: "Labour displacement",
           description: (
             <>
-              <Source href="https://www.ippr.org/media-office/up-to-8-million-uk-jobs-at-risk-from-ai-unless-government-acts-finds-ippr">
-                IPPR
-              </Source>{" "}
-              estimates 11% of UK tasks are exposed to existing generative AI,
-              rising to 59% under deeper integration; its adverse scenario has
-              7.9 million jobs displaced, while its augmentation scenario has no
-              net job loss.
+              <Source id="JungandSrinivasaDesikan2024">IPPR</Source> estimates
+              existing generative AI exposes tasks that make up 11% of UK hours
+              worked, rising to 59% if organisations integrate it more deeply.
+              With integrated AI, its illustrative full-displacement scenario
+              displaces 7.9 million jobs; its full-augmentation scenario
+              displaces none.
             </>
           ),
         },
@@ -74,13 +83,18 @@ function Challenge({ countryKey = "us" }) {
           title: "Wage inequality",
           description: (
             <>
-              AI may widen or narrow wage gaps depending on which tasks are
-              complemented vs. automated.{" "}
-              <Source href="https://digitaleconomy.stanford.edu/publications/canaries-in-the-coal-mine/">
-                Stanford DEL (2025)
+              AI may widen or narrow wage gaps depending on which tasks it
+              complements and which it automates. In payroll data for a panel
+              of ADP client firms,{" "}
+              <Source id="BrynjolfssonChandarandChen2026">
+                Stanford DEL (2026)
               </Source>{" "}
-              finds early-career workers in AI-exposed jobs saw a 16% employment
-              decline, while senior workers gained 6-12%.
+              finds that from November 2022 to June 2026, full-time employment
+              among workers aged 22–25 fell about 11% in the two most
+              AI-exposed quintiles of occupations and grew about 10% in the
+              three least-exposed quintiles, leaving the exposed group 19% below
+              where it would be had it kept pace. Experienced workers show no comparable gap, and
+              base pay trends differ little by age or exposure.
             </>
           ),
         },
@@ -89,17 +103,17 @@ function Challenge({ countryKey = "us" }) {
           title: "Capital-labor shift",
           description: (
             <>
-              As AI increases returns to capital, the labor share of income
-              could decline{" "}
-              <Source href="https://www.nber.org/papers/w28453">
-                0.5-1.6 percentage points per doubling of AI innovation
-              </Source>
-              . The{" "}
-              <Source href="https://www.imf.org/en/Publications/WP/Issues/2025/04/04/AI-Adoption-and-Inequality-565729">
-                IMF (2025)
+              AI may shift income from labor to capital. Across European regions
+              from 2000 to 2017,{" "}
+              <Source id="Minnitietal2025">
+                Minniti, Prettner and Venturini (2025)
               </Source>{" "}
-              finds capital income and wealth inequality always increase with AI
-              adoption.
+              estimate that a region's labor share falls by 0.5–1.6% of its
+              level for each doubling of its AI patent stock per worker. An{" "}
+              <Source id="Rockalletal2025">IMF working paper (2025)</Source> that
+              calibrates its model to UK data finds AI could narrow wage
+              inequality but widen wealth inequality, most when firms choose how
+              much AI to adopt.
             </>
           ),
         },
@@ -108,40 +122,31 @@ function Challenge({ countryKey = "us" }) {
           title: "Labor displacement",
           description: (
             <>
-              <Source href="https://iceberg.mit.edu/">
-                MIT's Iceberg Index
-              </Source>{" "}
-              estimates AI can currently automate 11.7% of the US labor market
-              (~$1.2 trillion in wage value).{" "}
-              <Source href="https://www.imf.org/en/Publications/Staff-Discussion-Notes/Issues/2024/01/14/Gen-AI-Artificial-Intelligence-and-the-Future-of-Work-542379">
-                IMF (2024)
-              </Source>{" "}
-              estimates ~40% of jobs globally — and ~60% in advanced economies —
-              are exposed to AI, with roughly half facing displacement risk.
+              <Source id="Chopraetal2025">MIT's 2025 Iceberg Index</Source>{" "}
+              estimates that AI can technically perform skills worth 11.7% of US
+              wage value, about $1.2 trillion. It measures exposure, not job
+              loss.
             </>
           ),
         },
       ];
   const callout = isUK ? (
     <>
-      UK-specific research is thinner than the US evidence base. The
-      government's{" "}
-      <Source href="https://www.gov.uk/government/publications/ai-opportunities-action-plan-one-year-on/ai-opportunities-action-plan-one-year-on">
-        Future of Work Unit
-      </Source>{" "}
-      is explicitly being built to improve evidence on AI's labour-market
-      effects; this prototype shows how that evidence can be translated into
-      distributional policy analysis.
+      In January 2026 the government reported setting up a{" "}
+      <Source id="DSIT2026">Future of Work Unit</Source> to provide evidence on
+      AI's labour-market effects, and in June 2026 it announced an{" "}
+      <Source id="HMTDSIT2026">AI Economics Institute</Source> that
+      incorporates the unit.
     </>
   ) : (
     <>
-      Current policy scoring institutions like{" "}
-      <Source href="https://www.cbo.gov/">CBO</Source> operate under a single
-      baseline economic scenario. AI amplifies the need for{" "}
-      <Source href="https://www.nber.org/papers/w34256">
-        probabilistic policy analysis
+      <Source id="CBO2025">CBO</Source> gives nearly every bill a full
+      committee approves a point estimate, not a range, against its
+      current-law baseline. For transformative AI,{" "}
+      <Source id="BrynjolfssonKorinekAgrawal2025">
+        Brynjolfsson, Korinek and Agrawal
       </Source>{" "}
-      across multiple growth trajectories.
+      recommend scenario planning across several plausible futures.
     </>
   );
 
@@ -151,8 +156,8 @@ function Challenge({ countryKey = "us" }) {
         <span className="eyebrow">Why this matters</span>
         <h2>The challenge</h2>
         <p className="section-intro">
-          AI could reshape market incomes through three mechanisms, each
-          creating profound uncertainty:
+          AI could reshape market incomes through three mechanisms, each of
+          uncertain size:
         </p>
       </div>
 
