@@ -307,10 +307,14 @@ function tokenColour(expr) {
   if (/^from\s/i.test(inner)) {
     const [origin, ...channels] = splitTop(inner.slice(5), /\s/);
     const rest = channels.join(" ");
+    // A channel may read a custom property, as in r g b / var(--alpha), but
+    // not a foreign --color-*; a var() fallback's words are still checked.
+    const VAR = /var\(\s*(--[\w-]+)/gi;
     return (
       tokenColour(origin) &&
       !rest.includes("#") &&
-      [...rest.matchAll(/[a-z][\w-]*/gi)].every(([word]) =>
+      [...rest.matchAll(VAR)].every(([, name]) => !foreignColour(name)) &&
+      [...rest.replace(VAR, "(").matchAll(/[a-z][\w-]*/gi)].every(([word]) =>
         CHANNEL_WORDS.has(word.toLowerCase()),
       )
     );
@@ -410,8 +414,9 @@ export function valueLiterals(value, property, { forcedColors = false } = {}) {
 }
 
 // A Tailwind utility that sets a colour from outside the kit: bg-red-500,
-// hover:text-white/80, border-x-[#fff], text-[color:#db2777],
-// fill-(--color-white), or an arbitrary property such as
+// hover:text-white/80, bg-red-500!, border-x-[#fff], text-[color:#db2777],
+// fill-(--color-white), text-(color:--color-red-500), a gradient such as
+// bg-linear-[to_bottom,#fff,transparent], or an arbitrary property such as
 // [color:rebeccapurple]. The kit's own names (bg-primary, text-teal-700)
 // pass.
 const UTILITY =
@@ -434,7 +439,8 @@ export function utilityLiterals(text) {
   for (const token of text.split(/\s+/)) {
     const utility = lastSegment(token).replace(/^!|!$/g, "").replace(/^-/, "");
     const property = /^\[(-{0,2}[a-z][\w-]*):(.+)\]$/i.exec(utility);
-    if (property) {
+    // A bracketed link, as in [https://example.org/#2024], isn't a property.
+    if (property && !property[2].startsWith("//")) {
       const value = property[2].replace(/_/g, " ");
       if (valueLiterals(value, property[1].toLowerCase()).length)
         found.push(token);
@@ -443,8 +449,14 @@ export function utilityLiterals(text) {
     const match = UTILITY.exec(utility);
     if (!match) continue;
     const arbitrary = /^\[(.*)\](?:\/\S+)?$/.exec(match[1]);
-    const variable = /^\((--[\w-]+)\)(?:\/\S+)?$/.exec(match[1]);
-    if (arbitrary) {
+    const variable = /^\((?:[a-z-]+:)?(--[\w-]+)\)(?:\/\S+)?$/.exec(match[1]);
+    const gradient = /^(?:linear|radial|conic)-\[(.*)\](?:\/\S+)?$/.exec(
+      match[1],
+    );
+    if (gradient) {
+      const css = gradient[1].replace(/_/g, " ");
+      if (valueLiterals(css, "background-image").length) found.push(token);
+    } else if (arbitrary) {
       const css = arbitrary[1].replace(/_/g, " ").replace(/^[a-z-]+:/i, "");
       if (valueLiterals(css, "color").length) found.push(token);
     } else if (variable) {
@@ -564,10 +576,33 @@ const COLOUR_PROPERTY =
 // Where a "#" starts a link fragment or a selector, not a colour.
 const URL_ATTRIBUTE =
   /^(href|to|src|srcSet|id|htmlFor|xlinkHref|action|formAction|poster|key|aria-[\w-]+)$/;
-// A key that holds a link, a fragment or an id: href, url, sourceUrl,
-// anchors, slug.
-const URL_KEY =
-  /(?:href|url|uri|link|anchor|hash|fragment|slug|path|src)s?$|^(?:to|id|ids|key)$/i;
+// A key that holds a link, a fragment or an id, judged by its last word:
+// href, url, sourceUrl, anchors, sectionId, slug. A label with spaces
+// ("Baseline path") and a word that only ends in one ("Missouri") don't
+// count, and neither do path, link, src or to, which also name colour
+// roles (a series path, a theme's link colour, a gradient's end). A fragment
+// made only of hex digits (#2030, #fed) anywhere else reads as a colour:
+// write it in place, as href="#2030", or under one of these keys.
+const LINK_WORD = /^(?:href|url|uri|anchor|fragment|hash|slug|id)s?$/i;
+const linkKey = (key) =>
+  Boolean(key) &&
+  !/\s/.test(key) &&
+  LINK_WORD.test(
+    key
+      .split(/[_-]+|(?<=[a-z0-9])(?=[A-Z])/)
+      .filter(Boolean)
+      .at(-1) ?? "",
+  );
+// Keys that a literal fragment in a component may also sit under. Data
+// files and constants don't get these.
+const LEGACY_LINK_KEY = /^(?:link|to|src|path|key)$/;
+// Where a constant's use navigates or selects: these attributes on any
+// element, to= on a Link, and these calls (push and replace only on a
+// router, history or location).
+const LINK_ATTRIBUTE = /^(href|xlinkHref|htmlFor|id|aria-[\w-]+)$/;
+const LINK_CALL =
+  /^(querySelector|querySelectorAll|getElementById|closest|matches|pushState|replaceState|navigate|open|scrollTo)$/;
+const NAVIGATOR = /^(router|history|navigation|location)$/i;
 const SELECTOR_CALL =
   /^(querySelector|querySelectorAll|getElementById|closest|matches|push|replace|pushState|replaceState|navigate|open|fetch|scrollTo)$/;
 const COMPARISON = /^(===|!==|==|!=)$/;
@@ -1060,9 +1095,12 @@ export function jsColourLiterals(source) {
   };
 
   // Whether a string sits where "#" starts a link or a selector, or where
-  // it is compared rather than painted. A constant counts as a link when
-  // every use of it is one: const fragment = "#2030" used as href={fragment}.
-  function context(node, seen = new Set()) {
+  // it is compared rather than painted. A constant counts as a link when at
+  // least one use of it is a link and every other use is a comparison:
+  // const fragment = "#2030" used as href={fragment}. Its uses are judged
+  // strictly, so pushing it onto an array or passing it as to= to any
+  // component other than a Link doesn't count.
+  function context(node, seen = new Set(), strict = false) {
     let child = node;
     for (let up = parents.get(node); up; child = up, up = parents.get(up)) {
       if (
@@ -1072,20 +1110,46 @@ export function jsColourLiterals(source) {
         !seen.has(up.id.name)
       ) {
         seen.add(up.id.name);
-        const refs = uses(up.id.name);
+        const kinds = uses(up.id.name).map((ref) => context(ref, seen, true));
         return {
-          link: refs.length > 0 && refs.every((ref) => context(ref, seen).link),
+          link:
+            kinds.some((kind) => kind.link) &&
+            kinds.every((kind) => kind.link || kind.comparison),
         };
       }
-      if (up.type === "JSXAttribute")
-        return { link: URL_ATTRIBUTE.test(up.name.name ?? "") };
-      if (up.type === "Property" && up.value === child)
-        return { link: URL_KEY.test(keyName(up.key) ?? "") };
+      if (up.type === "JSXAttribute") {
+        const name = up.name.name ?? "";
+        if (!strict) return { link: URL_ATTRIBUTE.test(name) };
+        const element = up.parent?.name;
+        const tag = element?.property?.name ?? element?.name ?? "";
+        return {
+          link:
+            LINK_ATTRIBUTE.test(name) ||
+            (name === "to" && typeof tag === "string" && /Link$/.test(tag)),
+        };
+      }
+      if (up.type === "Property" && up.value === child) {
+        const key = keyName(up.key) ?? "";
+        return { link: linkKey(key) || (!strict && LEGACY_LINK_KEY.test(key)) };
+      }
       if (up.type === "CallExpression" && up.arguments.includes(child)) {
         const callee = up.callee;
         const name =
           callee.type === "MemberExpression" ? memberName(callee) : callee.name;
-        return { link: SELECTOR_CALL.test(name ?? "") };
+        if (!strict) return { link: SELECTOR_CALL.test(name ?? "") };
+        const object =
+          callee.type === "MemberExpression" ? callee.object : null;
+        const on =
+          object?.type === "Identifier"
+            ? object.name
+            : object?.type === "MemberExpression"
+              ? memberName(object)
+              : "";
+        return {
+          link:
+            LINK_CALL.test(name ?? "") ||
+            (/^(push|replace)$/.test(name ?? "") && NAVIGATOR.test(on ?? "")),
+        };
       }
       if (
         up.type === "AssignmentExpression" &&
@@ -1186,14 +1250,14 @@ export function jsColourLiterals(source) {
 
 // Every colour literal in a JSON file's string values: a whole hex value, or
 // anything valueLiterals finds without a property. The rest is prose.
-// A string under a key that holds a link ({"url": "#2030"}) is a fragment,
-// not a colour.
+// A string under a key that holds a link ({"url": "#2030"}, by linkKey) is a
+// fragment, not a colour.
 export function dataColourLiterals(json) {
   const found = [];
   const visit = (value, key = "") => {
     if (typeof value === "string") {
       if (/^\s*#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})\s*$/i.test(value)) {
-        if (!URL_KEY.test(key)) found.push(value.trim());
+        if (!linkKey(key)) found.push(value.trim());
       } else found.push(...valueLiterals(value));
     } else if (Array.isArray(value)) {
       value.forEach((item) => visit(item, key));
@@ -1359,6 +1423,13 @@ test("the CSS scan finds each kind of colour literal", () => {
     .x { color: color-mix(in display-p3, currentColor calc(var(--k) * 1%), var(--primary)); }
     .y { color: rgb(from var(--primary) r g b / 12%); background: light-dark(var(--background), var(--foreground)); }
     .z { color: theme(--color-emerald-500); background: --theme(--color-primary); }
+    .z2 { color: theme("colors.red.500"); fill: revert; stroke: revert-layer; stop-color: revert-layer; }
+    .z3 { --surface: canvas; --edge2: 0 0 1px buttontext; --glow: 0 0 4px Highlight; }
+    .z4 { color: rgb(from var(--primary) r g b / var(--alpha)); background: oklch(from var(--primary) calc(l + var(--lift)) c h); border: 1px /* white */ solid var(--border); }
+    .z5 { color: rgb(from var(--primary) r g b / var(--color-red-500)); background: rgb(from var(--primary) r g var(--b, red)); }
+    .z6 { @apply shadow-[0_0_0_1px_white] [box-shadow:0_0_0_1px_white] fill-(--color-white) text-(color:--color-red-500) bg-linear-[to_bottom,#e6fffa,transparent] text-teal-700; }
+    .z7 { --cols: [tan] 1fr [navy] 2fr; border: 1px solid highlight; background: url("data:text/css,a"); }
+    .z8 { color: attr(data-tone type(<color>), var(--primary)); background: \\" white; }
   `;
   expect(
     cssColourLiterals(sample).map(
@@ -1394,6 +1465,19 @@ test("the CSS scan finds each kind of colour literal", () => {
     ".v --edge: CanvasText",
     "@media (forced-colors: active) .w border-color: red",
     ".z color: theme(--color-emerald-500)",
+    ".z2 color: theme(colors.red.500)",
+    ".z2 fill: revert",
+    ".z2 stop-color: revert-layer",
+    ".z3 --surface: canvas",
+    ".z3 --edge2: buttontext",
+    ".z3 --glow: Highlight",
+    ".z5 color: rgb(from var(--primary) r g b / var(--color-red-500))",
+    ".z5 background: rgb(from var(--primary) r g var(--b, red))",
+    ".z6 @apply: shadow-[0_0_0_1px_white] [box-shadow:0_0_0_1px_white] fill-(--color-white) text-(color:--color-red-500) bg-linear-[to_bottom,#e6fffa,transparent]",
+    ".z7 border: highlight",
+    ".z7 background: url(data:text/css…)",
+    ".z8 color: attr(… type(<color>))",
+    ".z8 background: white",
   ]);
 });
 
@@ -1455,6 +1539,20 @@ test("the component scan finds colour literals in strings and styles", () => {
     'const ae = <rect><animate attributeName="fill" values="red;blue" dur="2s" /></rect>;',
     'const fragment = "#2030"; const af = <a href={fragment}>2030</a>; const ag = "#add"; paint(ag);',
     'const ah = <p className="[color:rebeccapurple] md:text-[color:#db2777] [&:hover]:bg-primary" />;',
+    'const ai = <rect fill={datum.color} stroke="Tan" />;',
+    'el.style.color = "Tan"; el.style.setProperty("--ring", "Peru"); ctx.strokeStyle = "Khaki"; ctx.shadowColor = "Plum";',
+    "Object.assign(el.style, { background: item.color }); const base = { color: row.color }; const aj = <p style={{ ...base }} />;",
+    'const ak = <link rel="stylesheet" href="data:text/css,.x%7Bcolor:red%7D" />;',
+    'const nav = [{ label: "2030", href: "#2030", anchorId: "#add", sourceUrl: "#fed" }]; const hash = "#2030"; const al = <a href={hash}>x</a>; const on = location.hash === hash;',
+    'const unused = "#e53e3e"; const mark = "#add"; const am = <a href={mark}>x</a>; paint(mark); const an = props.fragment; const ao = { fragment: 1 };',
+    'const UK = "#DD6B20"; colours.push(UK); const DARK = "#234E52"; const ap = <GradientBar to={DARK} />; const to = "#2C7A7B"; const RAMP = { from, to };',
+    'const aq = <p className="bg-red-500! text-(color:--color-red-500) bg-linear-[to_bottom,#e6fffa,transparent] text-teal-700 [https://example.org/#2024]" />;',
+    'el.style.cssText = "transition: background 0.2s"; el.setAttribute("style", "--ring: Tan"); const ar = document.createElement("style");',
+    'const as = <body link="e53e3e">x</body>; const at = <table borderColor="e53e3e" />; const au = <set attributeName="fill" to="Tan" />;',
+    'const Tag = "style"; const av = <Tag>{css}</Tag>; const ax = { __html: "<td bgcolor=\\"e53e3e\\">x</td>" };',
+    'location.hash = "#add"; switch (tone) { case "red": break; } const ay = "#".concat("e53e3e"); const az = String.fromCharCode(35, 102, 48, 48); const ba = "#" + (16711680).toString(16);',
+    'const bb = flag ? "#add" : bc; const bc = bb;',
+    'const aw = { __html: "<style>.a{}</style>" };',
   ].join("\n");
   expect(jsColourLiterals(sample)).toEqual([
     "2: #e53e3e",
@@ -1494,6 +1592,35 @@ test("the component scan finds colour literals in strings and styles", () => {
     "35: #add",
     "36: [color:rebeccapurple]",
     "36: md:text-[color:#db2777]",
+    "37: datum.color",
+    "37: Tan",
+    "38: Tan",
+    "38: Peru",
+    "38: Khaki",
+    "38: Plum",
+    "39: item.color",
+    "39: row.color",
+    "40: data:text/css…",
+    "42: #e53e3e",
+    "42: #add",
+    "43: #DD6B20",
+    "43: #234E52",
+    "43: #2C7A7B",
+    "44: bg-red-500!",
+    "44: text-(color:--color-red-500)",
+    "44: bg-linear-[to_bottom,#e6fffa,transparent]",
+    "45: Tan",
+    "45: <style>",
+    "46: body link",
+    "46: table borderColor",
+    "46: Tan",
+    "47: <style>",
+    "47: bgcolor",
+    "48: #e53e3e",
+    "48: #f00",
+    "48: #ff0000",
+    "49: #add",
+    "50: <style>",
   ]);
 });
 
@@ -1501,9 +1628,31 @@ test("the data scan reads whole hex values and colour functions only", () => {
   const sample = JSON.stringify({
     groups: [{ name: "Wages", color: "#2C7A7B" }, { name: "Red states" }],
     note: "See PR #742; shaded rgba(0, 0, 0, 0.1)",
-    links: [{ url: "#2030", anchors: ["#add"] }],
+    links: [
+      {
+        url: "#2030",
+        anchors: ["#add"],
+        sourceUrl: "#fed",
+        uri: "#add",
+        fragment: "#2030",
+        ids: ["#fed"],
+      },
+    ],
+    series: {
+      "Baseline path": "#DD6B20",
+      "Wage growth_id": "#2F855A",
+      baselinePath: "#C53030",
+      Missouri: "#234E52",
+    },
   });
-  expect(dataColourLiterals(sample)).toEqual(["#2C7A7B", "rgba(0, 0, 0, 0.1)"]);
+  expect(dataColourLiterals(sample)).toEqual([
+    "#2C7A7B",
+    "rgba(0, 0, 0, 0.1)",
+    "#DD6B20",
+    "#2F855A",
+    "#C53030",
+    "#234E52",
+  ]);
 });
 
 test("an allowlist entry covers one declaration, as written", () => {
