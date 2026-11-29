@@ -1,6 +1,7 @@
 import { cloneElement } from "react";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve as resolvePath } from "node:path";
+import * as UI_KIT_CHARTS from "@policyengine/ui-kit/charts";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { vi } from "vitest";
@@ -155,39 +156,61 @@ function expectKitAxes() {
 // can paint the axis (a <Label> draws its title in Recharts' #808080); and a
 // key outside the short list each tick, axis line and title object may set.
 //
-// The kit's names count only when the module imports them from
-// src/charts/kitTheme and binds them nowhere else, and a module constant is
-// read only when nothing else binds its name. Either counts only while every
-// use of it sits where the scan can follow it: a JSX prop's value, a spread
-// or property value in an object that sits there too, a module constant's
-// value, a condition, or text, but not a tagged template or instanceof,
-// which hand the value to a function. A JSX prop counts only on an element
-// rendered where it stands: a child of a rendered element, or the return
-// value or arrow body of a function that renders, which is a function
-// declaration, a function a variable holds or the module exports, a class's
-// render method, or a callback of a call rendered where it stands, as a
-// .map() in a JSX child is. An element stored in a variable, passed to a call
-// or returned from a getter hands its props on, and an axis passed as a prop,
-// as to Recharts' <Customized>, fails too. So a component wrapped in memo()
-// fails; no chart file wraps one. A kit name used anywhere else, such as in a
-// call, a delete or an alias, fails its module, since code the scan can't
-// read could change the kit's objects. So does importing a kit object under
-// another name or through a namespace, and importing ui-kit's chart objects
-// anywhere but kitTheme.js, and binding the name undefined.
-// So does reading props, this.props included, by any key the module spells
-// out, since chart code takes its props as parameters. So does any use of
-// XAxis, YAxis or the recharts namespace except as a whole tag, <XAxis> or
-// <Recharts.XAxis>, any load or string naming recharts other than an import
-// of the package itself, and any import() or require() of a path that isn't
-// written out, since the scan finds axes by their tags.
+// What the scan reads. It reads one module's syntax at a time, not its data
+// flow, and it takes React as what renders a component.
+// - Axes: each <XAxis> and <YAxis> tag, with recharts imported as
+//   import { XAxis, … } from "recharts", each name as itself.
+// - Rendering: an element is rendered where it stands when it is a child of
+//   a rendered element, a branch or item of one, or the return value or
+//   arrow body of a function that renders. A function renders when it is a
+//   function declaration, a function a variable holds or the module exports
+//   as default, a class's render method, or the callback of a .map() call
+//   rendered where it stands.
+// - The kit's names: AXIS_PROPS, AXIS_STYLE, AXIS_LABEL_STYLE and GRID_STYLE
+//   imported from src/charts/kitTheme under their own names, and module
+//   constants, each bound once. Each counts while every use of it sits where
+//   the scan can follow it: a JSX prop's value on an element rendered where
+//   it stands, a spread or property value in an object that sits there too,
+//   a module constant's value, a condition, or text, but not a tagged
+//   template or instanceof, which hand the value to a function.
+// - Strings: each string, template and regular expression the module
+//   writes, and each + or template of them, with a name standing for what
+//   the module gives it by =, by a default value, or by destructuring a
+//   literal array or object.
 //
-// The scan reads syntax, not data flow. It reads one module at a time, and
-// doesn't follow a component that changes a prop it receives, a component
-// called as a function, a props key a function builds at run time,
-// reflection on an element such as Reflect, Object.values or a for...in
-// loop, another module that changes a constant this one exports, or axes
-// other than XAxis and YAxis, such as CartesianAxis and the polar axes; no
-// chart file draws those.
+// What fails whole, since code the scan can't read could change the kit's
+// objects or draw an axis it can't see:
+// - a kit name used anywhere else, as in a call, a delete or an alias; a kit
+//   object imported under another name or through a namespace; kitTheme
+//   imported by any other path; ui-kit's chart objects imported anywhere but
+//   kitTheme.js, from its chart entry or its root entry, which shares them;
+//   and the name undefined bound;
+// - recharts imported any other way, loaded any other way, or named in a
+//   string outside an import, and the same for ui-kit and kitTheme; any use
+//   of require; and an import() of a path not written out;
+// - XAxis or YAxis used other than as a whole tag, and any tag, such as
+//   <XAxis.type>, rooted in one of them or in another recharts name;
+// - an axis not rendered where it stands, such as one passed as a prop to
+//   Recharts' <Customized>;
+// - in a module that imports recharts or the kit: any import(); reading
+//   props, this.props included, by any key the scan spells; any string that
+//   spells props, since chart code takes its props as parameters; and the
+//   name map in code or a string other than as a .map() call, since a map of
+//   the module's own could take a .map()'s callback.
+//
+// So the scan rejects some correct code no chart file writes: a component
+// wrapped in memo(), held in an object or given by a later =; a chart held in
+// a local const; a props object built inside a function; an axis inside a
+// callback other than a .map()'s, or inside a function passed as a child or
+// prop; a render method that is a class field or has a computed name;
+// recharts imported by a namespace, default or renamed import; and an
+// import() in a chart module.
+//
+// What it doesn't read: code that calls a component as a function, a string
+// built any other way, such as by join() or in a loop, reflection on an
+// element, such as Reflect or Object.values, another module that changes
+// what this one exports or passes as a prop, and axes other than XAxis and
+// YAxis, such as CartesianAxis and the polar axes. No chart file does these.
 const AXIS_COMPONENTS = new Set(["XAxis", "YAxis"]);
 const COLOUR_KEY = /(?:fill|stroke|colou?r|background)$/i;
 const KIT_NAMES = new Set([
@@ -197,6 +220,18 @@ const KIT_NAMES = new Set([
   "GRID_STYLE",
 ]);
 const KIT_MODULE = join(process.cwd(), "src", "charts", "kitTheme");
+// What ui-kit's chart entry exports. Its root entry shares these objects.
+const UI_KIT_CHART_NAMES = new Set(Object.keys(UI_KIT_CHARTS));
+// A string names recharts, ui-kit or the kit's module wherever the name
+// stands whole in it: "recharts/lib/…", "../node_modules/recharts" and
+// "Recharts" name recharts, and "./compareCharts.js" doesn't.
+const whole = (name) => new RegExp(`(?:^|[^\\w$-])${name}(?:[^\\w$-]|$)`, "i");
+const NAMES_RECHARTS = whole("recharts");
+const NAMES_UI_KIT = whole("ui-kit");
+const NAMES_KIT_MODULE = whole("kitTheme");
+// The package's own name, or one of its entries, such as
+// @policyengine/ui-kit/layout.
+const UI_KIT_PATH = /^@policyengine\/ui-kit(?:\/[\w.-]+)*$/;
 // Where a sample with no file of its own reads from: beside kitTheme.js.
 const SAMPLE_FILE = join(process.cwd(), "src", "charts", "sample.jsx");
 // A prop on an axis that can paint it and that no kit setting covers.
@@ -272,7 +307,9 @@ export function axisProblems(source, file = SAMPLE_FILE) {
   const moduleProblems = [];
   const flag = (node, name, problem) => {
     const { line } = node.loc.start;
-    moduleProblems.push({ line, name, problems: [`${line}: ${problem}`] });
+    const text = `${line}: ${problem}`;
+    if (moduleProblems.some((found) => found.problems[0] === text)) return;
+    moduleProblems.push({ line, name, problems: [text] });
   };
   const parents = new Map();
   const link = (node, parent) => {
@@ -286,35 +323,68 @@ export function axisProblems(source, file = SAMPLE_FILE) {
   };
   link(ast, null);
 
-  // The names the module's recharts import binds to XAxis and YAxis,
-  // aliases included, and its namespace and default imports, such as
-  // Recharts.XAxis.
-  const axisNames = new Map([...AXIS_COMPONENTS].map((name) => [name, name]));
+  // The names the module's recharts import binds, and which of them are
+  // XAxis and YAxis. The scan reads recharts imported one way,
+  // import { XAxis, … } from "recharts", each name as itself.
+  const rechartsLocals = new Set();
   const axisLocals = new Set();
-  const namespaces = new Set();
   // The kit's names, imported from kitTheme under their own names.
   const kitImports = new Set();
   const fromKit = (path) =>
     /^\.\.?\//.test(path) &&
     resolvePath(dirname(file), path).replace(/\.js$/, "") === KIT_MODULE;
+  const isKitFile = file.replace(/\.js$/, "") === KIT_MODULE;
   // Module-level constants, so tick={SMALL_TICK} reads SMALL_TICK's value.
   const constants = new Map();
   // Whether the module loads recharts or the kit, so draws a chart.
   let drawsCharts = false;
   for (const statement of ast.body) {
     if (statement.type === "ImportDeclaration") {
-      if (
-        statement.source.value === "recharts" ||
-        fromKit(statement.source.value)
-      ) {
-        drawsCharts = true;
+      const source = statement.source.value;
+      if (source === "recharts" || fromKit(source)) drawsCharts = true;
+      // kitTheme by another path, such as "./KitTheme" or "./kitTheme.js?raw",
+      // could load the kit's objects where the scan doesn't look.
+      if (NAMES_KIT_MODULE.test(source) && !fromKit(source)) {
+        flag(
+          statement,
+          "kitTheme",
+          "imports kitTheme by a path the scan doesn't read",
+        );
+      }
+      // ui-kit's root entry shares the chart entry's objects, and a path into
+      // its build reaches them under other names, so outside kitTheme.js a
+      // ui-kit import takes only names the chart entry doesn't export.
+      if (NAMES_UI_KIT.test(source) && !isKitFile) {
+        if (!UI_KIT_PATH.test(source)) {
+          flag(
+            statement,
+            "ui-kit",
+            "imports ui-kit by a path the scan doesn't read",
+          );
+        } else if (
+          /^@policyengine\/ui-kit\/charts(?:\/|$)/.test(source) ||
+          statement.specifiers.some(
+            (specifier) =>
+              specifier.type !== "ImportSpecifier" ||
+              UI_KIT_CHART_NAMES.has(importedName(specifier)),
+          )
+        ) {
+          flag(statement, "ui-kit", "imports the kit's objects past kitTheme");
+        }
       }
       for (const specifier of statement.specifiers) {
         const local = specifier.local.name;
-        if (statement.source.value === "recharts") {
-          if (specifier.type !== "ImportSpecifier") namespaces.add(local);
-          else if (AXIS_COMPONENTS.has(importedName(specifier))) {
-            axisNames.set(local, importedName(specifier));
+        if (source === "recharts") {
+          rechartsLocals.add(local);
+          // A namespace, default or renamed import, such as
+          // { default as Recharts }, draws axes under names the scan
+          // doesn't read.
+          if (
+            specifier.type !== "ImportSpecifier" ||
+            importedName(specifier) !== local
+          ) {
+            flag(specifier, local, `imports recharts as ${local}`);
+          } else if (AXIS_COMPONENTS.has(local)) {
             axisLocals.add(local);
           }
         }
@@ -334,13 +404,6 @@ export function axisProblems(source, file = SAMPLE_FILE) {
           // doesn't look.
           flag(specifier, local, `imports the kit as ${local}`);
         }
-      }
-      // The kit's objects come from ui-kit; only kitTheme may take them.
-      if (
-        /^@policyengine\/ui-kit\/charts(?:\/|$)/.test(statement.source.value) &&
-        file.replace(/\.js$/, "") !== KIT_MODULE
-      ) {
-        flag(statement, "ui-kit", "imports the kit's objects past kitTheme");
       }
     }
     const declaration =
@@ -414,8 +477,9 @@ export function axisProblems(source, file = SAMPLE_FILE) {
       case "BreakStatement":
       case "ContinueStatement":
         return false;
+      // export { XAxis } from "recharts" names another module's export.
       case "ExportSpecifier":
-        return parent.local === node;
+        return parent.local === node && !parents.get(parent)?.source;
       case "FunctionDeclaration":
       case "FunctionExpression":
       case "ArrowFunctionExpression":
@@ -472,9 +536,10 @@ export function axisProblems(source, file = SAMPLE_FILE) {
   };
   // A function whose return value React renders: a function declaration, a
   // function a variable holds or the module exports, a class's render
-  // method, or a callback of a call rendered where it stands, as a .map() in
-  // a JSX child is. A getter, a method or a callback whose result is stored
-  // renders nothing the scan can follow.
+  // method, or the callback of a .map() rendered where it stands. Any other
+  // callback, and a function passed as a child or prop, hands its return
+  // value to code that calls it, and a getter or another method renders
+  // nothing the scan can follow.
   const renders = (fn, inProps) => {
     if (!fn) return false;
     if (fn.type === "FunctionDeclaration") return true;
@@ -488,13 +553,16 @@ export function axisProblems(source, file = SAMPLE_FILE) {
         return (
           parent.kind === "method" &&
           !parent.static &&
-          !parent.computed &&
-          parent.key.name === "render"
+          keyName(parent) === "render"
         );
       case "CallExpression":
-        return parent.callee !== fn && rendered(parent, inProps);
-      case "JSXExpressionContainer":
-        return rendered(fn, inProps);
+        return (
+          parent.arguments[0] === fn &&
+          parent.callee.type === "MemberExpression" &&
+          !parent.callee.computed &&
+          isName(parent.callee.property, "map") &&
+          rendered(parent, inProps)
+        );
       default:
         return false;
     }
@@ -562,20 +630,9 @@ export function axisProblems(source, file = SAMPLE_FILE) {
       flag(node, name, `${name} goes where the scan can't follow it`);
     }
   }
-  // Axes the scan would miss: an axis component or the recharts namespace
-  // used outside a JSX tag, and recharts loaded other than by an import.
+  // Axes the scan would miss: an axis component used outside a JSX tag.
   for (const node of references) {
-    const parent = parents.get(node);
-    const memberOfNamespace =
-      namespaces.has(node.name) &&
-      parent?.type === "MemberExpression" &&
-      parent.object === node &&
-      !parent.computed &&
-      !AXIS_COMPONENTS.has(parent.property.name);
-    if (
-      axisLocals.has(node.name) ||
-      (namespaces.has(node.name) && !memberOfNamespace)
-    ) {
+    if (axisLocals.has(node.name)) {
       flag(
         node,
         node.name,
@@ -583,10 +640,8 @@ export function axisProblems(source, file = SAMPLE_FILE) {
       );
     }
   }
-  // An axis tag takes one form: <XAxis> under any import name, or
-  // <Recharts.XAxis> one level into the namespace. Any other tag rooted in an
-  // axis or the namespace, such as <XAxis.type>, draws an axis the scan
-  // can't read.
+  // An axis tag takes one form, <XAxis>. Any tag rooted in an axis or another
+  // recharts name, such as <XAxis.type>, draws what the scan can't read.
   walk(ast, (node) => {
     if (node.type !== "JSXMemberExpression") return;
     if (parents.get(node)?.type === "JSXMemberExpression") return;
@@ -596,8 +651,7 @@ export function axisProblems(source, file = SAMPLE_FILE) {
     while (root.type === "JSXMemberExpression") root = root.object;
     if (
       root.type === "JSXIdentifier" &&
-      (axisNames.has(root.name) ||
-        (namespaces.has(root.name) && node.object !== root))
+      (AXIS_COMPONENTS.has(root.name) || rechartsLocals.has(root.name))
     ) {
       flag(node, root.name, `${text(node)} draws what the scan can't read`);
     }
@@ -605,7 +659,7 @@ export function axisProblems(source, file = SAMPLE_FILE) {
   // recharts has no exports map, so recharts/lib/cartesian/XAxis loads too,
   // and so does a path into node_modules/recharts.
   const loadsRecharts = (path) =>
-    typeof path === "string" && /recharts/i.test(path);
+    typeof path === "string" && NAMES_RECHARTS.test(path);
   // A module path written out: a string, or a template with no ${}.
   const staticPath = (node) =>
     node?.type === "Literal" && typeof node.value === "string"
@@ -614,22 +668,50 @@ export function axisProblems(source, file = SAMPLE_FILE) {
         ? (node.quasis[0].value.cooked ?? null)
         : null;
   // Every value the module gives each name, so a key held in a variable is
-  // read: const key = "props" makes el[key] read props.
+  // read: const key = "props" makes el[key] read props. A name takes a value
+  // by =, by a default value, or by destructuring a literal array or object,
+  // as const [key] = ["props"] does.
   const values = new Map();
   const give = (name, value) =>
     values.set(name, [...(values.get(name) ?? []), value]);
+  const givePattern = (pattern, value) => {
+    if (!pattern || !value) return;
+    if (pattern.type === "Identifier") give(pattern.name, value);
+    else if (pattern.type === "AssignmentPattern") {
+      givePattern(pattern.left, value);
+    } else if (
+      pattern.type === "ArrayPattern" &&
+      value.type === "ArrayExpression"
+    ) {
+      pattern.elements.forEach((element, index) =>
+        givePattern(element, value.elements[index]),
+      );
+    } else if (
+      pattern.type === "ObjectPattern" &&
+      value.type === "ObjectExpression"
+    ) {
+      for (const property of pattern.properties) {
+        if (property.type !== "Property" || keyName(property) === null) {
+          continue;
+        }
+        const match = value.properties.find(
+          (item) =>
+            item.type === "Property" && keyName(item) === keyName(property),
+        );
+        if (match) givePattern(property.value, match.value);
+      }
+    }
+  };
   // Names a compound assignment such as += builds up, with what each adds;
   // the scan doesn't spell what they end up holding.
   const built = new Map();
   walk(ast, (node) => {
-    if (node.type === "VariableDeclarator" && node.id.type === "Identifier") {
-      if (node.init) give(node.id.name, node.init);
-    } else if (
-      node.type === "AssignmentExpression" &&
-      node.left.type === "Identifier"
-    ) {
-      if (node.operator === "=") give(node.left.name, node.right);
-      else {
+    if (node.type === "VariableDeclarator") givePattern(node.id, node.init);
+    else if (node.type === "AssignmentPattern") {
+      givePattern(node.left, node.right);
+    } else if (node.type === "AssignmentExpression") {
+      if (node.operator === "=") givePattern(node.left, node.right);
+      else if (node.left.type === "Identifier") {
         built.set(node.left.name, [
           ...(built.get(node.left.name) ?? []),
           node.right,
@@ -638,55 +720,62 @@ export function axisProblems(source, file = SAMPLE_FILE) {
     }
   });
   // The strings an expression can spell from the module's own text: a
-  // string, a template, a + of two, or a variable given one of those.
-  const spelled = (node, seen = new Set()) => {
+  // string, a template, a + of two, or a variable given one of those. With
+  // loose set, a part the scan can't spell stands as \0, so "x" + "props"
+  // still spells props around it.
+  const UNREAD = "\u0000";
+  const spelled = (node, seen = new Set(), loose = false) => {
+    const unread = loose ? [UNREAD] : [];
     if (node?.type === "Literal" && typeof node.value === "string") {
       return [node.value];
     }
     if (node?.type === "TemplateLiteral") {
-      return node.quasis.reduce(
-        (heads, quasi, index) => {
-          const tails = [quasi.value.cooked ?? ""].flatMap((cooked) =>
-            index < node.expressions.length
-              ? spelled(node.expressions[index], new Set(seen)).map(
-                  (part) => cooked + part,
-                )
-              : [cooked],
-          );
-          return heads.flatMap((head) => tails.map((tail) => head + tail));
-        },
-        [""],
-      );
+      return node.quasis
+        .reduce(
+          (heads, quasi, index) => {
+            const tails = [quasi.value.cooked ?? ""].flatMap((cooked) =>
+              index < node.expressions.length
+                ? spelled(node.expressions[index], new Set(seen), loose).map(
+                    (part) => cooked + part,
+                  )
+                : [cooked],
+            );
+            return heads.flatMap((head) => tails.map((tail) => head + tail));
+          },
+          [""],
+        )
+        .slice(0, 256);
     }
     if (node?.type === "BinaryExpression" && node.operator === "+") {
-      const right = spelled(node.right, new Set(seen));
-      return spelled(node.left, new Set(seen)).flatMap((left) =>
-        right.map((tail) => left + tail),
-      );
+      const right = spelled(node.right, new Set(seen), loose);
+      return spelled(node.left, new Set(seen), loose)
+        .flatMap((left) => right.map((tail) => left + tail))
+        .slice(0, 256);
     }
     if (node?.type === "ConditionalExpression") {
       return [node.consequent, node.alternate].flatMap((branch) =>
-        spelled(branch, new Set(seen)),
+        spelled(branch, new Set(seen), loose),
       );
     }
     if (node?.type === "LogicalExpression") {
       return [node.left, node.right].flatMap((side) =>
-        spelled(side, new Set(seen)),
+        spelled(side, new Set(seen), loose),
       );
     }
     if (node?.type === "SequenceExpression") {
-      return spelled(node.expressions.at(-1), seen);
+      return spelled(node.expressions.at(-1), seen, loose);
     }
     if (node?.type === "AssignmentExpression" && node.operator === "=") {
-      return spelled(node.right, seen);
+      return spelled(node.right, seen, loose);
     }
     if (node?.type === "Identifier" && !seen.has(node.name)) {
       seen.add(node.name);
-      return (values.get(node.name) ?? []).flatMap((value) =>
-        spelled(value, new Set(seen)),
+      const given = (values.get(node.name) ?? []).flatMap((value) =>
+        spelled(value, new Set(seen), loose),
       );
+      return given.length > 0 ? given : unread;
     }
-    return [];
+    return unread;
   };
   // Whether an expression leans on a string built up by +=, so may spell
   // anything. A counter such as i += 1 holds no string.
@@ -710,18 +799,97 @@ export function axisProblems(source, file = SAMPLE_FILE) {
   };
   const spellsProps = (node) =>
     spelled(node).includes("props") || leansOnBuilt(node);
+  // Whether a string is the path a load names: the source of an import or
+  // export, or the path an import() or require() takes. Each such load is
+  // checked as a load. A template's parts stand for the template.
+  const loadPath = (node) => {
+    const string = node.type === "TemplateElement" ? parents.get(node) : node;
+    const parent = parents.get(string);
+    return (
+      (/^(?:Import|Export\w*)Declaration$|^ImportExpression$/.test(
+        parent?.type,
+      ) &&
+        parent.source === string) ||
+      (parent?.type === "CallExpression" &&
+        isName(parent.callee, "require") &&
+        parent.arguments[0] === string)
+    );
+  };
+  // The strings the module writes: each string, template and regular
+  // expression, and each + or template of them, spelled loosely.
+  const written = [];
   walk(ast, (node) => {
-    const loaded =
-      node.type === "ImportExpression"
-        ? node.source
-        : node.type === "CallExpression" && isName(node.callee, "require")
-          ? node.arguments[0]
-          : undefined;
-    if (loaded !== undefined && staticPath(loaded) === null) {
-      flag(node, "import", "loads a module the scan can't name");
+    if (node.type === "Literal" && typeof node.value === "string") {
+      written.push([node, [node.value]]);
+    } else if (node.type === "Literal" && node.regex) {
+      written.push([node, [node.regex.pattern]]);
+    } else if (node.type === "TemplateElement") {
+      written.push([node, [node.value.cooked ?? node.value.raw]]);
+    } else if (
+      (node.type === "TemplateLiteral" && node.expressions.length > 0) ||
+      (node.type === "BinaryExpression" && node.operator === "+")
+    ) {
+      written.push([node, spelled(node, new Set(), true)]);
+    }
+  });
+  for (const [node, strings] of written) {
+    const load = loadPath(node);
+    const names = (pattern) => !load && strings.some((s) => pattern.test(s));
+    // A string naming recharts or the kit outside an import, such as one
+    // handed to createRequire()'s require, loads what the scan can't follow.
+    if (names(NAMES_RECHARTS)) {
+      flag(node, "recharts", "names recharts where the scan can't follow it");
+    }
+    if (names(NAMES_UI_KIT)) {
+      flag(node, "ui-kit", "names ui-kit where the scan can't follow it");
+    }
+    if (names(NAMES_KIT_MODULE)) {
+      flag(node, "kitTheme", "names kitTheme where the scan can't follow it");
+    }
+    // Chart code takes its props as parameters, so a string spelling props
+    // could only read an element's props.
+    if (drawsCharts && !load && strings.some((s) => s.includes("props"))) {
+      flag(node, "props", "spells props, which can read an element's props");
+    }
+    if (drawsCharts && strings.includes("map")) {
+      flag(node, "map", "uses the name map other than as a .map() call");
+    }
+  }
+  walk(ast, (node) => {
+    // A module loaded at run time is one the scan doesn't follow: any
+    // import() in a module that draws charts, and anywhere an import() of a
+    // path not written out or naming the kit. Next's dynamic() loads the app
+    // shell this way, from a module that draws none.
+    if (node.type === "ImportExpression") {
+      const path = staticPath(node.source);
+      if (loadsRecharts(path)) {
+        flag(node, "recharts", "loads recharts where the scan can't follow it");
+      } else if (
+        drawsCharts ||
+        path === null ||
+        NAMES_UI_KIT.test(path) ||
+        NAMES_KIT_MODULE.test(path)
+      ) {
+        flag(
+          node,
+          "import",
+          "loads a module with import(), which the scan doesn't follow",
+        );
+      }
+    }
+    if (node.type === "Identifier" && node.name === "require") {
+      const call = parents.get(node);
+      if (
+        call?.type === "CallExpression" &&
+        call.callee === node &&
+        loadsRecharts(staticPath(call.arguments[0]))
+      ) {
+        flag(node, "recharts", "loads recharts where the scan can't follow it");
+      } else if (isReference(node)) {
+        flag(node, "require", "uses require, which the scan doesn't follow");
+      }
     }
     if (
-      loadsRecharts(staticPath(loaded)) ||
       (/^Export(?:Named|All)Declaration$/.test(node.type) &&
         loadsRecharts(node.source?.value)) ||
       (node.type === "ImportDeclaration" &&
@@ -730,28 +898,27 @@ export function axisProblems(source, file = SAMPLE_FILE) {
     ) {
       flag(node, "recharts", "loads recharts where the scan can't follow it");
     }
-    // A string naming recharts outside a load, such as one handed to
-    // createRequire()'s require.
-    const holder = parents.get(node);
     if (
-      ((node.type === "Literal" && typeof node.value === "string") ||
-        node.type === "TemplateElement") &&
-      loadsRecharts(node.value?.cooked ?? node.value) &&
-      !/^(?:Import|Export\w*)Declaration$|^ImportExpression$/.test(
-        holder?.type,
-      ) &&
-      !(
-        holder?.type === "CallExpression" && isName(holder.callee, "require")
-      ) &&
-      !(
-        node.type === "TemplateElement" &&
-        /^(?:ImportExpression|CallExpression)$/.test(
-          parents.get(holder)?.type,
-        ) &&
-        staticPath(holder) !== null
-      )
+      /^Export(?:Named|All)Declaration$/.test(node.type) &&
+      (NAMES_UI_KIT.test(node.source?.value ?? "") ||
+        NAMES_KIT_MODULE.test(node.source?.value ?? ""))
     ) {
-      flag(node, "recharts", "names recharts where the scan can't follow it");
+      flag(node, "kit", "re-exports the kit where the scan can't follow it");
+    }
+    // A .map() counts as rendering its callback only while map means an
+    // array's: the name used any other way, as a key, a binding or a member
+    // that isn't called, could give the module a map of its own.
+    if (drawsCharts && node.type === "Identifier" && node.name === "map") {
+      const member = parents.get(node);
+      const called =
+        member?.type === "MemberExpression" &&
+        member.property === node &&
+        !member.computed &&
+        parents.get(member)?.type === "CallExpression" &&
+        parents.get(member).callee === member;
+      if (!called) {
+        flag(node, "map", "uses the name map other than as a .map() call");
+      }
     }
     // An element's props, read back, are values the scan can't follow.
     if (
@@ -789,18 +956,10 @@ export function axisProblems(source, file = SAMPLE_FILE) {
     seen.add(node.name);
     return resolve(constants.get(node.name), seen);
   };
-  const axisName = (name) => {
-    if (name.type === "JSXIdentifier") return axisNames.get(name.name);
-    if (
-      name.type === "JSXMemberExpression" &&
-      name.object.type === "JSXIdentifier" &&
-      namespaces.has(name.object.name) &&
-      AXIS_COMPONENTS.has(name.property.name)
-    ) {
-      return name.property.name;
-    }
-    return undefined;
-  };
+  const axisName = (name) =>
+    name.type === "JSXIdentifier" && AXIS_COMPONENTS.has(name.name)
+      ? name.name
+      : undefined;
 
   // An object that spreads one of allowed and otherwise sets only keys.
   const plainObject = (node, allowed, keys) =>
@@ -968,24 +1127,24 @@ describe("chart axes", () => {
   it("the axis scan reads each axis's final props", () => {
     const sample = [
       'import { AXIS_LABEL_STYLE, AXIS_PROPS, AXIS_STYLE, GRID_STYLE } from "./kitTheme";',
-      'import { XAxis as X, YAxis } from "recharts";',
-      'import * as Recharts from "recharts";',
+      'import { XAxis, YAxis } from "recharts";',
+      "// Each line below is the one its expectation names.",
       "const SMALL = { ...AXIS_STYLE, fontSize: 11 };",
       "const INKED = { ...AXIS_STYLE, fill: TEXT.primary };",
       "const a = () => <XAxis {...AXIS_PROPS} tick={SMALL} />;",
       "const b = () => <XAxis axisLine={true} tickLine={false} />;",
       "const c = () => <YAxis {...AXIS_PROPS} axisLine />;",
       "const d = () => <YAxis {...AXIS_PROPS} tickLine={true} />;",
-      "const e = () => <X {...AXIS_PROPS} tick={{ fontSize: 11 }} />;",
-      "const f = () => <X {...AXIS_PROPS} tick={INKED} />;",
-      "const g = () => <X axisLine={true} {...AXIS_PROPS} />;",
+      "const e = () => <XAxis {...AXIS_PROPS} tick={{ fontSize: 11 }} />;",
+      "const f = () => <XAxis {...AXIS_PROPS} tick={INKED} />;",
+      "const g = () => <XAxis axisLine={true} {...AXIS_PROPS} />;",
       'const h = () => <YAxis {...AXIS_PROPS} label="Billions" />;',
       "const i = () => <YAxis {...AXIS_PROPS} label={{ value: 'B', style: { fontSize: 13 } }} />;",
       "const j = () => <YAxis {...AXIS_PROPS} label={{ value: 'B', style: AXIS_LABEL_STYLE }} />;",
       "const k = () => <YAxis {...AXIS_PROPS} {...rest} />;",
       "const l = () => <XAxis tick={AXIS_STYLE} tickLine={false}>{c}</XAxis>;",
       "const m = () => <YAxis tick={AXIS_STYLE} axisLine={false} tickLine={false} />;",
-      "const n = () => <Recharts.YAxis {...AXIS_PROPS} axisLine={{ stroke: TEXT.primary }} />;",
+      "const n = () => <YAxis {...AXIS_PROPS} axisLine={{ stroke: TEXT.primary }} />;",
       "const o = () => <YAxis {...AXIS_PROPS} {...{ tickLine: true }} />;",
       "const p = () => <XAxis {...AXIS_PROPS} label={{ value: 'B', style: AXIS_LABEL_STYLE, fill: TEXT.primary }} />;",
       'const q = () => <XAxis {...AXIS_PROPS}><Label value="B" /></XAxis>;',
@@ -1219,20 +1378,25 @@ describe("chart axes", () => {
   it("the axis scan follows the kit's names and the axes wherever they go", () => {
     const followed = [
       'import { AXIS_PROPS, AXIS_STYLE, AXIS_LABEL_STYLE } from "./kitTheme";',
-      'import { "XAxis" as Axis, YAxis } from "recharts";',
+      'import { XAxis, YAxis } from "recharts";',
       'import * as Recharts from "recharts";',
       "const tick = { ...AXIS_STYLE };",
       "delete tick.fill;",
-      "const a = () => <Axis {...AXIS_PROPS} tick={tick} />;",
+      "const a = () => <XAxis {...AXIS_PROPS} tick={tick} />;",
       "delete AXIS_STYLE.fill;",
       "const b = YAxis;",
-      "const c = createElement(Recharts.XAxis);",
+      "const c = createElement(XAxis);",
       "use({ style: AXIS_LABEL_STYLE });",
       'export { XAxis } from "recharts";',
-      "const d = () => <Axis tickLine />;",
+      "const d = () => <XAxis tickLine />;",
       'import XAxisRaw from "recharts/lib/cartesian/XAxis";',
     ].join("\n");
     expect(axisProblems(followed)).toEqual([
+      {
+        line: 3,
+        name: "Recharts",
+        problems: ["3: imports recharts as Recharts"],
+      },
       {
         line: 6,
         name: "XAxis",
@@ -1250,8 +1414,8 @@ describe("chart axes", () => {
       },
       {
         line: 9,
-        name: "Recharts",
-        problems: ["9: Recharts is used where the scan can't follow it"],
+        name: "XAxis",
+        problems: ["9: XAxis is used where the scan can't follow it"],
       },
       {
         line: 10,
@@ -1278,11 +1442,17 @@ describe("chart axes", () => {
         problems: ["13: loads recharts where the scan can't follow it"],
       },
     ]);
-    // Only src/charts/kitTheme counts, read from the importing file's folder.
+    // Only src/charts/kitTheme counts, read from the importing file's folder,
+    // and any other path naming kitTheme fails.
     const axis = "const a = () => <XAxis {...AXIS_PROPS} />;";
     expect(
       axisProblems(`import { AXIS_PROPS } from "./other/kitTheme";\n${axis}`),
     ).toEqual([
+      {
+        line: 1,
+        name: "kitTheme",
+        problems: ["1: imports kitTheme by a path the scan doesn't read"],
+      },
       {
         line: 2,
         name: "XAxis",
@@ -1352,6 +1522,11 @@ describe("chart axes", () => {
     ].join("\n");
     expect(axisProblems(stored)).toEqual([
       {
+        line: 3,
+        name: "Recharts",
+        problems: ["3: imports recharts as Recharts"],
+      },
+      {
         line: 6,
         name: "props",
         problems: ["6: reads an element's props, which the scan can't follow"],
@@ -1402,12 +1577,27 @@ describe("chart axes", () => {
       {
         line: 14,
         name: "props",
+        problems: ["14: spells props, which can read an element's props"],
+      },
+      {
+        line: 14,
+        name: "props",
         problems: ["14: reads an element's props, which the scan can't follow"],
+      },
+      {
+        line: 15,
+        name: "props",
+        problems: ["15: spells props, which can read an element's props"],
       },
       {
         line: 16,
         name: "props",
         problems: ["16: reads an element's props, which the scan can't follow"],
+      },
+      {
+        line: 17,
+        name: "props",
+        problems: ["17: spells props, which can read an element's props"],
       },
       {
         line: 17,
@@ -1425,6 +1615,11 @@ describe("chart axes", () => {
         problems: ["19: reads an element's props, which the scan can't follow"],
       },
       {
+        line: 20,
+        name: "Aliased",
+        problems: ["20: imports recharts as Aliased"],
+      },
+      {
         line: 21,
         name: "Aliased",
         problems: ["21: Aliased.type draws what the scan can't read"],
@@ -1435,12 +1630,14 @@ describe("chart axes", () => {
         problems: ["22: XAxis.type draws what the scan can't read"],
       },
     ]);
-    // A module loads by a name the scan can read, or not at all.
+    // A module that draws no chart may load another at run time only by a
+    // path it writes out, and never the kit's; require fails anywhere.
     const loads = [
       "const { XAxis: Axis } = await import(`recharts`);",
       "const other = await import(name);",
       "const more = require(`./${name}`);",
       "const plain = await import(`./kitTheme`);",
+      'const App = dynamic(() => import("./App"));',
     ].join("\n");
     expect(axisProblems(loads)).toEqual([
       {
@@ -1451,12 +1648,21 @@ describe("chart axes", () => {
       {
         line: 2,
         name: "import",
-        problems: ["2: loads a module the scan can't name"],
+        problems: [
+          "2: loads a module with import(), which the scan doesn't follow",
+        ],
       },
       {
         line: 3,
+        name: "require",
+        problems: ["3: uses require, which the scan doesn't follow"],
+      },
+      {
+        line: 4,
         name: "import",
-        problems: ["3: loads a module the scan can't name"],
+        problems: [
+          "4: loads a module with import(), which the scan doesn't follow",
+        ],
       },
     ]);
   });
@@ -1508,7 +1714,10 @@ describe("chart axes", () => {
       ],
       conditionalKey: [
         'const saved = [0].map(() => <div />)[0];\nconst a = (on) => saved[on ? "props" : "type"];',
-        ["4: reads an element's props, which the scan can't follow"],
+        [
+          "4: spells props, which can read an element's props",
+          "4: reads an element's props, which the scan can't follow",
+        ],
       ],
       compoundKey: [
         'let field = "pro";\nfield += "ps";\nconst a = (el) => el[field];',
@@ -1555,6 +1764,140 @@ describe("chart axes", () => {
         'import { AXIS_PROPS, AXIS_STYLE as KIT_TICK } from "./kitTheme";\nimport * as Kit from "./kitTheme";',
       ).flatMap((axis) => axis.problems),
     ).toEqual(["1: imports the kit as KIT_TICK", "2: imports the kit as Kit"]);
+  });
+
+  // Round 3 of #61's review found four routes the scan passed while Recharts
+  // drew #666, and three correct forms it failed. Each route below fails
+  // with its near variants, and the three forms pass.
+  it("the axis scan closes the routes round 3 of the review found", () => {
+    const kit =
+      'import { AXIS_PROPS, AXIS_STYLE } from "./kitTheme";\n' +
+      'import { XAxis } from "recharts";\n';
+    const routes = {
+      // A callback of a call other than .map() hands its element to the
+      // callee, which reads its props by a key bound through destructuring.
+      callbackKey: [
+        'const tick = { ...AXIS_STYLE };\nconst useElement = (make) => { const [key] = ["props"]; delete make()[key]["data-style"].fill; return null; };\nconst a = () => <g>{useElement(() => <div data-style={tick} />)}<XAxis {...AXIS_PROPS} tick={tick} /></g>;',
+        [
+          "3: AXIS_STYLE goes where the scan can't follow it",
+          "4: spells props, which can read an element's props",
+          "4: reads an element's props, which the scan can't follow",
+          "5: XAxis tick=tick, not tick text in AXIS_STYLE",
+        ],
+      ],
+      splitKey: [
+        'const [head] = ["pro"];\nconst a = (el) => el[head + "ps"];',
+        [
+          "4: spells props, which can read an element's props",
+          "4: reads an element's props, which the scan can't follow",
+        ],
+      ],
+      otherCallback: [
+        "const a = () => <g>{wrap(() => <XAxis {...AXIS_PROPS} />)}</g>;",
+        [
+          "3: XAxis isn't rendered where it stands",
+          "3: XAxis takes a spread the scan can't read",
+          "3: AXIS_PROPS goes where the scan can't follow it",
+        ],
+      ],
+      childFunction: [
+        "const a = () => <Wrap>{() => <XAxis {...AXIS_PROPS} />}</Wrap>;",
+        [
+          "3: XAxis isn't rendered where it stands",
+          "3: XAxis takes a spread the scan can't read",
+          "3: AXIS_PROPS goes where the scan can't follow it",
+        ],
+      ],
+      ownMap: [
+        "const rows = { map: (make) => [make()] };\nconst a = () => <g>{rows.map(() => <XAxis {...AXIS_PROPS} />)}</g>;",
+        ["3: uses the name map other than as a .map() call"],
+      ],
+      // recharts imported any way but by plain names.
+      defaultImport: [
+        'import { default as Recharts } from "recharts";\nconst a = () => <Recharts.XAxis.type {...AXIS_PROPS} />;',
+        [
+          "3: imports recharts as Recharts",
+          "4: Recharts.XAxis.type draws what the scan can't read",
+        ],
+      ],
+      namespaceImport: [
+        'import * as Recharts from "recharts";\nconst a = () => <Recharts.XAxis {...AXIS_PROPS} />;',
+        [
+          "3: imports recharts as Recharts",
+          "4: Recharts.XAxis draws what the scan can't read",
+        ],
+      ],
+      // recharts named in a string no load checks.
+      createRequireBackticks: [
+        "const { XAxis: Across } = createRequire(import.meta.url)(`recharts`);\nconst a = () => <Across />;",
+        ["3: names recharts where the scan can't follow it"],
+      ],
+      createRequireJoined: [
+        'const { XAxis: Across } = createRequire(import.meta.url)("re" + "charts");\nconst a = () => <Across />;',
+        ["3: names recharts where the scan can't follow it"],
+      ],
+      // The kit's objects loaded where the scan doesn't follow them.
+      dynamicKit: [
+        'const Kit = await import("./kitTheme.js");\ndelete Kit.AXIS_PROPS.tick;\nconst a = () => <XAxis {...AXIS_PROPS} />;',
+        ["3: loads a module with import(), which the scan doesn't follow"],
+      ],
+      dynamicUiKit: [
+        'const Kit = await import("@policyengine/ui-kit/charts");\nconst a = () => <XAxis {...AXIS_PROPS} />;',
+        ["3: loads a module with import(), which the scan doesn't follow"],
+      ],
+      requiredKit: [
+        'const Kit = require("./kitTheme");\nconst a = () => <XAxis {...AXIS_PROPS} />;',
+        ["3: uses require, which the scan doesn't follow"],
+      ],
+      rootUiKit: [
+        'import { AXIS_STYLE as Shared } from "@policyengine/ui-kit";\ndelete Shared.fill;\nconst a = () => <XAxis {...AXIS_PROPS} />;',
+        ["3: imports the kit's objects past kitTheme"],
+      ],
+      uiKitBuild: [
+        'import { t } from "../../node_modules/@policyengine/ui-kit/dist/charts.js";\nconst a = () => <XAxis {...AXIS_PROPS} />;',
+        ["3: imports ui-kit by a path the scan doesn't read"],
+      ],
+      kitSpelling: [
+        'import { GRID_STYLE } from "./KitTheme";\nconst a = () => <XAxis {...AXIS_PROPS} />;',
+        ["3: imports kitTheme by a path the scan doesn't read"],
+      ],
+      kitReexport: [
+        'export * from "./kitTheme";\nconst a = () => <XAxis {...AXIS_PROPS} />;',
+        ["3: re-exports the kit where the scan can't follow it"],
+      ],
+      kitNamed: [
+        'const path = "./kit" + "Theme";\nconst a = () => <XAxis {...AXIS_PROPS} />;',
+        ["3: names kitTheme where the scan can't follow it"],
+      ],
+    };
+    for (const [route, [body, expected]] of Object.entries(routes)) {
+      expect(
+        axisProblems(kit + body).flatMap((axis) => axis.problems),
+        route,
+      ).toEqual(expected);
+    }
+    // The three forms round 3 found failing: a local module whose name ends
+    // in "charts", and a class whose render method's name is quoted. (The
+    // third, a CSS comment inside var(), is noHex.test.js's.)
+    const passes = {
+      localImport:
+        'import { chartRows } from "./compareCharts.js";\nconst a = () => <XAxis {...AXIS_PROPS} />;',
+      quotedRender:
+        'class Chart extends React.Component {\n  "render"() {\n    return <XAxis {...AXIS_PROPS} />;\n  }\n}',
+    };
+    for (const [form, body] of Object.entries(passes)) {
+      expect(
+        axisProblems(kit + body).flatMap((axis) => axis.problems),
+        form,
+      ).toEqual([]);
+    }
+    // ui-kit's other entries still load outside kitTheme, and so does a module
+    // a chart-free module loads at run time by a written path.
+    expect(
+      axisProblems(
+        'import { PolicyEngineShell } from "@policyengine/ui-kit/layout";\nimport "@policyengine/ui-kit/styles.css";\nconst App = dynamic(() => import("./App"));',
+      ),
+    ).toEqual([]);
   });
 
   it("the axis scan takes the kit's axis line, spread and widened", () => {

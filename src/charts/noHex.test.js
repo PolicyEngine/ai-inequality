@@ -27,9 +27,11 @@ const SRC = join(ROOT, "src");
 const APP = join(ROOT, "app");
 
 // CSS allows no space between a function's name and its parenthesis, so
-// prose such as "The Budget Lab (2026)" names no colour.
+// prose such as "The Budget Lab (2026)" names no colour. A var() takes a
+// fallback after its first comma; a CSS comment inside it, as in
+// var(--chart-1/* first series, kit */), holds no comma CSS reads.
 const COLOUR_LITERAL =
-  /#[0-9a-f]{3,8}\b|\b(?:color-mix|light-dark|rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(|var\([^,()]*,/gi;
+  /#[0-9a-f]{3,8}\b|\b(?:color-mix|light-dark|rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(|var\((?:[^,()/]|\/(?!\*)|\/\*(?:[^*]|\*(?!\/))*\*\/)*,/gi;
 // A prop that takes a colour: fill, stroke, color, background and any name
 // ending in one of them, such as stopColor, textFill or backgroundColor.
 const COLOUR_PROP = /(?:fill|stroke|colou?r|background)$/i;
@@ -214,6 +216,25 @@ test("the scan finds each kind of colour literal and skips code comments", () =>
     "20: color-mix(",
     "21: light-dark(",
     "24: `#fff`",
+  ]);
+});
+
+// CSS drops a comment before it reads a var()'s comma, so a comma inside one
+// names no fallback and a comma after one does. Round 3 of #61's review
+// found the first failing.
+test("the scan reads a var() fallback past a CSS comment", () => {
+  const sample = [
+    'const a = <Line stroke="var(--chart-1/* first series, kit */)" />;',
+    'const b = <Line stroke="var(--chart-1/**/, red)" />;',
+    'const c = <Line stroke="var(--chart-1 /* a */ /* b, c */)" />;',
+    'const d = <Line stroke="var(--chart-1/* unclosed, red)" />;',
+    'const e = "var(--chart\\uFEFF1, red)";',
+    'const f = <Line stroke="var(--chart-1/* a */ x */, red)" />;',
+  ].join("\n");
+  expect(colourLiterals(sample)).toEqual([
+    "2: var(--chart-1/**/,",
+    "5: var(--chart﻿1,",
+    "6: var(--chart-1/* a */ x */,",
   ]);
 });
 
