@@ -341,11 +341,17 @@ function UpratingViewer({ table }) {
                             color: "#2d3748",
                             marginBottom: "0.25rem",
                             display: "flex",
+                            // On a phone, the type moves below a long path,
+                            // and the path breaks between any two characters.
+                            flexWrap: "wrap",
+                            gap: "0.25rem 0.5rem",
                             justifyContent: "space-between",
                             alignItems: "center",
                           }}
                         >
-                          <strong>{param.path}</strong>
+                          <strong style={{ overflowWrap: "anywhere" }}>
+                            {param.path}
+                          </strong>
                           <span
                             style={{
                               fontSize: "0.75rem",
@@ -382,7 +388,10 @@ function UpratingViewer({ table }) {
                             marginTop: "0.25rem",
                           }}
                         >
-                          Uprating: <code>{param.uprating}</code>
+                          Uprating:{" "}
+                          <code style={{ overflowWrap: "anywhere" }}>
+                            {param.uprating}
+                          </code>
                         </div>
                         {param.sourceUrl && (
                           <a
