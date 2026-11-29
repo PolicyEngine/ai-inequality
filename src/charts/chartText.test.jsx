@@ -252,8 +252,8 @@ function expectKitAxes() {
 // or passes as a prop; code that changes how JavaScript itself behaves, such
 // as a Proxy, Symbol.species or another well-known symbol, a write to a
 // built-in prototype, eval or new Function; and axes other than XAxis and
-// YAxis, such as CartesianAxis and the polar axes. No chart file does
-// these.
+// YAxis, such as CartesianAxis and the polar axes. No chart file takes any
+// of these routes.
 //
 // What it passes but CI can't build: a module path only a case-insensitive
 // file system resolves, such as one whose K is a Kelvin sign, which CI's
