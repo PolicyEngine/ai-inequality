@@ -6,11 +6,25 @@ import { join } from "node:path";
 // tests/e2e, and playwright.config.js leaves out the two specs CI skips. A
 // step that named spec files, filtered them or only listed them would run
 // fewer, and a merge that kept one side's named list could drop the other
-// side's spec without failing anything. So the step must be exactly this
-// command, alone, in the job that runs on pull requests, and Playwright must
-// find every other spec under CI.
+// side's spec without failing anything. So the workflow must run on pull
+// requests, its lint-and-test job must run that command as its own step, and
+// under CI Playwright must list every test but the two skipped specs'.
+//
+// What no check here can see: an earlier step that deletes a spec, or a
+// test.skip inside one.
 const ROOT = process.cwd();
 const WORKFLOW = join(ROOT, ".github", "workflows", "deploy.yml");
+const TRIGGERS = [
+  "on:",
+  "  push:",
+  "    branches:",
+  "      - main",
+  "  pull_request:",
+  "    branches:",
+  "      - main",
+];
+const JOB = "lint-and-test";
+const JOB_KEYS = ["runs-on", "steps"];
 const E2E_STEP = [
   "      - name: Run E2E tests",
   "        run: bunx playwright test --project=chromium",
@@ -18,93 +32,115 @@ const E2E_STEP = [
 const CI_SKIPS = ["homepage.spec.js", "visual-inspection.spec.js"];
 
 const indentOf = (line) => line.search(/\S/);
-const isContent = (line) => line.trim() !== "" && !/^\s*#/.test(line);
 
-// The job that holds the step named "Run E2E tests", and the step's lines
-// from its name to the next step or job, leaving out blank lines and YAML
-// comments. A comment can't continue a YAML value, so leaving them out can't
-// hide part of the step.
-export function e2eStep(workflow) {
-  const lines = workflow.split("\n").map((line) => line.trimEnd());
-  const start = lines.findIndex((line) => line === E2E_STEP[0]);
-  if (start < 0) return null;
-  const step = [lines[start]];
-  for (const line of lines.slice(start + 1).filter(isContent)) {
-    if (indentOf(line) <= indentOf(lines[start])) break;
-    step.push(line);
-  }
-  const jobStart = lines.findLastIndex(
-    (line, index) => index < start && /^ {2}[\w-]+:$/.test(line),
-  );
-  const jobEnd = lines.findIndex(
-    (line, index) => index > jobStart && /^ {2}[\w-]+:$/.test(line),
-  );
-  const job = lines.slice(jobStart, jobEnd < 0 ? undefined : jobEnd);
-  return {
-    job: job[0]?.trim().replace(/:$/, ""),
-    jobKeys: job
-      .filter((line) => /^ {4}[\w-]+:/.test(line))
-      .map((line) => line.trim().split(":")[0]),
-    step,
+// What keeps the workflow from running every spec on pull requests. It reads
+// the workflow's lines without blank lines and YAML comments, which can't
+// continue a YAML value, so leaving them out can't hide part of one.
+export function workflowProblems(workflow) {
+  const lines = workflow
+    .split(/\r?\n/)
+    .map((line) => line.replace(/\s+#.*$/, "").trimEnd())
+    .filter((line) => line.trim() !== "" && !/^\s*#/.test(line));
+  const section = (key) => {
+    const start = lines.indexOf(key);
+    if (start < 0) return [];
+    const end = lines.findIndex((line, i) => i > start && indentOf(line) === 0);
+    return lines.slice(start, end < 0 ? undefined : end);
   };
+  const jobs = section("jobs:").slice(1);
+  const start = jobs.indexOf(`  ${JOB}:`);
+  const end = jobs.findIndex((line, i) => i > start && indentOf(line) <= 2);
+  const job = start < 0 ? [] : jobs.slice(start + 1, end < 0 ? undefined : end);
+  const keys = job
+    .filter((line) => indentOf(line) === 4)
+    .map((line) => line.trim().split(":")[0]);
+  const stepStart = job.indexOf(E2E_STEP[0]);
+  const stepEnd = job.findIndex(
+    (line, i) => i > stepStart && indentOf(line) <= indentOf(E2E_STEP[0]),
+  );
+  const step =
+    stepStart < 0
+      ? []
+      : job.slice(stepStart, stepEnd < 0 ? undefined : stepEnd);
+  return [
+    ...(JSON.stringify(section("on:")) === JSON.stringify(TRIGGERS)
+      ? []
+      : [
+          "the workflow must run on pushes and pull requests to main, unfiltered",
+        ]),
+    ...(start < 0 ? [`the workflow has no ${JOB} job`] : []),
+    ...keys
+      .filter((key) => !JOB_KEYS.includes(key))
+      .map((key) => `${JOB} may set only runs-on and steps, not ${key}`),
+    ...(JSON.stringify(step) === JSON.stringify(E2E_STEP)
+      ? []
+      : [`${JOB} must hold the step:\n${E2E_STEP.join("\n")}`]),
+  ];
 }
 
-test("CI's e2e step runs every spec on pull requests", () => {
-  const found = e2eStep(readFileSync(WORKFLOW, "utf8"));
-  expect(found?.step).toEqual(E2E_STEP);
-  expect(found.job).toBe("lint-and-test");
-  expect(found.jobKeys).not.toContain("if");
-  expect(found.jobKeys).not.toContain("continue-on-error");
+test("the workflow runs every spec on pull requests", () => {
+  expect(workflowProblems(readFileSync(WORKFLOW, "utf8"))).toEqual([]);
 });
 
-test("a step that runs fewer specs fails the check", () => {
-  const workflow = (...step) =>
-    [
-      "jobs:",
-      "  lint-and-test:",
-      "    runs-on: ubuntu-24.04",
-      "    steps:",
-      ...step,
-      "  build-and-deploy:",
-      "    if: github.ref == 'refs/heads/main'",
-      "",
-    ].join("\n");
-  const passes = (...step) => {
-    const found = e2eStep(workflow(...step));
-    return (
-      JSON.stringify(found?.step) === JSON.stringify(E2E_STEP) &&
-      found.job === "lint-and-test" &&
-      !found.jobKeys.includes("if")
-    );
+test("a workflow that would run fewer specs fails the check", () => {
+  const workflow = readFileSync(WORKFLOW, "utf8");
+  const [name, run] = E2E_STEP;
+  const edit = (from, to) => {
+    expect(workflow).toContain(from);
+    return workflow.replace(from, to);
   };
-  expect(passes(...E2E_STEP)).toBe(true);
-  expect(passes(E2E_STEP[0], "        # one comment", E2E_STEP[1])).toBe(true);
-  for (const step of [
-    [E2E_STEP[0], `${E2E_STEP[1]} tests/e2e/images.spec.js`],
-    [E2E_STEP[0], E2E_STEP[1], "          tests/e2e/images.spec.js"],
-    [
-      E2E_STEP[0],
-      "        run: >-",
-      "          bunx playwright test --project=chromium",
-      "          tests/e2e/images.spec.js",
-    ],
-    [
-      E2E_STEP[0],
-      "        run: bunx playwright test --project=chromium --grep=images",
-    ],
-    [
-      E2E_STEP[0],
-      "        run: bunx playwright test --project=chromium --list",
-    ],
-    [E2E_STEP[0], E2E_STEP[1], "        if: false"],
-    [E2E_STEP[0], E2E_STEP[1], "        continue-on-error: true"],
-    ["      - name: Run end-to-end tests", E2E_STEP[1]],
+  const job = `  ${JOB}:\n`;
+  const pullRequest = "  pull_request:\n    branches:\n      - main\n";
+  for (const fixture of [
+    workflow.replaceAll("\n", "\r\n"),
+    edit(run, `        # every spec\n${run}`),
+    edit(run, `${run} # every spec`),
+    edit(job, `  ${JOB}: # runs on pull requests\n`),
   ]) {
-    expect(passes(...step), step.join("\n")).toBe(false);
+    expect(workflowProblems(fixture)).toEqual([]);
+  }
+  for (const fixture of [
+    edit(run, `${run} tests/e2e/images.spec.js`),
+    edit(run, `${run}\n          tests/e2e/images.spec.js`),
+    edit(
+      run,
+      "        run: >-\n          bunx playwright test --project=chromium\n          tests/e2e/images.spec.js",
+    ),
+    edit(run, `${run} --grep=images`),
+    edit(run, `${run} --list`),
+    edit(run, `${run}\n        if: false`),
+    edit(run, `${run}\n        continue-on-error: true`),
+    edit(name, "      - name: Run end-to-end tests"),
+    edit(job, `${job}    if: github.event_name == 'push'\n`),
+    edit(job, `${job}    "if": false\n`),
+    edit(job, `${job}    if : false\n`),
+    edit(job, `${job}    continue-on-error: true\n`),
+    edit(job, `${job}    needs: build-and-deploy\n`),
+    edit(job, `${job}    defaults:\n      run:\n        shell: "true {0}"\n`),
+    edit(job, "  lint:\n"),
+    edit(`${name}\n${run}\n`, ""),
+    edit(
+      "jobs:\n",
+      `run-name: |\n  jobs:\n    ${JOB}:\n      steps:\n${name}\n${run}\njobs:\n`,
+    ).replace(`\n${name}\n${run}\n\n`, "\n\n"),
+    edit(pullRequest, ""),
+    edit(pullRequest, `${pullRequest}    paths:\n      - analysis/**\n`),
+  ]) {
+    expect(workflowProblems(fixture), fixture).not.toEqual([]);
   }
 });
 
-test("under CI, Playwright finds every spec but CI's two skips", () => {
+// The tests Playwright lists, as file › titles › project, with CI set the way
+// GitHub sets it or unset. The child gets none of Vitest's or Playwright's
+// own environment, which could change what Playwright lists or where it
+// writes the report.
+function listTests(ci) {
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([key]) => !/^(CI|NODE_ENV|VITEST.*|PW_.*|PLAYWRIGHT_.*)$/.test(key),
+    ),
+  );
+  if (ci) env.CI = "true";
   const listed = spawnSync(
     "node",
     [
@@ -114,16 +150,44 @@ test("under CI, Playwright finds every spec but CI's two skips", () => {
       "--project=chromium",
       "--reporter=json",
     ],
-    { cwd: ROOT, encoding: "utf8", env: { ...process.env, CI: "1" } },
+    { cwd: ROOT, encoding: "utf8", env },
   );
   expect(listed.status, listed.stderr).toBe(0);
   const report = JSON.parse(listed.stdout);
   expect(report.errors).toEqual([]);
-  const specs = readdirSync(join(ROOT, "tests", "e2e")).filter((file) =>
-    file.endsWith(".spec.js"),
-  );
+  const tests = [];
+  const visit = (suite, titles) => {
+    for (const spec of suite.specs) {
+      for (const run of spec.tests) {
+        tests.push(
+          [spec.file, ...titles, spec.title, run.projectName].join(" › "),
+        );
+      }
+    }
+    for (const child of suite.suites ?? []) {
+      visit(child, [...titles, child.title]);
+    }
+  };
+  for (const file of report.suites) visit(file, []);
+  return {
+    config: report.config,
+    files: report.suites.map((s) => s.file),
+    tests,
+  };
+}
+
+test("under CI, Playwright lists every test but the two skipped specs'", () => {
+  const everywhere = listTests(false);
+  const ci = listTests(true);
+  const specs = readdirSync(join(ROOT, "tests", "e2e"), { recursive: true })
+    .map(String)
+    .filter((file) => file.endsWith(".spec.js"));
   expect(specs).toEqual(expect.arrayContaining(CI_SKIPS));
-  expect([...new Set(report.suites.map((suite) => suite.file))].sort()).toEqual(
-    specs.filter((file) => !CI_SKIPS.includes(file)).sort(),
+  expect([...everywhere.files].sort()).toEqual([...specs].sort());
+  expect(ci.config.forbidOnly).toBe(true);
+  expect(ci.tests).toEqual(
+    everywhere.tests.filter(
+      (id) => !CI_SKIPS.some((skip) => id.startsWith(`${skip} › `)),
+    ),
   );
 }, 60_000);
