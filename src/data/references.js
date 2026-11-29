@@ -8,6 +8,13 @@
  * - type: article, book, inproceedings, techreport, misc, etc.
  * - Standard BibTeX fields: author, title, year, journal, etc.
  * - Optional: url, doi, abstract
+ *
+ * Entries the overview page cites also carry a display field, which the
+ * BibTeX export leaves out:
+ * - label: the short name the page shows beside a figure ("MIT Iceberg Index")
+ *
+ * The overview reaches each entry through cite(id), so every figure's label,
+ * year and link come from one record here.
  */
 
 export const references = [
@@ -46,7 +53,8 @@ export const references = [
     journal: "Economic Policy",
     volume: 40,
     number: 121,
-    pages: "13-63",
+    pages: "13-58",
+    doi: "10.1093/epolic/eiae042",
     url: "https://academic.oup.com/economicpolicy/article/40/121/13/7728473",
   },
   {
@@ -79,21 +87,25 @@ export const references = [
   },
   {
     id: "HumlumandVestergaard2024",
-    type: "article",
+    type: "techreport",
     author: "Humlum, Anders and Vestergaard, Emilie",
-    title:
-      "The Impact of ChatGPT on High-Skilled Work: Evidence from Freelancers",
+    title: "The Adoption of ChatGPT",
     year: 2024,
-    url: "https://papers.ssrn.com/sol3/Delivery.cfm/SSRN_ID4826800_code1213723.pdf?abstractid=4807516&mirid=1",
+    institution: "IZA",
+    note: "Discussion Paper No. 16992, May 2024",
+    url: "https://www.iza.org/publications/dp/16992",
   },
   {
-    id: "BrynjolfssonChandarandChen2025",
-    type: "article",
-    author: "Brynjolfsson, Erik and Chandar, Bharat and Chen, Sida",
+    id: "BrynjolfssonChandarandChen2026",
+    type: "techreport",
+    author: "Brynjolfsson, Erik and Chandar, Bharat and Chen, Ruyu",
     title:
-      "Canaries in the Coal Mine: Early Indicators of Labor Market Transformation",
-    year: 2025,
-    url: "https://digitaleconomy.stanford.edu/wp-content/uploads/2025/08/Canaries_BrynjolfssonChandarChen.pdf",
+      "Canaries in the Coal Mine? Six Facts about the Recent Employment Effects of Artificial Intelligence",
+    year: 2026,
+    institution: "Stanford Digital Economy Lab",
+    note: "Working paper, revised August 12, 2026",
+    label: "Stanford DEL",
+    url: "https://digitaleconomy.stanford.edu/publication/canaries-in-the-coal-mine-six-facts-about-the-recent-employment-effects-of-artificial-intelligence/",
   },
   {
     id: "Liuetal2025",
@@ -138,16 +150,26 @@ export const references = [
     id: "Nordhaus2021",
     type: "article",
     author: "Nordhaus, William D.",
-    title: "Are We Approaching an Economic Singularity?",
+    title:
+      "Are We Approaching an Economic Singularity? Information Technology and the Future of Economic Growth",
+    journal: "American Economic Journal: Macroeconomics",
+    volume: 13,
+    number: 1,
+    pages: "299-332",
+    doi: "10.1257/mac.20170105",
     year: 2021,
     url: "https://williamnordhaus.com/files/williamdnordhaus/files/singularity-2021.pdf",
   },
   {
-    id: "MookherjeeandRay2022",
+    id: "RayandMookherjee2022",
     type: "article",
-    author: "Mookherjee, Dilip and Ray, Debraj",
-    title: "Capital-Labor Substitution, Inequality, and Growth",
+    author: "Ray, Debraj and Mookherjee, Dilip",
+    title: "Growth, Automation, and the Long-Run Share of Labor",
     year: 2022,
+    journal: "Review of Economic Dynamics",
+    volume: 46,
+    pages: "1-26",
+    doi: "10.1016/j.red.2021.09.003",
     url: "https://www.sciencedirect.com/science/article/pii/S1094202521000661",
   },
   {
@@ -260,7 +282,7 @@ export const references = [
     type: "techreport",
     author: "Korinek, Anton and Stiglitz, Joseph E.",
     title:
-      "Artificial Intelligence and Its Implications for Income Distribution and Unemployment",
+      "Artificial Intelligence, Globalization, and Strategies for Economic Development",
     year: 2021,
     institution: "NBER",
     number: "28453",
@@ -277,11 +299,13 @@ export const references = [
   },
   {
     id: "Nordhaus2009",
-    type: "article",
+    type: "techreport",
     author: "Nordhaus, William D.",
-    title: "The Economics of an Integrated World Carbon Dioxide Market",
+    title: "An Analysis of the Dismal Theorem",
     year: 2009,
-    url: "https://elischolar.library.yale.edu/cgi/viewcontent.cgi?article=3002&context=cowles-discussion-paper-series",
+    institution: "Cowles Foundation, Yale University",
+    note: "Discussion Paper No. 1686",
+    url: "https://elischolar.library.yale.edu/cowles-discussion-paper-series/2003/",
   },
   {
     id: "Beckstead2013",
@@ -325,69 +349,164 @@ export const references = [
     url: "https://economics.mit.edu/sites/default/files/2024-10/Regulating%20Transformative%20Technologies.pdf",
   },
   {
-    id: "Ahnetal2025",
-    type: "article",
+    id: "Chopraetal2025",
+    type: "misc",
     author:
-      "Ahn, Hie Joo and Dillender, Marcus and Kim, Jisoo and Saggio, Raffaele and Wentland, Scott",
+      "Chopra, Ayush and Bhattacharya, Santanu and Salvador, DeAndrea and Paul, Ayan and Wright, Teddy and Garg, Aditi and Ahmad, Feroz and Schwarze, Alice C. and Raskar, Ramesh and Balaprakash, Prasanna",
     title:
-      "Canaries in the Coal Mine: Early Indicators of AI Labor Market Transformation",
+      "The Iceberg Index: Measuring Skills-centered Exposure in the AI Economy",
     year: 2025,
-    url: "https://digitaleconomy.stanford.edu/publications/canaries-in-the-coal-mine/",
+    note: "arXiv preprint 2510.25137, version 2 (November 26, 2025)",
+    label: "MIT Iceberg Index",
+    url: "https://arxiv.org/abs/2510.25137",
   },
   {
-    id: "MITIcebergIndex2025",
-    type: "techreport",
-    author: "MIT and Oak Ridge National Lab",
-    title: "Iceberg Index: Measuring AI's Impact on the Labor Market",
+    id: "Minnitietal2025",
+    type: "article",
+    author: "Minniti, Antonio and Prettner, Klaus and Venturini, Francesco",
+    title: "AI Innovation and the Labor Share in European Regions",
     year: 2025,
-    institution: "MIT",
-    url: "https://iceberg.mit.edu/report.pdf",
+    journal: "European Economic Review",
+    volume: 177,
+    pages: "105043",
+    doi: "10.1016/j.euroecorev.2025.105043",
+    label: "Minniti, Prettner and Venturini",
+    url: "https://doi.org/10.1016/j.euroecorev.2025.105043",
   },
   {
     id: "Rockalletal2025",
     type: "techreport",
-    author: "Rockall, Erik and Tavares, Marina M. and Pizzinelli, Carlo",
+    author: "Rockall, Emma and Tavares, Marina M. and Pizzinelli, Carlo",
     title: "AI Adoption and Inequality",
     year: 2025,
     institution: "IMF",
     number: "WP/25/68",
-    url: "https://www.imf.org/en/publications/wp/issues/2025/04/04/ai-adoption-and-inequality-565729",
+    label: "IMF Working Paper",
+    url: "https://www.imf.org/en/Publications/WP/Issues/2025/04/04/AI-Adoption-and-Inequality-565729",
   },
   {
     id: "AnthropicEconomicIndex2026",
     type: "techreport",
-    author: "Anthropic",
-    title: "Anthropic Economic Index",
+    author:
+      "Massenkoff, Maxim and Lyubich, Eva and McCrory, Peter and Appel, Ruth and Heller, Ryan",
+    title: "Anthropic Economic Index Report: Learning Curves",
     year: 2026,
     institution: "Anthropic",
-    url: "https://www.anthropic.com/economic-index",
+    note: "March 24, 2026",
+    label: "Anthropic Economic Index",
+    url: "https://www.anthropic.com/research/economic-index-march-2026-report",
   },
   {
     id: "PWBM2025",
     type: "techreport",
-    author: "Penn Wharton Budget Model",
-    title: "Projected Impact of Generative AI on Future Productivity Growth",
+    author: "Arnon, Alexander",
+    title: "The Projected Impact of Generative AI on Future Productivity Growth",
     year: 2025,
     institution: "Penn Wharton Budget Model",
-    url: "https://budgetmodel.wharton.upenn.edu/issues/2025/9/8/projected-impact-of-generative-ai-on-future-productivity-growth",
+    note: "September 8, 2025",
+    label: "Penn Wharton Budget Model",
+    url: "https://budgetmodel.wharton.upenn.edu/p/2025-09-08-the-projected-impact-of-generative-ai-on-future-productivity-growth/",
   },
   {
-    id: "BrookingsTaxPolicy2026",
-    type: "article",
-    author: "Brookings Institution",
-    title: "Future of Tax Policy: A Public Finance Framework for the Age of AI",
+    id: "KorinekandLockwood2026",
+    type: "misc",
+    author: "Korinek, Anton and Lockwood, Lee M.",
+    title: "The Future of Tax Policy: A Public Finance Framework for the Age of AI",
     year: 2026,
+    note: "Brookings Institution, January 8, 2026",
+    label: "Brookings",
     url: "https://www.brookings.edu/articles/future-tax-policy-a-public-finance-framework-for-the-age-of-ai/",
   },
   {
     id: "BrynjolfssonKorinekAgrawal2025",
     type: "techreport",
-    author: "Brynjolfsson, Erik and Korinek, Anton and Agrawal, Ajay",
-    title: "Nine Grand Challenges for the Economics of Artificial Intelligence",
+    author: "Brynjolfsson, Erik and Korinek, Anton and Agrawal, Ajay K.",
+    title: "A Research Agenda for the Economics of Transformative AI",
     year: 2025,
     institution: "NBER",
     number: "34256",
     url: "https://www.nber.org/papers/w34256",
+  },
+  {
+    id: "CBO2025",
+    type: "techreport",
+    author: "Congressional Budget Office",
+    title:
+      "CBO Explains Common Sources of Uncertainty in Cost Estimates for Legislation",
+    year: 2025,
+    institution: "Congressional Budget Office",
+    note: "Budget primer, February 2025",
+    label: "CBO",
+    url: "https://www.cbo.gov/publication/60984",
+  },
+  {
+    id: "JungandSrinivasaDesikan2024",
+    type: "techreport",
+    author: "Jung, Carsten and Srinivasa Desikan, Bhargav",
+    title:
+      "Transformed by AI: How Generative Artificial Intelligence Could Affect Work in the UK, and How to Manage It",
+    year: 2024,
+    institution: "IPPR",
+    note: "March 27, 2024",
+    label: "IPPR",
+    url: "https://www.ippr.org/articles/transformed-by-ai",
+  },
+  {
+    id: "DfE2023",
+    type: "techreport",
+    author: "Unit for Future Skills, Department for Education",
+    title: "The Impact of AI on UK Jobs and Training",
+    year: 2023,
+    institution: "Department for Education",
+    note: "November 2023",
+    label: "DfE Unit for Future Skills",
+    url: "https://assets.publishing.service.gov.uk/media/656856b8cc1ec500138eef49/Gov.UK_Impact_of_AI_on_UK_Jobs_and_Training.pdf",
+  },
+  {
+    id: "WarwickIER2026",
+    type: "techreport",
+    author: "Bosworth, Derek and Cárdenas-Rubio, Jeisson",
+    title:
+      "AI Skills for Life and Work: Labour Market and Skills Projections",
+    year: 2026,
+    institution: "Department for Culture, Media and Sport and Department for Science, Innovation and Technology",
+    note: "Warwick Institute for Employment Research, January 28, 2026",
+    label: "GOV.UK AI skills projections",
+    url: "https://www.gov.uk/government/publications/ai-skills-for-life-and-work-labour-market-and-skills-projections/ai-skills-for-life-and-work-labour-market-and-skills-projections",
+  },
+  {
+    id: "PwCUK2026",
+    type: "misc",
+    author: "PwC UK",
+    title:
+      "UK AI Hiring and Wages Surge as They Outpace Jobs Market: PwC AI Jobs Barometer",
+    year: 2026,
+    note: "Press release on the 2026 AI Jobs Barometer, June 15, 2026",
+    label: "PwC UK",
+    url: "https://www.pwc.co.uk/press-room/press-releases/research-commentary/2026/ai-jobs-barometer-2026.html",
+  },
+  {
+    id: "DSIT2026",
+    type: "techreport",
+    author: "Department for Science, Innovation and Technology",
+    title: "AI Opportunities Action Plan: One Year On",
+    year: 2026,
+    institution: "Department for Science, Innovation and Technology",
+    note: "January 29, 2026",
+    label: "GOV.UK AI Opportunities Action Plan",
+    url: "https://www.gov.uk/government/publications/ai-opportunities-action-plan-one-year-on/ai-opportunities-action-plan-one-year-on",
+  },
+  {
+    id: "HMTDSIT2026",
+    type: "techreport",
+    author:
+      "HM Treasury and Department for Science, Innovation and Technology",
+    title: "Introducing the AI Economics Institute",
+    year: 2026,
+    institution: "HM Treasury",
+    note: "June 8, 2026",
+    label: "AI Economics Institute",
+    url: "https://www.gov.uk/government/publications/introducing-the-ai-economics-institute",
   },
   {
     id: "Halperinetal2025",
@@ -450,6 +569,19 @@ export const references = [
  */
 export function getReferenceById(id) {
   return references.find((ref) => ref.id === id);
+}
+
+/**
+ * Resolve a reference for the overview: the label to show beside a figure,
+ * the page to link, and the record. An unknown id throws, so a typo fails the
+ * tests instead of shipping a dead link.
+ */
+export function cite(id) {
+  const ref = getReferenceById(id);
+  if (!ref) {
+    throw new Error(`Unknown reference id: ${id}`);
+  }
+  return { ref, label: ref.label ?? ref.author, url: ref.url };
 }
 
 /**
