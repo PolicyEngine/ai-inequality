@@ -89,11 +89,11 @@ function Challenge({ countryKey = "us" }) {
               <Source id="BrynjolfssonChandarandChen2026">
                 Stanford DEL (2026)
               </Source>{" "}
-              finds that from November 2022 to June 2026, employment of workers
-              aged 22–25 fell about 11% in the two most AI-exposed quintiles of
-              occupations and grew about 10% in the three least-exposed
-              quintiles, leaving the exposed group 19% below where it would be
-              had it kept pace. Experienced workers show no comparable gap, and
+              finds that from November 2022 to June 2026, full-time employment
+              among workers aged 22–25 fell about 11% in the two most
+              AI-exposed quintiles of occupations and grew about 10% in the
+              three least-exposed quintiles, leaving the exposed group 19% below
+              where it would be had it kept pace. Experienced workers show no comparable gap, and
               base pay trends differ little by age or exposure.
             </>
           ),

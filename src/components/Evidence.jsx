@@ -10,7 +10,7 @@ const FINDINGS = {
       ref: "BrynjolfssonChandarandChen2026",
       title: "19% employment gap for young workers in AI-exposed jobs",
       detail:
-        "In payroll data for a panel of ADP client firms, from November 2022 to June 2026, employment of workers aged 22–25 in the two most AI-exposed quintiles of occupations ended 19% below where it would be had it kept pace with employment of same-age workers in the three least-exposed quintiles. Experienced workers show no comparable gap. The authors trace the divergence mainly to less hiring rather than more exits, and find it more pronounced in this sample than in national surveys.",
+        "In payroll data for a panel of ADP client firms, from November 2022 to June 2026, full-time employment among workers aged 22–25 in the two most AI-exposed quintiles of occupations ended 19% below where it would be had it kept pace with full-time employment of same-age workers in the three least-exposed quintiles. Experienced workers show no comparable gap. The authors trace the divergence mainly to less hiring rather than more exits. From 2022 to 2024, the American Community Survey showed a smaller employment-growth gap between the highest and lowest AI-exposure quintiles than the ADP panel did.",
     },
     {
       ref: "Chopraetal2025",

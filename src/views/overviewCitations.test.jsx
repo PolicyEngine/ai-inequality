@@ -161,6 +161,7 @@ const QUALIFIERS = {
       "Wage inequality",
       [
         /In payroll data for a panel of ADP client firms/,
+        /full-time employment among workers aged 22–25/,
         /two most AI-exposed quintiles of occupations/,
         /19% below where it would be had it kept pace/,
       ],
@@ -170,10 +171,12 @@ const QUALIFIERS = {
       "Stanford DEL",
       [
         /a panel of ADP client firms/,
+        /full-time employment among workers aged 22–25/,
         /two most AI-exposed quintiles of occupations/,
         /19% below where it would be had it kept pace/,
-        /more pronounced in this sample than in national surveys/,
+        /From 2022 to 2024, the American Community Survey showed a smaller/,
       ],
+      [/more pronounced in this sample/],
     ],
     ["challenge", "Capital-labor shift", [/calibrates its model to UK data/]],
     ["challenge", "Labor displacement", [/measures exposure, not job loss/]],
@@ -221,6 +224,13 @@ const QUALIFIERS = {
     ],
     ["hero", "3.9m", [/experimental AI-adjusted projection/]],
   ],
+};
+
+// Headings that must carry their own qualifier, since the detail under them
+// would otherwise supply it: [kind of card, its name, what its heading says].
+const HEADINGS = {
+  US: [],
+  UK: [["evidence", "PwC UK", /specialist AI skills/]],
 };
 
 afterEach(cleanup);
@@ -302,6 +312,12 @@ describe.each(OVERVIEWS)("the %s overview", (country, entry) => {
       for (const pattern of retired) {
         expect(text, `${name}: ${pattern}`).not.toMatch(pattern);
       }
+    }
+    for (const [kind, name, pattern] of HEADINGS[country]) {
+      const [card] = cardsNamed(kind, name);
+      expect(card.querySelector("h3").textContent, `${name} heading`).toMatch(
+        pattern,
+      );
     }
   });
 
