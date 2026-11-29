@@ -148,15 +148,18 @@ test("links every item it shows to its own file, and each formula row to its lin
         `${heading}: ${links.length} links for ${shown.length} items, not ${expectedLinks}`,
       );
     }
+    // Query each role once per card, then check each item's links.
+    const sources = sourceLinks(card);
+    const formulasInCard = within(card).queryAllByRole("link", {
+      name: /view formula/i,
+    });
     for (const item of shown) {
       const path = item.dataset.upratingItem;
       const name = item.querySelector("strong")?.textContent;
       if (name !== path) problems.push(`${path}: block shows ${name}`);
       const itemLinks = item.querySelectorAll("a");
-      const source = sourceLinks(item);
-      const formula = within(item).queryAllByRole("link", {
-        name: /view formula/i,
-      });
+      const source = sources.filter((link) => item.contains(link));
+      const formula = formulasInCard.filter((link) => item.contains(link));
       const formulas = grownByFormula(item) ? 1 : 0;
       if (
         source.length !== 1 ||

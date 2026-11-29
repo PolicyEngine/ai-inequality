@@ -45,6 +45,9 @@ test("counts the parameters and variables the table lists", async () => {
   expect(intro).toHaveTextContent(
     `PolicyEngine-US grows values in ${parameters} parameter files and ${variables} input variables over time`,
   );
+  expect(intro).toHaveTextContent(
+    `These counts describe release ${POLICYENGINE_US_SNAPSHOT.version}. For this study`,
+  );
   // The estimates hold one baseline path per index fixed, so the intro says
   // forecast error could move them, not that they rest on its distribution.
   expect(intro).toHaveTextContent(

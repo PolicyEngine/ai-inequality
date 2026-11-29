@@ -39,12 +39,12 @@ commit that sets it). Run from the repository root:
     uv run scripts/generate_uprating_table.py --check  # fail if either is stale
 
 On every run, the script installs the pinned release from PyPI in a throwaway
-environment, resolving every dependency as PyPI served it a minute after the
-release's last upload, so a rerun at the same pin builds the table from the same
-packages. It then checks every
-installed file under parameters/ and variables/ against the pinned commit on
-GitHub, because each row links to its file there and each formula link to its
-lines. Set GITHUB_TOKEN to raise GitHub's rate limit.
+environment. The resolver excludes dependency uploads newer than one minute
+after the release's last PyPI upload. This cutoff limits the eligible versions
+but does not lock them. The script checks every installed file under
+parameters/ and variables/ against the pinned commit on GitHub. Each row
+links to its file there and each formula link opens its lines. Set GITHUB_TOKEN
+to raise GitHub's rate limit.
 
 It stops, naming the files involved, on anything it can't account for: a
 parameter file that YAML can't parse or that the system didn't load, an uprated
@@ -597,12 +597,12 @@ def release_cutoff(version: str) -> str:
     with urllib.request.urlopen(url, timeout=60) as response:
         release = json.load(response)
     uploads = [
-        dt.datetime.fromisoformat(item["upload_time_iso_8601"].replace("Z", "+00:00"))
+        dt.datetime.fromisoformat(item["upload_time_iso_8601"])
         for item in release.get("urls", [])
     ]
     if not uploads:
         raise TableError(f"PyPI lists no files for policyengine-us {version}")
-    cutoff = max(uploads).astimezone(dt.timezone.utc) + dt.timedelta(minutes=1)
+    cutoff = max(uploads).astimezone(dt.UTC) + dt.timedelta(minutes=1)
     return cutoff.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 

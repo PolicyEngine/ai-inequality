@@ -5,6 +5,7 @@ import {
   formatShare,
   summarizeUprating,
 } from "../utils/upratingTable";
+import { POLICYENGINE_US_SNAPSHOT } from "../utils/policyengineUsSource";
 import { useUpratingTable } from "../utils/useUpratingTable";
 
 function StochasticForecasting() {
@@ -98,14 +99,15 @@ function StochasticForecasting() {
           <strong>{shown(uprating.variables)} input variables</strong> over time
           with indexes and projections such as CPI-U, chained CPI-U, wages,
           population and the income projections of the Congressional Budget
-          Office (CBO). PolicyEngine-US carries our 2024 household data forward
-          along one baseline path for each, and we add the shock from each AI
-          scenario on top of that baseline. We hold those baseline paths fixed
-          in every scenario, yet actual prices, wages and incomes could each
-          grow faster or slower than forecast. A joint distribution of those
-          forecast errors, including how often prices and wages miss in the same
-          direction, would let us show how far they could move the estimates
-          under each scenario.
+          Office (CBO). These counts describe release{" "}
+          {POLICYENGINE_US_SNAPSHOT.version}. For this study, we carry our 2024
+          household data forward to the modeled year using one path per index
+          and apply each AI shock to the resulting baseline. We hold those
+          baseline paths fixed in every scenario, yet actual prices, wages and
+          incomes could each grow faster or slower than forecast. A joint
+          distribution of those forecast errors, including how often prices
+          and wages miss in the same direction, would let us show how far they
+          could move the estimates under each scenario.
         </p>
       </div>
 

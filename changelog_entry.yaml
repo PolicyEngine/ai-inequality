@@ -1,6 +1,11 @@
 - bump: patch
   changes:
     changed:
+      - Regenerate the uprating table from the pinned PolicyEngine-US release.
+      - Derive the research cards and explorer counts from the same table, with pinned file and formula links.
+- bump: patch
+  changes:
+    changed:
       - Enhance uprating viewer to show separate counts for parameters (294) vs variables (23)
       - Highlight Income by Source categories as critical for AI scenarios
       - Add visual distinction for income-related uprating with yellow border and star icon

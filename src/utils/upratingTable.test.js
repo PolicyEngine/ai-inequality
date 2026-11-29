@@ -105,6 +105,12 @@ describe("the uprating table", () => {
     );
   });
 
+  it("refuses a repeated column used by the page", () => {
+    expect(() =>
+      parseUpratingTable(`${HEADER},uprating_category\n${ROW},CPI-W\n`),
+    ).toThrow("Uprating table repeats columns: uprating_category");
+  });
+
   it("refuses a table with no rows", () => {
     expect(() => parseUpratingTable(`${HEADER}\n`)).toThrow(
       "Uprating table has no rows",
@@ -122,10 +128,12 @@ describe("the uprating table", () => {
   it("refuses a row without a value the page reads", () => {
     for (const [index, column] of UPRATING_COLUMNS.slice(1, 5).entries()) {
       const cells = ROW.split(",");
-      cells[index + 1] = "";
-      expect(() =>
-        parseUpratingTable(`${HEADER}\n${cells.join(",")}\n`),
-      ).toThrow(`Uprating table row 0: no ${column}`);
+      for (const blank of ["", " "]) {
+        cells[index + 1] = blank;
+        expect(() =>
+          parseUpratingTable(`${HEADER}\n${cells.join(",")}\n`),
+        ).toThrow(`Uprating table row 0: no ${column}`);
+      }
     }
     // A parameter file may have no description.
     expect(
@@ -260,29 +268,22 @@ describe("the uprating cards", () => {
     }
   });
 
-  // 42 U.S.C. 415(i)(1)(A)-(E), (2)(A)-(B): the Commissioner compares the
-  // July-to-September CPI with that quarter in the year of the last
-  // cost-of-living raise, or with a later quarter outside July-September in
-  // which a general benefit increase took effect, and raises benefits from
-  // December only if the applicable increase percentage, rounded to 0.1%, is
-  // greater than zero. (1)(C)(ii), (F): below a 20% OASDI fund ratio, the
-  // lower of the price and wage rises applies. (1)(B): no raise in the year
-  // after a law providing a general benefit increase is enacted or the
-  // increase takes effect. 1382f(a): each 415(i) raise lifts SSI's federal
-  // rates by the same percentage, or by the CPI percentage if wages set it,
-  // rounded down to a multiple of $12 a year.
+  // 42 U.S.C. 415(i)(1)–(2) defines the comparison periods, low-fund rule
+  // and December COLA. 42 U.S.C. 1382f(a) applies the SSI increase to the
+  // unrounded annual amount, effective the following month.
   it("state the law's trigger for Social Security and SSI raises", () => {
     const { description } = UPRATING_CARDS.find(
       (card) => card.id === "cpi-w-and-wages",
     );
     for (const phrase of [
-      "the Commissioner of Social Security compares consumer prices from July through September with those months in the year of the last cost-of-living raise",
-      "less than a fifth of that year's payouts, the Commissioner uses the rise in average wages instead if wages rose less",
-      "If the chosen rise, rounded to a tenth of a percent, comes to more than zero, the Commissioner raises benefits by that percentage from December",
-      "If Congress passes a law raising all benefits, the Commissioner makes no cost-of-living raise in the year after the law passes or in the year after its raise takes effect",
-      "When that raise takes effect outside July through September, the Commissioner next compares prices with those in the quarter it took effect",
-      "With each cost-of-living raise, the federal payment rates of Supplemental Security Income (SSI) rise by the same percentage, or by the price rise if wages set it",
-      "Each rate rounds down to a whole dollar a month",
+      "the Commissioner compares average CPI-W from July through September with the most recent qualifying quarter",
+      "the third quarter of the last cost-of-living adjustment (COLA) year, but a later qualifying quarter can be the quarter when a general benefit increase takes effect",
+      "below 20% of estimated annual outlays, the lower of price and wage growth applies",
+      "the national average wage index for the years before the two comparison years",
+      "rounded to the nearest tenth of a percentage point, must be positive for a December COLA",
+      "There is no COLA in the year after a law providing a general benefit increase is enacted or in the year after that increase takes effect",
+      "Federal Supplemental Security Income (SSI) rates rise the month after the Social Security COLA takes effect",
+      "SSI applies the COLA to the prior unrounded annual rate, using the price increase if it exceeds a wage-based COLA, then rounds down to a multiple of $12 a year",
     ]) {
       expect(description).toContain(phrase);
     }
@@ -292,7 +293,7 @@ describe("the uprating cards", () => {
     expect(
       description.indexOf("Supplemental Security Income (SSI)"),
     ).toBeLessThan(
-      description.indexOf("PolicyEngine-US measures prices with CPI-W"),
+      description.indexOf("PolicyEngine-US grows federal SSI payment rates"),
     );
   });
 
