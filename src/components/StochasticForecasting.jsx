@@ -254,7 +254,7 @@ function StochasticForecasting() {
             >
               {source.title}
               <span
-                style={{ fontSize: "1.2rem", color: "var(--color-teal-500)" }}
+                style={{ fontSize: "1.2rem", color: "var(--primary)" }}
               >
                 {expandedCard === `source-${index}` ? "−" : "+"}
               </span>
@@ -314,7 +314,7 @@ function StochasticForecasting() {
             >
               {approach.method}
               <span
-                style={{ fontSize: "1.2rem", color: "var(--color-teal-500)" }}
+                style={{ fontSize: "1.2rem", color: "var(--primary)" }}
               >
                 {expandedCard === `model-${index}` ? "−" : "+"}
               </span>
