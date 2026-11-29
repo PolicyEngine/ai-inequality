@@ -4,6 +4,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import Papa from "papaparse";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+import { withBasePath } from "../utils/basePath";
 import {
   POLICYENGINE_US_SNAPSHOT,
   formatReleaseMonth,
@@ -24,6 +25,26 @@ const listedFiles = new Set(
 const blobPrefix = `https://github.com/PolicyEngine/policyengine-us/blob/${POLICYENGINE_US_SNAPSHOT.commit}/`;
 // An open card lists this many of its items; search reaches the rest.
 const SHOWN_PER_CARD = 50;
+const CSV_URL = withBasePath("/data/uprating_analysis.csv");
+
+// What each card should show, in card order: its category's parameters, then
+// its variables, in CSV order, up to SHOWN_PER_CARD.
+const expectedCards = (() => {
+  const byCategory = new Map();
+  for (const row of rows) {
+    const category = row.uprating_category || "Unknown";
+    if (!byCategory.has(category)) {
+      byCategory.set(category, { parameters: [], variables: [] });
+    }
+    if (row.type === "parameter") byCategory.get(category).parameters.push(row);
+    if (row.type === "variable") byCategory.get(category).variables.push(row);
+  }
+  return [...byCategory.values()].map(({ parameters, variables }) =>
+    [...parameters, ...variables]
+      .slice(0, SHOWN_PER_CARD)
+      .map((row) => row.path),
+  );
+})();
 
 const sourceLinks = (container = document.body) =>
   within(container).queryAllByRole("link", { name: /view source/i });
@@ -31,7 +52,10 @@ const sourceLinks = (container = document.body) =>
 beforeEach(() => {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () => ({ text: async () => csv })),
+    vi.fn(async (url) => {
+      if (url !== CSV_URL) throw new Error(`unexpected fetch: ${url}`);
+      return { text: async () => csv };
+    }),
   );
 });
 
@@ -55,7 +79,7 @@ test("links every item it shows to its own file at the pinned commit", async () 
   expect(urlByPath.size).toBe(rows.length);
 
   const cards = () => document.querySelectorAll(".grid > .card");
-  expect(cards().length).toBeGreaterThan(1);
+  expect(cards().length).toBe(expectedCards.length);
 
   const problems = [];
   const seen = [];
@@ -70,12 +94,16 @@ test("links every item it shows to its own file at the pinned commit", async () 
     fireEvent.click(cards()[index]);
     const card = cards()[index];
     const shown = [...card.querySelectorAll("[data-uprating-item]")];
+    const shownPaths = shown.map((item) => item.dataset.upratingItem);
     if (shown.length !== Math.min(SHOWN_PER_CARD, items)) {
       problems.push(`${heading}: shows ${shown.length} of ${items} items`);
     }
-    // Every link in the card sits in an item's block, and each block holds
-    // exactly one link, which opens that item's own file.
-    const links = sourceLinks(card);
+    if (shownPaths.join("\n") !== expectedCards[index].join("\n")) {
+      problems.push(`${heading}: shows other rows than the CSV's`);
+    }
+    // Every link in the card, whatever its text, sits in an item's block, and
+    // each block holds exactly one link: "View source", to its own file.
+    const links = card.querySelectorAll("a");
     if (links.length !== shown.length) {
       problems.push(
         `${heading}: ${links.length} links for ${shown.length} items`,
@@ -85,8 +113,8 @@ test("links every item it shows to its own file at the pinned commit", async () 
       const path = item.dataset.upratingItem;
       const name = item.querySelector("strong")?.textContent;
       if (name !== path) problems.push(`${path}: block shows ${name}`);
-      const itemLinks = sourceLinks(item);
-      if (itemLinks.length !== 1) {
+      const itemLinks = item.querySelectorAll("a");
+      if (itemLinks.length !== 1 || sourceLinks(item).length !== 1) {
         problems.push(`${path}: ${itemLinks.length} links`);
         continue;
       }
