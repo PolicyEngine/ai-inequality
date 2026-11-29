@@ -141,56 +141,113 @@ describe.each(NAMES)("a category named %s", (name) => {
   });
 });
 
-// Any category string a valid table can hold, the names above among them.
+// A table parseUpratingTable accepts, with one row for each category given,
+// in order, as a parameter file unless the type says otherwise.
+function parsedTable(entries) {
+  const table = entries.map((entry, i) => {
+    const { category, type = "parameter" } =
+      typeof entry === "string" ? { category: entry } : entry;
+    return {
+      type,
+      uprating_category: category,
+      path: `item_${i}`,
+      file_path: `item_${i}.yaml`,
+      uprating: "gov.bls.cpi.cpi_u",
+      description: "",
+    };
+  });
+  const rows = parseUpratingTable(
+    Papa.unparse(table, { columns: UPRATING_COLUMNS }),
+  );
+  return { rows, loading: false, error: null };
+}
+
+// On a plain object, Object.keys lists integer-like keys first.
+test("keeps the table's order for categories that look like numbers", () => {
+  render(<UpratingViewer table={parsedTable(["CPI-U", "2024", "10"])} />);
+  expect(cards().map(heading)).toEqual(["CPI-U", "2024", "10"]);
+
+  fireEvent.change(screen.getByPlaceholderText(/search/i), {
+    target: { value: "item_" },
+  });
+  expect(cards().map(heading)).toEqual(["CPI-U", "2024", "10"]);
+});
+
+test("shows every card when a new table drops the selected category", () => {
+  const { rerender } = render(
+    <UpratingViewer table={parsedTable(["constructor", "CPI-U"])} />,
+  );
+  fireEvent.change(filter(), { target: { value: "constructor" } });
+  expect(cards().map(heading)).toEqual(["constructor"]);
+
+  rerender(<UpratingViewer table={parsedTable(["CPI-U", "SNAP (CPI-U)"])} />);
+  expect(filter().selectedIndex).toBe(0);
+  expect(cards().map(heading)).toEqual(["CPI-U", "SNAP (CPI-U)"]);
+});
+
+// Any category string a valid table can hold: the names above, names that
+// look like numbers, and strings of printable ASCII or of any code point.
 const categoryName = fc.oneof(
-  fc.constantFrom(...NAMES, "Unknown", "CPI-U", "CBO employment income"),
+  fc.constantFrom(
+    ...NAMES,
+    "Unknown",
+    "CPI-U",
+    "CBO employment income",
+    "0",
+    "10",
+    "2024",
+  ),
   fc.string({ minLength: 1, maxLength: 12 }),
+  fc.string({ unit: "binary", minLength: 1, maxLength: 12 }),
 );
 
-test("gives each category of a valid table one card that counts its rows", () => {
+test("gives each category of a valid table its own card and filter option", () => {
   fc.assert(
     fc.property(
-      fc.uniqueArray(
+      fc.array(
         fc.record({
           category: categoryName,
-          types: fc.array(fc.constantFrom("parameter", "variable"), {
-            minLength: 1,
-            maxLength: 3,
-          }),
+          type: fc.constantFrom("parameter", "variable"),
         }),
-        { minLength: 1, maxLength: 4, selector: (group) => group.category },
+        { minLength: 1, maxLength: 8 },
       ),
-      (groups) => {
-        const table = groups.flatMap(({ category, types }, g) =>
-          types.map((type, i) => ({
-            type,
-            uprating_category: category,
-            path: `item_${g}_${i}`,
-            file_path: `item_${g}_${i}.yaml`,
-            uprating: "gov.bls.cpi.cpi_u",
-            description: "",
-          })),
-        );
-        // Through the CSV, so each row is one the page's parser accepts.
-        const rows = parseUpratingTable(
-          Papa.unparse(table, { columns: UPRATING_COLUMNS }),
+      (entries) => {
+        const table = parsedTable(entries);
+        // Each category's rows, in the order the table first names it.
+        const expected = new Map();
+        for (const row of table.rows) {
+          const rows = expected.get(row.uprating_category) ?? [];
+          expected.set(row.uprating_category, [...rows, row]);
+        }
+        const tally = (category) => {
+          const rows = expected.get(category);
+          const parameters = rows.filter((r) => r.type === "parameter").length;
+          return `${parameters}p ${rows.length - parameters}v`;
+        };
+        const names = [...expected.keys()];
+        // The filter lists CBO income categories first, then the rest by row
+        // count, and a tie keeps the table's order.
+        const isIncome = (category) => category.startsWith("CBO ");
+        const optionOrder = [...names].sort(
+          (a, b) =>
+            isIncome(b) - isIncome(a) ||
+            expected.get(b).length - expected.get(a).length,
         );
         try {
-          render(
-            <UpratingViewer table={{ rows, loading: false, error: null }} />,
-          );
-          expect(cards().map(heading)).toEqual(
-            groups.map((group) => group.category),
-          );
-          groups.forEach(({ types }, g) => {
-            const parameters = types.filter((t) => t === "parameter").length;
-            expect(counts(cards()[g])).toBe(
-              `${parameters}p ${types.length - parameters}v`,
-            );
-          });
-          expect(within(filter()).getAllByRole("option")).toHaveLength(
-            groups.length + 1,
-          );
+          render(<UpratingViewer table={table} />);
+          expect(cards().map(heading)).toEqual(names);
+          expect(cards().map(counts)).toEqual(names.map(tally));
+
+          const [all, ...options] = filter().options;
+          expect(all.textContent).toMatch(/^All categories/);
+          expect(options.map((option) => option.value)).toEqual(optionOrder);
+          for (const option of options) {
+            fireEvent.change(filter(), { target: { value: option.value } });
+            expect(cards().map(heading)).toEqual([option.value]);
+            expect(cards().map(counts)).toEqual([tally(option.value)]);
+          }
+          fireEvent.change(filter(), { target: { value: all.value } });
+          expect(cards().map(heading)).toEqual(names);
         } finally {
           cleanup();
         }
