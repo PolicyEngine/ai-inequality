@@ -109,14 +109,34 @@ describe("chart tooltips", () => {
       ),
     ].map(([block]) => [path, block]),
   );
-  const FITS = /\{\.\.\.fitTooltipProps\(/;
-  // Any other spread, which could set a box style over the helper's.
-  const OTHER_SPREAD = /\{\.\.\.(?!fitTooltipProps\()\w/;
-  // Props that swap out the content that wraps, fix the box's position, let
-  // it leave the plot or turn it to open leftward. Recharts keeps the box
-  // inside the chart only without the last three.
-  const ESCAPES = /\b(?:content|position|allowEscapeViewBox|reverseDirection)=/;
+  const FITS = /\{\s*\.\.\.\s*fitTooltipProps\s*\(/;
+  // Any other spread, an object literal's included, which could set a box
+  // style over the helper's.
+  const OTHER_SPREAD = /\{\s*\.\.\.\s*(?!fitTooltipProps\s*\()/;
+  // content swaps out the content that wraps (Recharts still clamps the box
+  // around it). position fixes the box's place, allowEscapeViewBox lets it
+  // leave the plot, reverseDirection turns it to open leftward, and portal
+  // draws it outside the chart: Recharts keeps the box inside the chart only
+  // without those four.
+  const ESCAPES =
+    /\b(?:content|position|allowEscapeViewBox|reverseDirection|portal)\s*=/;
   const where = ([path, tag]) => `${path}: ${tag.slice(0, 60)}`;
+
+  // The scan reads <Tooltip ... /> tags, so every Tooltip must be one: none
+  // imported under another name, through a namespace or made with
+  // createElement. (A tag whose props hold JSX that closes with "/>" would
+  // still cut the scan short; none does today.)
+  it("are all written as <Tooltip /> tags", () => {
+    const hidden = SOURCES.filter(
+      ([, code]) =>
+        /import\s*\{[^}]*\bTooltip\s+as\b[^}]*\}\s*from\s*["']recharts["']/.test(
+          code,
+        ) ||
+        /import\s*\*\s*as\s+\w+\s+from\s*["']recharts["']/.test(code) ||
+        /createElement\(\s*Tooltip\b/.test(code),
+    ).map(([path]) => path);
+    expect(hidden).toEqual([]);
+  });
 
   it("find the tooltips in every file that draws one", () => {
     const paths = tooltips.map(([path]) => path);
@@ -142,11 +162,12 @@ describe("chart tooltips", () => {
     expect(missing).toEqual([]);
   });
 
-  // A Tooltip that spreads fitTooltipProps sets no style or class of its own
-  // on the box, its content, its label or its rows, any of which could undo
-  // the wrap or the cap. One that doesn't spread it sets both itself.
-  // Neither spreads anything else, swaps in its own content, fixes its
-  // position, lets its box escape the plot or turns it to open leftward.
+  // A Tooltip that spreads fitTooltipProps sets no style of its own on the
+  // box, its content, its label or its rows, and no class on its content or
+  // label, any of which could undo the wrap or the cap. One that doesn't
+  // spread it sets both itself. Neither spreads anything else, swaps in its
+  // own content, fixes its position, lets its box escape the plot, turns it
+  // to open leftward or draws it in a portal.
   it("each wrap their text and cap their box", () => {
     const loose = tooltips
       .filter(
@@ -154,7 +175,7 @@ describe("chart tooltips", () => {
           ESCAPES.test(tag) ||
           OTHER_SPREAD.test(tag) ||
           (FITS.test(tag)
-            ? /\b(?:contentStyle|wrapperStyle|labelStyle|itemStyle|wrapperClassName)=/.test(
+            ? /\b(?:contentStyle|wrapperStyle|labelStyle|itemStyle|wrapperClassName|labelClassName)\s*=/.test(
                 tag,
               )
             : !(

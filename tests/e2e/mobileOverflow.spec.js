@@ -12,11 +12,13 @@ import { UK_PATH, serveUkStudyPath } from "./ukStudyRoute";
 // - under each sweep measure, right after it opens and in every combination
 //   of the sweep's own options;
 // - for each jurisdiction in the revenue view.
-// A test of its own switches each income-shift page to the other country with
-// the revenue view open and a shift picked, and measures the page there.
+// A test of its own per page opens the revenue view and its tooltips, and on
+// each income-shift page then switches to the other country with a shift
+// picked, and measures the page there.
 // In each state it checks the page's width, the AI-scenario stat tiles, their
-// grid and the grid's card, the AI section where the page draws one, and that
-// the state's charts have drawn. It opens tooltips, by keyboard and by click, on
+// grid and the grid's card, the AI section where the page draws one, that the
+// state's charts have drawn and that each legend drawn inside a chart stays
+// inside it. It opens tooltips, by keyboard and by click, on
 // every chart on load and after the country switch, and in the other states
 // on the charts each control redraws: the breakdown chart under its tabs, the
 // AI charts under the AI pickers, the sweep's line chart in every combination
@@ -32,9 +34,10 @@ import { UK_PATH, serveUkStudyPath } from "./ukStudyRoute";
 // Recharts itself does for a reader who asks for reduced motion. Two more
 // sets of tests cover the moments a tooltip's box can draw past its chart:
 // with reduced motion, a test per page reopens the sweep's tooltip after a
-// change of income concept; and with motion on, a test per page closes and
+// change of income concept; with motion on, a test per page closes and
 // reopens each chart's tooltip by click and reads the page on every frame of
-// the slide.
+// the slide; and a test turns a phone from landscape to portrait with the US
+// income-shift page's tooltips closed.
 const WIDTH = 375;
 const HEIGHT = 812;
 
@@ -469,6 +472,38 @@ async function readSettledPage({ charts, timeout }) {
         return problems;
       },
     );
+    // Figure.css clips each chart sideways, so a legend Recharts draws inside
+    // the chart and that runs past its sides would lose its text without
+    // widening the page. Each such legend, text included, must stay inside its
+    // chart.
+    const legends = [...document.querySelectorAll(".recharts-wrapper")]
+      .filter((wrapper) => wrapper.getClientRects().length > 0)
+      .flatMap((wrapper) => {
+        const id =
+          wrapper.closest(".recharts-responsive-container")?.id ||
+          "a chart with no id";
+        const own = wrapper.getBoundingClientRect();
+        return [
+          ...wrapper.querySelectorAll(":scope > .recharts-legend-wrapper"),
+        ].map((legend) => {
+          const range = document.createRange();
+          range.selectNodeContents(legend);
+          const boxes = [
+            legend.getBoundingClientRect(),
+            range.getBoundingClientRect(),
+          ].filter((box) => box.width > 0);
+          const past = Math.max(
+            0,
+            ...boxes.map((box) =>
+              Math.max(own.left - box.left, box.right - own.right),
+            ),
+          );
+          return past > 0.5
+            ? `${id}'s legend runs ${Math.round(past)}px past the chart`
+            : null;
+        });
+      })
+      .filter(Boolean);
     return {
       charts: drawn,
       innerWidth: window.innerWidth,
@@ -476,6 +511,7 @@ async function readSettledPage({ charts, timeout }) {
       clientWidth: root.clientWidth,
       spills,
       grids,
+      legends,
     };
   };
   const expected = JSON.stringify(charts);
@@ -527,6 +563,9 @@ async function expectFits(page, state, charts) {
       read.grids,
       `${state}: a stat tile runs out of its grid, or the grid out of its card`,
     )
+    .toEqual([]);
+  expect
+    .soft(read.legends, `${state}: a chart's legend runs out of the chart`)
     .toEqual([]);
 }
 
@@ -594,7 +633,9 @@ async function awaitTooltip({ id, previous, minFrames, timeout }) {
   let last = "";
   for (let frames = 0; ; frames += 1) {
     const next = read();
-    const key = JSON.stringify(next);
+    // A scroll in flight moves the chart and its tooltip together, so the
+    // page's scroll doesn't count toward a settled read.
+    const key = JSON.stringify({ ...next, scrollY: 0 });
     if (
       next.shown &&
       next.text !== previous &&
@@ -847,6 +888,9 @@ async function expectTooltipsFit(page, state, ids) {
       if (ends.get(id) === forward) keys = [back, forward];
     } else if (!read.settled) {
       read = await awaitRead(null, 1, SHOW_MS);
+    }
+    if (read.shown && !read.settled) {
+      problems.push("keyboard: the tooltip shows but doesn't settle");
     }
     if (read.settled) {
       seen.add(read.label);
@@ -1247,13 +1291,14 @@ for (const version of VERSIONS) {
   });
 }
 
-// The switch to the other country, in a test of its own so a failure earlier
-// on the page can't keep it from running.
-for (const version of VERSIONS.filter(({ other }) => other)) {
-  test(`the ${version.name} ${version.page} page fits a 375px phone after a switch to the other country`, async ({
+// The revenue view as it opens, with its tooltips, and on the income-shift
+// pages the switch to the other country, in a test of their own so a failure
+// earlier on the page can't keep them from running.
+for (const version of VERSIONS) {
+  test(`the ${version.name} ${version.page} page fits a 375px phone with the revenue view as it opens${version.other ? ", and after a switch to the other country" : ""}`, async ({
     page,
   }) => {
-    test.setTimeout(150 * 1000);
+    test.setTimeout(180 * 1000);
     const upstreamFailures = [];
     await serveUkStudyPath(page, (upstream, response) => {
       if (![200, 304].includes(response.status())) {
@@ -1269,16 +1314,16 @@ for (const version of VERSIONS.filter(({ other }) => other)) {
     for (const title of expected.headings) {
       await expectChartDrawn(page, title);
     }
-    // The revenue view as it opens, with neither shift picker checked; the
-    // test of every option opens these tooltips there.
+    // The revenue view as it opens, with neither shift picker checked.
     await expect(
       shiftPickers(page).locator("[role=radio][aria-checked=true]"),
     ).toHaveCount(0);
     await expectState(page, `Measure: ${REVENUE}`, {
       ai: version.aiScenarios,
       charts: [...version.charts, ...expected.charts],
+      tooltips: expected.charts,
     });
-    await switchCountry(page, version.other);
+    if (version.other) await switchCountry(page, version.other);
     expect(upstreamFailures).toEqual([]);
   });
 }
@@ -1344,6 +1389,9 @@ test.describe("with reduced motion", () => {
         .getByRole("radio", { name: "Market income", exact: true });
       await market.click();
       await expect(market).toHaveAttribute("aria-checked", "true");
+      // Off the radio, so the scroll focus() starts can't bring a chart under
+      // the pointer and open a tooltip by hover.
+      await clickOutside(page);
 
       await chart.focus();
       await page.keyboard.press("Enter");
@@ -1447,6 +1495,12 @@ test.describe("with motion on", () => {
               ? await page.evaluate(plotPoint, { id, fx: at[0], fy: at[1] })
               : await page.evaluate(outsidePoint);
             expect(point, `${where}: a spot to ${step}`).not.toBe(null);
+            if (at) {
+              softExpect(
+                point.hit,
+                `${where}, ${step}: the click lands on the chart`,
+              ).toBe("the chart");
+            }
             await page.evaluate(watchWidth, 700);
             await page.mouse.click(point.x, point.y);
             const widest = await page.evaluate(() => window.__widest);
@@ -1474,6 +1528,8 @@ test.describe("with motion on", () => {
         }
       };
       const first = Object.values(version.measures)[0];
+      // The charts have drawn before the first click.
+      await expectFits(page, "On load", [...version.charts, ...first.charts]);
       await reopen("On load", [...version.charts, ...first.charts]);
       const revenue = measureOption(page, REVENUE);
       await revenue.click();
@@ -1481,9 +1537,72 @@ test.describe("with motion on", () => {
       for (const title of version.measures[REVENUE].headings) {
         await expectChartDrawn(page, title);
       }
+      await expectFits(page, `Measure: ${REVENUE}`, [
+        ...version.charts,
+        ...version.measures[REVENUE].charts,
+      ]);
       await reopen(`Measure: ${REVENUE}`, version.measures[REVENUE].charts);
     });
   }
+});
+
+// A phone that turns from landscape to portrait with its tooltips closed.
+// Recharts leaves a closed tooltip's hidden box where it last stood, which on
+// the wider screen can lie past the narrower one's edge, and a hidden box
+// still counts toward the page's width; in a Chromium phone emulation, with
+// the clip off, one such box left the page laid out 625px wide on a 375px
+// screen. The test clicks each chart near its plot's right edge on an
+// 812px-wide screen, closes the tooltip, turns the screen to 375px and reads
+// the page on every frame for 700ms.
+test.describe("after a turn to portrait", () => {
+  test.use(phone(HEIGHT, WIDTH));
+  const version = VERSIONS.find(
+    ({ name, page }) => name === "US" && page === "income-shift",
+  );
+  test(`the ${version.name} ${version.page} page keeps a 375px phone's width after the phone turns with its tooltips closed`, async ({
+    page,
+  }) => {
+    test.setTimeout(60 * 1000);
+    await serveUkStudyPath(page);
+    await page.goto(version.url);
+    await page.addStyleTag({ content: SETTLED_TOOLTIPS });
+    const charts = [
+      ...version.charts,
+      ...Object.values(version.measures)[0].charts,
+    ];
+    await expectFits(page, "On load, in landscape", charts);
+    for (const id of charts) {
+      const point = await page.evaluate(plotPoint, { id, fx: 0.9, fy: 0.85 });
+      expect(point, `${id}: a plot to click`).not.toBe(null);
+      softExpect(point.hit, `${id}: the click lands on the chart`).toBe(
+        "the chart",
+      );
+      await page.mouse.click(point.x, point.y);
+      await softExpect
+        .poll(() => page.evaluate(openTooltips), {
+          message: `${id}: the click shows the chart's tooltip`,
+          timeout: SHOW_MS,
+        })
+        .toContain(id);
+      await clickOutside(page);
+      await expectNoTooltipOpen(
+        page,
+        `${id}: a tooltip stays open after a click outside the chart`,
+      );
+    }
+    await page.setViewportSize({ width: WIDTH, height: HEIGHT });
+    await page.evaluate(watchWidth, 700);
+    const widest = await page.evaluate(() => window.__widest);
+    softExpect(
+      widest.innerWidth,
+      `after the turn the page lays out ${widest.innerWidth}px wide`,
+    ).toBe(WIDTH);
+    softExpect(
+      widest.overflow,
+      `after the turn the page scrolls ${widest.overflow}px sideways`,
+    ).toBeLessThanOrEqual(0);
+    await expectFits(page, "After the turn", charts);
+  });
 });
 
 // A 320px phone, the narrowest in common use, such as the first iPhone SE.
