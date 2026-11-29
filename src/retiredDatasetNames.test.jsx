@@ -375,12 +375,22 @@ function linksIn(path) {
 const REQUESTS =
   /\b(?:fetch|XMLHttpRequest|EventSource|WebSocket|sendBeacon|axios)\b/g;
 const SERVED_FETCH =
-  /\bfetch\(withBasePath\((?:"([^"]+)"|(\w+))\)(?: \+ \w+)?\)/g;
+  /\bfetch\(withBasePath\((?:"([^"]+)"|(\w+))\)(?: \+ (\w+))?\)/g;
 const STRING_CONSTANT = /\bconst (\w+) = "([^"]*)";/g;
+// Each constant that site code defines, with the text of the string or
+// template literal that sets it when one alone does.
+const DEFINITION = /\b(?:const|let|var) (\w+) =\s+(?:(["`])([^"`]*)\2;)?/g;
 
 // The file a served fetch asks for, or null when it names a constant that site
-// code never defines or defines with more than one value.
-function fetchedFile([, literal, name], constants) {
+// code never defines or defines with more than one value. A fetch may append
+// only a query, from a constant that site code defines once with a string or
+// template literal starting with "?". Any other suffix could change the path
+// the fetch asks for, so that fetch gets null too.
+function fetchedFile([, literal, name, suffix], constants, definitions) {
+  if (suffix) {
+    const texts = definitions.get(suffix) ?? [];
+    if (texts.length !== 1 || !texts[0]?.startsWith("?")) return null;
+  }
   if (literal) return literal;
   const values = constants.get(name) ?? new Set();
   return values.size === 1 ? [...values][0] : null;
@@ -1709,25 +1719,53 @@ describe("retired dataset names", () => {
     ]);
   });
 
-  it("reads a fetch's file from the call or from a string constant", () => {
+  it("reads a fetch's file from the call or a string constant, and allows only a query after it", () => {
     const constants = new Map([
       ["TABLE", new Set(["/data/table.csv"])],
       ["SPLIT", new Set(["/data/a.csv", "/data/b.csv"])],
     ]);
+    // QUERY starts with "?", SUFFIX would change the path, TWICE has two
+    // definitions, SHADOW has a second one with let, BUILT comes from a call,
+    // and nothing defines NOPE.
+    const definitions = new Map();
+    const source = [
+      "export const QUERY = `?commit=${SNAPSHOT.commit}`;",
+      'const SUFFIX = ".missing";',
+      'const TWICE = "?a";',
+      'const TWICE = "?b";',
+      "const BUILT = makeQuery();",
+      'export const SHADOW = "?a";',
+      'let SHADOW = ".missing";',
+    ].join("\n");
+    for (const [, name, , text] of source.matchAll(DEFINITION)) {
+      definitions.set(name, [...(definitions.get(name) ?? []), text]);
+    }
     const file = (call) =>
-      fetchedFile([...call.matchAll(SERVED_FETCH)][0], constants);
+      fetchedFile([...call.matchAll(SERVED_FETCH)][0], constants, definitions);
     expect([
       file('fetch(withBasePath("/data/x.csv"))'),
       file("fetch(withBasePath(TABLE))"),
       file("fetch(withBasePath(SPLIT))"),
       file("fetch(withBasePath(MISSING))"),
       file("fetch(withBasePath(TABLE) + QUERY)"),
+      file("fetch(withBasePath(TABLE) + SUFFIX)"),
+      file('fetch(withBasePath("/data/x.csv") + SUFFIX)'),
+      file("fetch(withBasePath(TABLE) + NOPE)"),
+      file("fetch(withBasePath(TABLE) + TWICE)"),
+      file("fetch(withBasePath(TABLE) + BUILT)"),
+      file("fetch(withBasePath(TABLE) + SHADOW)"),
     ]).toEqual([
       "/data/x.csv",
       "/data/table.csv",
       null,
       null,
       "/data/table.csv",
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
     ]);
   });
 
@@ -2365,16 +2403,20 @@ describe("retired dataset names", () => {
       withoutComments(read(path)),
     ]);
     const constants = new Map();
+    const definitions = new Map();
     for (const [, code] of codeByPath) {
       for (const [, name, value] of code.matchAll(STRING_CONSTANT)) {
         constants.set(name, (constants.get(name) ?? new Set()).add(value));
+      }
+      for (const [, name, , text] of code.matchAll(DEFINITION)) {
+        definitions.set(name, [...(definitions.get(name) ?? []), text]);
       }
     }
     expect(
       codeByPath.flatMap(([path, code]) => {
         const requests = (code.match(REQUESTS) ?? []).length;
         const served = [...code.matchAll(SERVED_FETCH)].filter((match) => {
-          const file = fetchedFile(match, constants);
+          const file = fetchedFile(match, constants, definitions);
           return file !== null && publicFiles.includes(`public${file}`);
         }).length;
         return requests === served

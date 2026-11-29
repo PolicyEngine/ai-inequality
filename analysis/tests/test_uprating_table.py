@@ -974,6 +974,50 @@ def pinned_run(tmp_path, monkeypatch):
     return table_path, lines_path
 
 
+class _Exec(Exception):
+    """Stands in for os.execvpe, so a test reads the command and runs nothing."""
+
+
+def _reexecute(monkeypatch, *, flag, installed):
+    monkeypatch.setattr(table, "installed_version", lambda: installed)
+    monkeypatch.setattr(table, "release_cutoff", lambda version: "2026-01-01T00:00:00Z")
+
+    def execvpe(file, command, environment):
+        raise _Exec(command, environment)
+
+    monkeypatch.setattr(table.os, "execvpe", execvpe)
+    if flag:
+        monkeypatch.setenv(table.PINNED_ENVIRONMENT_FLAG, "2026-01-01T00:00:00Z")
+    else:
+        monkeypatch.delenv(table.PINNED_ENVIRONMENT_FLAG, raising=False)
+    return table.reexecute_in_pinned_environment("1.0", ["--check"])
+
+
+@pytest.mark.parametrize("installed", [None, "0.9", "1.0"])
+def test_reexecute_builds_in_a_dated_environment_even_when_the_release_is_installed(
+    monkeypatch, installed
+):
+    with pytest.raises(_Exec) as raised:
+        _reexecute(monkeypatch, flag=False, installed=installed)
+    command, environment = raised.value.args
+    assert command[command.index("--exclude-newer") + 1] == "2026-01-01T00:00:00Z"
+    assert "policyengine-us==1.0" in command
+    assert command[-1] == "--check"
+    assert environment[table.PINNED_ENVIRONMENT_FLAG] == "2026-01-01T00:00:00Z"
+
+
+def test_reexecute_returns_in_the_dated_environment_with_the_release(monkeypatch):
+    assert _reexecute(monkeypatch, flag=True, installed="1.0") is None
+
+
+@pytest.mark.parametrize("installed", [None, "0.9"])
+def test_reexecute_stops_when_the_dated_environment_lacks_the_release(
+    monkeypatch, installed
+):
+    with pytest.raises(table.TableError, match="Expected policyengine-us 1.0"):
+        _reexecute(monkeypatch, flag=True, installed=installed)
+
+
 def test_check_passes_when_both_outputs_match_the_release(pinned_run, capsys):
     table_path, lines_path = pinned_run
     table_path.write_text("type\nnew\n", encoding="utf-8")

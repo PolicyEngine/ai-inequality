@@ -38,9 +38,10 @@ commit that sets it). Run from the repository root:
     uv run scripts/generate_uprating_table.py          # rewrite both files
     uv run scripts/generate_uprating_table.py --check  # fail if either is stale
 
-The script installs the pinned release from PyPI in a throwaway environment,
-resolving every dependency as PyPI served it a minute after the release's last
-upload, so a rerun at the same pin writes the same files. It then checks every
+On every run, the script installs the pinned release from PyPI in a throwaway
+environment, resolving every dependency as PyPI served it a minute after the
+release's last upload, so a rerun at the same pin builds the table from the same
+packages. It then checks every
 installed file under parameters/ and variables/ against the pinned commit on
 GitHub, because each row links to its file there and each formula link to its
 lines. Set GITHUB_TOKEN to raise GitHub's rate limit.
@@ -606,14 +607,18 @@ def release_cutoff(version: str) -> str:
 
 
 def reexecute_in_pinned_environment(version: str, argv: list[str]) -> None:
-    """Rerun this script with the pinned release installed, unless it already is."""
-    if installed_version() == version:
-        return
+    """Rerun this script in a throwaway environment that installs the pinned
+    release with its dependencies as of the release, unless this run is that
+    rerun. An environment that already holds the release may hold other
+    versions of its dependencies, such as policyengine-core, so the script
+    never builds the table in one."""
     if os.environ.get(PINNED_ENVIRONMENT_FLAG):
-        raise TableError(
-            f"Expected policyengine-us {version} in the pinned environment, "
-            f"found {installed_version()}"
-        )
+        if installed_version() != version:
+            raise TableError(
+                f"Expected policyengine-us {version} in the pinned environment, "
+                f"found {installed_version()}"
+            )
+        return
     cutoff = release_cutoff(version)
     command = [
         "uv",

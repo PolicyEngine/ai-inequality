@@ -45,6 +45,15 @@ test("counts the parameters and variables the table lists", async () => {
   expect(intro).toHaveTextContent(
     `PolicyEngine-US grows values in ${parameters} parameter files and ${variables} input variables over time`,
   );
+  // The estimates hold one baseline path per index fixed, so the intro says
+  // forecast error could move them, not that they rest on its distribution.
+  expect(intro).toHaveTextContent(
+    "We hold those baseline paths fixed in every scenario, yet actual prices, wages and incomes could each grow faster or slower than forecast.",
+  );
+  expect(intro).toHaveTextContent(
+    "would let us show how far they could move the estimates under each scenario.",
+  );
+  expect(intro.textContent).not.toMatch(/depend on|grows over time/);
 });
 
 test("shows each card's count and share of the table", async () => {

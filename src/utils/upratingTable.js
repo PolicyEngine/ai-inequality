@@ -64,9 +64,10 @@ export function parseUpratingTable(text) {
 }
 
 // The generator joins a file's uprating specs with SPEC_SEPARATOR and writes
-// a value that a formula in PolicyEngine-US grows as "<index> via <function>",
-// naming a function in FORMULA_MODULE. Its SPEC_SEPARATOR, FORMULA_SEPARATOR
-// and EXTENSIONS_MODULE must match these.
+// a value that a formula in PolicyEngine-US grows as "<series> via <function>",
+// naming a function in FORMULA_MODULE. The series names the index that grows
+// the value or, for a step that copies another parameter, that parameter. Its
+// SPEC_SEPARATOR, FORMULA_SEPARATOR and EXTENSIONS_MODULE must match these.
 export const FORMULA_MODULE =
   "policyengine_us/parameters/uprating_extensions.py";
 const SPEC_SEPARATOR = "; ";
@@ -198,7 +199,7 @@ export const UPRATING_CARDS = [
       "National average wage index",
     ),
     description:
-      "Each year, the Social Security Act requires the Commissioner of Social Security to compare consumer prices from July through September with those months in the year of the last raise. If prices have risen, the Commissioner raises Social Security benefits by that rise, rounded to a tenth of a percent. When Social Security's trust funds start the year holding less than a fifth of that year's payouts, the Commissioner uses the rise in average wages instead if wages rose less. With each such raise, the Commissioner also raises the federal payment rates of Supplemental Security Income (SSI) by the price rise, rounded down to a whole dollar a month. PolicyEngine-US measures prices with CPI-W, which it projects past the latest data with CBO's forecast of CPI-U, and grows SSI's federal payment rates, state supplements and veterans benefits with that index. It grows the Social Security benefits in its microdata with the IRS's total of those benefits per person instead, which it extends with CBO's projections. It grows the payroll tax cap, the bend points in Social Security's benefit formula and other wage-indexed amounts with the national average wage index.",
+      "Each year, under the Social Security Act, the Commissioner of Social Security compares consumer prices from July through September with those months in the year of the last cost-of-living raise. When Social Security's trust funds start the year holding less than a fifth of that year's payouts, the Commissioner uses the rise in average wages instead if wages rose less. If the chosen rise, rounded to a tenth of a percent, comes to more than zero, the Commissioner raises benefits by that percentage from December. If Congress passes a law raising all benefits, the Commissioner makes no cost-of-living raise in the year after the law passes or in the year after its raise takes effect. When that raise takes effect outside July through September, the Commissioner next compares prices with those in the quarter it took effect. With each cost-of-living raise, the federal payment rates of Supplemental Security Income (SSI) rise by the same percentage, or by the price rise if wages set it. Each rate rounds down to a whole dollar a month. PolicyEngine-US measures prices with CPI-W, which it projects past the latest data with CBO's forecast of CPI-U, and grows SSI's federal payment rates, state supplements and veterans benefits with that index. It grows the Social Security benefits in its microdata with the IRS's total of those benefits per person instead, which it extends with CBO's projections. It grows the payroll tax cap, the bend points in Social Security's benefit formula and other wage-indexed amounts with the national average wage index.",
     examples: [
       {
         label: "Maximum federal SSI payment",
@@ -224,7 +225,7 @@ export const UPRATING_CARDS = [
       "CPI-U medical care",
     ),
     description:
-      "PolicyEngine-US grows medical expenses and insurance premiums with health spending projections from the Centers for Medicare & Medicaid Services (CMS), and ACA benchmark premiums with the national average benchmark premium. It extends CMS's projection of Medicare spending per enrollee past 2034. It grows long-term care insurance premiums, and the cap on deducting them, with CPI-U for medical care.",
+      "PolicyEngine-US grows medical expenses, such as prescriptions and emergency room visits, with the out-of-pocket health spending per person that the Centers for Medicare & Medicaid Services (CMS) reports and projects through 2034. It grows most health insurance premiums with the premium per enrollee that CMS reports and projects for employer plans or, for one input, for plans bought outside an employer. From 2035, it moves the growth of these three series toward the Medicare Trustees' long-range rates for health spending per person. It grows reported Medicare Part B premiums with the standard monthly premium, which CMS sets and the Medicare Trustees project through 2035. It extends CMS's projection of Medicare spending per enrollee from 2035 at that series' 2031-2032 growth rate. It builds ACA benchmark premiums by rating area from KFF premium data, then grows them with KFF's national average benchmark premium, which it extends past 2027 at the average's 2024-2025 growth rate. It grows long-term care insurance premiums, and the cap on deducting them, with CPI-U for medical care, which the Bureau of Labor Statistics estimates and CBO projects through 2036.",
     examples: [
       { label: "Health insurance premiums", path: "health_insurance_premiums" },
       { label: "Emergency room visit expenses", path: "er_visit_expense" },

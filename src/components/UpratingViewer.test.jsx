@@ -177,7 +177,9 @@ test("links a variable to its Python file, not the parameters folder", async () 
   ]);
 });
 
-test("links each formula-grown parameter to the lines that grow it", async () => {
+// The committed line ranges come from the generator, whose --check rebuilds
+// them from the pinned source; this test checks the links the page builds.
+test("links each formula-grown parameter to its committed line range", async () => {
   const formulaRows = rows.filter((row) => formulaSteps(row).length);
   expect(formulaRows.length).toBeGreaterThan(0);
   expect(listedFiles.has(FORMULA_MODULE)).toBe(true);

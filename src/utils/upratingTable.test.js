@@ -155,7 +155,7 @@ describe("formula rows", () => {
     expect(formulaSteps(undefined)).toEqual([]);
   });
 
-  it("link to the lines that grow them, at the pinned commit", () => {
+  it("link each formula row to its committed line range in the pinned module", () => {
     expect(FORMULA_LINES).toEqual(formulaLines);
     expect(formulaLines.commit).toBe(POLICYENGINE_US_SNAPSHOT.commit);
     expect(formulaLines.module).toBe(FORMULA_MODULE);
@@ -260,27 +260,47 @@ describe("the uprating cards", () => {
     }
   });
 
-  // 42 U.S.C. 415(i)(1)-(2): the Commissioner compares July-to-September
-  // prices with that quarter in the year of the last raise, and below a 20%
-  // trust fund ratio raises benefits by the lower of the price and wage rises.
-  // 1382f(a): each such raise also raises SSI's federal payment rates.
+  // 42 U.S.C. 415(i)(1)(A)-(E), (2)(A)-(B): the Commissioner compares the
+  // July-to-September CPI with that quarter in the year of the last
+  // cost-of-living raise, or with a later quarter outside July-September in
+  // which a general benefit increase took effect, and raises benefits from
+  // December only if the applicable increase percentage, rounded to 0.1%, is
+  // greater than zero. (1)(C)(ii), (F): below a 20% OASDI fund ratio, the
+  // lower of the price and wage rises applies. (1)(B): no raise in the year
+  // after a law providing a general benefit increase is enacted or the
+  // increase takes effect. 1382f(a): each 415(i) raise lifts SSI's federal
+  // rates by the same percentage, or by the CPI percentage if wages set it,
+  // rounded down to a multiple of $12 a year.
   it("state the law's trigger for Social Security and SSI raises", () => {
     const { description } = UPRATING_CARDS.find(
       (card) => card.id === "cpi-w-and-wages",
     );
-    expect(description).toContain(
-      "compare consumer prices from July through September with those months in the year of the last raise",
-    );
-    expect(description).toContain("less than a fifth of that year's payouts");
-    expect(description).toContain(
-      "With each such raise, the Commissioner also raises the federal payment rates of Supplemental Security Income (SSI)",
-    );
+    for (const phrase of [
+      "the Commissioner of Social Security compares consumer prices from July through September with those months in the year of the last cost-of-living raise",
+      "less than a fifth of that year's payouts, the Commissioner uses the rise in average wages instead if wages rose less",
+      "If the chosen rise, rounded to a tenth of a percent, comes to more than zero, the Commissioner raises benefits by that percentage from December",
+      "If Congress passes a law raising all benefits, the Commissioner makes no cost-of-living raise in the year after the law passes or in the year after its raise takes effect",
+      "When that raise takes effect outside July through September, the Commissioner next compares prices with those in the quarter it took effect",
+      "With each cost-of-living raise, the federal payment rates of Supplemental Security Income (SSI) rise by the same percentage, or by the price rise if wages set it",
+      "Each rate rounds down to a whole dollar a month",
+    ]) {
+      expect(description).toContain(phrase);
+    }
     expect(description).not.toMatch(
-      /each year that consumer prices rise|run low|whenever benefits rise/i,
+      /each year that consumer prices rise|run low|whenever benefits rise|if prices have risen|year of the last raise|by that rise|by any rise|Commissioner also raises the federal payment rates/i,
+    );
+    expect(
+      description.indexOf("Supplemental Security Income (SSI)"),
+    ).toBeLessThan(
+      description.indexOf("PolicyEngine-US measures prices with CPI-W"),
     );
   });
 
   it("name the federal Medicaid long-term care limits that CPI-U grows", () => {
+    const { description } = UPRATING_CARDS.find((card) => card.id === "cpi-u");
+    expect(description).toContain(
+      "the federal Medicaid long-term care limits on home equity and on what a spouse at home keeps",
+    );
     const limits = rows
       .filter(
         (row) =>
@@ -299,6 +319,8 @@ describe("the uprating cards", () => {
   });
 
   it("grow rent before housing assistance, since a formula computes rent", () => {
+    const { description } = UPRATING_CARDS.find((card) => card.id === "cpi-u");
+    expect(description).toContain("rent before housing assistance");
     const byPath = new Map(rows.map((row) => [row.path, row]));
     expect(
       cardForCategory(byPath.get("pre_subsidy_rent").uprating_category).id,

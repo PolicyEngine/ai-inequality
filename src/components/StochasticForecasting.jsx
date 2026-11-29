@@ -98,16 +98,20 @@ function StochasticForecasting() {
           <strong>{shown(uprating.variables)} input variables</strong> over time
           with indexes and projections such as CPI-U, chained CPI-U, wages,
           population and the income projections of the Congressional Budget
-          Office (CBO). Each could grow faster or slower than forecast, and the
-          price and wage indexes tend to move together, so our estimates of
-          policy impacts under AI-driven economic scenarios depend on their
-          joint distribution.
+          Office (CBO). PolicyEngine-US carries our 2024 household data forward
+          along one baseline path for each, and we add the shock from each AI
+          scenario on top of that baseline. We hold those baseline paths fixed
+          in every scenario, yet actual prices, wages and incomes could each
+          grow faster or slower than forecast. A joint distribution of those
+          forecast errors, including how often prices and wages miss in the same
+          direction, would let us show how far they could move the estimates
+          under each scenario.
         </p>
       </div>
 
       <h3>Uprating in PolicyEngine-US</h3>
       <p style={{ textAlign: "center", marginBottom: "2rem" }}>
-        Parameter files and variables by the index that grows them
+        Parameter files and variables by the index or projection that grows them
       </p>
       {error && (
         <p style={{ textAlign: "center", color: "#e53e3e" }}>

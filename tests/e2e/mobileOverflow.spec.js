@@ -300,7 +300,27 @@ for (const version of VERSIONS) {
 // before its items' rows could wrap, then every card, then searches for the
 // rows with the table's longest path, longest description word and longest
 // uprating, opening each one's card, then for a long path that matches
-// nothing. It reads the rows from the CSV the page fetches.
+// nothing. It reads the rows from the CSV the page fetches. Each open card's
+// item list scrolls inside its own box, so the test also checks that every
+// list fits its box, which the page's width can't show.
+// Next's compiler, unlike the one Vitest uses, once dropped the space after
+// the intro's variable count, so this checks the built page's words.
+test("the research page's intro spaces its counts as written", async ({
+  page,
+}) => {
+  const table = await page.request.get(appUrl("/data/uprating_analysis.csv"));
+  expect(table.ok()).toBe(true);
+  const { data: rows } = Papa.parse(await table.text(), {
+    header: true,
+    skipEmptyLines: true,
+  });
+  const count = (type) => rows.filter((row) => row.type === type).length;
+  await page.goto(appUrl("/research"));
+  await expect(page.locator("#stochastic-forecasting p").first()).toContainText(
+    `PolicyEngine-US grows values in ${count("parameter")} parameter files and ${count("variable")} input variables over time`,
+  );
+});
+
 test("the research page's uprating explorer fits a 375px phone", async ({
   page,
 }) => {
@@ -341,6 +361,33 @@ test("the research page's uprating explorer fits a 375px phone", async ({
   );
   await expectFits(page, "Explorer open");
 
+  // The page fits the screen, and each open card's item list fits its box.
+  async function expectExplorerFits(state) {
+    await expectFits(page, state);
+    const lists = await explorer.evaluate((root) =>
+      [
+        ...new Set(
+          [...root.querySelectorAll("[data-uprating-item]")].map(
+            (item) => item.parentElement,
+          ),
+        ),
+      ].map((list) => ({
+        category: list.closest(".card")?.querySelector("h3 > span:first-child")
+          ?.textContent,
+        scrollWidth: list.scrollWidth,
+        clientWidth: list.clientWidth,
+      })),
+    );
+    for (const { category, scrollWidth, clientWidth } of lists) {
+      expect
+        .soft(
+          scrollWidth,
+          `${state}: the ${category} list is ${scrollWidth}px wide in a ${clientWidth}px box`,
+        )
+        .toBeLessThanOrEqual(clientWidth);
+    }
+  }
+
   // Opens the card for this category, unless it is open, and waits for its
   // items, or for this one.
   async function open(category, path) {
@@ -361,10 +408,10 @@ test("the research page's uprating explorer fits a 375px phone", async ({
   }
 
   await open(aca.uprating_category, aca.path);
-  await expectFits(page, `Card open: ${aca.uprating_category}`);
+  await expectExplorerFits(`Card open: ${aca.uprating_category}`);
   for (const category of await names()) {
     await open(category);
-    await expectFits(page, `Card open: ${category}`);
+    await expectExplorerFits(`Card open: ${category}`);
   }
 
   const search = explorer.getByPlaceholder(
@@ -374,9 +421,9 @@ test("the research page's uprating explorer fits a 375px phone", async ({
   for (const [what, row] of searches) {
     await search.fill(row.path);
     await expect(summary).toContainText(`matching "${row.path}"`);
-    await expectFits(page, `Search for the row with the ${what}`);
+    await expectExplorerFits(`Search for the row with the ${what}`);
     await open(row.uprating_category, row.path);
-    await expectFits(page, `Search for the row with the ${what}, card open`);
+    await expectExplorerFits(`Search for the row with the ${what}, card open`);
   }
 
   const nothing = `${searches[0][1].path}_none`;
@@ -385,5 +432,5 @@ test("the research page's uprating explorer fits a 375px phone", async ({
     explorer.getByText("No parameter file or variable matches your search."),
   ).toBeVisible();
   await expect(summary).toContainText(`matching "${nothing}"`);
-  await expectFits(page, "Search that matches nothing");
+  await expectExplorerFits("Search that matches nothing");
 });
