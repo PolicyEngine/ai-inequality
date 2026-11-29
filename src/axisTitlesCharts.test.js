@@ -79,10 +79,16 @@ function chart({
   contained = true,
   drawn = true,
   between = "",
+  width = 400,
+  ticks = 2,
 }) {
-  const svg = `<svg class="recharts-surface" data-box="0 0 400 300">${
+  const tickLabels = [
+    '<text class="recharts-cartesian-axis-tick-value" data-box="30 285 50 295">0</text>',
+    '<text class="recharts-cartesian-axis-tick-value" data-box="350 285 370 295">100</text>',
+  ].slice(0, ticks);
+  const svg = `<svg class="recharts-surface" data-box="0 0 ${width} 300">${
     drawn ? "<defs><clipPath><rect></rect></clipPath></defs>" : ""
-  }<text class="recharts-cartesian-axis-tick-value" data-box="30 285 50 295">0</text><text class="recharts-cartesian-axis-tick-value" data-box="350 285 370 295">100</text>${titles.join("")}</svg>`;
+  }${tickLabels.join("")}${titles.join("")}</svg>`;
   const wrapper = `<div class="recharts-wrapper" data-box="0 0 400 300">${svg}${
     legend ? `<ul>${legendItems(legend, 260)}</ul>` : ""
   }</div>`;
@@ -253,12 +259,16 @@ describe("each kind of break fails", () => {
     ]);
   });
 
-  test("a chart that hasn't drawn", () => {
+  test.each([
+    ["no clip path yet", { drawn: false }],
+    ["no width yet", { width: 0 }],
+    ["one tick label", { ticks: 1 }],
+  ])("a chart that hasn't drawn: %s", (_, options) => {
     expect(
       read(
         replace(
           "chart-income-tax-decomposition",
-          decomposition({ legendBelow: 2, drawn: false }),
+          decomposition({ legendBelow: 2, ...options }),
         ),
       ),
     ).toEqual(["1 charts haven't drawn"]);
@@ -271,6 +281,7 @@ test("readCharts measures each label against its chart and legend", () => {
     titles: [
       title("decompositionY", "5 -40 20 220"),
       title("sweepX", "60 300 260 318"),
+      title("decileX", "330 280 390 298"),
     ],
     legendBelow: 6,
   });
@@ -278,11 +289,12 @@ test("readCharts measures each label against its chart and legend", () => {
   expect(read.id).toBe("chart-revenue-decomposition");
   expect(read.legend).toBe(6);
   expect(read.legendPast).toEqual(["Item 6"]);
-  const [rotated, horizontal] = read.titles;
+  const [rotated, horizontal, overTick] = read.titles;
   expect(rotated).toMatchObject({ rotated: true, past: ["top by 40px"] });
   expect(horizontal).toMatchObject({
     rotated: false,
     past: ["bottom by 18px"],
     covers: ["Item 1", "Item 2", "Item 3", "Item 4"],
   });
+  expect(overTick).toMatchObject({ past: [], covers: ["100"] });
 });
