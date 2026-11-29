@@ -3,14 +3,14 @@
 // them (src/axisTitlesCharts.test.js). readCharts runs in the page through
 // page.evaluate, so it must use nothing from outside itself.
 
-// The AI-scenario chart's x-axis title, wider than a phone's chart.
-export const KNOWN_WIDE = /^Share of the AI capital flow reaching tax returns$/;
-
 // Each drawn chart: the id on its container, its width, how many legend
 // items it draws, and each label it draws, with how far the label runs past
-// the chart's edges and the tick labels and legend items it covers. Recharts
-// draws a chart only once it has measured its width. A chart draws its legend
-// inside its wrapper, or in a .chart-legend element right after it.
+// the chart's edges and the tick labels and legend items it covers. A label
+// wrapped onto several lines draws each line as a <tspan>; its text joins
+// the lines, and any text outside them, with spaces, and its box holds them
+// all. Recharts draws a chart only once it has measured its width. A chart
+// draws its legend inside its wrapper, or in a .chart-legend element right
+// after it.
 // Positions are relative to the chart's top-left corner, so scrolling doesn't
 // change a read.
 export function readCharts() {
@@ -78,7 +78,10 @@ export function readCharts() {
           left: -box.left,
         };
         return {
-          text: label.textContent,
+          text: [...label.childNodes]
+            .map((node) => node.textContent.trim())
+            .filter(Boolean)
+            .join(" "),
           rotated: /rotate/.test(label.getAttribute("transform") ?? ""),
           box: [box.left, box.top, box.right, box.bottom].map(Math.round),
           past: Object.entries(past)
@@ -104,6 +107,7 @@ export function readCharts() {
 }
 
 const SWEEP_X = /^Share of (labor|labour) income shifted to capital$/;
+const REALIZATION_X = /^Share of the AI capital flow reaching tax returns$/;
 const DECOMPOSITION_Y = /^Change vs baseline/;
 const DECILE_Y = /^Change in (decile-total|mean household) net income/;
 const INCOME_DISTRIBUTION_X =
@@ -136,7 +140,7 @@ export const TITLES = {
   },
   realizationX: {
     name: "x-axis title",
-    match: (title) => KNOWN_WIDE.test(title.text),
+    match: (title) => REALIZATION_X.test(title.text),
   },
   incomeDistributionX: {
     name: "x-axis title",
@@ -224,5 +228,31 @@ export function missingFrom({ undrawn, charts }, expected) {
             : []),
         ];
       }),
+  ];
+}
+
+// What a settled read breaks: a chart drawn wider than the phone cap, if
+// there is one, a legend item past its chart's edge, and each label, rotated
+// or not, that runs past an edge of its chart or covers a tick label or
+// legend item.
+export function problemsIn(charts, cap = null) {
+  return [
+    ...charts
+      .filter((chart) => cap !== null && chart.width > cap)
+      .map(
+        (chart) =>
+          `a chart drew ${chart.width}px wide, past the ${cap}px phone cap`,
+      ),
+    ...charts.flatMap((chart) =>
+      chart.legendPast.map(
+        (item) => `legend item "${item}" runs past its chart's edge`,
+      ),
+    ),
+    ...charts
+      .flatMap((chart) => chart.titles)
+      .flatMap(({ text, past, covers }) => [
+        ...(past.length ? [`"${text}" runs past the ${past.join(", ")}`] : []),
+        ...(covers.length ? [`"${text}" covers ${covers.join(", ")}`] : []),
+      ]),
   ];
 }
