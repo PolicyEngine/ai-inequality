@@ -15,7 +15,7 @@ import { UK_PATH, serveUkStudyPath } from "./ukStudyRoute";
 //   revenue view open and a shift picked.
 // In each state it checks the page's width, the AI-scenario stat tiles, their
 // grid and the grid's card, the AI section where the page draws one, and that
-// the state's charts have drawn. It opens tooltips, by keyboard and by tap, on
+// the state's charts have drawn. It opens tooltips, by keyboard and by click, on
 // every chart on load and after the country switch, and in the other states
 // on the charts each control redraws: the breakdown chart under its tabs, the
 // AI charts under the AI pickers, the sweep's line chart in every combination
@@ -322,9 +322,9 @@ const SHOW_MS = 2000;
 const SETTLE_MS = 5000;
 // No chart has more points than this.
 const MAX_POINTS = 60;
-// Where the test taps each plot, as fractions of its width and height: near
+// Where the test clicks each plot, as fractions of its width and height: near
 // its top left, at its middle and near its bottom right.
-const TAPS = [
+const CLICKS = [
   [0.1, 0.15],
   [0.5, 0.5],
   [0.9, 0.85],
@@ -579,8 +579,9 @@ async function awaitTooltip({ id, previous, minFrames, timeout }) {
 
 // Runs in the page. Scrolls the chart's plot point at these fractions of the
 // plot's width and height to the middle of the screen, and returns where it
-// is on the screen, or null for a chart with no plot. The plot's box is the
-// rect in the clip path Recharts draws first in the chart's svg.
+// is on the screen and what lies on top there, or null for a chart with no
+// plot. The plot's box is the rect in the clip path Recharts draws first in
+// the chart's svg.
 function plotPoint({ id, fx, fy }) {
   const svg = document
     .getElementById(id)
@@ -598,11 +599,22 @@ function plotPoint({ id, fx, fy }) {
     top: y - window.innerHeight / 2,
     behavior: "instant",
   });
-  return { x: x - window.scrollX, y: y - window.scrollY };
+  const point = { x: x - window.scrollX, y: y - window.scrollY };
+  const top = document.elementFromPoint(point.x, point.y);
+  const hit = !top
+    ? "nothing"
+    : svg.contains(top)
+      ? "the chart"
+      : `${top.tagName.toLowerCase()}${top.id ? `#${top.id}` : ""}${
+          typeof top.className === "string" && top.className
+            ? `.${top.className.trim().split(/\s+/).join(".")}`
+            : ""
+        }`;
+  return { ...point, hit };
 }
 
 // Runs in the page. A point in the screen's side margin, beside the charts and
-// away from every control, where a tap only moves the pointer and the focus
+// away from every control, where a click only moves the pointer and the focus
 // off whatever had them. A scroll can't bring a chart under that point.
 function outsidePoint() {
   const control =
@@ -632,12 +644,12 @@ function openTooltips() {
     );
 }
 
-async function tapOutside(page) {
+async function clickOutside(page) {
   const point = await page.evaluate(outsidePoint);
   expect(point, "a spot beside the charts, away from every control").not.toBe(
     null,
   );
-  await page.touchscreen.tap(point.x, point.y);
+  await page.mouse.click(point.x, point.y);
 }
 
 async function expectNoTooltipOpen(page, message) {
@@ -647,7 +659,7 @@ async function expectNoTooltipOpen(page, message) {
 }
 
 // A chart's tooltip can widen the page only while it's open, so the test
-// opens each listed chart's tooltip at every point, by keyboard and by tap,
+// opens each listed chart's tooltip at every point, by keyboard and by click,
 // and measures the page with it open.
 // Keyboard: Recharts 3 makes each chart's svg a keyboard stop. Focusing a
 // chart whose tooltip the keyboard has never moved shows its first point.
@@ -657,22 +669,28 @@ async function expectNoTooltipOpen(page, message) {
 // point the keyboard last reached. So the test focuses the chart, presses
 // Enter if no tooltip shows, then steps one way until the tooltip stops
 // changing, or, if it can't move that way, the other way.
-// Touch: it taps three points spread across the plot.
+// Pointer: it clicks three points spread across the plot with the mouse.
+// Recharts opens a tooltip on mousemove or touchmove, never on touchstart or
+// touchend, so a tap opens one only through the mouse events a browser sends
+// after it (mousemove, mousedown, mouseup, click), which a click sends too.
+// On CI, Playwright's touchscreen taps opened no tooltip on the three charts
+// they reached (a revenue line chart, the sweep and the tilt-cost bars),
+// while the keyboard opened all three, so the test clicks.
 // At each point the chart's own tooltip must show, the page must keep the
 // screen's width, and the tooltip, text included, must stay between the
 // chart's sides. A tooltip may run past the chart's foot: at 320px the
 // revenue charts' tooltips wrap taller than the charts, which covers what
 // lies below them but doesn't widen the page.
-// Between the keyboard and the taps the test blurs the chart, which hides the
-// keyboard's tooltip. After the taps it lists what it found, then taps
+// Between the keyboard and the clicks the test blurs the chart, which hides
+// the keyboard's tooltip. After the clicks it lists what it found, then clicks
 // outside the chart and requires no tooltip to stay open anywhere. A chart
-// whose tooltip never shows, by keyboard or by tap, fails the test there.
+// whose tooltip never shows, by keyboard or by click, fails the test there.
 async function expectTooltipsFit(page, state, ids) {
   if (ids.length === 0) return;
   const { width } = page.viewportSize();
-  // The tap moves the pointer off the controls the walk clicked, so a scroll
+  // The click moves the pointer off the controls the walk clicked, so a scroll
   // can't bring a chart under it and open a tooltip by hover.
-  await tapOutside(page);
+  await clickOutside(page);
   await expectNoTooltipOpen(page, `${state}: a tooltip is already open`);
   for (const id of ids) {
     const where = `${state} / ${id}`;
@@ -680,13 +698,13 @@ async function expectTooltipsFit(page, state, ids) {
       `#${id} .recharts-wrapper > svg.recharts-surface[role=application]`,
     );
     const problems = [];
-    const check = (read, how) => {
+    const check = (read, how, hit) => {
       if (!read.settled) {
         const why = read.stale
-          ? "the tooltip stays at the last tap's point"
+          ? "the tooltip stays at the last click's point"
           : read.shown
             ? "the tooltip doesn't settle"
-            : "no tooltip shows";
+            : `no tooltip shows${hit ? ` (the click lands on ${hit})` : ""}`;
         problems.push(`${how}: ${why}`);
         return;
       }
@@ -754,32 +772,31 @@ async function expectTooltipsFit(page, state, ids) {
     }
     await chart.blur({ timeout: SHOW_MS });
 
-    let tapped = 0;
-    // The last tooltip a tap showed. A tooltip stays open at the last tap's
-    // point until the next tap moves it, and every chart puts each of the
-    // three taps on a different point, so each tap after the first must move
-    // the tooltip off that point. Otherwise a tap that lands late could pass
-    // on the tooltip the one before it left open, and the read would measure
-    // the wrong point; and a late tap's move could reopen the tooltip after
-    // the tap outside.
-    let lastTap = null;
-    for (const [index, [fx, fy]] of TAPS.entries()) {
+    let clicked = 0;
+    // The last tooltip a click showed. A tooltip stays open at the last
+    // click's point until the pointer moves, and every chart puts each of the
+    // three clicks on a different point, so each click after the first must
+    // move the tooltip off that point. Otherwise a click that lands late could
+    // pass on the tooltip the one before it left open, and the read would
+    // measure the wrong point.
+    let lastClick = null;
+    for (const [index, [fx, fy]] of CLICKS.entries()) {
       const point = await page.evaluate(plotPoint, { id, fx, fy });
       if (!point) {
-        problems.push(`tap ${index + 1}: the chart has no plot to tap`);
+        problems.push(`click ${index + 1}: the chart has no plot to click`);
         break;
       }
-      await page.touchscreen.tap(point.x, point.y);
-      // A tap moves the tooltip on a frame after it, so the read waits for a
-      // few frames before it takes the tooltip as settled. The first tap
-      // follows the blur, which hid the keyboard's tooltip, so whatever
-      // tooltip it reads is its own.
-      const tap = await awaitRead(lastTap, 4, SHOW_MS);
-      if (tap.settled) {
-        tapped += 1;
-        lastTap = tap.text;
+      await page.mouse.click(point.x, point.y);
+      // Recharts moves the tooltip on a frame after the pointer moves, so the
+      // read waits for a few frames before it takes the tooltip as settled.
+      // The first click follows the blur, which hid the keyboard's tooltip,
+      // so whatever tooltip it reads is its own.
+      const read = await awaitRead(lastClick, 4, SHOW_MS);
+      if (read.settled) {
+        clicked += 1;
+        lastClick = read.text;
       }
-      check(tap, `tap ${index + 1}`);
+      check(read, `click ${index + 1}`, point.hit);
     }
 
     // The overflow found, listed before the checks below can stop the test,
@@ -788,18 +805,18 @@ async function expectTooltipsFit(page, state, ids) {
     expect
       .soft(keyed, `${where}: the keyboard steps through ${POINTS[id]} points`)
       .toHaveLength(POINTS[id]);
-    await tapOutside(page);
+    await clickOutside(page);
     await expectNoTooltipOpen(
       page,
-      `${where}: a tooltip stays open after a blur and a tap outside the chart`,
+      `${where}: a tooltip stays open after a click outside the chart`,
     );
     expect(
       keyed.length,
       `${where}: the keyboard never shows the tooltip`,
     ).toBeGreaterThan(0);
     expect(
-      tapped,
-      `${where}: no tap on the plot shows the tooltip`,
+      clicked,
+      `${where}: no click on the plot shows the tooltip`,
     ).toBeGreaterThan(0);
   }
 }
