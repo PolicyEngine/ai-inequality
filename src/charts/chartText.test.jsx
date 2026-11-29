@@ -148,11 +148,11 @@ function expectKitAxes() {
 // code: AXIS_PROPS sets the axis line, tick marks and tick text, and an
 // attribute after it wins, as it does in React. An axis passes when its axis
 // line takes GRID_STYLE.stroke or is off, as the kit's own charts draw
-// some; its tick marks are off; its tick text takes AXIS_STYLE, alone or
-// spread into an object that adds only text layout; and any title takes
-// AXIS_LABEL_STYLE, with BottomTitle as its content or none. The scan fails
-// what it can't read: a spread it can't read, wherever it sits, since it
-// could set any prop; a child, or a children, className, style,
+// some; its tick marks are off; its tick text is off or takes AXIS_STYLE,
+// alone or spread into an object that adds only text layout; and any title
+// takes AXIS_LABEL_STYLE, with BottomTitle as its content or none. The scan
+// fails what it can't read: a spread it can't read, wherever it sits, since
+// it could set any prop; a child, or a children, className, style,
 // tickTextProps or colour-named prop, since each can paint the axis (a
 // <Label> draws its title in Recharts' #808080); and a key outside the short
 // list each tick, axis line and title object may set.
@@ -163,9 +163,10 @@ function expectKitAxes() {
 //
 // What the scan reads. It reads one module's syntax at a time, not its data
 // flow, and it takes React as what renders a component. A component of the
-// module is a capitalised tag, or a member tag, whose root name no import
-// binds or the module binds again; React hands it the element's props and
-// children, which its code could change.
+// module is a component tag, one that doesn't start with a to z or hold a
+// "-", or a member tag, whose root name no import binds or the module binds
+// again; React hands it the element's props and children, which its code
+// could change.
 // - Axes: each <XAxis> and <YAxis> tag, with recharts imported as
 //   import { XAxis, … } from "recharts", each name as itself.
 // - Rendering: an element is rendered where it stands when it is a child of
@@ -186,8 +187,8 @@ function expectKitAxes() {
 //   instanceof, which hand the value to a function.
 // - Strings: each string, template and regular expression the module
 //   writes, and each + or template of them, with a name standing for what
-//   the module gives it by =, by a default value, or by destructuring a
-//   literal array or object.
+//   the module gives it by a default value, by destructuring a literal array
+//   or object, or by an = that doesn't read the name it sets.
 //
 // What fails whole, since code the scan can't read could change the kit's
 // objects or draw an axis it can't see:
@@ -195,8 +196,8 @@ function expectKitAxes() {
 //   prop of a component of the module, or bound again; a kit object imported
 //   under another name or through a namespace; kitTheme imported by any
 //   other path; ui-kit's chart objects imported anywhere but kitTheme.js,
-//   from its chart entry or its root entry, which shares them; and the name
-//   undefined bound;
+//   from its chart entry or its root entry, which shares them; the name
+//   undefined bound; and an import of the module's own file;
 // - recharts imported any other way, loaded any other way, or named in a
 //   string outside an import, and the same for ui-kit and kitTheme; any use
 //   of require; and an import() of a path not written out;
@@ -207,42 +208,61 @@ function expectKitAxes() {
 // - a literal destructured where the scan can't match each name to its
 //   value: a computed, numeric or repeated key, a spread or rest, a getter,
 //   a method or __proto__; and a + or template with more than the 256
-//   spellings the scan keeps;
+//   distinct spellings the scan keeps;
 // - in a module that imports recharts or the kit: any import(); reading
 //   props, this.props included, by any key the scan spells or one that uses
-//   a name the module builds up by += or another compound assignment; any
-//   string with no whitespace that spells props, since chart code takes its
-//   props as parameters and a key holds no whitespace; and the name map in
-//   code, a JSX attribute or a string other than as a .map() call, since a
-//   map of the module's own could take a .map()'s callback.
+//   a name the module builds up, by += or another compound assignment or by
+//   an = that reads the name it sets; any string with no whitespace that
+//   spells props, since chart code takes its props as parameters and a key
+//   holds no whitespace; and the name map in code, a JSX attribute or a
+//   string other than as a .map() call, since a map of the module's own
+//   could take a .map()'s callback.
 //
-// So the scan rejects some correct code no chart file writes: a component
-// wrapped in memo(), held in an object or given by a later =; a chart held in
-// a local const; a props object built inside a function; an axis inside a
-// callback other than a .map()'s, or inside a function passed as a child or
-// prop; an axis or chart as a child of a component of the module, and as
-// its prop anything read from a kit name, such as GRID_STYLE.stroke for a
-// tooltip's border, or a module constant an axis also takes; a render
-// method that is a class field or has a computed name; recharts imported by
-// a namespace, default or renamed import; an import() in a chart module; a
-// computed key that uses a name built up by +=, even a name with nothing to
-// do with props; and a string, such as a caption, that names recharts,
-// ui-kit or kitTheme.
+// So the scan rejects some correct code no chart file writes:
+// - a component wrapped in memo(), held in an object or given by a later =;
+//   a chart held in a local const; a props object built inside a function;
+//   a render method that is a class field or has a computed name; recharts
+//   imported by a namespace, default or renamed import; and an import() in a
+//   chart module;
+// - an axis inside a callback other than a .map()'s, or inside a function
+//   passed as a child or prop; an axis or chart as a child of a component of
+//   the module;
+// - anything read from a kit name that sits under a component of the
+//   module, as its prop or on an element inside it, or inside a function
+//   passed as a prop, such as GRID_STYLE.stroke for the border of a
+//   Tooltip's content; and a module constant an axis also takes, used there;
+// - a kit name tested other than by ?: or a comparison, such as in an if,
+//   after ! or typeof, or on the left of a && whose value the scan doesn't
+//   follow;
+// - a checked prop not written out in an accepted form: tick, tickLine,
+//   axisLine and label each pass only as a kit value, false where that is
+//   allowed, or an object of allowed keys, so a conditional between two
+//   passing values fails, and so does a title or axis line that spreads a
+//   module constant;
+// - a computed key that uses a name built up by += or by an = that reads
+//   it, even a name with nothing to do with props; and a string, such as a
+//   caption, that names recharts, ui-kit or kitTheme.
 //
-// What it doesn't read: code that calls a component as a function, a string
-// built any other way, such as by join() or by += outside a key, reflection
-// on an element, such as Reflect or Object.values, another module that
-// changes what this one exports or passes as a prop, code that changes how
-// JavaScript itself behaves, such as a Proxy, Symbol.species or another
-// well-known symbol, a write to a built-in prototype, eval or new Function,
-// and axes other than XAxis and YAxis, such as CartesianAxis and the polar
-// axes. No chart file does these.
+// What it doesn't read: code that calls a component as a function; a string
+// built any other way, such as by join(), from a member such as PARTS.head,
+// or by += or an = that reads the name it sets, except as the key of a
+// member read such as el[key]; reflection on an element, such as Reflect or
+// Object.values; a write to a member of an imported name, such as
+// Figure.Frame = Wrap; another module that changes what this one exports
+// or passes as a prop; code that changes how JavaScript itself behaves, such
+// as a Proxy, Symbol.species or another well-known symbol, a write to a
+// built-in prototype, eval or new Function; and axes other than XAxis and
+// YAxis, such as CartesianAxis and the polar axes. No chart file does
+// these.
 //
 // What it passes but CI can't build: a module path only a case-insensitive
 // file system resolves, such as one whose K is a Kelvin sign, which CI's
 // ubuntu-24.04 runner can't find; and Vite's import.meta.glob(), which
 // Next's build leaves undefined, so a call at module scope fails the static
-// export and any other throws in the browser before it loads anything.
+// export and any other throws in the browser before it loads anything; and
+// createRequire() from node:module, which Next's build can't bundle for a
+// client component, and whose require it can't resolve elsewhere from a
+// path the scan can't spell.
 const AXIS_COMPONENTS = new Set(["XAxis", "YAxis"]);
 const COLOUR_KEY = /(?:fill|stroke|colou?r|background)$/i;
 const KIT_NAMES = new Set([
@@ -383,6 +403,17 @@ export function axisProblems(source, file = SAMPLE_FILE) {
     if (statement.type === "ImportDeclaration") {
       const source = statement.source.value;
       if (source === "recharts" || fromKit(source)) drawsCharts = true;
+      // A module that imports itself gets its own components under imported
+      // names, which the scan would take for another module's.
+      if (
+        /^\.\.?\//.test(source) &&
+        resolvePath(dirname(file), source.replace(/[?#].*$/, "")).replace(
+          /\.jsx?$/,
+          "",
+        ) === file.replace(/\.jsx?$/, "")
+      ) {
+        flag(statement, "import", "imports its own module");
+      }
       // kitTheme by another path, such as "./KitTheme" or "./kitTheme.js?raw",
       // could load the kit's objects where the scan doesn't look.
       if (NAMES_KIT_MODULE.test(source) && !fromKit(source)) {
@@ -469,10 +500,12 @@ export function axisProblems(source, file = SAMPLE_FILE) {
       }
     }
   }
-  // A tag naming a component of this module: a capitalised tag, or a member
-  // tag, whose root name no import binds, or one the module binds again.
-  // React hands such a component the element's props and children, which its
-  // code could change.
+  // A tag naming a component of this module: a component tag, or a member
+  // tag, whose root name no import binds, or one the module binds again. JSX
+  // makes a tag a string, such as "div", only when it starts with a to z or
+  // holds a "-", so <Wrap>, <_Wrap> and <écrin> each name a component. React
+  // hands such a component the element's props and children, which its code
+  // could change.
   const imported = new Set(
     ast.body
       .filter((statement) => statement.type === "ImportDeclaration")
@@ -482,7 +515,10 @@ export function axisProblems(source, file = SAMPLE_FILE) {
   const ownComponent = (element) => {
     let name = element?.openingElement?.name;
     if (!name || name.type === "JSXNamespacedName") return false;
-    if (name.type === "JSXIdentifier" && !/^[A-Z]/.test(name.name)) {
+    if (
+      name.type === "JSXIdentifier" &&
+      (/^[a-z]/.test(name.name) || name.name.includes("-"))
+    ) {
       return false;
     }
     while (name.type === "JSXMemberExpression") name = name.object;
@@ -845,16 +881,27 @@ export function axisProblems(source, file = SAMPLE_FILE) {
       }
     }
   };
-  // Names a compound assignment such as += builds up, with what each adds;
-  // the scan doesn't spell what they end up holding.
+  // Names a compound assignment such as += builds up, with what each adds,
+  // and names an = builds from themselves, as key = key + "s" does; the scan
+  // doesn't spell what they end up holding.
   const built = new Map();
+  const readsItself = (node) => {
+    let found = false;
+    walk(node.right, (inner) => {
+      if (isName(inner, node.left.name) && isReference(inner)) found = true;
+    });
+    return found;
+  };
   walk(ast, (node) => {
     if (node.type === "VariableDeclarator") givePattern(node.id, node.init);
     else if (node.type === "AssignmentPattern") {
       givePattern(node.left, node.right);
     } else if (node.type === "AssignmentExpression") {
       if (node.operator === "=") givePattern(node.left, node.right);
-      else if (node.left.type === "Identifier") {
+      if (
+        node.left.type === "Identifier" &&
+        (node.operator !== "=" || readsItself(node))
+      ) {
         built.set(node.left.name, [
           ...(built.get(node.left.name) ?? []),
           node.right,
@@ -871,8 +918,9 @@ export function axisProblems(source, file = SAMPLE_FILE) {
   // one it drops could spell anything.
   const cut = new Set();
   const capped = (node, spellings) => {
-    if (spellings.length > 256) cut.add(node);
-    return spellings.slice(0, 256);
+    const distinct = [...new Set(spellings)];
+    if (distinct.length > 256) cut.add(node);
+    return distinct.slice(0, 256);
   };
   const spelled = (node, seen = new Set(), loose = false) => {
     const unread = loose ? [UNREAD] : [];
@@ -884,14 +932,18 @@ export function axisProblems(source, file = SAMPLE_FILE) {
         node,
         node.quasis.reduce(
           (heads, quasi, index) => {
-            const tails = [quasi.value.cooked ?? ""].flatMap((cooked) =>
-              index < node.expressions.length
-                ? spelled(node.expressions[index], new Set(seen), loose).map(
-                    (part) => cooked + part,
-                  )
-                : [cooked],
+            const tails = [quasi.value.cooked ?? quasi.value.raw].flatMap(
+              (cooked) =>
+                index < node.expressions.length
+                  ? spelled(node.expressions[index], new Set(seen), loose).map(
+                      (part) => cooked + part,
+                    )
+                  : [cooked],
             );
-            return heads.flatMap((head) => tails.map((tail) => head + tail));
+            return capped(
+              node,
+              heads.flatMap((head) => tails.map((tail) => head + tail)),
+            );
           },
           [""],
         ),
@@ -927,7 +979,7 @@ export function axisProblems(source, file = SAMPLE_FILE) {
       const given = (values.get(node.name) ?? []).flatMap((value) =>
         spelled(value, new Set(seen), loose),
       );
-      return given.length > 0 ? given : unread;
+      return given.length > 0 ? [...new Set(given)] : unread;
     }
     return unread;
   };
@@ -1189,7 +1241,10 @@ export function axisProblems(source, file = SAMPLE_FILE) {
       "no tick marks",
       (node) => isFalse(node) || isKitMember(node, "AXIS_PROPS", "tickLine"),
     ],
-    tick: ["tick text in AXIS_STYLE", kitTick],
+    tick: [
+      "tick text in AXIS_STYLE, or none",
+      (node) => isFalse(node) || kitTick(node),
+    ],
     label: [
       "a title in AXIS_LABEL_STYLE",
       (node) =>
@@ -1353,7 +1408,7 @@ describe("chart axes", () => {
         name: "XAxis",
         problems: [
           "7: XAxis axisLine=true, not an axis line in GRID_STYLE.stroke, or none",
-          "7: XAxis has no tick, so not tick text in AXIS_STYLE",
+          "7: XAxis has no tick, so not tick text in AXIS_STYLE, or none",
         ],
       },
       {
@@ -1372,14 +1427,14 @@ describe("chart axes", () => {
         line: 10,
         name: "XAxis",
         problems: [
-          "10: XAxis tick={ fontSize: 11 }, not tick text in AXIS_STYLE",
+          "10: XAxis tick={ fontSize: 11 }, not tick text in AXIS_STYLE, or none",
         ],
       },
       {
         line: 11,
         name: "XAxis",
         problems: [
-          "11: XAxis tick={ ...AXIS_STYLE, fill: TEXT.primary }, not tick text in AXIS_STYLE",
+          "11: XAxis tick={ ...AXIS_STYLE, fill: TEXT.primary }, not tick text in AXIS_STYLE, or none",
         ],
       },
       { line: 12, name: "XAxis", problems: [] },
@@ -1453,7 +1508,7 @@ describe("chart axes", () => {
         line: 25,
         name: "XAxis",
         problems: [
-          "25: XAxis tick={ ...AXIS_STYLE, style: { fill: c } }, not tick text in AXIS_STYLE",
+          "25: XAxis tick={ ...AXIS_STYLE, style: { fill: c } }, not tick text in AXIS_STYLE, or none",
         ],
       },
       {
@@ -1495,7 +1550,7 @@ describe("chart axes", () => {
         line: 33,
         name: "XAxis",
         problems: [
-          "33: XAxis tick={ ...AXIS_STYLE, className: 't' }, not tick text in AXIS_STYLE",
+          "33: XAxis tick={ ...AXIS_STYLE, className: 't' }, not tick text in AXIS_STYLE, or none",
         ],
       },
       {
@@ -1522,7 +1577,9 @@ describe("chart axes", () => {
       {
         line: 4,
         name: "XAxis",
-        problems: ["4: XAxis tick={ fill: c }, not tick text in AXIS_STYLE"],
+        problems: [
+          "4: XAxis tick={ fill: c }, not tick text in AXIS_STYLE, or none",
+        ],
       },
     ]);
     // An import from elsewhere isn't the kit's, a parameter that shadows a
@@ -1557,12 +1614,16 @@ describe("chart axes", () => {
       {
         line: 5,
         name: "YAxis",
-        problems: ["5: YAxis tick=AXIS_STYLE, not tick text in AXIS_STYLE"],
+        problems: [
+          "5: YAxis tick=AXIS_STYLE, not tick text in AXIS_STYLE, or none",
+        ],
       },
       {
         line: 10,
         name: "YAxis",
-        problems: ["10: YAxis tick=SMALL, not tick text in AXIS_STYLE"],
+        problems: [
+          "10: YAxis tick=SMALL, not tick text in AXIS_STYLE, or none",
+        ],
       },
     ]);
   });
@@ -1592,7 +1653,7 @@ describe("chart axes", () => {
       {
         line: 6,
         name: "XAxis",
-        problems: ["6: XAxis tick=tick, not tick text in AXIS_STYLE"],
+        problems: ["6: XAxis tick=tick, not tick text in AXIS_STYLE, or none"],
       },
       {
         line: 7,
@@ -1625,7 +1686,7 @@ describe("chart axes", () => {
         problems: [
           "12: XAxis has no axisLine, so not an axis line in GRID_STYLE.stroke, or none",
           "12: XAxis tickLine=true, not no tick marks",
-          "12: XAxis has no tick, so not tick text in AXIS_STYLE",
+          "12: XAxis has no tick, so not tick text in AXIS_STYLE, or none",
         ],
       },
       {
@@ -1684,7 +1745,7 @@ describe("chart axes", () => {
       {
         line: 6,
         name: "XAxis",
-        problems: ["6: XAxis tick=tick, not tick text in AXIS_STYLE"],
+        problems: ["6: XAxis tick=tick, not tick text in AXIS_STYLE, or none"],
       },
     ]);
     // A stored element fails without the props read too.
@@ -1870,14 +1931,14 @@ describe("chart axes", () => {
         "const TICK = { ...AXIS_STYLE };\nrecolour`${TICK}`;\nconst a = () => <XAxis {...AXIS_PROPS} tick={TICK} />;",
         [
           "3: AXIS_STYLE goes where the scan can't follow it",
-          "5: XAxis tick=TICK, not tick text in AXIS_STYLE",
+          "5: XAxis tick=TICK, not tick text in AXIS_STYLE, or none",
         ],
       ],
       instanceOf: [
         "const TICK = { ...AXIS_STYLE };\nconst x = TICK instanceof Recolour;\nconst a = () => <XAxis {...AXIS_PROPS} tick={TICK} />;",
         [
           "3: AXIS_STYLE goes where the scan can't follow it",
-          "5: XAxis tick=TICK, not tick text in AXIS_STYLE",
+          "5: XAxis tick=TICK, not tick text in AXIS_STYLE, or none",
         ],
       ],
       uiKit: [
@@ -1974,7 +2035,7 @@ describe("chart axes", () => {
           "3: AXIS_STYLE goes where the scan can't follow it",
           "4: spells props, which can read an element's props",
           "4: reads an element's props, which the scan can't follow",
-          "5: XAxis tick=tick, not tick text in AXIS_STYLE",
+          "5: XAxis tick=tick, not tick text in AXIS_STYLE, or none",
         ],
       ],
       splitKey: [
@@ -2160,7 +2221,7 @@ describe("chart axes", () => {
         "const TICK = { ...AXIS_STYLE };\nfunction Strip({ s }) {\n  delete s.fill;\n  return null;\n}\nconst a = () => <LineChart><Strip s={TICK} /><XAxis {...AXIS_PROPS} tick={TICK} /></LineChart>;",
         [
           "3: AXIS_STYLE goes where the scan can't follow it",
-          "8: XAxis tick=TICK, not tick text in AXIS_STYLE",
+          "8: XAxis tick=TICK, not tick text in AXIS_STYLE, or none",
         ],
       ],
       shadowedImport: [
@@ -2195,10 +2256,13 @@ describe("chart axes", () => {
         'const [head] = [...["pro"]];\nconst a = (el) => el[head + "ps"];',
         ["3: destructures a literal the scan can't read in full"],
       ],
-      // Nine names of two values each spell 512 strings, and props, the
-      // last, falls past the 256 the scan keeps.
+      // Nine names of two values each spell 512 distinct strings, and props,
+      // the last, falls past the 256 the scan keeps.
       pastTheCut: [
-        Array.from({ length: 9 }, (_, i) => `let e${i} = "-";\ne${i} = "";`)
+        Array.from(
+          { length: 9 },
+          (_, i) => `let e${i} = "${"abcdefghi"[i]}";\ne${i} = "";`,
+        )
           .concat(
             `const a = (el) => el["p" + ${Array.from({ length: 9 }, (_, i) => `e${i}`).join(" + ")} + "rops"];`,
           )
@@ -2211,6 +2275,51 @@ describe("chart axes", () => {
         axisProblems(kit + body).flatMap((axis) => axis.problems),
         route,
       ).toEqual(expected);
+    }
+  });
+
+  it("the axis scan reads the forms the check before round 4 rechecked", () => {
+    const kit =
+      'import { AXIS_PROPS } from "./kitTheme";\n' +
+      'import { LineChart, XAxis } from "recharts";\n';
+    const problems = (body) =>
+      axisProblems(kit + body).flatMap((axis) => axis.problems);
+    // Four panels give five names the same values, which spell one string.
+    const panel = (name) =>
+      `const ${name} = ({ u = "dollars", v = "a", w = "b", x = "c", y = "d" }) => <p aria-label={\`\${u} \${v} \${w} \${x} \${y}\`} />;`;
+    const passes = {
+      tickOff: "const a = () => <XAxis {...AXIS_PROPS} tick={false} />;",
+      sharedDefaults: ["A", "B", "C", "D"].map(panel).join("\n"),
+    };
+    for (const [form, body] of Object.entries(passes)) {
+      expect(problems(body), form).toEqual([]);
+    }
+    const unrendered = (line) => [
+      `${line}: XAxis isn't rendered where it stands`,
+      `${line}: XAxis takes a spread the scan can't read`,
+      `${line}: AXIS_PROPS goes where the scan can't follow it`,
+    ];
+    const wrap = (tag) =>
+      `const ${tag} = ({ children }) => cloneElement(children, { tickLine: true });\nconst a = () => <LineChart><${tag}><XAxis {...AXIS_PROPS} /></${tag}></LineChart>;`;
+    const routes = {
+      underscoreTag: [wrap("_Wrap"), unrendered(4)],
+      dollarTag: [wrap("$Wrap"), unrendered(4)],
+      accentTag: [wrap("\u00e9crin"), unrendered(4)],
+      selfImport: [
+        'import { Wrap as Frame } from "./sample";\nexport const Wrap = ({ children }) => children;\nconst a = () => <LineChart><Frame><XAxis {...AXIS_PROPS} /></Frame></LineChart>;',
+        ["3: imports its own module"],
+      ],
+      selfNamespace: [
+        'import * as self from "../charts/sample.jsx";\nexport const Wrap = ({ children }) => children;\nconst a = () => <LineChart><self.Wrap><XAxis {...AXIS_PROPS} /></self.Wrap></LineChart>;',
+        ["3: imports its own module"],
+      ],
+      equalsChain: [
+        'let key = "p";\nkey = key + "ro";\nkey = key + "ps";\nconst a = (el) => el[key];',
+        ["6: reads an element's props, which the scan can't follow"],
+      ],
+    };
+    for (const [route, [body, expected]] of Object.entries(routes)) {
+      expect(problems(body), route).toEqual(expected);
     }
   });
 

@@ -8,13 +8,23 @@ import { parseModule, sourceFiles, walk } from "./sourceTree";
 // oklch() or color-mix() in any string, including one a template literal
 // builds; no var() with a fallback, which could name a colour of its own; no
 // CSS named colour such as "white" as a whole string; and no bare word in a
-// colour prop, however its value is written. The scan reads strings, not
-// code, so a function call such as color(dataKey) passes and comments don't
-// count; kitTheme.js names each token's hex value in one. It guards against
-// chart code written in ordinary ways and reviewed in a pull request, not
-// code written to evade it. It doesn't read a CSS escape outside var(), such
-// as \72 ed for red, which changes how CSS reads the string, or a fallback in
-// a CSS function other than var(), such as env().
+// colour prop (fill, stroke, color, background or any name ending in one of
+// them), however its value is written. The scan reads strings, not code, so
+// a function call such as color(dataKey) passes and comments don't count;
+// kitTheme.js names each token's hex value in one. A template's part made at
+// run time right after "#" fails as a hex value, even one that makes none,
+// such as `#${id}-data` for an in-page link or `Rank #${rank}`.
+//
+// It guards against chart code written in ordinary ways and reviewed in a
+// pull request, not code written to evade it. It doesn't read a CSS escape
+// or comment outside var(), such as \72 ed for red or "/**/red", which
+// changes how CSS reads the string; a fallback in a CSS function other than
+// var(), such as env(); a named colour or colour key split across a
+// template's literal parts, such as `whi${"te"}`, since only the hex and CSS
+// function checks read a template whole; a colour prop set by assigning to
+// a member, such as mark.fill = "Canvas"; or a keyword with a hyphen in a
+// colour prop, such as -webkit-link or context-fill, since the bare-word
+// rule takes words of letters alone.
 //
 // A <style> element fails, whatever it holds. Chart code takes its colours
 // from kitTheme.js and has no use for a stylesheet of its own, and no scan of
@@ -90,7 +100,7 @@ export function colourLiterals(source) {
         out.push([node, node.value]);
       }
       if (node.type === "TemplateElement") {
-        out.push([node, node.value.cooked ?? ""]);
+        out.push([node, node.value.cooked ?? node.value.raw]);
       }
     });
     return out;
@@ -117,18 +127,19 @@ export function colourLiterals(source) {
     }
     // A template literal, read whole: fill in its literal parts and the
     // templates inside it, and treat any other part after "#" as a hex value
-    // made at run time.
+    // made at run time. A part the language can't read as an escape, legal
+    // in a tagged template, reads as written.
     if (node.type === "TemplateLiteral") {
-      const read = (template) => {
-        let text = "";
+      const read = (template, before = "") => {
+        let text = before;
         template.quasis.forEach((quasi, i) => {
-          text += quasi.value.cooked ?? "";
+          text += quasi.value.cooked ?? quasi.value.raw;
           const part = template.expressions[i];
           if (!part) return;
           if (part.type === "Literal") {
             text += String(part.value);
           } else if (part.type === "TemplateLiteral") {
-            text += read(part);
+            text = read(part, text);
           } else {
             if (text.endsWith("#")) {
               found.push([node.loc.start.line, "#${…}"]);
@@ -160,7 +171,7 @@ export function colourLiterals(source) {
           ? node.key.value
           : node.key.type === "TemplateLiteral" &&
               node.key.expressions.length === 0
-            ? node.key.quasis[0].value.cooked
+            ? (node.key.quasis[0].value.cooked ?? node.key.quasis[0].value.raw)
             : null;
       colourProp(node.value, key);
     }
@@ -283,6 +294,17 @@ test("the scan reads a template inside a template, a computed colour key and an 
     '3: fill="Canvas"',
     "4: var(--chart\\",
   ]);
+});
+
+// A part made at run time stays after "#" inside a nested template, and a
+// tagged template's part that holds no escape the language reads, such as
+// \u alone, reads as written.
+test("the scan reads a nested run-time part after # and a tagged template's raw text", () => {
+  const sample = [
+    "const a = `#${`${hex}`}`;",
+    "const b = String.raw`#c00\\u`.slice(0, 4);",
+  ].join("\n");
+  expect(colourLiterals(sample)).toEqual(["1: #${…}", "2: `#c00`"]);
 });
 
 // Each fails once, at its tag. #60's case comes first; then a stylesheet
