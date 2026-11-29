@@ -217,7 +217,8 @@ function expectKitAxes() {
 // a local const; a props object built inside a function; an axis inside a
 // callback other than a .map()'s, or inside a function passed as a child or
 // prop; an axis or chart as a child of a component of the module, and as
-// its prop a kit object or a module constant an axis also takes; a render
+// its prop anything read from a kit name, such as GRID_STYLE.stroke for a
+// tooltip's border, or a module constant an axis also takes; a render
 // method that is a class field or has a computed name; recharts imported by
 // a namespace, default or renamed import; an import() in a chart module; a
 // computed key that uses a name built up by +=, even a name with nothing to
