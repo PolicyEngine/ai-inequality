@@ -136,7 +136,7 @@ function TiltCostChart({ scenarios }) {
       <h3 className="analysis-chart-title">
         Revenue gain, with and without the tilt toward capital
       </h3>
-      <ResponsiveContainer width="100%" height={320}>
+      <ResponsiveContainer id="chart-tilt-cost" width="100%" height={320}>
         <BarChart data={data} margin={{ left: 20, right: 30, top: 10 }}>
           <CartesianGrid stroke={COLOR_GRID} strokeDasharray="3 3" />
           <XAxis {...AXIS_PROPS} dataKey="name" />
@@ -148,6 +148,7 @@ function TiltCostChart({ scenarios }) {
               angle: -90,
               position: "insideLeft",
               offset: -8,
+              textAnchor: "middle",
               style: AXIS_LABEL_STYLE,
             }}
           />
@@ -190,7 +191,11 @@ function VariantPairCharts({ scenarios, scenarioName }) {
     <div className="analysis-charts-grid ai-scenarios-pair">
       <div>
         <h3 className="analysis-chart-title">Revenue stays positive…</h3>
-        <ResponsiveContainer width="100%" height={260}>
+        <ResponsiveContainer
+          id="chart-variant-revenue"
+          width="100%"
+          height={260}
+        >
           <BarChart data={rows} margin={{ left: 12, right: 12, top: 10 }}>
             <CartesianGrid stroke={COLOR_GRID} strokeDasharray="3 3" />
             <XAxis {...AXIS_PROPS} dataKey="variant" tick={SMALL_TICK} />
@@ -209,7 +214,11 @@ function VariantPairCharts({ scenarios, scenarioName }) {
       </div>
       <div>
         <h3 className="analysis-chart-title">…while poverty flips sign</h3>
-        <ResponsiveContainer width="100%" height={260}>
+        <ResponsiveContainer
+          id="chart-variant-poverty"
+          width="100%"
+          height={260}
+        >
           <BarChart data={rows} margin={{ left: 12, right: 12, top: 10 }}>
             <CartesianGrid stroke={COLOR_GRID} strokeDasharray="3 3" />
             <XAxis {...AXIS_PROPS} dataKey="variant" tick={SMALL_TICK} />
@@ -252,7 +261,7 @@ function RealizationChart({ rows, breakeven }) {
         Rapid-scenario revenue vs the share of new capital income that is
         realized
       </h3>
-      <ResponsiveContainer width="100%" height={300}>
+      <ResponsiveContainer id="chart-realization" width="100%" height={300}>
         <LineChart
           data={data}
           margin={{ left: 20, right: 30, top: 10, bottom: 30 }}
@@ -280,6 +289,7 @@ function RealizationChart({ rows, breakeven }) {
               angle: -90,
               position: "insideLeft",
               offset: -8,
+              textAnchor: "middle",
               style: AXIS_LABEL_STYLE,
             }}
           />

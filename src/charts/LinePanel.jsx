@@ -66,8 +66,10 @@ export const KEYBOARD_HINT = "Use the arrow keys to step through the shifts.";
 // names the field in each row of `data`, style is "main" or "comparison" and
 // format, if given, prints the line's value in the tooltip from the hovered
 // row; otherwise the tooltip prints the signed amount. `label` names the
-// chart for screen readers, which reach it as a keyboard stop.
+// chart for screen readers, which reach it as a keyboard stop. `id`, if
+// given, goes on the chart's container.
 export default function LinePanel({
+  id,
   data,
   series,
   ticks,
@@ -78,7 +80,7 @@ export default function LinePanel({
     series.map(({ key, format }) => [key, format]),
   );
   return (
-    <ResponsiveContainer width="100%" height={height}>
+    <ResponsiveContainer id={id} width="100%" height={height}>
       <LineChart
         data={data}
         margin={MARGIN}
