@@ -150,11 +150,12 @@ function expectKitAxes() {
 // line takes GRID_STYLE.stroke or is off, as the kit's own charts draw
 // some; its tick marks are off; its tick text takes AXIS_STYLE, alone or
 // spread into an object that adds only text layout; and any title takes
-// AXIS_LABEL_STYLE. The scan fails what it can't read: a spread it can't
-// read, wherever it sits, since it could set any prop; a child, or a
-// children, className, style, tickTextProps or colour-named prop, since each
-// can paint the axis (a <Label> draws its title in Recharts' #808080); and a
-// key outside the short list each tick, axis line and title object may set.
+// AXIS_LABEL_STYLE, with BottomTitle as its content or none. The scan fails
+// what it can't read: a spread it can't read, wherever it sits, since it
+// could set any prop; a child, or a children, className, style,
+// tickTextProps or colour-named prop, since each can paint the axis (a
+// <Label> draws its title in Recharts' #808080); and a key outside the short
+// list each tick, axis line and title object may set.
 //
 // What the scan reads. It reads one module's syntax at a time, not its data
 // flow, and it takes React as what renders a component.
@@ -167,8 +168,9 @@ function expectKitAxes() {
 //   as default, a class's render method, or the callback of a .map() call,
 //   ?.map() included, rendered where it stands.
 // - The kit's names: AXIS_PROPS, AXIS_STYLE, AXIS_LABEL_STYLE and GRID_STYLE
-//   imported from src/charts/kitTheme under their own names, and module
-//   constants, each bound once. Each counts while every use of it sits where
+//   imported from src/charts/kitTheme under their own names, BottomTitle
+//   imported as the default from src/charts/BottomTitle under its own name,
+//   and module constants, each bound once. Each counts while every use of it sits where
 //   the scan can follow it: a JSX prop's value on an element rendered where
 //   it stands, a spread or property value in an object that sits there too,
 //   a module constant's value, a condition, a comparison, or text, but not a
@@ -225,6 +227,9 @@ const KIT_NAMES = new Set([
   "GRID_STYLE",
 ]);
 const KIT_MODULE = join(process.cwd(), "src", "charts", "kitTheme");
+// The one title content a label may take: BottomTitle, which hands Recharts'
+// own Label every prop the label has, plus the width it may wrap to.
+const TITLE_MODULE = join(process.cwd(), "src", "charts", "BottomTitle");
 // What ui-kit's chart entry exports. Its root entry shares these objects.
 const UI_KIT_CHART_NAMES = new Set(Object.keys(UI_KIT_CHARTS));
 // A string names recharts, ui-kit or the kit's module wherever the name
@@ -339,6 +344,12 @@ export function axisProblems(source, file = SAMPLE_FILE) {
     /^\.\.?\//.test(path) &&
     resolvePath(dirname(file), path).replace(/\.js$/, "") === KIT_MODULE;
   const isKitFile = file.replace(/\.js$/, "") === KIT_MODULE;
+  const fromTitle = (path) =>
+    /^\.\.?\//.test(path) &&
+    resolvePath(dirname(file), path).replace(/\.jsx?$/, "") === TITLE_MODULE;
+  // BottomTitle, default-imported from src/charts/BottomTitle under its own
+  // name.
+  const titleImports = new Set();
   // Module-level constants, so tick={SMALL_TICK} reads SMALL_TICK's value.
   const constants = new Map();
   // Whether the module loads recharts or the kit, so draws a chart.
@@ -379,6 +390,13 @@ export function axisProblems(source, file = SAMPLE_FILE) {
       }
       for (const specifier of statement.specifiers) {
         const local = specifier.local.name;
+        if (
+          fromTitle(source) &&
+          specifier.type === "ImportDefaultSpecifier" &&
+          local === "BottomTitle"
+        ) {
+          titleImports.add(local);
+        }
         if (source === "recharts") {
           rechartsLocals.add(local);
           // A namespace, default or renamed import, such as
@@ -510,7 +528,7 @@ export function axisProblems(source, file = SAMPLE_FILE) {
 
   // A kit name bound again, as a parameter or a local, could stand for the
   // kit's object wherever the scan reads it as the other binding.
-  for (const name of kitImports) {
+  for (const name of [...kitImports, ...titleImports]) {
     if (bound.get(name) > 1) {
       flag(
         bindings
@@ -524,7 +542,7 @@ export function axisProblems(source, file = SAMPLE_FILE) {
   // The kit's names and module constants the scan can follow: bound once,
   // and every use where its value stays readable.
   const tracked = new Set(
-    [...kitImports, ...constants.keys()].filter(
+    [...kitImports, ...titleImports, ...constants.keys()].filter(
       (name) => bound.get(name) === 1,
     ),
   );
@@ -653,7 +671,7 @@ export function axisProblems(source, file = SAMPLE_FILE) {
     }
   }
   for (const [name, node] of escapes) {
-    if (kitImports.has(name)) {
+    if (kitImports.has(name) || titleImports.has(name)) {
       flag(node, name, `${name} goes where the scan can't follow it`);
     }
   }
@@ -987,7 +1005,9 @@ export function axisProblems(source, file = SAMPLE_FILE) {
     }
   });
 
-  const trusted = new Set([...kitImports].filter((name) => tracked.has(name)));
+  const trusted = new Set(
+    [...kitImports, ...titleImports].filter((name) => tracked.has(name)),
+  );
   const isKit = (node, name) => isName(node, name) && trusted.has(name);
   const isKitMember = (node, object, property) =>
     isMember(node, object, property) && trusted.has(object);
@@ -1065,11 +1085,14 @@ export function axisProblems(source, file = SAMPLE_FILE) {
         (node?.type === "ObjectExpression" &&
           node.properties.every(
             (property) =>
-              plainProperty(property, LABEL_KEYS) &&
+              (plainProperty(property, LABEL_KEYS) ||
+                plainProperty(property, new Set(["content"]))) &&
               (keyName(property) === "style"
                 ? kitTitleStyle(resolve(property.value))
-                : keyName(property) !== "value" ||
-                  !/^JSX/.test(property.value.type)),
+                : keyName(property) === "content"
+                  ? isKit(property.value, "BottomTitle")
+                  : keyName(property) !== "value" ||
+                    !/^JSX/.test(property.value.type)),
           ) &&
           node.properties.some((property) => keyName(property) === "style")),
     ],
@@ -2014,6 +2037,72 @@ describe("chart axes", () => {
         axisProblems(kit + body).flatMap((axis) => axis.problems),
         route,
       ).toEqual(expected);
+    }
+  });
+
+  // #69 wraps a long x-axis title with BottomTitle as its label's content.
+  // A title takes that import and no other content.
+  it("the axis scan takes BottomTitle as a title's content, and no other", () => {
+    const head =
+      'import { AXIS_PROPS, AXIS_LABEL_STYLE } from "./kitTheme";\n' +
+      'import { XAxis } from "recharts";\n';
+    const title = (content) =>
+      `const a = () => <XAxis {...AXIS_PROPS} label={{ value: "Year", position: "bottom", style: AXIS_LABEL_STYLE, content: ${content} }} />;`;
+    const problems = (source) =>
+      axisProblems(source).flatMap((axis) => axis.problems);
+    const notKit = (line, content) =>
+      `${line}: XAxis label={ value: "Year", position: "bottom", style: AXIS_LABEL_STYLE, content: ${content} }, not a title in AXIS_LABEL_STYLE`;
+    expect(
+      problems(
+        head +
+          'import BottomTitle from "./BottomTitle";\n' +
+          title("BottomTitle"),
+      ),
+    ).toEqual([]);
+    expect(
+      problems(
+        head +
+          'import BottomTitle from "../charts/BottomTitle.jsx";\n' +
+          title("BottomTitle"),
+      ),
+    ).toEqual([]);
+    const fails = {
+      otherPath: [
+        'import BottomTitle from "./bottomTitle";\n' + title("BottomTitle"),
+        [notKit(4, "BottomTitle")],
+      ],
+      renamed: [
+        'import Title from "./BottomTitle";\n' + title("Title"),
+        [notKit(4, "Title")],
+      ],
+      named: [
+        'import { BottomTitle } from "./BottomTitle";\n' + title("BottomTitle"),
+        [notKit(4, "BottomTitle")],
+      ],
+      local: [
+        "const BottomTitle = () => null;\n" + title("BottomTitle"),
+        [notKit(4, "BottomTitle")],
+      ],
+      inline: ["\n" + title("() => null"), [notKit(4, "() => null")]],
+      changed: [
+        'import BottomTitle from "./BottomTitle";\nBottomTitle.defaultProps = { fill: "red" };\n' +
+          title("BottomTitle"),
+        [
+          "4: BottomTitle goes where the scan can't follow it",
+          notKit(5, "BottomTitle"),
+        ],
+      ],
+      boundTwice: [
+        'import BottomTitle from "./BottomTitle";\nconst wrap = (BottomTitle) => BottomTitle;\n' +
+          title("BottomTitle"),
+        [
+          "4: binds BottomTitle again, so the scan can't tell its uses apart",
+          notKit(5, "BottomTitle"),
+        ],
+      ],
+    };
+    for (const [form, [body, expected]] of Object.entries(fails)) {
+      expect(problems(head + body), form).toEqual(expected);
     }
   });
 
