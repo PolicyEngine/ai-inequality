@@ -178,7 +178,8 @@ function expectKitAxes() {
 //   rendered where it stands.
 // - The kit's names: AXIS_PROPS, AXIS_STYLE, AXIS_LABEL_STYLE and GRID_STYLE
 //   imported from src/charts/kitTheme under their own names, BottomTitle
-//   imported as the default from src/charts/BottomTitle under its own name,
+//   imported as the default from src/charts/BottomTitle.jsx, by a path with
+//   no extension or with .jsx, under its own name,
 //   and module constants, each bound once. Each counts while every use of it
 //   sits where the scan can follow it: a JSX prop's value on an element
 //   rendered where it stands that isn't a component of the module, a spread
@@ -196,11 +197,11 @@ function expectKitAxes() {
 //   prop of a component of the module, or bound again; a kit object imported
 //   under another name or through a namespace; kitTheme imported by any
 //   other path; ui-kit's chart objects imported anywhere but kitTheme.js,
-//   from its chart entry or its root entry, which shares them; the name
-//   undefined bound; and an import of the module's own file;
+//   from its chart entry or its root entry, which shares them; and the name
+//   undefined bound;
 // - recharts imported any other way, loaded any other way, or named in a
-//   string outside an import, and the same for ui-kit and kitTheme; any use
-//   of require; and an import() of a path not written out;
+//   string outside an import, and the same for ui-kit and kitTheme; require
+//   used as a name; and an import() of a path not written out;
 // - XAxis or YAxis used other than as a whole tag, and any tag, such as
 //   <XAxis.type>, rooted in one of them or in another recharts name;
 // - an axis not rendered where it stands, such as one passed as a prop to
@@ -239,6 +240,10 @@ function expectKitAxes() {
 //   allowed, or an object of allowed keys, so a conditional between two
 //   passing values fails, and so does a title or axis line that spreads a
 //   module constant;
+// - an imported name bound again anywhere in the module, such as a
+//   parameter named LineChart, since the import's tags then count as the
+//   module's own components; and, in any module, a literal destructured
+//   with a spread, rest or computed, numeric or repeated key;
 // - a computed key that uses a name built up by += or by an = that reads
 //   it, even a name with nothing to do with props; and a string, such as a
 //   caption, that names recharts, ui-kit or kitTheme.
@@ -248,8 +253,10 @@ function expectKitAxes() {
 // or by += or an = that reads the name it sets, except as the key of a
 // member read such as el[key]; reflection on an element, such as Reflect or
 // Object.values; a write to a member of an imported name, such as
-// Figure.Frame = Wrap; another module that changes what this one exports
-// or passes as a prop; code that changes how JavaScript itself behaves, such
+// Figure.Frame = Wrap; a module that imports itself, whose components then
+// pass as another module's; require reached as a member, such as
+// module.require; another module that changes what this one exports or
+// passes as a prop; code that changes how JavaScript itself behaves, such
 // as a Proxy, Symbol.species or another well-known symbol, a write to a
 // built-in prototype, eval or new Function; and axes other than XAxis and
 // YAxis, such as CartesianAxis and the polar axes. No chart file takes any
@@ -389,9 +396,13 @@ export function axisProblems(source, file = SAMPLE_FILE) {
     /^\.\.?\//.test(path) &&
     resolvePath(dirname(file), path).replace(/\.js$/, "") === KIT_MODULE;
   const isKitFile = file.replace(/\.js$/, "") === KIT_MODULE;
+  // BottomTitle.jsx itself, written with no extension or with .jsx; a
+  // BottomTitle.js would be another file.
   const fromTitle = (path) =>
     /^\.\.?\//.test(path) &&
-    resolvePath(dirname(file), path).replace(/\.jsx?$/, "") === TITLE_MODULE;
+    [TITLE_MODULE, `${TITLE_MODULE}.jsx`].includes(
+      resolvePath(dirname(file), path),
+    );
   // BottomTitle, default-imported from src/charts/BottomTitle under its own
   // name.
   const titleImports = new Set();
@@ -403,17 +414,6 @@ export function axisProblems(source, file = SAMPLE_FILE) {
     if (statement.type === "ImportDeclaration") {
       const source = statement.source.value;
       if (source === "recharts" || fromKit(source)) drawsCharts = true;
-      // A module that imports itself gets its own components under imported
-      // names, which the scan would take for another module's.
-      if (
-        /^\.\.?\//.test(source) &&
-        resolvePath(dirname(file), source.replace(/[?#].*$/, "")).replace(
-          /\.jsx?$/,
-          "",
-        ) === file.replace(/\.jsx?$/, "")
-      ) {
-        flag(statement, "import", "imports its own module");
-      }
       // kitTheme by another path, such as "./KitTheme" or "./kitTheme.js?raw",
       // could load the kit's objects where the scan doesn't look.
       if (NAMES_KIT_MODULE.test(source) && !fromKit(source)) {
@@ -2290,6 +2290,9 @@ describe("chart axes", () => {
     const passes = {
       tickOff: "const a = () => <XAxis {...AXIS_PROPS} tick={false} />;",
       sharedDefaults: ["A", "B", "C", "D"].map(panel).join("\n"),
+      // A sibling file with the module's name, such as a data helper.
+      siblingFile:
+        'import { rows } from "./sample.js";\nconst a = () => <LineChart data={rows}><XAxis {...AXIS_PROPS} /></LineChart>;',
     };
     for (const [form, body] of Object.entries(passes)) {
       expect(problems(body), form).toEqual([]);
@@ -2305,14 +2308,6 @@ describe("chart axes", () => {
       underscoreTag: [wrap("_Wrap"), unrendered(4)],
       dollarTag: [wrap("$Wrap"), unrendered(4)],
       accentTag: [wrap("\u00e9crin"), unrendered(4)],
-      selfImport: [
-        'import { Wrap as Frame } from "./sample";\nexport const Wrap = ({ children }) => children;\nconst a = () => <LineChart><Frame><XAxis {...AXIS_PROPS} /></Frame></LineChart>;',
-        ["3: imports its own module"],
-      ],
-      selfNamespace: [
-        'import * as self from "../charts/sample.jsx";\nexport const Wrap = ({ children }) => children;\nconst a = () => <LineChart><self.Wrap><XAxis {...AXIS_PROPS} /></self.Wrap></LineChart>;',
-        ["3: imports its own module"],
-      ],
       equalsChain: [
         'let key = "p";\nkey = key + "ro";\nkey = key + "ps";\nconst a = (el) => el[key];',
         ["6: reads an element's props, which the scan can't follow"],
@@ -2352,6 +2347,10 @@ describe("chart axes", () => {
     const fails = {
       otherPath: [
         'import BottomTitle from "./bottomTitle";\n' + title("BottomTitle"),
+        [notKit(4, "BottomTitle")],
+      ],
+      otherExtension: [
+        'import BottomTitle from "./BottomTitle.js";\n' + title("BottomTitle"),
         [notKit(4, "BottomTitle")],
       ],
       renamed: [

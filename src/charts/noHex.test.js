@@ -12,8 +12,9 @@ import { parseModule, sourceFiles, walk } from "./sourceTree";
 // them), however its value is written. The scan reads strings, not code, so
 // a function call such as color(dataKey) passes and comments don't count;
 // kitTheme.js names each token's hex value in one. A template's part made at
-// run time right after "#" fails as a hex value, even one that makes none,
-// such as `#${id}-data` for an in-page link or `Rank #${rank}`.
+// run time after "#" and up to two hex digits fails as a hex value, even one
+// that makes none, such as `#${id}-data` for an in-page link or
+// `Rank #${rank}`.
 //
 // It guards against chart code written in ordinary ways and reviewed in a
 // pull request, not code written to evade it. It doesn't read a CSS escape
@@ -21,8 +22,10 @@ import { parseModule, sourceFiles, walk } from "./sourceTree";
 // changes how CSS reads the string; a fallback in a CSS function other than
 // var(), such as env(); a named colour or colour key split across a
 // template's literal parts, such as `whi${"te"}`, since only the hex and CSS
-// function checks read a template whole; a colour prop set by assigning to
-// a member, such as mark.fill = "Canvas"; or a keyword with a hyphen in a
+// function checks read a template whole; a tagged template's raw text where
+// the language reads its escapes, as String.raw`var(--a\)1, red)` keeps the
+// backslash the scan reads as gone; a colour prop set by assigning to a
+// member, such as mark.fill = "Canvas"; or a keyword with a hyphen in a
 // colour prop, such as -webkit-link or context-fill, since the bare-word
 // rule takes words of letters alone.
 //
@@ -44,8 +47,8 @@ const APP = join(ROOT, "app");
 // prose such as "The Budget Lab (2026)" names no colour. A var() takes a
 // fallback after its first comma; a CSS comment inside it, as in
 // var(--chart-1/* first series, kit */), holds no comma CSS reads. A
-// backslash inside one fails too, since a CSS escape such as \) can move
-// where its name ends.
+// backslash in a string's value inside one fails too, since a CSS escape
+// such as \) can move where its name ends.
 const COLOUR_LITERAL =
   /#[0-9a-f]{3,8}\b|\b(?:color-mix|light-dark|rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(|\bvar\((?:[^,()/\\]|\/(?!\*)|\/\*(?:[^*]|\*(?!\/))*\*\/)*[,\\]/gi;
 // A prop that takes a colour: fill, stroke, color, background and any name
@@ -126,8 +129,8 @@ export function colourLiterals(source) {
       }
     }
     // A template literal, read whole: fill in its literal parts and the
-    // templates inside it, and treat any other part after "#" as a hex value
-    // made at run time. A part the language can't read as an escape, legal
+    // templates inside it, and treat any other part after "#" and up to two
+    // hex digits as finishing a hex value at run time. A part the language can't read as an escape, legal
     // in a tagged template, reads as written.
     if (node.type === "TemplateLiteral") {
       const read = (template, before = "") => {
@@ -141,7 +144,9 @@ export function colourLiterals(source) {
           } else if (part.type === "TemplateLiteral") {
             text = read(part, text);
           } else {
-            if (text.endsWith("#")) {
+            // Up to two hex digits after "#" leave a value the part could
+            // finish; three or more already match as a hex value below.
+            if (/#[0-9a-f]{0,2}$/i.test(text)) {
               found.push([node.loc.start.line, "#${…}"]);
             }
             text += " ";
@@ -303,8 +308,23 @@ test("the scan reads a nested run-time part after # and a tagged template's raw 
   const sample = [
     "const a = `#${`${hex}`}`;",
     "const b = String.raw`#c00\\u`.slice(0, 4);",
+    "const c = `#${`00${last}`}`;",
+    "const d = `#00${last}`;",
+    "const e = `#${`c`}${x}`;",
+    "const f = `#${`c0`}${`${x}`}`;",
+    "const g = `#c00${x}`;",
+    "const h = `#${`zz`}`;",
+    "const i = `#section-${id}`;",
   ].join("\n");
-  expect(colourLiterals(sample)).toEqual(["1: #${…}", "2: `#c00`"]);
+  expect(colourLiterals(sample)).toEqual([
+    "1: #${…}",
+    "2: `#c00`",
+    "3: #${…}",
+    "4: #${…}",
+    "5: #${…}",
+    "6: #${…}",
+    "7: `#c00`",
+  ]);
 });
 
 // Each fails once, at its tag. #60's case comes first; then a stylesheet
