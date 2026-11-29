@@ -13,7 +13,8 @@ const HERO_CONTENT = {
       },
       {
         value: "19%",
-        label: "employment gap, ages 22–25, AI-exposed vs less-exposed jobs",
+        label:
+          "fewer 22–25-year-olds in AI-exposed jobs than if they had kept pace with less-exposed peers since late 2022",
         source: "Stanford DEL 2026",
         url: "https://digitaleconomy.stanford.edu/publication/canaries-in-the-coal-mine-six-facts-about-the-recent-employment-effects-of-artificial-intelligence/",
       },
@@ -31,7 +32,7 @@ const HERO_CONTENT = {
     stats: [
       {
         value: "59%",
-        label: "of UK work tasks exposed if GenAI is integrated more deeply",
+        label: "of UK hours worked are on tasks exposed to more integrated AI",
         source: "IPPR",
         url: "https://www.ippr.org/articles/transformed-by-ai",
       },

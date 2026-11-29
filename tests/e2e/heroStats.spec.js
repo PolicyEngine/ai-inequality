@@ -8,27 +8,37 @@ import { UK_PATH, serveUkStudyPath } from "./ukStudyRoute";
 // Overview.css's .stat-label and .stat-value came after Hero.css, so the
 // captions drew white on the white cards and the numbers shrank. This checks
 // what a reader sees, at a desktop and a phone width, in both countries:
-// - three cards, each with a number, a caption and a source;
+// - three cards, each with a number, a caption and a source, all rendered:
+//   not hidden, transparent or filtered, inside the card, and on top at their
+//   centre, so nothing clips or covers them;
 // - each card's text meets WCAG AA (4.5:1) against the card;
-// - each number stays display-sized: at least 24px, the hero's smallest size.
+// - each number stays display-sized: at least 24px, the hero's smallest size;
+// - the cards are that country's: its first figure leads.
 const VIEWPORTS = [
   { name: "desktop", width: 1440, height: 900 },
   { name: "phone", width: 375, height: 812 },
 ];
 const COUNTRIES = [
-  { name: "US", url: appUrl("/"), uk: false },
-  { name: "UK", url: UK_PATH, uk: true },
+  { name: "US", url: appUrl("/"), uk: false, first: "11.7%" },
+  { name: "UK", url: UK_PATH, uk: true, first: "59%" },
 ];
 const MIN_CONTRAST = 4.5;
 const MIN_VALUE_PX = 24;
 
-// Contrast of each card's text against the card, measured in the page. The
-// card must have a solid background colour for this to mean anything, so the
-// test reports a background image instead of measuring past it.
+// Each card's text, measured in the page. Colours are read by painting them
+// onto a canvas, so any CSS colour syntax parses. Contrast is taken against
+// the card, so the card must be opaque with no background image; the test
+// reports anything else instead of measuring past it.
 function measureCards() {
-  const parse = (colour) => {
-    const [r, g, b, a = 1] = colour.match(/[\d.]+/g).map(Number);
-    return { r, g, b, a };
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 1;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  const rgba = (colour) => {
+    ctx.clearRect(0, 0, 1, 1);
+    ctx.fillStyle = colour;
+    ctx.fillRect(0, 0, 1, 1);
+    const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+    return { r, g, b, a: a / 255 };
   };
   const over = (top, bottom) => ({
     r: top.r * top.a + bottom.r * (1 - top.a),
@@ -47,32 +57,64 @@ function measureCards() {
     const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
     return (hi + 0.05) / (lo + 0.05);
   };
-  // The colour behind an element: its own background, laid over its
-  // ancestors' down to white.
-  const background = (element) => {
-    const layers = [];
+  const shown = (element) =>
+    element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+  // The opacity a reader sees: the card's own and every ancestor's.
+  const opacity = (element) => {
+    let product = 1;
     for (let e = element; e; e = e.parentElement) {
-      layers.push(parse(getComputedStyle(e).backgroundColor));
+      product *= Number(getComputedStyle(e).opacity);
     }
-    return layers
-      .reverse()
-      .reduce((under, layer) => over(layer, under), parse("rgb(255,255,255)"));
+    return product;
+  };
+  // No CSS filter (opacity(), brightness() ...) on the element or above it.
+  const unfiltered = (element) => {
+    for (let e = element; e; e = e.parentElement) {
+      if (getComputedStyle(e).filter !== "none") return false;
+    }
+    return true;
+  };
+  // The element is what a reader would see at its centre: nothing covers it
+  // and no ancestor clips it there.
+  const onTop = (element, r) => {
+    const hit = document.elementFromPoint(
+      r.left + r.width / 2,
+      r.top + r.height / 2,
+    );
+    return hit !== null && (hit === element || element.contains(hit));
   };
   return [...document.querySelectorAll(".hero-stats .stat-box")].map((card) => {
+    // Bring the card into view so the hit test can see it, on a phone too.
+    card.scrollIntoView({ block: "center", behavior: "instant" });
     const style = getComputedStyle(card);
-    const cardColour = background(card);
+    const cardColour = rgba(style.backgroundColor);
+    const box = card.getBoundingClientRect();
     const part = (selector) => {
       const element = card.querySelector(selector);
       if (!element) return null;
       const s = getComputedStyle(element);
+      const r = element.getBoundingClientRect();
       return {
         text: element.textContent.trim(),
-        contrast: contrast(over(parse(s.color), cardColour), cardColour),
-        opacity: Number(s.opacity),
+        shown: shown(element),
+        unfiltered: unfiltered(element),
+        onTop: onTop(element, r),
+        // A non-empty box inside the card (1px of rounding allowed).
+        inCard:
+          r.width > 0 &&
+          r.height > 0 &&
+          r.left >= box.left - 1 &&
+          r.right <= box.right + 1 &&
+          r.top >= box.top - 1 &&
+          r.bottom <= box.bottom + 1,
+        contrast: contrast(over(rgba(s.color), cardColour), cardColour),
         fontSize: parseFloat(s.fontSize),
       };
     };
     return {
+      shown: shown(card),
+      opacity: opacity(card),
+      backgroundAlpha: cardColour.a,
       backgroundImage: style.backgroundImage,
       value: part(".stat-value"),
       label: part(".stat-label"),
@@ -102,8 +144,14 @@ for (const viewport of VIEWPORTS) {
 
         const cards = await page.evaluate(measureCards);
         expect(cards, "three stat cards").toHaveLength(3);
+        expect(cards[0].value?.text, `${country.name} figures`).toBe(
+          country.first,
+        );
         for (const [i, card] of cards.entries()) {
           const where = `${country.name} card ${i + 1}`;
+          expect(card.shown, `${where}: rendered`).toBe(true);
+          expect(card.opacity, `${where}: opacity`).toBe(1);
+          expect(card.backgroundAlpha, `${where}: opaque background`).toBe(1);
           expect(card.backgroundImage, `${where}: solid background`).toBe(
             "none",
           );
@@ -111,7 +159,10 @@ for (const viewport of VIEWPORTS) {
             const part = card[name];
             expect(part, `${where}: ${name}`).not.toBeNull();
             expect(part.text, `${where}: ${name} text`).not.toBe("");
-            expect(part.opacity, `${where}: ${name} opacity`).toBe(1);
+            expect(part.shown, `${where}: ${name} rendered`).toBe(true);
+            expect(part.unfiltered, `${where}: ${name} unfiltered`).toBe(true);
+            expect(part.inCard, `${where}: ${name} inside the card`).toBe(true);
+            expect(part.onTop, `${where}: ${name} uncovered`).toBe(true);
             expect(
               part.contrast,
               `${where}: ${name} "${part.text}" contrast`,
