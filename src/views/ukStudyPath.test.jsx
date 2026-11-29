@@ -34,7 +34,7 @@ test("the UK path shows the UK overview", () => {
   renderAtUkPath("/", Home);
 
   expect(screen.getByText("£144bn")).toBeInTheDocument();
-  expect(screen.getByText(/UK GenAI exposure/i)).toBeInTheDocument();
+  expect(screen.getByText(/GenAI.s effects on UK jobs/i)).toBeInTheDocument();
   expect(
     screen.getByRole("link", { name: /income-shift experiment/i }),
   ).toHaveAttribute(
