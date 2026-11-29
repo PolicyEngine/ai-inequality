@@ -18,8 +18,13 @@ function Ecosystem({ countryKey = "us" }) {
           url: "https://digitaleconomy.stanford.edu/",
         },
         {
-          name: "MIT Future Tech Lab",
-          desc: "Job displacement modeling by skill category. Iceberg Index.",
+          name: "Project Iceberg (MIT Media Lab)",
+          desc: "Ayush Chopra, Ramesh Raskar and colleagues in the Camera Culture group, with Oak Ridge National Laboratory. Built the Iceberg Index of skills-based AI exposure.",
+          url: "https://iceberg.mit.edu/",
+        },
+        {
+          name: "MIT FutureTech",
+          desc: "Led by Neil Thompson at MIT CSAIL. Economics of computing progress, including which tasks AI can cost-effectively automate.",
           url: "https://futuretech.mit.edu/",
         },
         {

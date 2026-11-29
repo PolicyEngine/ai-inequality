@@ -5,9 +5,13 @@ import {
   IconUsers,
 } from "@tabler/icons-react";
 
-const Source = ({ href, children }) => (
+import { cite } from "../data/references";
+
+// An inline link to a record in src/data/references.js, so the page and the
+// references list always open the same document.
+const Source = ({ id, children }) => (
   <a
-    href={href}
+    href={cite(id).url}
     target="_blank"
     rel="noopener noreferrer"
     className="inline-source"
@@ -26,12 +30,11 @@ function Challenge({ countryKey = "us" }) {
           description: (
             <>
               UK evidence is still emerging, but{" "}
-              <Source href="https://www.pwc.co.uk/press-room/press-releases/research-commentary/2024/ai-exposed-sectors-see-pay-and-productivity-uplift--but-job-open.html">
-                PwC's 2025 AI Jobs Barometer
-              </Source>{" "}
-              finds an 11% UK wage premium for roles requiring AI skills, while
-              vacancies in AI-exposed occupations grew more slowly than less
-              exposed roles from 2019 to 2024.
+              <Source id="PwCUK2026">PwC's 2026 AI Jobs Barometer</Source> finds
+              a 34.2% UK wage premium for workers with AI skills in 2025, up
+              from 11% in 2024, while job postings for the most AI-exposed roles
+              have stayed broadly flat since 2012 and postings for the least
+              exposed have more than doubled.
             </>
           ),
         },
@@ -43,12 +46,9 @@ function Challenge({ countryKey = "us" }) {
               We do not yet have a strong UK-specific forecast for AI shifting
               income from labour to capital. The prototype therefore
               stress-tests that mechanism directly in the UK tax-benefit system,
-              while global{" "}
-              <Source href="https://www.imf.org/en/Publications/WP/Issues/2025/04/04/AI-Adoption-and-Inequality-565729">
-                IMF research
-              </Source>{" "}
-              suggests AI adoption can raise capital-income and wealth
-              inequality.
+              while <Source id="Rockalletal2025">IMF research</Source>{" "}
+              calibrated to UK household data suggests AI can widen wealth gaps
+              even where it narrows wage gaps.
             </>
           ),
         },
@@ -57,13 +57,12 @@ function Challenge({ countryKey = "us" }) {
           title: "Labour displacement",
           description: (
             <>
-              <Source href="https://www.ippr.org/media-office/up-to-8-million-uk-jobs-at-risk-from-ai-unless-government-acts-finds-ippr">
-                IPPR
-              </Source>{" "}
-              estimates 11% of UK tasks are exposed to existing generative AI,
-              rising to 59% under deeper integration; its adverse scenario has
-              7.9 million jobs displaced, while its augmentation scenario has no
-              net job loss.
+              <Source id="JungandSrinivasaDesikan2024">IPPR</Source> estimates
+              existing generative AI exposes tasks that make up 11% of UK hours
+              worked, rising to 59% if organisations integrate it more deeply.
+              With integrated AI, its illustrative full-displacement scenario
+              displaces 7.9 million jobs; its full-augmentation scenario
+              displaces none.
             </>
           ),
         },
@@ -74,13 +73,15 @@ function Challenge({ countryKey = "us" }) {
           title: "Wage inequality",
           description: (
             <>
-              AI may widen or narrow wage gaps depending on which tasks are
-              complemented vs. automated.{" "}
-              <Source href="https://digitaleconomy.stanford.edu/publications/canaries-in-the-coal-mine/">
-                Stanford DEL (2025)
+              AI may widen or narrow wage gaps depending on which tasks it
+              complements and which it automates.{" "}
+              <Source id="BrynjolfssonChandarandChen2026">
+                Stanford DEL (2026)
               </Source>{" "}
-              finds early-career workers in AI-exposed jobs saw a 16% employment
-              decline, while senior workers gained 6-12%.
+              finds a 19% employment gap for workers aged 22–25 in AI-exposed
+              jobs, compared with same-age workers in less-exposed ones, and no
+              comparable gap for experienced workers; base pay trends differ
+              little by age or exposure.
             </>
           ),
         },
@@ -89,17 +90,17 @@ function Challenge({ countryKey = "us" }) {
           title: "Capital-labor shift",
           description: (
             <>
-              As AI increases returns to capital, the labor share of income
-              could decline{" "}
-              <Source href="https://www.nber.org/papers/w28453">
-                0.5-1.6 percentage points per doubling of AI innovation
-              </Source>
-              . The{" "}
-              <Source href="https://www.imf.org/en/Publications/WP/Issues/2025/04/04/AI-Adoption-and-Inequality-565729">
-                IMF (2025)
+              AI may shift income from labor to capital. Across European regions
+              from 2000 to 2017,{" "}
+              <Source id="Minnitietal2025">
+                Minniti, Prettner and Venturini (2025)
               </Source>{" "}
-              finds capital income and wealth inequality always increase with AI
-              adoption.
+              estimate that each doubling of a region's AI patents per worker
+              lowered its labor share by 0.5–1.6%. An{" "}
+              <Source id="Rockalletal2025">IMF working paper (2025)</Source>{" "}
+              calibrated to UK data finds AI could narrow wage inequality but
+              widen wealth inequality, most when firms choose how much AI to
+              adopt.
             </>
           ),
         },
@@ -108,39 +109,29 @@ function Challenge({ countryKey = "us" }) {
           title: "Labor displacement",
           description: (
             <>
-              <Source href="https://futuretech.mit.edu/research">
-                MIT's Iceberg Index
-              </Source>{" "}
-              estimates AI can currently automate 11.7% of the US labor market
-              (~$1.2 trillion in wage value).{" "}
-              <Source href="https://www.metaculus.com/questions/">
-                Metaculus forecasters
-              </Source>{" "}
-              project labor force participation dropping from 83.5% to 78% by
-              2030.
+              <Source id="Chopraetal2025">MIT's Iceberg Index</Source> estimates
+              that AI can technically perform skills worth 11.7% of US wage
+              value, about $1.2 trillion. It measures exposure, not job loss.
             </>
           ),
         },
       ];
   const callout = isUK ? (
     <>
-      UK-specific research is thinner than the US evidence base. The
-      government's{" "}
-      <Source href="https://www.gov.uk/government/publications/ai-opportunities-action-plan-one-year-on/ai-opportunities-action-plan-one-year-on">
-        Future of Work Unit
-      </Source>{" "}
-      is explicitly being built to improve evidence on AI's labour-market
-      effects; this prototype shows how that evidence can be translated into
+      UK-specific research is thinner than the US evidence base. In January
+      2026 the government reported setting up a{" "}
+      <Source id="DSIT2026">Future of Work Unit</Source> to provide evidence on
+      AI's labour-market effects, and in June 2026 it announced an{" "}
+      <Source id="HMTDSIT2026">AI Economics Institute</Source> that
+      incorporates the unit. This prototype shows how that evidence can feed
       distributional policy analysis.
     </>
   ) : (
     <>
-      Current policy scoring institutions like{" "}
-      <Source href="https://www.cbo.gov/">CBO</Source> operate under a single
-      baseline economic scenario. AI amplifies the need for{" "}
-      <Source href="https://www.nber.org/papers/w34256">
-        probabilistic policy analysis
-      </Source>{" "}
+      <Source id="CBO2025">CBO</Source> scores bills with a point estimate,
+      not a range, against a single current-law baseline. AI amplifies the
+      need for{" "}
+      <Source id="BrynjolfssonKorinekAgrawal2025">scenario planning</Source>{" "}
       across multiple growth trajectories.
     </>
   );
