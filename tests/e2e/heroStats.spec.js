@@ -9,8 +9,8 @@ import { UK_PATH, serveUkStudyPath } from "./ukStudyRoute";
 // captions drew white on the white cards and the numbers shrank. This checks
 // what a reader sees, at a desktop and a phone width, in both countries:
 // - three cards, each with a number, a caption and a source, all rendered:
-//   not hidden, transparent or filtered, inside the card, and on top at their
-//   centre, so nothing clips or covers them;
+//   not hidden, faded, filtered, clipped or masked, inside the card, and on
+//   top at their centre, so nothing covers them;
 // - each card's text meets WCAG AA (4.5:1) against the card;
 // - each number stays display-sized: at least 24px, the hero's smallest size;
 // - the cards are that country's: its first figure leads.
@@ -59,7 +59,7 @@ function measureCards() {
   };
   const shown = (element) =>
     element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
-  // The opacity a reader sees: the card's own and every ancestor's.
+  // The opacity a reader sees: the element's own and every ancestor's.
   const opacity = (element) => {
     let product = 1;
     for (let e = element; e; e = e.parentElement) {
@@ -67,10 +67,24 @@ function measureCards() {
     }
     return product;
   };
-  // No CSS filter (opacity(), brightness() ...) on the element or above it.
-  const unfiltered = (element) => {
+  // Nothing on the element or above it that repaints or cuts away part of
+  // it while leaving its box in place: no filter (opacity(), blur() ...), no
+  // clip-path, no mask, and no legacy clip (which only takes effect on an
+  // absolutely positioned element).
+  const unaltered = (element) => {
     for (let e = element; e; e = e.parentElement) {
-      if (getComputedStyle(e).filter !== "none") return false;
+      const s = getComputedStyle(e);
+      const clipped =
+        s.clip !== "auto" &&
+        (s.position === "absolute" || s.position === "fixed");
+      if (
+        s.filter !== "none" ||
+        s.clipPath !== "none" ||
+        s.maskImage !== "none" ||
+        clipped
+      ) {
+        return false;
+      }
     }
     return true;
   };
@@ -97,7 +111,8 @@ function measureCards() {
       return {
         text: element.textContent.trim(),
         shown: shown(element),
-        unfiltered: unfiltered(element),
+        opacity: opacity(element),
+        unaltered: unaltered(element),
         onTop: onTop(element, r),
         // A non-empty box inside the card (1px of rounding allowed).
         inCard:
@@ -160,7 +175,11 @@ for (const viewport of VIEWPORTS) {
             expect(part, `${where}: ${name}`).not.toBeNull();
             expect(part.text, `${where}: ${name} text`).not.toBe("");
             expect(part.shown, `${where}: ${name} rendered`).toBe(true);
-            expect(part.unfiltered, `${where}: ${name} unfiltered`).toBe(true);
+            expect(part.opacity, `${where}: ${name} opacity`).toBe(1);
+            expect(
+              part.unaltered,
+              `${where}: ${name} not filtered, clipped or masked`,
+            ).toBe(true);
             expect(part.inCard, `${where}: ${name} inside the card`).toBe(true);
             expect(part.onTop, `${where}: ${name} uncovered`).toBe(true);
             expect(
