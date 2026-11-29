@@ -3,15 +3,30 @@ import { appUrl } from "./basePath";
 import { UK_PATH, serveUkStudyPath } from "./ukStudyRoute";
 
 // On a 375px phone the policy-analysis and income-shift pages, at their US and
-// UK addresses, are never wider than the screen. The test measures each page:
+// UK addresses, are never wider than the screen, with every chart's tooltip
+// closed or open. The test measures each page:
 // - on load, and with the benchmark tables open;
-// - in every combination of the income breakdown's concept and view, and of
-//   the AI-scenario pickers;
-// - under each sweep measure, in every combination of the sweep's own options;
-// - for each jurisdiction in the revenue view.
-// On a 320px phone it measures the US income-shift page on load and in every
-// combination of the AI-scenario pickers, whose stat tiles and table are the
-// widest things on it.
+// - in every combination of the income breakdown's tabs, and of the
+//   AI-scenario pickers;
+// - under each sweep measure, right after it opens and in every combination
+//   of the sweep's own options;
+// - for each jurisdiction in the revenue view;
+// - on the income-shift pages, after a switch to the other country with the
+//   revenue view open and a shift picked.
+// In each state it checks the page's width, the AI-scenario stat tiles, their
+// grid and the grid's card, the AI section where the page draws one, and that
+// the state's charts have drawn. It opens tooltips, by keyboard and by tap, on
+// every chart on load and after the country switch, and in the other states
+// on the charts each control redraws: the breakdown chart under its tabs, the
+// AI charts under the AI pickers, the sweep's line chart in every combination
+// of each measure's options, the revenue charts as the revenue view opens, the
+// decile and state charts with every shift picker at 100%, and the
+// decomposition charts for federal, CA, TX and NY.
+// On a 320px phone it measures, tooltips included, the US income-shift page
+// on load, in every combination of the AI-scenario pickers, whose stat tiles
+// and table are the widest things on it, and with the revenue view open; and
+// the US policy-analysis page on load and in every combination of the income
+// breakdown's tabs, whose chart has the narrowest plot of any.
 const WIDTH = 375;
 const HEIGHT = 812;
 
@@ -32,22 +47,115 @@ function phone(width, height) {
 test.use(phone(WIDTH, HEIGHT));
 
 // Every tab and radio group outside the sweep's measure picker. Each group is
-// named by its role, its label and its number of options.
+// named by its role, its label and its options' labels, in order.
 const GROUPS = "[role=radiogroup]:not([aria-label='Measure']), [role=tablist]";
+const groupText = (role, label, options) =>
+  `${role} ${label}: ${options.join(" | ")}`;
 
 // The groups each version draws, in page order. The income breakdown sits
 // outside the sweep and draws the same groups under every measure. The test
-// checks the groups and the measures against these, so a group, an option or
-// a measure that stops rendering fails it instead of shrinking it.
-const BREAKDOWN = ["tablist Income concept 2", "tablist View 3"];
-// The income-shift page's country toggle, which the test doesn't click: it
-// loads the other country's page, which has a version of its own.
-const COUNTRY = "radiogroup Country 2";
-const AI_PICKERS = [
-  "radiogroup AI adoption scenario 3",
-  "radiogroup Wage inequality variant 3",
+// checks the groups and the measures against these, then clicks through the
+// options listed here, so a group or an option that stops rendering, or an
+// option that changes its label, fails it instead of shrinking it.
+const BREAKDOWN = [
+  groupText("tablist", "Income concept", ["Market income", "Net income"]),
+  groupText("tablist", "View", ["Composition", "Absolute", "Share of total"]),
 ];
-const INEQUALITY = { groups: ["radiogroup Income concept 2"] };
+// The income-shift page's country toggle. It sets the query on the same path,
+// ?country=uk on the US page and ?country=us on the UK one, and the sweep
+// keeps its state, such as its measure and the decile chart's shift. The test
+// clicks it once, after the measures, with the revenue view open.
+const COUNTRY = groupText("radiogroup", "Country", [
+  "United States",
+  "United Kingdom",
+]);
+const AI_PICKERS = [
+  groupText("radiogroup", "AI adoption scenario", [
+    "Slow",
+    "Moderate",
+    "Rapid",
+  ]),
+  groupText("radiogroup", "Wage inequality variant", [
+    "Wages compress",
+    "Proportional",
+    "Wages spread",
+  ]),
+];
+const CONCEPT = groupText("radiogroup", "Income concept", [
+  "Market income",
+  "Net income",
+]);
+// The decile chart's shift, then the state exposure chart's. Each chart opens
+// at a 50% shift, which neither picker offers, so neither has a checked
+// option until the test picks one.
+const SHIFT = groupText("radiogroup", "Shift percentage", [
+  "20%",
+  "40%",
+  "60%",
+  "80%",
+  "100%",
+]);
+const UK_UNITS = groupText("radiogroup", "Units", [
+  "£ billions",
+  "% of Income Tax, Capital Gains Tax and National Insurance revenue",
+]);
+
+// The charts each part of a page draws, named by the id on each chart's
+// container, in page order. The US policy-analysis page draws its revenue
+// figures and its income breakdown above the sweep, and the US income-shift
+// page its AI scenarios.
+const LINE_PANELS = [
+  "chart-government-revenue-federal",
+  "chart-government-revenue-states",
+  "chart-california-revenue",
+];
+const BREAKDOWN_CHART = "chart-income-distribution";
+const AI_CHARTS = [
+  "chart-tilt-cost",
+  "chart-variant-revenue",
+  "chart-variant-poverty",
+  "chart-realization",
+];
+const SWEEP_CHARTS = ["chart-shift-sweep"];
+// The revenue view's charts for a US jurisdiction: its decomposition, with the
+// federal income tax's under federal only, then the decile and state charts.
+function decompositionCharts(jurisdiction) {
+  return jurisdiction === "federal"
+    ? ["chart-revenue-decomposition", "chart-income-tax-decomposition"]
+    : ["chart-revenue-decomposition"];
+}
+function usRevenueCharts(jurisdiction) {
+  return [
+    ...decompositionCharts(jurisdiction),
+    "chart-decile-impact",
+    "chart-state-exposure",
+  ];
+}
+const UK_REVENUE_CHARTS = [
+  "chart-revenue-decomposition",
+  "chart-decile-impact",
+];
+
+// The points each chart's tooltip steps through: the sweep's 11 shifts, 0% to
+// 100% in 10-point steps; the breakdown's 12 income groups; 10 deciles; the
+// 50 states and DC; the three AI scenarios or wage variants; and the five
+// realization rates.
+const POINTS = {
+  "chart-government-revenue-federal": 11,
+  "chart-government-revenue-states": 11,
+  "chart-california-revenue": 11,
+  "chart-income-distribution": 12,
+  "chart-tilt-cost": 3,
+  "chart-variant-revenue": 3,
+  "chart-variant-poverty": 3,
+  "chart-realization": 5,
+  "chart-shift-sweep": 11,
+  "chart-revenue-decomposition": 11,
+  "chart-income-tax-decomposition": 11,
+  "chart-decile-impact": 10,
+  "chart-state-exposure": 51,
+};
+
 // Federal, then the 50 states and DC, in the order the picker lists them.
 const US_JURISDICTIONS = [
   "federal",
@@ -55,16 +163,40 @@ const US_JURISDICTIONS = [
     " ",
   ),
 ];
+// The jurisdictions whose decomposition tooltips the test opens. Every state's
+// chart draws the same series, so one state's tooltip differs from another's
+// only in its figures. CA, TX and NY change the most (CA's figures reach
+// $100B, TX's $60B and NY's $52B), so theirs print widest. Opening all 52
+// would add more than a minute to each US run.
+const TOOLTIP_JURISDICTIONS = ["federal", "CA", "TX", "NY"];
+
+// Each measure's sweep groups and charts, and where the test opens the charts'
+// tooltips: in every combination of the measure's groups ("each"), or once,
+// right after the measure opens ("open"). The income concept names the line
+// chart's series, so each concept prints a tooltip of its own; the revenue
+// view's pickers change only its figures. Those figures grow with the shift
+// (the largest US decile change runs from $1,877B at the 50% the charts open
+// at to $3,636B at 100%), so the test also opens the decile and state charts'
+// tooltips in each combination with every shift picker at 100% ("fullShift").
 // Both pages draw the same sweep.
+const INEQUALITY = {
+  groups: [CONCEPT],
+  charts: SWEEP_CHARTS,
+  tooltips: "each",
+};
+const REVENUE = "Net government revenue change";
 const US_MEASURES = {
   "Gini coefficient": INEQUALITY,
   "Top 10% share": INEQUALITY,
   "Top 1% share": INEQUALITY,
   "Top 0.1% share": INEQUALITY,
-  "SPM poverty rate": { groups: [] },
-  // The decile chart's shift, then the state exposure chart's.
-  "Net government revenue change": {
-    groups: ["radiogroup Shift percentage 5", "radiogroup Shift percentage 5"],
+  "SPM poverty rate": { groups: [], charts: SWEEP_CHARTS, tooltips: "each" },
+  [REVENUE]: {
+    groups: [SHIFT, SHIFT],
+    charts: usRevenueCharts("federal"),
+    tooltips: "open",
+    fullShift: ["chart-decile-impact", "chart-state-exposure"],
+    headings: jurisdictionHeadings("federal"),
     jurisdictions: US_JURISDICTIONS,
   },
 };
@@ -73,13 +205,21 @@ const UK_MEASURES = {
   "Top 10% share": INEQUALITY,
   "Top 1% share": INEQUALITY,
   "Top 0.1% share": INEQUALITY,
-  "Net government revenue change": {
-    groups: ["radiogroup Units 2", "radiogroup Shift percentage 5"],
-    charts: ["UK revenue decomposition"],
+  [REVENUE]: {
+    groups: [UK_UNITS, SHIFT],
+    charts: UK_REVENUE_CHARTS,
+    tooltips: "open",
+    fullShift: ["chart-decile-impact"],
+    headings: ["UK revenue decomposition"],
   },
 };
+
 // The UK versions load the address policyengine.org serves the UK view at.
-// Only the US income-shift page draws the AI scenarios.
+// Only the US income-shift page draws the AI scenarios. Each version lists
+// the charts it draws outside the sweep, and those the groups outside the
+// sweep redraw. An income-shift version also says what its country toggle
+// switches to. Each sets its time limit from a rough count of what it checks,
+// at about a second per chart whose tooltip it opens.
 const VERSIONS = [
   {
     name: "US",
@@ -88,7 +228,11 @@ const VERSIONS = [
     benchmarks: true,
     aiScenarios: false,
     outside: BREAKDOWN,
+    charts: [...LINE_PANELS, BREAKDOWN_CHART],
+    pickerCharts: [BREAKDOWN_CHART],
     measures: US_MEASURES,
+    // About 100 states and 31 charts' tooltips.
+    timeout: 300,
   },
   {
     name: "UK",
@@ -97,7 +241,11 @@ const VERSIONS = [
     benchmarks: false,
     aiScenarios: false,
     outside: [],
+    charts: [],
+    pickerCharts: [],
     measures: UK_MEASURES,
+    // About 25 states and 13 charts' tooltips.
+    timeout: 150,
   },
   {
     name: "US",
@@ -106,7 +254,20 @@ const VERSIONS = [
     benchmarks: false,
     aiScenarios: true,
     outside: [COUNTRY, ...AI_PICKERS],
+    charts: AI_CHARTS,
+    pickerCharts: AI_CHARTS,
     measures: US_MEASURES,
+    other: {
+      country: "United Kingdom",
+      query: "?country=uk",
+      aiScenarios: false,
+      outside: [COUNTRY],
+      groups: UK_MEASURES[REVENUE].groups,
+      headings: UK_MEASURES[REVENUE].headings,
+      charts: UK_REVENUE_CHARTS,
+    },
+    // About 105 states and 63 charts' tooltips.
+    timeout: 420,
   },
   {
     name: "UK",
@@ -115,76 +276,532 @@ const VERSIONS = [
     benchmarks: false,
     aiScenarios: false,
     outside: [COUNTRY],
+    charts: [],
+    pickerCharts: [],
     measures: UK_MEASURES,
+    other: {
+      country: "United States",
+      query: "?country=us",
+      aiScenarios: true,
+      outside: [COUNTRY, ...AI_PICKERS],
+      groups: US_MEASURES[REVENUE].groups,
+      headings: US_MEASURES[REVENUE].headings,
+      charts: [...AI_CHARTS, ...usRevenueCharts("federal")],
+    },
+    // About 25 states and 21 charts' tooltips.
+    timeout: 180,
   },
 ];
 
-// The decomposition charts each US jurisdiction draws.
-function jurisdictionCharts(value) {
+// The decomposition charts' headings for each US jurisdiction.
+function jurisdictionHeadings(value) {
   return value === "federal"
     ? ["Federal revenue decomposition", "Federal income tax decomposition"]
     : [`${value} state revenue decomposition`];
 }
 
-// How wide the page is once React and Recharts have drawn the current state,
-// and whether any AI-scenario stat tile's text runs past the tile's padding.
+const measureOption = (page, label) =>
+  page
+    .locator("#shift-sweep")
+    .getByRole("radiogroup", { name: "Measure", exact: true })
+    .getByRole("radio", { name: label, exact: true });
+const shiftPickers = (page) =>
+  page.locator("#shift-sweep [role=radiogroup][aria-label='Shift percentage']");
+
+// Recharts slides each chart's tooltip to its next point, with a 400ms
+// transition it writes on the tooltip's box. The test turns the slide off, so
+// a read sees where the box comes to rest, not a frame partway there.
+const SETTLED_TOOLTIPS =
+  ".recharts-tooltip-wrapper { transition: none !important; }";
+
+// How long a key press may take to move a tooltip before the test takes the
+// tooltip to have stopped (Recharts moves it within the key's own event), how
+// long a tooltip may take to show, and how long a state may take to draw.
+const STEP_MS = 150;
+const SHOW_MS = 2000;
+const SETTLE_MS = 5000;
+// No chart has more points than this.
+const MAX_POINTS = 60;
+// Where the test taps each plot, as fractions of its width and height: near
+// its top left, at its middle and near its bottom right.
+const TAPS = [
+  [0.1, 0.15],
+  [0.5, 0.5],
+  [0.9, 0.85],
+];
+
+// Runs in the page. Once the fonts have loaded, waits frame by frame until the
+// page draws the given charts and two frames in a row read the same, so a
+// font swap, a resize Recharts hasn't drawn yet or a chart still drawing
+// can't pass on an early read; gives up after `timeout` ms. Returns the charts
+// drawn, how wide the page is, which AI-scenario stat tile's text runs past
+// the tile's padding, which tile runs out of its grid, and which grid runs
+// out of its card.
+// A chart has drawn once its plot has a size and holds a bar, a line or an
+// area. A bar counts only inside a bar series' layer: the sweep's forecast
+// band on the US income-shift page is a reference area, drawn as the same
+// kind of rectangle, and would otherwise pass for a chart whose line is
+// missing.
 // The tiles' grid columns can shrink below their text (minmax(0, 1fr)), so a
 // spill stays inside the page and the width check alone wouldn't see it.
-async function expectFits(page, state) {
-  const { width } = page.viewportSize();
-  const { innerWidth, scrollWidth, clientWidth, spills } = await page.evaluate(
-    async () => {
-      const frame = () =>
-        new Promise((resolve) => requestAnimationFrame(resolve));
-      await frame();
-      await frame();
-      const root = document.documentElement;
-      const spills = [...document.querySelectorAll(".ai-scenarios-stat")]
-        .flatMap((tile, index) => {
-          const box = tile.getBoundingClientRect();
-          const style = getComputedStyle(tile);
-          const left =
-            box.left +
-            parseFloat(style.borderLeftWidth) +
-            parseFloat(style.paddingLeft);
-          const right =
-            box.right -
-            parseFloat(style.borderRightWidth) -
-            parseFloat(style.paddingRight);
-          // Each line of text, measured by its glyphs rather than its block.
-          return [...tile.children].map((line) => {
-            if (line.textContent.trim() === "") return null;
-            const range = document.createRange();
-            range.selectNodeContents(line);
-            const text = range.getBoundingClientRect();
-            const past = Math.max(left - text.left, text.right - right);
-            return past > 0.5
-              ? `tile ${index + 1}'s "${line.textContent.trim()}" runs ${Math.round(past)}px past its padding`
-              : null;
+// Columns that can't shrink below their text (plain 1fr) widen the tiles
+// instead, past the grid's edge but not the page's: each tile's text still
+// fits inside the tile's own padding, so the spill check sees nothing, and
+// the page keeps its width. So the read also measures how wide each grid's
+// content runs and where each tile ends. A grid that grows wider than its
+// card keeps its tiles inside it and can still leave the page its width, so
+// the read also checks that each grid ends inside its card's padding.
+async function readSettledPage({ charts, timeout }) {
+  await document.fonts.ready;
+  const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+  const contentBox = (element) => {
+    const box = element.getBoundingClientRect();
+    const style = getComputedStyle(element);
+    return {
+      left:
+        box.left +
+        parseFloat(style.borderLeftWidth) +
+        parseFloat(style.paddingLeft),
+      right:
+        box.right -
+        parseFloat(style.borderRightWidth) -
+        parseFloat(style.paddingRight),
+    };
+  };
+  const read = () => {
+    const root = document.documentElement;
+    const drawn = [...document.querySelectorAll(".recharts-wrapper")]
+      .filter((wrapper) => wrapper.getClientRects().length > 0)
+      .map((wrapper) => {
+        const id =
+          wrapper.closest(".recharts-responsive-container")?.id ||
+          "a chart with no id";
+        const svg = wrapper.querySelector(
+          ":scope > svg.recharts-surface[role=application]",
+        );
+        const plot = svg?.querySelector(":scope > defs > clipPath > rect");
+        const marks = svg
+          ? [
+              ...svg.querySelectorAll(
+                ".recharts-bar-rectangle .recharts-rectangle, .recharts-line-curve, .recharts-area-area",
+              ),
+            ]
+          : [];
+        const hasPlot =
+          Number(plot?.getAttribute("width")) > 0 &&
+          Number(plot?.getAttribute("height")) > 0 &&
+          marks.some((mark) => {
+            const box = mark.getBoundingClientRect();
+            return box.width > 0 || box.height > 0;
           });
-        })
-        .filter(Boolean);
-      return {
-        innerWidth: window.innerWidth,
-        scrollWidth: root.scrollWidth,
-        clientWidth: root.clientWidth,
-        spills,
-      };
-    },
-  );
+        return hasPlot ? id : `${id} (not drawn)`;
+      });
+    const spills = [...document.querySelectorAll(".ai-scenarios-stat")]
+      .flatMap((tile, index) => {
+        const { left, right } = contentBox(tile);
+        // Each line of text, measured by its glyphs rather than its block.
+        return [...tile.children].map((line) => {
+          if (line.textContent.trim() === "") return null;
+          const range = document.createRange();
+          range.selectNodeContents(line);
+          const text = range.getBoundingClientRect();
+          const past = Math.max(left - text.left, text.right - right);
+          return past > 0.5
+            ? `tile ${index + 1}'s "${line.textContent.trim()}" runs ${Math.round(past)}px past its padding`
+            : null;
+        });
+      })
+      .filter(Boolean);
+    const grids = [...document.querySelectorAll(".ai-scenarios-stats")].flatMap(
+      (grid, g) => {
+        const problems =
+          grid.scrollWidth > grid.clientWidth
+            ? [
+                `grid ${g + 1}'s tiles span ${grid.scrollWidth}px of its ${grid.clientWidth}px`,
+              ]
+            : [];
+        const own = grid.getBoundingClientRect();
+        const card = contentBox(grid.parentElement);
+        const out = Math.max(card.left - own.left, own.right - card.right);
+        if (out > 0.5) {
+          problems.push(
+            `grid ${g + 1} ends ${Math.round(out)}px past its card's content box`,
+          );
+        }
+        const { left, right } = contentBox(grid);
+        [...grid.children].forEach((tile, t) => {
+          const box = tile.getBoundingClientRect();
+          const past = Math.max(left - box.left, box.right - right);
+          if (past > 0.5) {
+            problems.push(
+              `tile ${t + 1} ends ${Math.round(past)}px past grid ${g + 1}'s content box`,
+            );
+          }
+        });
+        return problems;
+      },
+    );
+    return {
+      charts: drawn,
+      innerWidth: window.innerWidth,
+      scrollWidth: root.scrollWidth,
+      clientWidth: root.clientWidth,
+      spills,
+      grids,
+    };
+  };
+  const expected = JSON.stringify(charts);
+  const start = performance.now();
+  let last = JSON.stringify(read());
+  for (;;) {
+    await frame();
+    const next = read();
+    const key = JSON.stringify(next);
+    if (
+      (key === last && JSON.stringify(next.charts) === expected) ||
+      performance.now() - start > timeout
+    ) {
+      return next;
+    }
+    last = key;
+  }
+}
+
+// The page has drawn this state's charts, in page order, and fits the screen:
+// it lays out at the screen's width, scrolls no wider than it, and keeps each
+// AI-scenario stat tile's text inside the tile, each tile inside its grid and
+// each grid inside its card.
+async function expectFits(page, state, charts) {
+  const { width } = page.viewportSize();
+  const read = await page.evaluate(readSettledPage, {
+    charts,
+    timeout: SETTLE_MS,
+  });
   // Soft, so one run lists every failing state.
+  expect.soft(read.charts, `${state}: the charts drawn`).toEqual(charts);
   expect
-    .soft(innerWidth, `${state}: the page lays out ${innerWidth}px wide`)
+    .soft(
+      read.innerWidth,
+      `${state}: the page lays out ${read.innerWidth}px wide`,
+    )
     .toBe(width);
   expect
     .soft(
-      scrollWidth,
-      `${state}: the page is ${scrollWidth}px wide on a ${clientWidth}px screen`,
+      read.scrollWidth,
+      `${state}: the page is ${read.scrollWidth}px wide on a ${read.clientWidth}px screen`,
     )
-    .toBeLessThanOrEqual(clientWidth);
+    .toBeLessThanOrEqual(read.clientWidth);
   expect
-    .soft(spills, `${state}: a stat tile's text runs out of it`)
+    .soft(read.spills, `${state}: a stat tile's text runs out of it`)
     .toEqual([]);
+  expect
+    .soft(
+      read.grids,
+      `${state}: a stat tile runs out of its grid, or the grid out of its card`,
+    )
+    .toEqual([]);
+}
+
+// Runs in the page. Waits frame by frame until the chart's tooltip shows, with
+// text other than `previous`, and reads the same for two frames in a row,
+// after at least `minFrames` frames; then returns that read, settled. After
+// `timeout` ms it returns the last read, unsettled, and stale if it still
+// shows `previous`. A hidden tooltip keeps its box in the chart with
+// `visibility: hidden`, so a tooltip shows only when visible and holding
+// text. Its box counts its text too, which can run past the box. Places are
+// relative to the chart's svg, so a scroll in flight doesn't unsettle a read.
+async function awaitTooltip({ id, previous, minFrames, timeout }) {
+  const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+  const read = () => {
+    const root = document.documentElement;
+    const page = {
+      innerWidth: window.innerWidth,
+      scrollWidth: root.scrollWidth,
+      clientWidth: root.clientWidth,
+    };
+    const wrapper = document
+      .getElementById(id)
+      ?.querySelector(".recharts-wrapper");
+    const svg = wrapper?.querySelector(
+      ":scope > svg.recharts-surface[role=application]",
+    );
+    const tip = wrapper?.querySelector(":scope > .recharts-tooltip-wrapper");
+    const text = tip?.textContent.trim() ?? "";
+    if (
+      !svg ||
+      !tip ||
+      text === "" ||
+      getComputedStyle(tip).visibility !== "visible"
+    ) {
+      return { ...page, shown: false, text };
+    }
+    const chart = svg.getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(tip);
+    const boxes = [tip.getBoundingClientRect(), range.getBoundingClientRect()];
+    return {
+      ...page,
+      shown: true,
+      text,
+      label:
+        tip.querySelector(".recharts-tooltip-label")?.textContent.trim() ||
+        text,
+      left: Math.min(...boxes.map((box) => box.left)) - chart.left,
+      right: Math.max(...boxes.map((box) => box.right)) - chart.left,
+      top: boxes[0].top - chart.top,
+      width: chart.width,
+    };
+  };
+  const start = performance.now();
+  let last = "";
+  for (let frames = 0; ; frames += 1) {
+    const next = read();
+    const key = JSON.stringify(next);
+    if (
+      next.shown &&
+      next.text !== previous &&
+      frames >= minFrames &&
+      key === last
+    ) {
+      return { ...next, settled: true };
+    }
+    if (performance.now() - start > timeout) {
+      return {
+        ...next,
+        settled: false,
+        stale: next.shown && next.text === previous,
+      };
+    }
+    last = key;
+    await frame();
+  }
+}
+
+// Runs in the page. Scrolls the chart's plot point at these fractions of the
+// plot's width and height to the middle of the screen, and returns where it
+// is on the screen, or null for a chart with no plot. The plot's box is the
+// rect in the clip path Recharts draws first in the chart's svg.
+function plotPoint({ id, fx, fy }) {
+  const svg = document
+    .getElementById(id)
+    ?.querySelector(
+      ".recharts-wrapper > svg.recharts-surface[role=application]",
+    );
+  const plot = svg?.querySelector(":scope > defs > clipPath > rect");
+  if (!plot) return null;
+  const box = svg.getBoundingClientRect();
+  const at = (name) => Number(plot.getAttribute(name));
+  const x = box.left + window.scrollX + at("x") + fx * at("width");
+  const y = box.top + window.scrollY + at("y") + fy * at("height");
+  window.scrollTo({
+    left: 0,
+    top: y - window.innerHeight / 2,
+    behavior: "instant",
+  });
+  return { x: x - window.scrollX, y: y - window.scrollY };
+}
+
+// Runs in the page. A point in the screen's side margin, beside the charts and
+// away from every control, where a tap only moves the pointer and the focus
+// off whatever had them. A scroll can't bring a chart under that point.
+function outsidePoint() {
+  const control =
+    ".recharts-wrapper, a, button, input, select, textarea, label, summary, [role=radio], [role=tab], [role=button], [role=link], [role=checkbox], [role=switch], [role=option]";
+  for (const x of [2, window.innerWidth - 2]) {
+    for (const fraction of [0.5, 0.25, 0.75]) {
+      const y = window.innerHeight * fraction;
+      const target = document.elementFromPoint(x, y);
+      if (target && !target.closest(control)) return { x, y };
+    }
+  }
+  return null;
+}
+
+// Runs in the page. The charts whose tooltips show.
+function openTooltips() {
+  return [...document.querySelectorAll(".recharts-tooltip-wrapper")]
+    .filter(
+      (tip) =>
+        getComputedStyle(tip).visibility === "visible" &&
+        tip.textContent.trim() !== "",
+    )
+    .map(
+      (tip) =>
+        tip.closest(".recharts-responsive-container")?.id ||
+        "a chart with no id",
+    );
+}
+
+async function tapOutside(page) {
+  const point = await page.evaluate(outsidePoint);
+  expect(point, "a spot beside the charts, away from every control").not.toBe(
+    null,
+  );
+  await page.touchscreen.tap(point.x, point.y);
+}
+
+async function expectNoTooltipOpen(page, message) {
+  await expect
+    .poll(() => page.evaluate(openTooltips), { message, timeout: SHOW_MS })
+    .toEqual([]);
+}
+
+// A chart's tooltip can widen the page only while it's open, so the test
+// opens each listed chart's tooltip at every point, by keyboard and by tap,
+// and measures the page with it open.
+// Keyboard: Recharts 3 makes each chart's svg a keyboard stop. Focusing a
+// chart whose tooltip the keyboard has never moved shows its first point.
+// The arrow keys step from point to point: ArrowRight forward on a chart laid
+// out left to right, and back on one laid out top to bottom, such as the
+// state and breakdown bar charts. Enter shows or hides the tooltip at the
+// point the keyboard last reached. So the test focuses the chart, presses
+// Enter if no tooltip shows, then steps one way until the tooltip stops
+// changing, or, if it can't move that way, the other way.
+// Touch: it taps three points spread across the plot.
+// At each point the chart's own tooltip must show, the page must keep the
+// screen's width, and the tooltip, text included, must stay between the
+// chart's sides. A tooltip may run past the chart's foot: at 320px the
+// revenue charts' tooltips wrap taller than the charts, which covers what
+// lies below them but doesn't widen the page.
+// Between the keyboard and the taps the test blurs the chart, which hides the
+// keyboard's tooltip. After the taps it lists what it found, then taps
+// outside the chart and requires no tooltip to stay open anywhere. A chart
+// whose tooltip never shows, by keyboard or by tap, fails the test there.
+async function expectTooltipsFit(page, state, ids) {
+  if (ids.length === 0) return;
+  const { width } = page.viewportSize();
+  // The tap moves the pointer off the controls the walk clicked, so a scroll
+  // can't bring a chart under it and open a tooltip by hover.
+  await tapOutside(page);
+  await expectNoTooltipOpen(page, `${state}: a tooltip is already open`);
+  for (const id of ids) {
+    const where = `${state} / ${id}`;
+    const chart = page.locator(
+      `#${id} .recharts-wrapper > svg.recharts-surface[role=application]`,
+    );
+    const problems = [];
+    const check = (read, how) => {
+      if (!read.settled) {
+        const why = read.stale
+          ? "the tooltip stays at the last tap's point"
+          : read.shown
+            ? "the tooltip doesn't settle"
+            : "no tooltip shows";
+        problems.push(`${how}: ${why}`);
+        return;
+      }
+      const at = `${how} at "${read.label}"`;
+      if (read.innerWidth !== width) {
+        problems.push(`${at}: the page lays out ${read.innerWidth}px wide`);
+      }
+      if (read.scrollWidth > read.clientWidth) {
+        problems.push(
+          `${at}: the page is ${read.scrollWidth}px wide on a ${read.clientWidth}px screen`,
+        );
+      }
+      const past = Math.max(-read.left, read.right - read.width);
+      if (past > 0.5) {
+        problems.push(
+          `${at}: the tooltip runs ${Math.round(past)}px past the chart`,
+        );
+      }
+    };
+    const awaitRead = (previous, minFrames, timeout) =>
+      page.evaluate(awaitTooltip, { id, previous, minFrames, timeout });
+
+    // The keyboard's walk, which lists each point's label as it reaches it.
+    const keyed = [];
+    // A time limit, so a chart that never drew fails here instead of waiting
+    // out the test.
+    await chart.focus({ timeout: SHOW_MS });
+    let read = await awaitRead(null, 1, STEP_MS);
+    if (!read.shown) {
+      // The keyboard has reached this chart before, so focus alone shows
+      // nothing; Enter shows the tooltip where the keyboard left it.
+      await page.keyboard.press("Enter");
+      read = await awaitRead(null, 1, SHOW_MS);
+    } else if (!read.settled) {
+      read = await awaitRead(null, 1, SHOW_MS);
+    }
+    if (read.settled) {
+      keyed.push(read.label);
+      check(read, "keyboard");
+      for (const key of ["ArrowRight", "ArrowLeft"]) {
+        let moved = false;
+        while (keyed.length < MAX_POINTS) {
+          await page.keyboard.press(key);
+          let next = await awaitRead(read.text, 1, STEP_MS);
+          // Only a tooltip that hasn't left its point ends the walk. One that
+          // has moved, but hasn't yet read the same on two frames in a row,
+          // as when the page stalls for a frame, gets the time a tooltip has
+          // to show.
+          if (!next.settled && next.shown && next.text !== read.text) {
+            next = await awaitRead(read.text, 1, SHOW_MS);
+          }
+          if (!next.settled) {
+            if (!next.shown) {
+              problems.push(`${key} after "${read.label}": the tooltip closes`);
+            }
+            break;
+          }
+          read = next;
+          moved = true;
+          keyed.push(read.label);
+          check(read, key);
+        }
+        if (moved) break;
+      }
+    }
+    await chart.blur({ timeout: SHOW_MS });
+
+    let tapped = 0;
+    // The last tooltip a tap showed. A tooltip stays open at the last tap's
+    // point until the next tap moves it, and every chart puts each of the
+    // three taps on a different point, so each tap after the first must move
+    // the tooltip off that point. Otherwise a tap that lands late could pass
+    // on the tooltip the one before it left open, and the read would measure
+    // the wrong point; and a late tap's move could reopen the tooltip after
+    // the tap outside.
+    let lastTap = null;
+    for (const [index, [fx, fy]] of TAPS.entries()) {
+      const point = await page.evaluate(plotPoint, { id, fx, fy });
+      if (!point) {
+        problems.push(`tap ${index + 1}: the chart has no plot to tap`);
+        break;
+      }
+      await page.touchscreen.tap(point.x, point.y);
+      // A tap moves the tooltip on a frame after it, so the read waits for a
+      // few frames before it takes the tooltip as settled. The first tap
+      // follows the blur, which hid the keyboard's tooltip, so whatever
+      // tooltip it reads is its own.
+      const tap = await awaitRead(lastTap, 4, SHOW_MS);
+      if (tap.settled) {
+        tapped += 1;
+        lastTap = tap.text;
+      }
+      check(tap, `tap ${index + 1}`);
+    }
+
+    // The overflow found, listed before the checks below can stop the test,
+    // so a tooltip that fails to close doesn't hide it.
+    expect.soft(problems, `${where}: with its tooltip open`).toEqual([]);
+    expect
+      .soft(keyed, `${where}: the keyboard steps through ${POINTS[id]} points`)
+      .toHaveLength(POINTS[id]);
+    await tapOutside(page);
+    await expectNoTooltipOpen(
+      page,
+      `${where}: a tooltip stays open after a blur and a tap outside the chart`,
+    );
+    expect(
+      keyed.length,
+      `${where}: the keyboard never shows the tooltip`,
+    ).toBeGreaterThan(0);
+    expect(
+      tapped,
+      `${where}: no tap on the plot shows the tooltip`,
+    ).toBeGreaterThan(0);
+  }
 }
 
 // The chart under this heading has drawn its plot. A chart that fails to draw
@@ -207,80 +824,149 @@ async function expectChartDrawn(page, title) {
     .toBeGreaterThan(0);
 }
 
-// The AI-scenario section has drawn its four stat tiles and its capital-scope
-// table's three scenario rows, or, on a page without it, none of them. A
-// section that fails to draw would leave the page narrower.
+// The AI-scenario section has drawn its stat grid with four tiles and its
+// capital-scope table's three scenario rows, or, on a page without it, none
+// of them. A section that fails to draw would leave the page narrower, and a
+// grid the page no longer finds would leave the grid checks nothing to
+// measure. The state's chart list holds the section's four charts.
 async function expectAiScenarios(page, drawn) {
-  await expect(page.locator(".ai-scenarios-stat")).toHaveCount(drawn ? 4 : 0);
+  await expect(page.locator(".ai-scenarios-stats")).toHaveCount(drawn ? 1 : 0);
+  await expect(
+    page.locator(".ai-scenarios-stats > .ai-scenarios-stat"),
+  ).toHaveCount(drawn ? 4 : 0);
   const table = page.locator("table.ai-scenarios-scope-table");
   await expect(table.locator("tbody tr")).toHaveCount(drawn ? 3 : 0);
   if (drawn) await expect(table).toBeVisible();
 }
 
+// Everything the test checks in one state: the AI section, then the page's
+// width and its charts, then the listed charts with their tooltips open.
+async function expectState(page, state, { ai, charts, tooltips = [] }) {
+  await expectAiScenarios(page, ai);
+  await expectFits(page, state, charts);
+  await expectTooltipsFit(page, state, tooltips);
+}
+
 // Each group on the page: its place among GROUPS, whether it sits in the
-// sweep, its name and its options' labels.
+// sweep, its role, its label and its options' labels.
 async function readGroups(page) {
-  return page.locator(GROUPS).evaluateAll((nodes) =>
-    nodes.map((node, index) => {
-      const options = [
-        ...node.querySelectorAll("[role=radio], [role=tab]"),
-      ].map((option) => option.textContent.trim());
-      return {
-        index,
-        sweep: node.closest("#shift-sweep") !== null,
-        name: [
-          node.getAttribute("role"),
-          node.getAttribute("aria-label"),
-          options.length,
-        ].join(" "),
-        options,
-      };
-    }),
+  const groups = await page.locator(GROUPS).evaluateAll((nodes) =>
+    nodes.map((node, index) => ({
+      index,
+      sweep: node.closest("#shift-sweep") !== null,
+      role: node.getAttribute("role"),
+      label: node.getAttribute("aria-label"),
+      options: [...node.querySelectorAll("[role=radio], [role=tab]")].map(
+        (option) => option.textContent.trim(),
+      ),
+    })),
   );
+  return groups.map((group) => ({
+    ...group,
+    text: groupText(group.role, group.label, group.options),
+  }));
 }
 
-// The groups are the ones expected, and no group shows an option twice in
-// place of another.
+// The groups are the ones expected, each with the expected options in order.
 function expectGroups(groups, expected) {
-  expect(groups.map((group) => group.name)).toEqual(expected);
-  for (const group of groups) {
-    expect(group.options, `${group.name} repeats an option`).toEqual([
-      ...new Set(group.options),
-    ]);
-  }
+  expect(groups.map((group) => group.text)).toEqual(expected);
 }
 
-// Click through every combination of the groups' options, measuring the page
-// at each.
-async function visitEveryCombination(page, groups, state) {
+// Click through every combination of the groups' options, checking each
+// combination's state with `check`, which also gets the options picked, each
+// with its group's label. The groups are ones expectGroups has checked, and
+// the test clicks each option by its label.
+async function visitEveryCombination(page, groups, state, check, picked = []) {
   if (groups.length === 0) {
-    await expectFits(page, state);
+    await check(state, picked);
     return;
   }
   const [first, ...rest] = groups;
   const group = page.locator(GROUPS).nth(first.index);
-  const label = await group.getAttribute("aria-label");
-  const selected =
-    (await group.getAttribute("role")) === "tablist"
-      ? "aria-selected"
-      : "aria-checked";
-  const options = group.locator("[role=radio], [role=tab]");
-  const count = await options.count();
-  for (let o = 0; o < count; o += 1) {
-    const option = options.nth(o);
-    const text = (await option.textContent()).trim();
+  const [role, selected] =
+    first.role === "tablist"
+      ? ["tab", "aria-selected"]
+      : ["radio", "aria-checked"];
+  for (const text of first.options) {
+    const option = group.getByRole(role, { name: text, exact: true });
     await option.click();
     await expect(option).toHaveAttribute(selected, "true");
-    await visitEveryCombination(page, rest, `${state} / ${label}: ${text}`);
+    await visitEveryCombination(
+      page,
+      rest,
+      `${state} / ${first.label}: ${text}`,
+      check,
+      [...picked, { label: first.label, option: text }],
+    );
   }
+}
+
+// The charts whose tooltips the test opens in one combination of a measure's
+// options: every chart under an "each" measure, and, under the revenue view,
+// its fullShift charts once every shift picker reads 100%.
+function comboTooltips(expected, picked) {
+  if (expected.tooltips === "each") return expected.charts;
+  const shifts = picked.filter(({ label }) => label === "Shift percentage");
+  const full =
+    shifts.length > 0 && shifts.every(({ option }) => option === "100%");
+  return full ? (expected.fullShift ?? []) : [];
+}
+
+// Switch the income-shift page to the other country with the revenue view
+// open and the decile chart at an 80% shift, then check the other country's
+// view, every chart's tooltip included. The sweep keeps its measure and the
+// decile chart its shift, so this reaches a state no direct load does.
+async function switchCountry(page, other) {
+  const revenue = measureOption(page, REVENUE);
+  await expect(revenue).toHaveAttribute("aria-checked", "true");
+  const shift = shiftPickers(page)
+    .first()
+    .getByRole("radio", { name: "80%", exact: true });
+  await shift.click();
+  await expect(shift).toHaveAttribute("aria-checked", "true");
+
+  const { pathname } = new URL(page.url());
+  const country = page
+    .getByRole("radiogroup", { name: "Country", exact: true })
+    .getByRole("radio", { name: other.country, exact: true });
+  await country.click();
+  // The other country's view has drawn: its radio is checked, the query names
+  // it on the same path, and its decomposition headings have plots under
+  // them.
+  await expect(country).toHaveAttribute("aria-checked", "true");
+  await expect
+    .poll(() => {
+      const url = new URL(page.url());
+      return `${url.pathname}${url.search}`;
+    })
+    .toBe(`${pathname}${other.query}`);
+  for (const title of other.headings) {
+    await expectChartDrawn(page, title);
+  }
+  await expect(revenue).toHaveAttribute("aria-checked", "true");
+  await expect(shift).toHaveAttribute("aria-checked", "true");
+
+  const groups = await readGroups(page);
+  expectGroups(
+    groups.filter((group) => !group.sweep),
+    other.outside,
+  );
+  expectGroups(
+    groups.filter((group) => group.sweep),
+    other.groups,
+  );
+  await expectState(
+    page,
+    `Country: ${other.country} / Measure: ${REVENUE} / Shift percentage: 80%`,
+    { ai: other.aiScenarios, charts: other.charts, tooltips: other.charts },
+  );
 }
 
 for (const version of VERSIONS) {
   test(`the ${version.name} ${version.page} page fits a 375px phone with every chart option`, async ({
     page,
   }) => {
-    // About 100 states on a US page.
-    test.setTimeout(150 * 1000);
+    test.setTimeout(version.timeout * 1000);
     const upstreamFailures = [];
     await serveUkStudyPath(page, (upstream, response) => {
       if (![200, 304].includes(response.status())) {
@@ -288,10 +974,10 @@ for (const version of VERSIONS) {
       }
     });
     await page.goto(version.url);
+    await page.addStyleTag({ content: SETTLED_TOOLTIPS });
 
-    // The page has drawn: the sweep's measure picker, the baseline table and
-    // a sweep chart. count() doesn't wait, so wait for the first measure
-    // first.
+    // The page has drawn the sweep's measure picker and the baseline table.
+    // count() doesn't wait, so wait for the first measure first.
     const measures = page.locator(
       "#shift-sweep [role=radiogroup][aria-label='Measure'] [role=radio]",
     );
@@ -302,11 +988,12 @@ for (const version of VERSIONS) {
     await expect(
       page.locator("table.baseline-distribution-table"),
     ).toBeVisible();
-    await expect(
-      page.locator("#shift-sweep svg.recharts-surface").first(),
-    ).toBeVisible();
-    await expectAiScenarios(page, version.aiScenarios);
-    await expectFits(page, "On load");
+    // The page opens on its first measure, the Gini coefficient.
+    const onLoad = {
+      ai: version.aiScenarios,
+      charts: [...version.charts, ...Object.values(version.measures)[0].charts],
+    };
+    await expectState(page, "On load", { ...onLoad, tooltips: onLoad.charts });
 
     // Open the benchmark tables, which only the US policy-analysis page has.
     const benchmarks = page.locator("details.income-benchmark-disclosure");
@@ -315,32 +1002,35 @@ for (const version of VERSIONS) {
       await benchmarks.locator("summary").click();
       await expect(benchmarks).toHaveAttribute("open", "");
       await expect(page.locator("table.income-benchmark-table")).toBeVisible();
-      await expectFits(page, "Benchmarks open");
+      await expectState(page, "Benchmarks open", onLoad);
     }
 
     // The groups outside the sweep, once, all but the country toggle. With
-    // none, the page is still in its on-load state, already measured.
+    // none, the page is still in its on-load state, already checked.
     const outside = (await readGroups(page)).filter((group) => !group.sweep);
     expectGroups(outside, version.outside);
-    const walked = outside.filter((group) => group.name !== COUNTRY);
+    const walked = outside.filter((group) => group.text !== COUNTRY);
     if (walked.length > 0) {
-      await visitEveryCombination(page, walked, "Outside the sweep");
+      await visitEveryCombination(page, walked, "Outside the sweep", (state) =>
+        expectState(page, state, {
+          ...onLoad,
+          tooltips: version.pickerCharts,
+        }),
+      );
     }
 
     const jurisdiction = page.locator("#jurisdiction-select");
     for (const [label, expected] of Object.entries(version.measures)) {
-      const measure = page
-        .locator("#shift-sweep")
-        .getByRole("radiogroup", { name: "Measure", exact: true })
-        .getByRole("radio", { name: label, exact: true });
+      const measure = measureOption(page, label);
       await measure.click();
       await expect(measure).toHaveAttribute("aria-checked", "true");
-      await expect(
-        page.locator("#shift-sweep svg.recharts-surface").first(),
-      ).toBeVisible();
-      for (const title of expected.charts ?? []) {
+      for (const title of expected.headings ?? []) {
         await expectChartDrawn(page, title);
       }
+      const at = {
+        ai: version.aiScenarios,
+        charts: [...version.charts, ...expected.charts],
+      };
 
       const groups = await readGroups(page);
       expectGroups(
@@ -349,7 +1039,29 @@ for (const version of VERSIONS) {
       );
       const sweep = groups.filter((group) => group.sweep);
       expectGroups(sweep, expected.groups);
-      await visitEveryCombination(page, sweep, `Measure: ${label}`);
+
+      // The measure as it opens, before the test picks any of its options.
+      // The revenue view opens with neither shift picker checked, a state
+      // the walk below never returns to.
+      if (expected.groups.includes(SHIFT)) {
+        await expect(
+          shiftPickers(page).locator("[role=radio][aria-checked=true]"),
+        ).toHaveCount(0);
+      }
+      await expectState(page, `Measure: ${label}`, {
+        ...at,
+        tooltips: expected.tooltips === "open" ? expected.charts : [],
+      });
+      await visitEveryCombination(
+        page,
+        sweep,
+        `Measure: ${label}`,
+        (state, picked) =>
+          expectState(page, state, {
+            ...at,
+            tooltips: comboTooltips(expected, picked),
+          }),
+      );
 
       await expect(jurisdiction).toHaveCount(expected.jurisdictions ? 1 : 0);
       if (!expected.jurisdictions) continue;
@@ -361,13 +1073,25 @@ for (const version of VERSIONS) {
         await jurisdiction.selectOption(value);
         // Wait for the chosen jurisdiction's chart headings, each with a drawn
         // plot under it, so the check runs after the switch.
-        for (const title of jurisdictionCharts(value)) {
+        for (const title of jurisdictionHeadings(value)) {
           await expectChartDrawn(page, title);
         }
-        await expectFits(page, `Measure: ${label} / Jurisdiction: ${value}`);
+        await expectState(page, `Measure: ${label} / Jurisdiction: ${value}`, {
+          ...at,
+          charts: [...version.charts, ...usRevenueCharts(value)],
+          tooltips: TOOLTIP_JURISDICTIONS.includes(value)
+            ? decompositionCharts(value)
+            : [],
+        });
       }
       await jurisdiction.selectOption(values[0]);
+      for (const title of jurisdictionHeadings(values[0])) {
+        await expectChartDrawn(page, title);
+      }
     }
+
+    // The measures end on the revenue view, so the switch happens there.
+    if (version.other) await switchCountry(page, version.other);
 
     expect(upstreamFailures).toEqual([]);
   });
@@ -377,20 +1101,71 @@ for (const version of VERSIONS) {
 test.describe("on a 320px phone", () => {
   test.use(phone(320, 568));
 
-  test("the US income-shift page fits with every AI-scenario option", async ({
+  test("the US income-shift page fits with every AI-scenario option and the revenue view open", async ({
     page,
   }) => {
+    // About 10 states and 45 charts' tooltips.
+    test.setTimeout(240 * 1000);
     await page.goto(appUrl("/income-shift"));
-    await expect(
-      page.locator("#shift-sweep svg.recharts-surface").first(),
-    ).toBeVisible();
-    await expectAiScenarios(page, true);
-    await expectFits(page, "On load");
+    await page.addStyleTag({ content: SETTLED_TOOLTIPS });
+    await expect(measureOption(page, "Gini coefficient")).toBeVisible();
+    const onLoad = { ai: true, charts: [...AI_CHARTS, ...SWEEP_CHARTS] };
+    await expectState(page, "On load", { ...onLoad, tooltips: onLoad.charts });
 
-    const pickers = (await readGroups(page)).filter((group) =>
-      AI_PICKERS.includes(group.name),
+    const pickers = (await readGroups(page)).filter(
+      (group) => !group.sweep && group.text !== COUNTRY,
     );
     expectGroups(pickers, AI_PICKERS);
-    await visitEveryCombination(page, pickers, "AI scenarios");
+    await visitEveryCombination(page, pickers, "AI scenarios", (state) =>
+      expectState(page, state, { ...onLoad, tooltips: AI_CHARTS }),
+    );
+
+    // The revenue view as it opens, with neither shift picker checked.
+    const revenue = measureOption(page, REVENUE);
+    await revenue.click();
+    await expect(revenue).toHaveAttribute("aria-checked", "true");
+    for (const title of US_MEASURES[REVENUE].headings) {
+      await expectChartDrawn(page, title);
+    }
+    expectGroups(
+      (await readGroups(page)).filter((group) => group.sweep),
+      US_MEASURES[REVENUE].groups,
+    );
+    await expect(
+      shiftPickers(page).locator("[role=radio][aria-checked=true]"),
+    ).toHaveCount(0);
+    await expectState(page, `Measure: ${REVENUE}`, {
+      ai: true,
+      charts: [...AI_CHARTS, ...US_MEASURES[REVENUE].charts],
+      tooltips: US_MEASURES[REVENUE].charts,
+    });
+  });
+
+  // The income breakdown's bar chart keeps a 92px category axis, so at 320px
+  // its plot is about 72px wide, the narrowest of any chart, and its tooltip
+  // has the least room. The revenue view draws the same charts as on the
+  // income-shift page, which the test above opens at this width.
+  test("the US policy-analysis page fits with every income-breakdown option", async ({
+    page,
+  }) => {
+    // About 7 states and 11 charts' tooltips.
+    test.setTimeout(120 * 1000);
+    await page.goto(appUrl("/policy-analysis"));
+    await page.addStyleTag({ content: SETTLED_TOOLTIPS });
+    await expect(measureOption(page, "Gini coefficient")).toBeVisible();
+    await expect(
+      page.locator("table.baseline-distribution-table"),
+    ).toBeVisible();
+    const onLoad = {
+      ai: false,
+      charts: [...LINE_PANELS, BREAKDOWN_CHART, ...SWEEP_CHARTS],
+    };
+    await expectState(page, "On load", { ...onLoad, tooltips: onLoad.charts });
+
+    const breakdown = (await readGroups(page)).filter((group) => !group.sweep);
+    expectGroups(breakdown, BREAKDOWN);
+    await visitEveryCombination(page, breakdown, "Income breakdown", (state) =>
+      expectState(page, state, { ...onLoad, tooltips: [BREAKDOWN_CHART] }),
+    );
   });
 });
