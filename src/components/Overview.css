@@ -273,11 +273,14 @@
   right: -20%;
   width: 400px;
   height: 400px;
+  /* White at 10%, set with opacity rather than color-mix() so browsers
+     without color-mix() don't draw it solid white behind white text. */
   background: radial-gradient(
     circle,
-    color-mix(in srgb, var(--primary-foreground) 10%, transparent) 0%,
+    var(--primary-foreground) 0%,
     transparent 60%
   );
+  opacity: 0.1;
   pointer-events: none;
 }
 

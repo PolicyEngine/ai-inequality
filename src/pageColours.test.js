@@ -81,6 +81,21 @@ const VENDOR_COLOURS = new Set([
   "-webkit-activelink",
   "-webkit-focus-ring-color",
 ]);
+// System colours that are also everyday names: a transition lists
+// "background", an animation may be called "highlight", a grid line "menu".
+// In a custom property these count only as the whole value or when written
+// with a capital, as Canvas or Highlight; CanvasText and the other compound
+// names always count.
+const PLAIN_SYSTEM_WORDS = new Set([
+  "background",
+  "canvas",
+  "field",
+  "highlight",
+  "mark",
+  "menu",
+  "scrollbar",
+  "window",
+]);
 const isColourWord = (word) => {
   const lower = word.toLowerCase();
   return (
@@ -355,19 +370,30 @@ export function valueLiterals(value, property, { forcedColors = false } = {}) {
     const bare = prop.replace(/^-(moz|ms|o)-/, "");
     if (!NAME_ONLY.test(bare)) {
       const custom = prop.startsWith("--");
+      // Words in square brackets name grid lines.
+      const lineNames = [...text.matchAll(/\[[^\]]*\]/g)].map((m) => [
+        m.index,
+        m.index + m[0].length,
+      ]);
       for (const match of text.matchAll(
         /(?<![\w-])-?[a-z_][\w-]*(?![\w(-])/gi,
       )) {
         const word = match[0].toLowerCase();
         if (!outside(match.index)) continue;
+        if (lineNames.some(([a, b]) => match.index >= a && match.index < b))
+          continue;
         if (NAMED_COLOURS.has(word) || VENDOR_COLOURS.has(word)) {
           found.push([match.index, match[0]]);
         } else if (SYSTEM_COLOURS.has(word)) {
-          // Forced-colours mode asks for system colours. A custom property
-          // may hold a transition or an animation, whose words (background,
-          // highlight) are names, so there only a whole value counts.
+          // Forced-colours mode asks for system colours.
           if (forcedColors) continue;
-          if (custom && text.trim().toLowerCase() !== word) continue;
+          if (
+            custom &&
+            PLAIN_SYSTEM_WORDS.has(word) &&
+            match[0] === word &&
+            text.trim().toLowerCase() !== word
+          )
+            continue;
           found.push([match.index, match[0]]);
         }
       }
@@ -384,18 +410,36 @@ export function valueLiterals(value, property, { forcedColors = false } = {}) {
 }
 
 // A Tailwind utility that sets a colour from outside the kit: bg-red-500,
-// hover:text-white/80, border-x-[#fff], fill-(--color-white). The kit's own
-// names (bg-primary, text-teal-700) pass.
+// hover:text-white/80, border-x-[#fff], text-[color:#db2777],
+// fill-(--color-white), or an arbitrary property such as
+// [color:rebeccapurple]. The kit's own names (bg-primary, text-teal-700)
+// pass.
 const UTILITY =
   /^(?:bg|text|border(?:-[xyserbtl])?|outline|ring(?:-offset)?|inset-ring|shadow|inset-shadow|drop-shadow|text-shadow|decoration|fill|stroke|accent|caret|divide|placeholder|from|via|to)-(.+)$/;
+// The utility after any variants: md:hover:text-white is text-white, and
+// [&:hover]:text-[color:red] is text-[color:red]. Colons inside brackets or
+// parentheses belong to the utility.
+function lastSegment(token) {
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < token.length; i++) {
+    if ("[(".includes(token[i])) depth++;
+    else if ("])".includes(token[i])) depth--;
+    else if (token[i] === ":" && depth === 0) start = i + 1;
+  }
+  return token.slice(start);
+}
 export function utilityLiterals(text) {
   const found = [];
   for (const token of text.split(/\s+/)) {
-    const utility = token
-      .split(":")
-      .pop()
-      .replace(/^!|!$/g, "")
-      .replace(/^-/, "");
+    const utility = lastSegment(token).replace(/^!|!$/g, "").replace(/^-/, "");
+    const property = /^\[(-{0,2}[a-z][\w-]*):(.+)\]$/i.exec(utility);
+    if (property) {
+      const value = property[2].replace(/_/g, " ");
+      if (valueLiterals(value, property[1].toLowerCase()).length)
+        found.push(token);
+      continue;
+    }
     const match = UTILITY.exec(utility);
     if (!match) continue;
     const arbitrary = /^\[(.*)\](?:\/\S+)?$/.exec(match[1]);
@@ -466,6 +510,7 @@ export function cssColourLiterals(css, file = null) {
         selector: where(node),
         property,
         value: value.replace(/\s+/g, " ").trim(),
+        important: Boolean(node.important),
         literals,
       });
   };
@@ -519,7 +564,10 @@ const COLOUR_PROPERTY =
 // Where a "#" starts a link fragment or a selector, not a colour.
 const URL_ATTRIBUTE =
   /^(href|to|src|srcSet|id|htmlFor|xlinkHref|action|formAction|poster|key|aria-[\w-]+)$/;
-const URL_KEY = /^(href|url|link|to|src|path|hash|anchor|id|slug|key)$/i;
+// A key that holds a link, a fragment or an id: href, url, sourceUrl,
+// anchors, slug.
+const URL_KEY =
+  /(?:href|url|uri|link|anchor|hash|fragment|slug|path|src)s?$|^(?:to|id|ids|key)$/i;
 const SELECTOR_CALL =
   /^(querySelector|querySelectorAll|getElementById|closest|matches|push|replace|pushState|replaceState|navigate|open|fetch|scrollTo)$/;
 const COMPARISON = /^(===|!==|==|!=)$/;
@@ -993,11 +1041,42 @@ export function jsColourLiterals(source) {
     }
   });
 
+  // Every use of a name bound in this file, other than where it is bound.
+  const uses = (name) => {
+    const out = [];
+    walk(ast, (node, parent) => {
+      if (node.type !== "Identifier" || node.name !== name) return;
+      if (parent?.type === "VariableDeclarator" && parent.id === node) return;
+      if (
+        (parent?.type === "MemberExpression" &&
+          parent.property === node &&
+          !parent.computed) ||
+        (parent?.type === "Property" && parent.key === node && !parent.computed)
+      )
+        return;
+      out.push(node);
+    });
+    return out;
+  };
+
   // Whether a string sits where "#" starts a link or a selector, or where
-  // it is compared rather than painted.
-  function context(node) {
+  // it is compared rather than painted. A constant counts as a link when
+  // every use of it is one: const fragment = "#2030" used as href={fragment}.
+  function context(node, seen = new Set()) {
     let child = node;
     for (let up = parents.get(node); up; child = up, up = parents.get(up)) {
+      if (
+        up.type === "VariableDeclarator" &&
+        up.init === child &&
+        up.id.type === "Identifier" &&
+        !seen.has(up.id.name)
+      ) {
+        seen.add(up.id.name);
+        const refs = uses(up.id.name);
+        return {
+          link: refs.length > 0 && refs.every((ref) => context(ref, seen).link),
+        };
+      }
       if (up.type === "JSXAttribute")
         return { link: URL_ATTRIBUTE.test(up.name.name ?? "") };
       if (up.type === "Property" && up.value === child)
@@ -1107,15 +1186,19 @@ export function jsColourLiterals(source) {
 
 // Every colour literal in a JSON file's string values: a whole hex value, or
 // anything valueLiterals finds without a property. The rest is prose.
+// A string under a key that holds a link ({"url": "#2030"}) is a fragment,
+// not a colour.
 export function dataColourLiterals(json) {
   const found = [];
-  const visit = (value) => {
+  const visit = (value, key = "") => {
     if (typeof value === "string") {
-      if (/^\s*#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})\s*$/i.test(value))
-        found.push(value.trim());
-      else found.push(...valueLiterals(value));
+      if (/^\s*#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})\s*$/i.test(value)) {
+        if (!URL_KEY.test(key)) found.push(value.trim());
+      } else found.push(...valueLiterals(value));
+    } else if (Array.isArray(value)) {
+      value.forEach((item) => visit(item, key));
     } else if (value && typeof value === "object") {
-      Object.values(value).forEach(visit);
+      Object.entries(value).forEach(([k, v]) => visit(v, k));
     }
   };
   visit(JSON.parse(json));
@@ -1223,14 +1306,26 @@ const ALLOWED_IN_DATA = [
   },
 ];
 
-const allowed = (file, { selector, property, value }) =>
+const allowed = (file, { selector, property, value, important }) =>
   ALLOWED.find(
     (entry) =>
       entry.file === file &&
       entry.selector === selector &&
       entry.property === property &&
-      entry.value === value,
+      entry.value === value &&
+      Boolean(entry.important) === important,
   );
+// A stylesheet's literals that no allowlist entry covers. Each entry covers
+// one declaration, so a copy of an allowed declaration fails too.
+export function unallowedLiterals(file, css) {
+  const used = new Set();
+  return cssColourLiterals(css, file).filter((found) => {
+    const entry = allowed(file, found);
+    if (!entry || used.has(entry)) return true;
+    used.add(entry);
+    return false;
+  });
+}
 const literalOf = (line) => line.replace(/^\d+: /, "");
 
 // ---------------------------------------------------------------------------
@@ -1254,12 +1349,12 @@ test("the CSS scan finds each kind of colour literal", () => {
     .n { outline: 2px auto -webkit-focus-ring-color; color: -webkit-link; border-color: -webkit-text; }
     .o { color: var(--color-red-500); background: var(--color-teal-500); }
     .p { color: color-mix(in oklab, var(--color-white) 20%, transparent); }
-    .q { @apply bg-red-500 text-primary text-white/80; }
+    .q { @apply bg-red-500 text-primary text-white/80 [color:navy] hover:text-[color:#db2777]; }
     .r { background: url("data:image/svg+xml,%3Csvg fill='%23f00'/%3E"); }
     .s { background: url(/*) red; color: var(--y\\2f\\2a, rgb(255 0 0)); }
     .t { color: initial; fill: inherit; stop-color: unset; }
     .u { content: linear-gradient(gold, gold); src: local(Gold); }
-    .v { grid-template-columns: [field] 1fr [menu] 2fr; --pulse: highlight 1s; --ring: Highlight; }
+    .v { grid-template-columns: [field] 1fr [menu] 2fr; --pulse: highlight 1s; --ring: Highlight; --edge: 0 0 1px CanvasText; --cols: [menu] 1fr; --fade: background 0.2s; }
     @media (forced-colors: active) { .w { color: ButtonText; border-color: red; } }
     .x { color: color-mix(in display-p3, currentColor calc(var(--k) * 1%), var(--primary)); }
     .y { color: rgb(from var(--primary) r g b / 12%); background: light-dark(var(--background), var(--foreground)); }
@@ -1288,7 +1383,7 @@ test("the CSS scan finds each kind of colour literal", () => {
     ".n color: -webkit-link",
     ".o color: var(--color-red-500)",
     ".p color: color-mix(in oklab, var(--color-white) 20%, transparent)",
-    ".q @apply: bg-red-500 text-white/80",
+    ".q @apply: bg-red-500 text-white/80 [color:navy] hover:text-[color:#db2777]",
     ".r background: url(data:image/svg+xml…)",
     ".s background: red",
     ".s color: rgb(255 0 0)",
@@ -1296,6 +1391,7 @@ test("the CSS scan finds each kind of colour literal", () => {
     ".t stop-color: unset",
     ".u content: gold gold",
     ".v --ring: Highlight",
+    ".v --edge: CanvasText",
     "@media (forced-colors: active) .w border-color: red",
     ".z color: theme(--color-emerald-500)",
   ]);
@@ -1344,7 +1440,7 @@ test("the component scan finds colour literals in strings and styles", () => {
     'const r = [{ family: "Brown" }, { label: "Gold" }, s === "red"];',
     "const t = <p style={{ background: component.color, color: COLOURS[key] }} />;",
     'const u = <p style={{ color: "#" + "e53e3e", fill: ["#", "0a0"].join("") }} />;',
-    'el.style.cssText = "color: red"; ctx.fillStyle = hexOf(x) + "";',
+    'el.style.cssText = "--ring: Brown"; ctx.fillStyle = "Tan";',
     'const v = { "--ring": "0 0 0 2px white", filter: "drop-shadow(0 0 4px red)" };',
     'const w = { backgroundImage: "url(\\"data:image/svg+xml,%3Csvg/%3E\\")" };',
     'const x = { __html: "<span style=\\"color: tomato\\">a</span>" };',
@@ -1357,6 +1453,8 @@ test("the component scan finds colour literals in strings and styles", () => {
     "const ac = css`color: red; background: white;`;",
     'const ad = Object.fromEntries([["color", "#" + "e53e3e"]]);',
     'const ae = <rect><animate attributeName="fill" values="red;blue" dur="2s" /></rect>;',
+    'const fragment = "#2030"; const af = <a href={fragment}>2030</a>; const ag = "#add"; paint(ag);',
+    'const ah = <p className="[color:rebeccapurple] md:text-[color:#db2777] [&:hover]:bg-primary" />;',
   ].join("\n");
   expect(jsColourLiterals(sample)).toEqual([
     "2: #e53e3e",
@@ -1376,7 +1474,8 @@ test("the component scan finds colour literals in strings and styles", () => {
     "20: component.color",
     "21: #e53e3e",
     "21: #0a0",
-    "22: red",
+    "22: Brown",
+    "22: Tan",
     "23: white",
     "23: red",
     "24: url(data:image/svg+xml…)",
@@ -1392,6 +1491,9 @@ test("the component scan finds colour literals in strings and styles", () => {
     "33: #e53e3e",
     "34: red",
     "34: blue",
+    "35: #add",
+    "36: [color:rebeccapurple]",
+    "36: md:text-[color:#db2777]",
   ]);
 });
 
@@ -1399,8 +1501,22 @@ test("the data scan reads whole hex values and colour functions only", () => {
   const sample = JSON.stringify({
     groups: [{ name: "Wages", color: "#2C7A7B" }, { name: "Red states" }],
     note: "See PR #742; shaded rgba(0, 0, 0, 0.1)",
+    links: [{ url: "#2030", anchors: ["#add"] }],
   });
   expect(dataColourLiterals(sample)).toEqual(["#2C7A7B", "rgba(0, 0, 0, 0.1)"]);
+});
+
+test("an allowlist entry covers one declaration, as written", () => {
+  const css = `:root {
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
+    --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06) !important;
+  }`;
+  expect(
+    unallowedLiterals("src/index.css", css).map(
+      ({ line, property, important }) => `${line} ${property} ${important}`,
+    ),
+  ).toEqual(["3 --shadow-sm false", "4 --shadow-md true"]);
 });
 
 test("the scan reads every stylesheet the app imports, every component and the data", () => {
@@ -1426,12 +1542,10 @@ test("the scan reads every stylesheet the app imports, every component and the d
 test.each(STYLESHEETS)(
   "%s holds no colour literal off the allowlist",
   (file) => {
-    const left = cssColourLiterals(read(file), file)
-      .filter((found) => !allowed(file, found))
-      .map(
-        ({ line, selector, property, literals }) =>
-          `${line}: ${selector} { ${property}: ${literals.join(" ")} }`,
-      );
+    const left = unallowedLiterals(file, read(file)).map(
+      ({ line, selector, property, literals }) =>
+        `${line}: ${selector} { ${property}: ${literals.join(" ")} }`,
+    );
     expect(left).toEqual([]);
   },
 );

@@ -123,15 +123,17 @@ function Stakeholders() {
     "Industry Research": <IconChartBar size={16} stroke={1.5} />,
   };
 
-  // WCAG AA compliant colors (4.5:1 contrast ratio on white)
+  // Category colours from the kit, each 5:1 or more on white. The kit has
+  // no violet, amber, pink, emerald or indigo, so those categories take the
+  // nearest kit text colour.
   const categoryColors = {
-    "AI Research": "var(--color-blue-800)", // violet-600
-    "AI Companies": "var(--primary)", // teal-700
-    "AI Safety & Policy": "var(--color-blue-700)", // sky-700
-    Funders: "var(--text-warning)", // amber-700
-    Forecasting: "var(--text-error)", // pink-700
-    "Academic Research": "var(--color-teal-700)", // emerald-700
-    "Industry Research": "var(--color-gray-700)", // indigo-700
+    "AI Research": "var(--color-blue-800)",
+    "AI Companies": "var(--primary)",
+    "AI Safety & Policy": "var(--color-blue-700)",
+    Funders: "var(--text-warning)",
+    Forecasting: "var(--text-error)",
+    "Academic Research": "var(--color-teal-700)",
+    "Industry Research": "var(--color-gray-700)",
   };
 
   const filteredStakeholders =
