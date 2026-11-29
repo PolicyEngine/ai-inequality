@@ -18,6 +18,7 @@ const rows = Papa.parse(csv, { header: true, skipEmptyLines: true }).data;
 const urlByPath = new Map(
   rows.map((row) => [row.path, policyengineUsSourceUrl(row)]),
 );
+const rowByPath = new Map(rows.map((row) => [row.path, row]));
 const listedFiles = new Set(
   readFileSync("tests/fixtures/policyengine-us-files.txt", "utf8")
     .split("\n")
@@ -29,7 +30,11 @@ const formulaLines = JSON.parse(
 ).lines;
 // An open card lists this many of its items; search reaches the rest.
 const SHOWN_PER_CARD = 50;
-const CSV_URL = withBasePath("/data/uprating_analysis.csv");
+// The viewer asks for the table under the bundle's commit, so a cached table
+// from another release misses; the stub refuses any other URL.
+const CSV_URL = withBasePath(
+  `/data/uprating_analysis.csv?commit=${POLICYENGINE_US_SNAPSHOT.commit}`,
+);
 
 // What each card should show, in card order: its category's parameters, then
 // its variables, in CSV order, up to SHOWN_PER_CARD.
@@ -102,7 +107,7 @@ test("counts what a search finds, in the singular for one", async () => {
   );
 });
 
-test("links every item it shows to its own file at the pinned commit", async () => {
+test("links every item it shows to its own file, and each formula row to its lines, at the pinned commit", async () => {
   render(<UpratingViewer />);
   await screen.findByText(/grows over time/);
   expect(urlByPath.size).toBe(rows.length);
@@ -130,12 +135,17 @@ test("links every item it shows to its own file at the pinned commit", async () 
     if (shownPaths.join("\n") !== expectedCards[index].join("\n")) {
       problems.push(`${heading}: shows other rows than the CSV's`);
     }
-    // Every link in the card, whatever its text, sits in an item's block, and
-    // each block holds exactly one link: "View source", to its own file.
+    // Every link in the card, whatever its text, sits in an item's block. Each
+    // block holds one "View source" link, to its own file, and the block of a
+    // row that a formula grows also holds one "View formula" link, to the
+    // formula's lines.
+    const grownByFormula = (item) =>
+      formulaSteps(rowByPath.get(item.dataset.upratingItem)).length > 0;
+    const expectedLinks = shown.length + shown.filter(grownByFormula).length;
     const links = card.querySelectorAll("a");
-    if (links.length !== shown.length) {
+    if (links.length !== expectedLinks) {
       problems.push(
-        `${heading}: ${links.length} links for ${shown.length} items`,
+        `${heading}: ${links.length} links for ${shown.length} items, not ${expectedLinks}`,
       );
     }
     for (const item of shown) {
@@ -143,13 +153,31 @@ test("links every item it shows to its own file at the pinned commit", async () 
       const name = item.querySelector("strong")?.textContent;
       if (name !== path) problems.push(`${path}: block shows ${name}`);
       const itemLinks = item.querySelectorAll("a");
-      if (itemLinks.length !== 1 || sourceLinks(item).length !== 1) {
-        problems.push(`${path}: ${itemLinks.length} links`);
+      const source = sourceLinks(item);
+      const formula = within(item).queryAllByRole("link", {
+        name: /view formula/i,
+      });
+      const formulas = grownByFormula(item) ? 1 : 0;
+      if (
+        source.length !== 1 ||
+        formula.length !== formulas ||
+        itemLinks.length !== 1 + formulas
+      ) {
+        problems.push(
+          `${path}: ${itemLinks.length} links, ${source.length} to its source and ${formula.length} to a formula`,
+        );
         continue;
       }
-      const href = itemLinks[0].getAttribute("href");
+      const href = source[0].getAttribute("href");
       if (href !== urlByPath.get(path)) problems.push(`${path}: ${href}`);
       seen.push(href);
+      if (formulas) {
+        const formulaHref = formula[0].getAttribute("href");
+        const expected = `${blobPrefix}${FORMULA_MODULE}#${formulaLines[path]}`;
+        if (formulaHref !== expected) {
+          problems.push(`${path}: formula link ${formulaHref}`);
+        }
+      }
     }
   }
 
