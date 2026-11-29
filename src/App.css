@@ -3,7 +3,7 @@
   min-height: 100vh;
   display: flex;
   flex-direction: column;
-  background: white;
+  background: var(--background);
 }
 
 main {
@@ -23,7 +23,7 @@ main {
   background: linear-gradient(
     180deg,
     var(--background-secondary) 0%,
-    white 100%
+    var(--background) 100%
   );
 }
 
@@ -46,7 +46,7 @@ main {
 
 /* Card System */
 .card {
-  background: white;
+  background: var(--card);
   border-radius: var(--radius-lg);
   padding: var(--space-8);
   margin-bottom: var(--space-6);
@@ -103,7 +103,7 @@ main {
 /* Interactive Card */
 .card-interactive {
   cursor: pointer;
-  background: white;
+  background: var(--card);
   border-radius: var(--radius-lg);
   padding: var(--space-6);
   margin-bottom: var(--space-4);

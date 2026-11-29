@@ -43,7 +43,7 @@
 }
 
 .getinvolved-column {
-  background: white;
+  background: var(--card);
   border-radius: var(--radius-xl);
   padding: var(--space-8);
   border: 1px solid var(--border);
@@ -114,7 +114,7 @@
   height: 200px;
   background: radial-gradient(
     circle,
-    rgba(57, 198, 192, 0.15) 0%,
+    color-mix(in srgb, var(--color-teal-500) 15%, transparent) 0%,
     transparent 70%
   );
   pointer-events: none;
@@ -129,7 +129,7 @@
   height: 150px;
   background: radial-gradient(
     circle,
-    rgba(57, 198, 192, 0.1) 0%,
+    color-mix(in srgb, var(--color-teal-500) 10%, transparent) 0%,
     transparent 70%
   );
   pointer-events: none;

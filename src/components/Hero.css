@@ -8,7 +8,11 @@
   justify-content: center;
   padding: var(--space-24) var(--space-8) var(--space-16);
   overflow: hidden;
-  background: linear-gradient(180deg, white 0%, var(--color-teal-50) 100%);
+  background: linear-gradient(
+    180deg,
+    var(--background) 0%,
+    var(--color-teal-50) 100%
+  );
 }
 
 /* Content */
@@ -87,30 +91,33 @@
 
 .cta-button.primary {
   background: var(--primary);
-  color: white;
+  color: var(--primary-foreground);
   border: 2px solid var(--primary);
-  box-shadow: 0 4px 20px rgba(57, 198, 192, 0.3);
+  box-shadow: 0 4px 20px
+    color-mix(in srgb, var(--color-teal-500) 30%, transparent);
 }
 
 .cta-button.primary:hover {
   background: var(--color-teal-700);
   border-color: var(--color-teal-700);
   transform: translateY(-2px);
-  box-shadow: 0 8px 30px rgba(57, 198, 192, 0.4);
-  color: white;
+  box-shadow: 0 8px 30px
+    color-mix(in srgb, var(--color-teal-500) 40%, transparent);
+  color: var(--primary-foreground);
 }
 
 .cta-button.outline {
-  background: white;
+  background: var(--background);
   color: var(--color-blue-700);
   border: 2px solid var(--color-blue-700);
 }
 
 .cta-button.outline:hover {
   background: var(--color-blue-700);
-  color: white;
+  color: var(--text-inverse);
   transform: translateY(-2px);
-  box-shadow: 0 4px 20px rgba(44, 100, 150, 0.25);
+  box-shadow: 0 4px 20px
+    color-mix(in srgb, var(--color-blue-700) 25%, transparent);
 }
 
 /* Stat boxes */
@@ -126,7 +133,7 @@
 }
 
 a.stat-box {
-  background: white;
+  background: var(--card);
   border-radius: var(--radius-lg);
   padding: var(--space-6);
   border: 1px solid var(--border);

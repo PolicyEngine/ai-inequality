@@ -125,13 +125,13 @@ function Stakeholders() {
 
   // WCAG AA compliant colors (4.5:1 contrast ratio on white)
   const categoryColors = {
-    "AI Research": "#7c3aed", // violet-600
-    "AI Companies": "#2c7a7b", // teal-700
-    "AI Safety & Policy": "#0369a1", // sky-700
-    Funders: "#b45309", // amber-700
-    Forecasting: "#be185d", // pink-700
-    "Academic Research": "#047857", // emerald-700
-    "Industry Research": "#4338ca", // indigo-700
+    "AI Research": "var(--color-blue-800)", // violet-600
+    "AI Companies": "var(--primary)", // teal-700
+    "AI Safety & Policy": "var(--color-blue-700)", // sky-700
+    Funders: "var(--text-warning)", // amber-700
+    Forecasting: "var(--text-error)", // pink-700
+    "Academic Research": "var(--color-teal-700)", // emerald-700
+    "Industry Research": "var(--color-gray-700)", // indigo-700
   };
 
   const filteredStakeholders =
@@ -165,11 +165,11 @@ function Stakeholders() {
               borderColor:
                 selectedCategory === category
                   ? categoryColors[category]
-                  : "#e2e8f0",
+                  : "var(--border)",
               color:
                 selectedCategory === category
                   ? categoryColors[category]
-                  : "#64748b",
+                  : "var(--color-gray-500)",
             }}
           >
             <span className="filter-icon">{categoryIcons[category]}</span>
