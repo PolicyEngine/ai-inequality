@@ -29,6 +29,7 @@ import {
   TOOLTIP_PROPS,
   ZERO_LINE,
 } from "../charts/kitTheme";
+import BottomTitle from "../charts/BottomTitle";
 import { microcosmBuildLabel } from "../utils/modelMetadata";
 import { useRovingRadioGroup } from "../utils/useRovingRadioGroup";
 
@@ -277,8 +278,9 @@ function RealizationChart({ rows, breakeven }) {
             label={{
               value: "Share of the AI capital flow reaching tax returns",
               position: "bottom",
-              offset: 10,
+              offset: 0,
               style: AXIS_LABEL_STYLE,
+              content: BottomTitle,
             }}
           />
           <YAxis

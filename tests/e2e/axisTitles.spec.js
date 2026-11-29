@@ -1,19 +1,22 @@
 import { test, expect } from "@playwright/test";
 import { appUrl } from "./basePath";
 import {
-  KNOWN_WIDE,
   expectedCharts,
   missingFrom,
+  problemsIn,
   readCharts,
 } from "./axisTitlesCharts";
 
 // Every label on the study's charts stays inside its chart and clear of its
 // tick labels and legend, in each state the chart controls reach, for both
-// countries. Recharts' "insideLeft" position anchors a rotated y-axis title
-// at its start, at the axis's middle, so a long title runs up past the
-// chart's top edge unless the chart anchors it at its middle. A legend drawn
-// inside a chart also takes its height from the plot, so on a phone, where it
-// wraps onto many lines, it can leave the axis too short for its title.
+// countries, at every width. Recharts' "insideLeft" position anchors a
+// rotated y-axis title at its start, at the axis's middle, so a long title
+// runs up past the chart's top edge unless the chart anchors it at its
+// middle. Recharts draws an x-axis title on one line unless the label gives
+// it a width, so a long one runs past the chart's edges on a phone unless it
+// wraps. A legend drawn inside a chart also takes its height from the plot,
+// so on a phone, where it wraps onto many lines, it can leave the axis too
+// short for its title.
 //
 // The walk covers every measure, income concept and unit, the national view
 // and one state, every shift of the decile and state charts, and the
@@ -56,20 +59,14 @@ const VIEWS = {
 // leaves them, and checks that no chart drew wider.
 const PHONE_INSET = 74;
 
-// At 1280px and 375px the spec checks every label. Some horizontal titles are
-// wider than a phone's chart, which a wrapped title would fix: at 375px it
-// excuses the one that runs past an edge (KNOWN_WIDE), and at 320px it checks
-// only the rotated y-axis titles.
+// The spec checks every label at each width.
 const WIDTHS = [
-  { width: 1280, phone: false, horizontal: true },
-  { width: 375, phone: true, horizontal: true },
-  { width: 320, phone: true, horizontal: false },
+  { width: 1280, phone: false },
+  { width: 375, phone: true },
+  { width: 320, phone: true },
 ];
 
-async function expectTitlesInside(
-  page,
-  { width, phone, horizontal, expected, label },
-) {
+async function expectTitlesInside(page, { width, phone, expected, label }) {
   await page.evaluate(() => document.fonts.ready.then(() => true));
   const cap = phone ? width - PHONE_INSET : null;
   // Wait until every expected chart has drawn its titles and two reads in a
@@ -97,32 +94,7 @@ async function expectTitlesInside(
       { message: `${label}: waiting for its charts`, timeout: 15_000 },
     )
     .toEqual([]);
-  expect(
-    [
-      ...settled
-        .filter((chart) => cap !== null && chart.width > cap)
-        .map(
-          (chart) =>
-            `a chart drew ${chart.width}px wide, past the ${cap}px phone cap`,
-        ),
-      ...settled.flatMap((chart) =>
-        chart.legendPast.map(
-          (item) => `legend item "${item}" runs past its chart's edge`,
-        ),
-      ),
-      ...settled
-        .flatMap((chart) => chart.titles)
-        .filter((title) => title.rotated || horizontal)
-        .filter((title) => !(phone && KNOWN_WIDE.test(title.text)))
-        .flatMap(({ text, past, covers }) => [
-          ...(past.length
-            ? [`"${text}" runs past the ${past.join(", ")}`]
-            : []),
-          ...(covers.length ? [`"${text}" covers ${covers.join(", ")}`] : []),
-        ]),
-    ],
-    label,
-  ).toEqual([]);
+  expect(problemsIn(settled, cap), label).toEqual([]);
 }
 
 // The options of a group of radios or tabs, which must number exactly count.
@@ -149,7 +121,7 @@ const chartCard = (page, heading) =>
     .locator(".shift-sweep-state-exposure")
     .filter({ has: page.getByRole("heading", { name: heading }) });
 
-for (const { width, phone, horizontal } of WIDTHS) {
+for (const { width, phone } of WIDTHS) {
   test.describe(`at ${width}px`, () => {
     test.use({ viewport: { width, height: 900 } });
 
@@ -179,7 +151,6 @@ for (const { width, phone, horizontal } of WIDTHS) {
           await expectTitlesInside(page, {
             width,
             phone,
-            horizontal,
             expected: expectedCharts(country, path, state),
             label: `${where}: ${detail}`,
           });

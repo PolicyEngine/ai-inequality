@@ -36,6 +36,7 @@ import {
   TOOLTIP_LABEL_STYLE,
   ZERO_LINE,
 } from "../charts/kitTheme";
+import BottomTitle from "../charts/BottomTitle";
 import { TOOLTIP_STYLE } from "../utils/chartStyles";
 import { niceTicks } from "../utils/chartTicks";
 import {
@@ -831,6 +832,7 @@ function RevenueDecompositionChart({
               position: "bottom",
               offset: 0,
               style: AXIS_LABEL_STYLE,
+              content: BottomTitle,
             }}
           />
           <YAxis
@@ -1011,6 +1013,7 @@ function DecileImpactChart({
               position: "bottom",
               offset: 0,
               style: AXIS_LABEL_STYLE,
+              content: BottomTitle,
             }}
           />
           <YAxis
@@ -1223,6 +1226,7 @@ function StateExposureChart({ sweepData, currencySymbol, unit = "dollars" }) {
               position: "bottom",
               offset: 0,
               style: AXIS_LABEL_STYLE,
+              content: BottomTitle,
             }}
           />
           <YAxis
@@ -1597,6 +1601,7 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
                     position: "bottom",
                     offset: 0,
                     style: AXIS_LABEL_STYLE,
+                    content: BottomTitle,
                   }}
                 />
                 <YAxis
