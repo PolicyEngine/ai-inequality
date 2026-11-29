@@ -29,9 +29,11 @@ const APP = join(ROOT, "app");
 // CSS allows no space between a function's name and its parenthesis, so
 // prose such as "The Budget Lab (2026)" names no colour. A var() takes a
 // fallback after its first comma; a CSS comment inside it, as in
-// var(--chart-1/* first series, kit */), holds no comma CSS reads.
+// var(--chart-1/* first series, kit */), holds no comma CSS reads. A
+// backslash inside one fails too, since a CSS escape such as \) can move
+// where its name ends.
 const COLOUR_LITERAL =
-  /#[0-9a-f]{3,8}\b|\b(?:color-mix|light-dark|rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(|\bvar\((?:[^,()/]|\/(?!\*)|\/\*(?:[^*]|\*(?!\/))*\*\/)*,/gi;
+  /#[0-9a-f]{3,8}\b|\b(?:color-mix|light-dark|rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(|\bvar\((?:[^,()/\\]|\/(?!\*)|\/\*(?:[^*]|\*(?!\/))*\*\/)*[,\\]/gi;
 // A prop that takes a colour: fill, stroke, color, background and any name
 // ending in one of them, such as stopColor, textFill or backgroundColor.
 const COLOUR_PROP = /(?:fill|stroke|colou?r|background)$/i;
@@ -109,23 +111,30 @@ export function colourLiterals(source) {
         found.push([node.loc.start.line, match[0]]);
       }
     }
-    // A template literal, read whole: fill in its literal parts, and treat
-    // any other part after "#" as a hex value made at run time.
+    // A template literal, read whole: fill in its literal parts and the
+    // templates inside it, and treat any other part after "#" as a hex value
+    // made at run time.
     if (node.type === "TemplateLiteral") {
-      let text = "";
-      node.quasis.forEach((quasi, i) => {
-        text += quasi.value.cooked ?? "";
-        const part = node.expressions[i];
-        if (!part) return;
-        if (part.type === "Literal") {
-          text += String(part.value);
-        } else {
-          if (text.endsWith("#")) {
-            found.push([node.loc.start.line, "#${…}"]);
+      const read = (template) => {
+        let text = "";
+        template.quasis.forEach((quasi, i) => {
+          text += quasi.value.cooked ?? "";
+          const part = template.expressions[i];
+          if (!part) return;
+          if (part.type === "Literal") {
+            text += String(part.value);
+          } else if (part.type === "TemplateLiteral") {
+            text += read(part);
+          } else {
+            if (text.endsWith("#")) {
+              found.push([node.loc.start.line, "#${…}"]);
+            }
+            text += " ";
           }
-          text += " ";
-        }
-      });
+        });
+        return text;
+      };
+      const text = read(node);
       for (const match of text.matchAll(COLOUR_LITERAL)) {
         found.push([node.loc.start.line, `\`${match[0]}\``]);
       }
@@ -139,8 +148,17 @@ export function colourLiterals(source) {
       found.push([node.loc.start.line, `<${node.name.name}> element`]);
     }
     if (node.type === "JSXAttribute") colourProp(node.value, node.name.name);
-    if (node.type === "Property" && !node.computed) {
-      colourProp(node.value, node.key.name ?? node.key.value);
+    // A key written as a name or a string, ["fill"] included.
+    if (node.type === "Property") {
+      const key = !node.computed
+        ? (node.key.name ?? node.key.value)
+        : node.key.type === "Literal"
+          ? node.key.value
+          : node.key.type === "TemplateLiteral" &&
+              node.key.expressions.length === 0
+            ? node.key.quasis[0].value.cooked
+            : null;
+      colourProp(node.value, key);
     }
   });
   // A CSS named colour anywhere, as a whole string.
@@ -245,6 +263,22 @@ test("the scan reads var() only under its own name", () => {
     'const b = <Line stroke="var(--chart-1, red)" />;',
   ].join("\n");
   expect(colourLiterals(sample)).toEqual(["2: var(--chart-1,"]);
+});
+
+// A check before round 4 of #61's review found three forms the scan missed.
+test("the scan reads a template inside a template, a computed colour key and an escape inside var()", () => {
+  const sample = [
+    "const a = `${`#`}c00`;",
+    "const b = `${`rgb`}(200 0 0)`;",
+    'const c = { value: "Mark", ["fill"]: "Canvas" };',
+    'const d = <Line stroke="var(--chart\\)1, red)" />;',
+  ].join("\n");
+  expect(colourLiterals(sample)).toEqual([
+    "1: `#c00`",
+    "2: `rgb(`",
+    '3: fill="Canvas"',
+    "4: var(--chart\\",
+  ]);
 });
 
 // Each fails once, at its tag. #60's case comes first; then a stylesheet

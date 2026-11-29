@@ -158,23 +158,28 @@ function expectKitAxes() {
 // list each tick, axis line and title object may set.
 //
 // What the scan reads. It reads one module's syntax at a time, not its data
-// flow, and it takes React as what renders a component.
+// flow, and it takes React as what renders a component. A component of the
+// module is a capitalised tag, or a member tag, whose root name no import
+// binds; React hands it the element's props and children, which its code
+// could change.
 // - Axes: each <XAxis> and <YAxis> tag, with recharts imported as
 //   import { XAxis, … } from "recharts", each name as itself.
 // - Rendering: an element is rendered where it stands when it is a child of
-//   a rendered element, a branch or item of one, or the return value or
-//   arrow body of a function that renders. A function renders when it is a
-//   function declaration, a function a variable holds or the module exports
-//   as default, a class's render method, or the callback of a .map() call,
-//   ?.map() included, rendered where it stands.
+//   a rendered element that isn't a component of the module, a branch or
+//   item of one, or the return value or arrow body of a function that
+//   renders. A function renders when it is a function declaration, a
+//   function a variable holds or the module exports as default, a class's
+//   render method, or the callback of a .map() call, ?.map() included,
+//   rendered where it stands.
 // - The kit's names: AXIS_PROPS, AXIS_STYLE, AXIS_LABEL_STYLE and GRID_STYLE
 //   imported from src/charts/kitTheme under their own names, BottomTitle
 //   imported as the default from src/charts/BottomTitle under its own name,
-//   and module constants, each bound once. Each counts while every use of it sits where
-//   the scan can follow it: a JSX prop's value on an element rendered where
-//   it stands, a spread or property value in an object that sits there too,
-//   a module constant's value, a condition, a comparison, or text, but not a
-//   tagged template or instanceof, which hand the value to a function.
+//   and module constants, each bound once. Each counts while every use of it
+//   sits where the scan can follow it: a JSX prop's value on an element
+//   rendered where it stands that isn't a component of the module, a spread
+//   or property value in an object that sits there too, a module constant's
+//   value, a condition, a comparison, or text, but not a tagged template or
+//   instanceof, which hand the value to a function.
 // - Strings: each string, template and regular expression the module
 //   writes, and each + or template of them, with a name standing for what
 //   the module gives it by =, by a default value, or by destructuring a
@@ -182,18 +187,23 @@ function expectKitAxes() {
 //
 // What fails whole, since code the scan can't read could change the kit's
 // objects or draw an axis it can't see:
-// - a kit name used anywhere else, as in a call, a delete or an alias, or
-//   bound again; a kit object imported under another name or through a
-//   namespace; kitTheme imported by any other path; ui-kit's chart objects
-//   imported anywhere but kitTheme.js, from its chart entry or its root
-//   entry, which shares them; and the name undefined bound;
+// - a kit name used anywhere else, as in a call, a delete, an alias or a
+//   prop of a component of the module, or bound again; a kit object imported
+//   under another name or through a namespace; kitTheme imported by any
+//   other path; ui-kit's chart objects imported anywhere but kitTheme.js,
+//   from its chart entry or its root entry, which shares them; and the name
+//   undefined bound;
 // - recharts imported any other way, loaded any other way, or named in a
 //   string outside an import, and the same for ui-kit and kitTheme; any use
 //   of require; and an import() of a path not written out;
 // - XAxis or YAxis used other than as a whole tag, and any tag, such as
 //   <XAxis.type>, rooted in one of them or in another recharts name;
 // - an axis not rendered where it stands, such as one passed as a prop to
-//   Recharts' <Customized>;
+//   Recharts' <Customized> or as a child to a component of the module;
+// - a literal destructured where the scan can't match each name to its
+//   value: a computed, numeric or repeated key, a spread or rest, a getter,
+//   a method or __proto__; and a + or template with more than the 256
+//   spellings the scan keeps;
 // - in a module that imports recharts or the kit: any import(); reading
 //   props, this.props included, by any key the scan spells or one that uses
 //   a name the module builds up by += or another compound assignment; any
@@ -206,11 +216,13 @@ function expectKitAxes() {
 // wrapped in memo(), held in an object or given by a later =; a chart held in
 // a local const; a props object built inside a function; an axis inside a
 // callback other than a .map()'s, or inside a function passed as a child or
-// prop; a render method that is a class field or has a computed name;
-// recharts imported by a namespace, default or renamed import; an import()
-// in a chart module; a computed key that uses a name built up by +=, even a
-// name with nothing to do with props; and a string, such as a caption, that
-// names recharts, ui-kit or kitTheme.
+// prop; an axis or chart as a child of a component of the module, and as
+// its prop a kit object or a module constant an axis also takes; a render
+// method that is a class field or has a computed name; recharts imported by
+// a namespace, default or renamed import; an import() in a chart module; a
+// computed key that uses a name built up by +=, even a name with nothing to
+// do with props; and a string, such as a caption, that names recharts,
+// ui-kit or kitTheme.
 //
 // What it doesn't read: code that calls a component as a function, a string
 // built any other way, such as by join() or by += outside a key, reflection
@@ -444,6 +456,24 @@ export function axisProblems(source, file = SAMPLE_FILE) {
       }
     }
   }
+  // A tag naming a component of this module: a capitalised tag, or a member
+  // tag, whose root name no import binds. React hands such a component the
+  // element's props and children, which its code could change.
+  const imported = new Set(
+    ast.body
+      .filter((statement) => statement.type === "ImportDeclaration")
+      .flatMap((statement) => statement.specifiers)
+      .map((specifier) => specifier.local.name),
+  );
+  const ownComponent = (element) => {
+    let name = element?.openingElement?.name;
+    if (!name || name.type === "JSXNamespacedName") return false;
+    if (name.type === "JSXIdentifier" && !/^[A-Z]/.test(name.name)) {
+      return false;
+    }
+    while (name.type === "JSXMemberExpression") name = name.object;
+    return !imported.has(name.name);
+  };
   // Every name the module binds, to find one bound twice.
   const bound = new Map();
   const bindings = new Map();
@@ -555,6 +585,11 @@ export function axisProblems(source, file = SAMPLE_FILE) {
     const parent = parents.get(node);
     switch (parent?.type) {
       case "JSXElement":
+        return (
+          !ownComponent(parent) &&
+          parent.openingElement !== node &&
+          rendered(parent, inProps)
+        );
       case "JSXFragment":
       case "ConditionalExpression":
       case "LogicalExpression":
@@ -562,7 +597,7 @@ export function axisProblems(source, file = SAMPLE_FILE) {
         return parent.test !== node && rendered(parent, inProps);
       case "JSXExpressionContainer":
         return parents.get(parent)?.type === "JSXAttribute"
-          ? inProps && rendered(owner(parents.get(parent)), inProps)
+          ? inProps && takesProps(owner(parents.get(parent)), inProps)
           : rendered(parent, inProps);
       case "ReturnStatement": {
         let fn = parent;
@@ -613,16 +648,20 @@ export function axisProblems(source, file = SAMPLE_FILE) {
   };
   // The element a JSX attribute sits on.
   const owner = (attribute) => parents.get(parents.get(attribute));
+  // Whether an element's props stay where the scan reads them: it is rendered
+  // where it stands, and its tag isn't a component of this module.
+  const takesProps = (element, inProps = true) =>
+    !ownComponent(element) && rendered(element, inProps);
   const followed = (expression) => {
     const parent = parents.get(expression);
     const grandparent = parents.get(parent);
     switch (parent?.type) {
       case "JSXExpressionContainer":
         return (
-          grandparent?.type === "JSXAttribute" && rendered(owner(grandparent))
+          grandparent?.type === "JSXAttribute" && takesProps(owner(grandparent))
         );
       case "JSXSpreadAttribute":
-        return rendered(owner(parent));
+        return takesProps(owner(parent));
       case "SpreadElement":
       case "Property":
         return (
@@ -719,8 +758,53 @@ export function axisProblems(source, file = SAMPLE_FILE) {
   const values = new Map();
   const give = (name, value) =>
     values.set(name, [...(values.get(name) ?? []), value]);
+  // A key the scan matches as written: a name or a string, not computed.
+  const plainKey = (property) =>
+    property.type === "Property" &&
+    !property.computed &&
+    (property.key.type === "Identifier" ||
+      (property.key.type === "Literal" &&
+        typeof property.key.value === "string"));
+  // Whether the scan can match each name a pattern binds to the value a
+  // literal gives it: no spread or rest, every key plain, and in the literal
+  // no getter, method, __proto__ or key written twice.
+  const readsInFull = (pattern, value) => {
+    if (pattern.type === "ArrayPattern") {
+      return (
+        !pattern.elements.some((element) => element?.type === "RestElement") &&
+        !value.elements.some((element) => element?.type === "SpreadElement")
+      );
+    }
+    const keys = value.properties.map(
+      (item) => plainKey(item) && keyName(item),
+    );
+    return (
+      pattern.properties.every(plainKey) &&
+      value.properties.every(
+        (item) =>
+          plainKey(item) &&
+          item.kind === "init" &&
+          !item.method &&
+          keyName(item) !== "__proto__",
+      ) &&
+      new Set(keys).size === keys.length
+    );
+  };
   const givePattern = (pattern, value) => {
     if (!pattern || !value) return;
+    if (
+      ((pattern.type === "ArrayPattern" && value.type === "ArrayExpression") ||
+        (pattern.type === "ObjectPattern" &&
+          value.type === "ObjectExpression")) &&
+      !readsInFull(pattern, value)
+    ) {
+      flag(
+        pattern,
+        "destructuring",
+        "destructures a literal the scan can't read in full",
+      );
+      return;
+    }
     if (pattern.type === "Identifier") give(pattern.name, value);
     else if (pattern.type === "AssignmentPattern") {
       givePattern(pattern.left, value);
@@ -769,14 +853,22 @@ export function axisProblems(source, file = SAMPLE_FILE) {
   // loose set, a part the scan can't spell stands as \0, so "x" + "props"
   // still spells props around it.
   const UNREAD = "\u0000";
+  // Each + or template with more spellings than the scan keeps fails, since
+  // one it drops could spell anything.
+  const cut = new Set();
+  const capped = (node, spellings) => {
+    if (spellings.length > 256) cut.add(node);
+    return spellings.slice(0, 256);
+  };
   const spelled = (node, seen = new Set(), loose = false) => {
     const unread = loose ? [UNREAD] : [];
     if (node?.type === "Literal" && typeof node.value === "string") {
       return [node.value];
     }
     if (node?.type === "TemplateLiteral") {
-      return node.quasis
-        .reduce(
+      return capped(
+        node,
+        node.quasis.reduce(
           (heads, quasi, index) => {
             const tails = [quasi.value.cooked ?? ""].flatMap((cooked) =>
               index < node.expressions.length
@@ -788,14 +880,17 @@ export function axisProblems(source, file = SAMPLE_FILE) {
             return heads.flatMap((head) => tails.map((tail) => head + tail));
           },
           [""],
-        )
-        .slice(0, 256);
+        ),
+      );
     }
     if (node?.type === "BinaryExpression" && node.operator === "+") {
       const right = spelled(node.right, new Set(seen), loose);
-      return spelled(node.left, new Set(seen), loose)
-        .flatMap((left) => right.map((tail) => left + tail))
-        .slice(0, 256);
+      return capped(
+        node,
+        spelled(node.left, new Set(seen), loose).flatMap((left) =>
+          right.map((tail) => left + tail),
+        ),
+      );
     }
     if (node?.type === "ConditionalExpression") {
       return [node.consequent, node.alternate].flatMap((branch) =>
@@ -1005,6 +1100,9 @@ export function axisProblems(source, file = SAMPLE_FILE) {
     }
   });
 
+  for (const node of cut) {
+    flag(node, "spelling", "spells more strings than the scan reads");
+  }
   const trusted = new Set(
     [...kitImports, ...titleImports].filter((name) => tracked.has(name)),
   );
@@ -1401,15 +1499,16 @@ describe("chart axes", () => {
   it("the axis scan trusts the kit's names only from kitTheme", () => {
     // A local AXIS_PROPS and AXIS_STYLE read as the objects they are.
     const local = [
+      'import { XAxis } from "recharts";',
       "const AXIS_STYLE = { fill: c };",
       "const AXIS_PROPS = { tick: AXIS_STYLE, tickLine: false, axisLine: false };",
       "const a = () => <XAxis {...AXIS_PROPS} />;",
     ].join("\n");
     expect(axisProblems(local)).toEqual([
       {
-        line: 3,
+        line: 4,
         name: "XAxis",
-        problems: ["3: XAxis tick={ fill: c }, not tick text in AXIS_STYLE"],
+        problems: ["4: XAxis tick={ fill: c }, not tick text in AXIS_STYLE"],
       },
     ]);
     // An import from elsewhere isn't the kit's, a parameter that shadows a
@@ -1426,6 +1525,7 @@ describe("chart axes", () => {
       "  const SMALL = { fill: c };",
       "  return <YAxis tick={SMALL} tickLine={false} axisLine={false} />;",
       "}",
+      'import { XAxis, YAxis } from "recharts";',
     ].join("\n");
     expect(axisProblems(shadowed)).toEqual([
       {
@@ -1539,10 +1639,10 @@ describe("chart axes", () => {
     ]);
     expect(
       axisProblems(
-        `import { AXIS_PROPS } from "../charts/kitTheme";\n${axis}`,
+        `import { AXIS_PROPS } from "../charts/kitTheme";\nimport { XAxis } from "recharts";\n${axis}`,
         join(process.cwd(), "src", "components", "Chart.jsx"),
       ),
-    ).toEqual([{ line: 2, name: "XAxis", problems: [] }]);
+    ).toEqual([{ line: 3, name: "XAxis", problems: [] }]);
   });
 
   it("the axis scan reads only elements rendered where they stand", () => {
@@ -1787,8 +1887,8 @@ describe("chart axes", () => {
         ],
       ],
       customized: [
-        "const a = () => <Customized component={<XAxis {...AXIS_PROPS} />} tickLine />;",
-        ["3: XAxis isn't rendered where it stands"],
+        'import { Customized } from "recharts";\nconst a = () => <Customized component={<XAxis {...AXIS_PROPS} />} tickLine />;',
+        ["4: XAxis isn't rendered where it stands"],
       ],
       conditionalKey: [
         'const saved = [0].map(() => <div />)[0];\nconst a = (on) => saved[on ? "props" : "type"];',
@@ -1997,7 +2097,10 @@ describe("chart axes", () => {
 
   // A check before round 4 compared the scan with 592f562's over correct
   // forms no chart file uses, and mutated the samples above. Four correct
-  // forms failed and now pass; three routes passed and now fail.
+  // forms failed and now pass. The routes it found passing now fail: an axis
+  // or kit object handed to a component of the module, a literal the scan
+  // can't read in full, a + past the spellings it keeps, a JSX attribute
+  // named map, and a kit name bound twice.
   it("the axis scan reads the forms the pre-round-4 check found", () => {
     const kit =
       'import { AXIS_PROPS, AXIS_STYLE, GRID_STYLE } from "./kitTheme";\n' +
@@ -2030,6 +2133,55 @@ describe("chart axes", () => {
       builtKey: [
         'const a = ({ rows, real }) => {\n  let key = "income";\n  if (real) key += "_real";\n  return <LineChart><XAxis {...AXIS_PROPS} name={rows[0][key]} /></LineChart>;\n};',
         ["6: reads an element's props, which the scan can't follow"],
+      ],
+      cloneChild: [
+        "const Wrap = ({ children }) => cloneElement(children, { tickLine: true });\nconst a = () => <LineChart><Wrap><XAxis {...AXIS_PROPS} /></Wrap></LineChart>;",
+        [
+          "4: XAxis isn't rendered where it stands",
+          "4: XAxis takes a spread the scan can't read",
+          "4: AXIS_PROPS goes where the scan can't follow it",
+        ],
+      ],
+      stripProp: [
+        "const TICK = { ...AXIS_STYLE };\nfunction Strip({ s }) {\n  delete s.fill;\n  return null;\n}\nconst a = () => <LineChart><Strip s={TICK} /><XAxis {...AXIS_PROPS} tick={TICK} /></LineChart>;",
+        [
+          "3: AXIS_STYLE goes where the scan can't follow it",
+          "8: XAxis tick=TICK, not tick text in AXIS_STYLE",
+        ],
+      ],
+      provider: [
+        "const Kit = createContext(null);\nconst a = () => <Kit.Provider value={AXIS_PROPS}><LineChart><XAxis {...AXIS_PROPS} /></LineChart></Kit.Provider>;",
+        [
+          "4: XAxis isn't rendered where it stands",
+          "4: XAxis takes a spread the scan can't read",
+          "4: AXIS_PROPS goes where the scan can't follow it",
+        ],
+      ],
+      computedKey: [
+        'const { ["a"]: head } = { a: "pro" };\nconst a = (el) => el[head + "ps"];',
+        ["3: destructures a literal the scan can't read in full"],
+      ],
+      numericKey: [
+        'const { 1: head } = { "1": "pro" };\nconst a = (el) => el[head + "ps"];',
+        ["3: destructures a literal the scan can't read in full"],
+      ],
+      repeatedKey: [
+        'const { k: head } = { k: "x", k: "pro" };\nconst a = (el) => el[head + "ps"];',
+        ["3: destructures a literal the scan can't read in full"],
+      ],
+      spreadArray: [
+        'const [head] = [...["pro"]];\nconst a = (el) => el[head + "ps"];',
+        ["3: destructures a literal the scan can't read in full"],
+      ],
+      // Nine names of two values each spell 512 strings, and props, the
+      // last, falls past the 256 the scan keeps.
+      pastTheCut: [
+        Array.from({ length: 9 }, (_, i) => `let e${i} = "-";\ne${i} = "";`)
+          .concat(
+            `const a = (el) => el["p" + ${Array.from({ length: 9 }, (_, i) => `e${i}`).join(" + ")} + "rops"];`,
+          )
+          .join("\n"),
+        ["21: spells more strings than the scan reads"],
       ],
     };
     for (const [route, [body, expected]] of Object.entries(routes)) {
