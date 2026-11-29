@@ -277,8 +277,8 @@ for (const version of VERSIONS) {
       expect(values).toEqual(expected.jurisdictions);
       for (const value of values) {
         await jurisdiction.selectOption(value);
-        // The chosen jurisdiction's charts, drawn, so the check measures them
-        // and not the ones before.
+        // Wait for the chosen jurisdiction's chart headings, each with a drawn
+        // plot under it, so the check runs after the switch.
         for (const title of jurisdictionCharts(value)) {
           await expectChartDrawn(page, title);
         }
