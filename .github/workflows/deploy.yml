@@ -13,9 +13,15 @@ permissions:
   pages: write
   id-token: write
 
+# Each pull request has its own group, and so does main. A pull request's
+# newer push cancels its older run, but can no longer cancel a main run that
+# waits to deploy, as the shared "pages" group let it. Main's runs go one at a
+# time and never cancel a running one, so an older commit can't reach the
+# deploy after a newer one; a newer main push still replaces a waiting older
+# run, whose commit it includes.
 concurrency:
-  group: "pages"
-  cancel-in-progress: false
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   lint-and-test:
@@ -74,6 +80,13 @@ jobs:
     runs-on: ubuntu-24.04
     needs: lint-and-test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # One Pages deploy at a time. GitHub's docs don't say whether a job that its
+    # `if` skips still joins its concurrency group, so a run that doesn't deploy
+    # (a pull request's) gets a group of its own and can't take the place of a
+    # deploy waiting in "pages".
+    concurrency:
+      group: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'pages' || format('pages-skip-{0}', github.run_id) }}
+      cancel-in-progress: false
     steps:
       - name: Checkout
         uses: actions/checkout@v6
