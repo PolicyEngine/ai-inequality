@@ -8,9 +8,9 @@
 // the chart's edges and the tick labels and legend items it covers. A label
 // wrapped onto several lines draws each line as a <tspan>; its text joins
 // the lines, and any text outside them, with spaces, and its box holds them
-// all. Recharts draws a chart
-// only once it has measured its width. A chart draws its legend
-// inside its wrapper, or in a .chart-legend element right after it.
+// all. Recharts draws a chart only once it has measured its width. A chart
+// draws its legend inside its wrapper, or in a .chart-legend element right
+// after it.
 // Positions are relative to the chart's top-left corner, so scrolling doesn't
 // change a read.
 export function readCharts() {

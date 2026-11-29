@@ -433,7 +433,7 @@ describe("problemsIn", () => {
     ]);
   });
 
-  test("flags a wrapped title whose last line covers a tick label", () => {
+  test("flags a wrapped title whose box covers a tick label", () => {
     const charts = settled(
       chartsFor(expected).map((html, i) =>
         i === Object.keys(expected).indexOf("chart-decile-impact")
