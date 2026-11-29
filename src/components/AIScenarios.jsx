@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useId, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Bar,
@@ -329,6 +329,7 @@ function RealizationChart({ rows, breakeven }) {
 }
 
 function CapitalScopeTable({ scenarios, scopeRows }) {
+  const headingId = useId();
   const rows = (scopeRows ?? [])
     .map((row) => {
       const full = findRow(scenarios, row.name, "proportional");
@@ -344,30 +345,39 @@ function CapitalScopeTable({ scenarios, scopeRows }) {
 
   return (
     <div className="ai-scenarios-scope">
-      <h3 className="analysis-chart-title">
+      <h3 className="analysis-chart-title" id={headingId}>
         What counts as capital: revenue with and without retirement
         distributions
       </h3>
-      <table className="ai-scenarios-scope-table">
-        <thead>
-          <tr>
-            <th scope="col">Scenario</th>
-            <th scope="col">Full capital set</th>
-            <th scope="col">Excl. pensions and IRAs</th>
-            <th scope="col">Difference</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row.name}>
-              <th scope="row">{row.name}</th>
-              <td>{fmtBillions(row.full)}</td>
-              <td>{fmtBillions(row.excl)}</td>
-              <td>{fmtBillions(row.excl - row.full)}</td>
+      {/* On a phone the table scrolls inside this box instead of widening the
+          page. The box takes focus so a keyboard can scroll it too. */}
+      <div
+        className="ai-scenarios-scope-table-wrap"
+        role="region"
+        aria-labelledby={headingId}
+        tabIndex={0}
+      >
+        <table className="ai-scenarios-scope-table">
+          <thead>
+            <tr>
+              <th scope="col">Scenario</th>
+              <th scope="col">Full capital set</th>
+              <th scope="col">Excl. pensions and IRAs</th>
+              <th scope="col">Difference</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.name}>
+                <th scope="row">{row.name}</th>
+                <td>{fmtBillions(row.full)}</td>
+                <td>{fmtBillions(row.excl)}</td>
+                <td>{fmtBillions(row.excl - row.full)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       <p className="shift-sweep-description">
         Taxable pension and IRA distributions are taxed at ordinary rates, so
         counting them as capital raises the measured revenue gain. Excluding

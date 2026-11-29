@@ -69,6 +69,12 @@
   margin-top: var(--space-8);
 }
 
+/* The table's four columns need about 340px, more than a 375px phone's card
+   gives them, so the table scrolls inside this box there. */
+.ai-scenarios-scope-table-wrap {
+  overflow-x: auto;
+}
+
 .ai-scenarios-scope-table {
   width: 100%;
   border-collapse: collapse;
@@ -94,8 +100,24 @@
   font-size: 0.8rem;
 }
 
+/* minmax(0, 1fr) lets the columns shrink below the tiles' content, so the
+   grid never draws wider than its card. On a phone the tiles' padding
+   narrows so that two still fit side by side at 375px; on narrower phones
+   they stack. */
 @media (max-width: 768px) {
   .ai-scenarios-stats {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .ai-scenarios-stat {
+    padding: var(--space-3);
+  }
+}
+
+@media (max-width: 374px) {
+  .ai-scenarios-stats {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
