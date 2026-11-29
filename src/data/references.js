@@ -158,7 +158,7 @@ export const references = [
     pages: "299-332",
     doi: "10.1257/mac.20170105",
     year: 2021,
-    url: "https://williamnordhaus.com/files/williamdnordhaus/files/singularity-2021.pdf",
+    url: "https://www.aeaweb.org/articles?id=10.1257/mac.20170105",
   },
   {
     id: "RayandMookherjee2022",
