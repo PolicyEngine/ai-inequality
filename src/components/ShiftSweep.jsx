@@ -37,6 +37,7 @@ import {
   ZERO_LINE,
 } from "../charts/kitTheme";
 import { billions } from "../charts/billions";
+import BottomTitle from "../charts/BottomTitle";
 import { TOOLTIP_STYLE } from "../utils/chartStyles";
 import { niceTicks } from "../utils/chartTicks";
 import {
@@ -846,6 +847,7 @@ function RevenueDecompositionChart({
               position: "bottom",
               offset: 0,
               style: AXIS_LABEL_STYLE,
+              content: BottomTitle,
             }}
           />
           <YAxis
@@ -1026,6 +1028,7 @@ function DecileImpactChart({
               position: "bottom",
               offset: 0,
               style: AXIS_LABEL_STYLE,
+              content: BottomTitle,
             }}
           />
           <YAxis
@@ -1238,6 +1241,7 @@ function StateExposureChart({ sweepData, currencySymbol, unit = "dollars" }) {
               position: "bottom",
               offset: 0,
               style: AXIS_LABEL_STYLE,
+              content: BottomTitle,
             }}
           />
           <YAxis
@@ -1435,7 +1439,7 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
             <div className="shift-sweep-control-group">
               <div className="shift-sweep-label">Measure</div>
               <div
-                className="analysis-tabs shift-sweep-tabs"
+                className="analysis-tabs shift-sweep-tabs shift-sweep-measure-tabs"
                 role="radiogroup"
                 aria-label="Measure"
               >
@@ -1612,6 +1616,7 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
                     position: "bottom",
                     offset: 0,
                     style: AXIS_LABEL_STYLE,
+                    content: BottomTitle,
                   }}
                 />
                 <YAxis

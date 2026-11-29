@@ -25,6 +25,7 @@ import {
   TOOLTIP_LABEL_STYLE,
   ZERO_LINE,
 } from "../charts/kitTheme";
+import BottomTitle from "../charts/BottomTitle";
 import { TOOLTIP_STYLE } from "../utils/chartStyles";
 import { niceTicks } from "../utils/chartTicks";
 
@@ -292,7 +293,7 @@ function IncomeDistributionBreakdown() {
             <BarChart
               data={rows}
               layout="vertical"
-              margin={{ left: 28, right: 30, top: 20, bottom: 15 }}
+              margin={{ left: 28, right: 30, top: 20, bottom: 30 }}
               stackOffset="sign"
             >
               <CartesianGrid {...GRID_STYLE} />
@@ -304,9 +305,10 @@ function IncomeDistributionBreakdown() {
                 tickFormatter={view.formatter}
                 label={{
                   value: view.axisLabel,
-                  position: "insideBottom",
-                  offset: -8,
+                  position: "bottom",
+                  offset: 0,
                   style: AXIS_LABEL_STYLE,
+                  content: BottomTitle,
                 }}
               />
               <YAxis

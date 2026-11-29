@@ -2,11 +2,13 @@ import {
   TITLES,
   expectedCharts,
   missingFrom,
+  problemsIn,
   readCharts,
 } from "../tests/e2e/axisTitlesCharts";
 
-// The axis-title spec runs readCharts in the browser and judges each read
-// with missingFrom against expectedCharts. These tests feed those functions
+// The axis-title spec runs readCharts in the browser, judges each read with
+// missingFrom against expectedCharts, and lists what it breaks with
+// problemsIn. These tests feed those functions
 // pages built to break them, so a check that never fires fails here.
 // jsdom lays nothing out, so each element's box comes from a data-box
 // attribute, "left top right bottom" in page pixels, and an element without
@@ -59,6 +61,15 @@ const title = (key, box) =>
   } data-box="${box ?? (ROTATED.has(key) ? "5 80 20 220" : "120 270 300 285")}">${
     SAMPLES[key]
   }</text>`;
+// A title wrapped as Recharts' Text wraps it: one <tspan> per line, with no
+// space between the lines, two lines high.
+const wrapped = (key, box = "140 266 280 296") => {
+  const words = SAMPLES[key].split(" ");
+  const half = Math.ceil(words.length / 2);
+  return `<text class="recharts-label" data-box="${box}"><tspan>${words
+    .slice(0, half)
+    .join(" ")}</tspan><tspan>${words.slice(half).join(" ")}</tspan></text>`;
+};
 const legendItems = (count, top = 310) =>
   Array.from(
     { length: count },
@@ -297,4 +308,166 @@ test("readCharts measures each label against its chart and legend", () => {
     covers: ["Item 1", "Item 2", "Item 3", "Item 4"],
   });
   expect(overTick).toMatchObject({ past: [], covers: ["100"] });
+});
+
+test("readCharts reads a title wrapped onto lines as one title", () => {
+  const expected = expectedCharts(...STATES[0]);
+  const wraps = new Set([
+    TITLES.sweepX,
+    TITLES.stateX,
+    TITLES.realizationX,
+    TITLES.decileX,
+  ]);
+  document.body.innerHTML = Object.entries(expected)
+    .map(([id, { titles, legend }]) =>
+      chart({
+        id,
+        titles: titles.map((rule) =>
+          wraps.has(rule) ? wrapped(sampleOf(rule)) : title(sampleOf(rule)),
+        ),
+        ...(legend &&
+          (id === "chart-tilt-cost" ? { legend: 2 } : { legendBelow: 2 })),
+      }),
+    )
+    .join("");
+  expect(
+    document.querySelector("#chart-realization tspan").textContent,
+  ).not.toContain("returns");
+  const read = readCharts();
+  expect(missingFrom(read, expected)).toEqual([]);
+  expect(
+    read.charts.find(({ id }) => id === "chart-realization").titles,
+  ).toContainEqual(
+    expect.objectContaining({ text: SAMPLES.realizationX, rotated: false }),
+  );
+  expect(problemsIn(read.charts, 400)).toEqual([]);
+});
+
+test("readCharts reads text outside a title's lines as part of the title", () => {
+  const expected = expectedCharts(...STATES[0]);
+  document.body.innerHTML = chartsFor(expected)
+    .map((html, i) =>
+      i === Object.keys(expected).indexOf("chart-realization")
+        ? chart({
+            id: "chart-realization",
+            titles: [
+              title("aiY"),
+              `<text class="recharts-label" data-box="120 270 300 285">Wrong prefix <tspan>${SAMPLES.realizationX}</tspan></text>`,
+            ],
+          })
+        : html,
+    )
+    .join("");
+  const read = readCharts();
+  expect(
+    read.charts.find(({ id }) => id === "chart-realization").titles,
+  ).toContainEqual(
+    expect.objectContaining({ text: `Wrong prefix ${SAMPLES.realizationX}` }),
+  );
+  expect(missingFrom(read, expected)).toEqual([
+    `chart chart-realization: 0 of its ${TITLES.realizationX.name}`,
+  ]);
+});
+
+describe("problemsIn", () => {
+  const expected = expectedCharts(...STATES[0]);
+  const settled = (charts) => {
+    document.body.innerHTML = charts.join("");
+    const read = readCharts();
+    expect(missingFrom(read, expected)).toEqual([]);
+    return read.charts;
+  };
+
+  test("passes charts whose labels all fit, on a phone or not", () => {
+    const charts = settled(chartsFor(expected));
+    expect(problemsIn(charts)).toEqual([]);
+    expect(problemsIn(charts, 400)).toEqual([]);
+  });
+
+  test("flags a chart wider than the phone cap, and only on a phone", () => {
+    const charts = settled(chartsFor(expected));
+    expect(problemsIn(charts, 399)).toHaveLength(charts.length);
+    expect(problemsIn(charts, 399)[0]).toBe(
+      "a chart drew 400px wide, past the 399px phone cap",
+    );
+  });
+
+  test("flags every horizontal title that runs past an edge, at any width", () => {
+    // The realization title once had an exception at phone widths; it has
+    // none now, and no other title has one.
+    const charts = settled(
+      chartsFor(expected).map((html, i) =>
+        i === Object.keys(expected).indexOf("chart-realization")
+          ? chart({
+              id: "chart-realization",
+              titles: [title("aiY"), title("realizationX", "20 270 437 285")],
+            })
+          : i === Object.keys(expected).indexOf("chart-state-exposure")
+            ? chart({
+                id: "chart-state-exposure",
+                titles: [title("stateX", "-5 270 300 285")],
+              })
+            : html,
+      ),
+    );
+    expect(problemsIn(charts, 400)).toEqual([
+      `"${SAMPLES.realizationX}" runs past the right by 37px`,
+      `"${SAMPLES.stateX}" runs past the left by 5px`,
+    ]);
+    expect(problemsIn(charts)).toEqual(problemsIn(charts, 400));
+  });
+
+  test("flags a wrapped title whose last line runs past the bottom", () => {
+    const charts = settled(
+      chartsFor(expected).map((html, i) =>
+        i === Object.keys(expected).indexOf("chart-decile-impact")
+          ? chart({
+              id: "chart-decile-impact",
+              titles: [title("decileY"), wrapped("decileX", "140 280 260 309")],
+            })
+          : html,
+      ),
+    );
+    expect(problemsIn(charts, 400)).toEqual([
+      `"${SAMPLES.decileX}" runs past the bottom by 9px`,
+    ]);
+  });
+
+  test("flags a wrapped title whose box covers a tick label", () => {
+    const charts = settled(
+      chartsFor(expected).map((html, i) =>
+        i === Object.keys(expected).indexOf("chart-decile-impact")
+          ? chart({
+              id: "chart-decile-impact",
+              titles: [title("decileY"), wrapped("decileX", "300 270 390 298")],
+            })
+          : html,
+      ),
+    );
+    expect(problemsIn(charts, 400)).toEqual([
+      `"${SAMPLES.decileX}" covers 100`,
+    ]);
+  });
+
+  test("flags a rotated title past the top, a title over a tick label and a legend item past the edge", () => {
+    const charts = settled(
+      chartsFor(expected).map((html, i) =>
+        i === Object.keys(expected).indexOf("chart-revenue-decomposition")
+          ? chart({
+              id: "chart-revenue-decomposition",
+              titles: [
+                title("sweepX", "40 280 240 296"),
+                title("decompositionY", "5 -12 20 220"),
+              ],
+              legendBelow: 6,
+            })
+          : html,
+      ),
+    );
+    expect(problemsIn(charts, 400)).toEqual([
+      'legend item "Item 6" runs past its chart\'s edge',
+      `"${SAMPLES.sweepX}" covers 0`,
+      `"${SAMPLES.decompositionY}" runs past the top by 12px`,
+    ]);
+  });
 });
