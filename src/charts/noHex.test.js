@@ -10,7 +10,11 @@ import { parseModule, sourceFiles, walk } from "./sourceTree";
 // CSS named colour such as "white" as a whole string; and no bare word in a
 // colour prop, however its value is written. The scan reads strings, not
 // code, so a function call such as color(dataKey) passes and comments don't
-// count; kitTheme.js names each token's hex value in one.
+// count; kitTheme.js names each token's hex value in one. It guards against
+// chart code written in ordinary ways and reviewed in a pull request, not
+// code written to evade it. It doesn't read a CSS escape outside var(), such
+// as \72 ed for red, which changes how CSS reads the string, or a fallback in
+// a CSS function other than var(), such as env().
 //
 // A <style> element fails, whatever it holds. Chart code takes its colours
 // from kitTheme.js and has no use for a stylesheet of its own, and no scan of

@@ -157,6 +157,10 @@ function expectKitAxes() {
 // <Label> draws its title in Recharts' #808080); and a key outside the short
 // list each tick, axis line and title object may set.
 //
+// What the scan guards against: chart code written in ordinary ways and
+// reviewed in a pull request. It doesn't defend against code written to
+// evade it.
+//
 // What the scan reads. It reads one module's syntax at a time, not its data
 // flow, and it takes React as what renders a component. A component of the
 // module is a capitalised tag, or a member tag, whose root name no import
@@ -228,9 +232,17 @@ function expectKitAxes() {
 // What it doesn't read: code that calls a component as a function, a string
 // built any other way, such as by join() or by += outside a key, reflection
 // on an element, such as Reflect or Object.values, another module that
-// changes what this one exports or passes as a prop, and axes other than
-// XAxis and YAxis, such as CartesianAxis and the polar axes. No chart file
-// does these.
+// changes what this one exports or passes as a prop, code that changes how
+// JavaScript itself behaves, such as a Proxy, Symbol.species or another
+// well-known symbol, a write to a built-in prototype, eval or new Function,
+// and axes other than XAxis and YAxis, such as CartesianAxis and the polar
+// axes. No chart file does these.
+//
+// What it passes but CI can't build: a module path only a case-insensitive
+// file system resolves, such as one whose K is a Kelvin sign, which CI's
+// ubuntu-24.04 runner can't find; and Vite's import.meta.glob(), which
+// Next's build leaves undefined, so a call at module scope fails the static
+// export and any other throws in the browser before it loads anything.
 const AXIS_COMPONENTS = new Set(["XAxis", "YAxis"]);
 const COLOUR_KEY = /(?:fill|stroke|colou?r|background)$/i;
 const KIT_NAMES = new Set([
