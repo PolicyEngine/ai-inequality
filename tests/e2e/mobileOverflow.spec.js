@@ -4,15 +4,16 @@ import { UK_PATH, serveUkStudyPath } from "./ukStudyRoute";
 
 // On a 375px phone the policy-analysis and income-shift pages, at their US and
 // UK addresses, are never wider than the screen, with every chart's tooltip
-// closed or open. The test measures each page:
+// closed or open, and an open tooltip stays inside its chart. The test
+// measures each page:
 // - on load, and with the benchmark tables open;
 // - in every combination of the income breakdown's tabs, and of the
 //   AI-scenario pickers;
 // - under each sweep measure, right after it opens and in every combination
 //   of the sweep's own options;
-// - for each jurisdiction in the revenue view;
-// - on the income-shift pages, after a switch to the other country with the
-//   revenue view open and a shift picked.
+// - for each jurisdiction in the revenue view.
+// A test of its own switches each income-shift page to the other country with
+// the revenue view open and a shift picked, and measures the page there.
 // In each state it checks the page's width, the AI-scenario stat tiles, their
 // grid and the grid's card, the AI section where the page draws one, and that
 // the state's charts have drawn. It opens tooltips, by keyboard and by click, on
@@ -27,6 +28,13 @@ import { UK_PATH, serveUkStudyPath } from "./ukStudyRoute";
 // and table are the widest things on it, and with the revenue view open; and
 // the US policy-analysis page on load and in every combination of the income
 // breakdown's tabs, whose chart has the narrowest plot of any.
+// The tests above turn off the 400ms slide Recharts gives each tooltip, as
+// Recharts itself does for a reader who asks for reduced motion. Two more
+// sets of tests cover the moments a tooltip's box can draw past its chart:
+// with reduced motion, a test per page reopens the sweep's tooltip after a
+// change of income concept; and with motion on, a test per page closes and
+// reopens each chart's tooltip by click and reads the page on every frame of
+// the slide.
 const WIDTH = 375;
 const HEIGHT = 812;
 
@@ -314,21 +322,34 @@ const shiftPickers = (page) =>
 const SETTLED_TOOLTIPS =
   ".recharts-tooltip-wrapper { transition: none !important; }";
 
-// How long a key press may take to move a tooltip before the test takes the
-// tooltip to have stopped (Recharts moves it within the key's own event), how
-// long a tooltip may take to show, and how long a state may take to draw.
+// How long the test first waits for a key press to move a tooltip (Recharts
+// moves it within the key's own event, so the move shows a frame or two
+// later), how long a tooltip may take to show or to move, and how long a state
+// may take to draw.
 const STEP_MS = 150;
 const SHOW_MS = 2000;
 const SETTLE_MS = 5000;
 // No chart has more points than this.
 const MAX_POINTS = 60;
+// The charts laid out top to bottom, where ArrowLeft steps forward.
+const TOP_TO_BOTTOM = new Set([
+  "chart-income-distribution",
+  "chart-state-exposure",
+]);
 // Where the test clicks each plot, as fractions of its width and height: near
-// its top left, at its middle and near its bottom right.
+// its bottom right, at its middle and near its top left. The first click opens
+// the tooltip, and Recharts places a tooltip as it opens by the size it last
+// measured, so the first click goes where the box must turn to the pointer's
+// left to fit.
 const CLICKS = [
-  [0.1, 0.15],
-  [0.5, 0.5],
   [0.9, 0.85],
+  [0.5, 0.5],
+  [0.1, 0.15],
 ];
+// Each test's page, and for each chart there the arrow key that last moved its
+// tooltip, which leaves the keyboard at that end of the chart's points.
+const keyboardEnds = new WeakMap();
+const softExpect = expect.configure({ soft: true });
 
 // Runs in the page. Once the fonts have loaded, waits frame by frame until the
 // page draws the given charts and two frames in a row read the same, so a
@@ -338,7 +359,8 @@ const CLICKS = [
 // the tile's padding, which tile runs out of its grid, and which grid runs
 // out of its card.
 // A chart has drawn once its plot has a size and holds a bar, a line or an
-// area. A bar counts only inside a bar series' layer: the sweep's forecast
+// area that has a size and isn't transparent or hidden. A bar counts only
+// inside a bar series' layer: the sweep's forecast
 // band on the US income-shift page is a reference area, drawn as the same
 // kind of rectangle, and would otherwise pass for a chart whose line is
 // missing.
@@ -392,7 +414,13 @@ async function readSettledPage({ charts, timeout }) {
           Number(plot?.getAttribute("height")) > 0 &&
           marks.some((mark) => {
             const box = mark.getBoundingClientRect();
-            return box.width > 0 || box.height > 0;
+            return (
+              (box.width > 0 || box.height > 0) &&
+              mark.checkVisibility({
+                opacityProperty: true,
+                visibilityProperty: true,
+              })
+            );
           });
         return hasPlot ? id : `${id} (not drawn)`;
       });
@@ -507,9 +535,10 @@ async function expectFits(page, state, charts) {
 // after at least `minFrames` frames; then returns that read, settled. After
 // `timeout` ms it returns the last read, unsettled, and stale if it still
 // shows `previous`. A hidden tooltip keeps its box in the chart with
-// `visibility: hidden`, so a tooltip shows only when visible and holding
-// text. Its box counts its text too, which can run past the box. Places are
-// relative to the chart's svg, so a scroll in flight doesn't unsettle a read.
+// `visibility: hidden`, so a tooltip shows only when it holds text and
+// neither its box nor its content is hidden or transparent. Its box counts its
+// text too, which can run past the box. Places are relative to the chart's
+// svg, so a scroll in flight doesn't unsettle a read.
 async function awaitTooltip({ id, previous, minFrames, timeout }) {
   const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
   const read = () => {
@@ -527,11 +556,17 @@ async function awaitTooltip({ id, previous, minFrames, timeout }) {
     );
     const tip = wrapper?.querySelector(":scope > .recharts-tooltip-wrapper");
     const text = tip?.textContent.trim() ?? "";
+    const visible = (element) =>
+      element?.checkVisibility({
+        opacityProperty: true,
+        visibilityProperty: true,
+      }) === true;
     if (
       !svg ||
       !tip ||
       text === "" ||
-      getComputedStyle(tip).visibility !== "visible"
+      !visible(tip) ||
+      !visible(tip.firstElementChild)
     ) {
       return { ...page, shown: false, text };
     }
@@ -548,8 +583,10 @@ async function awaitTooltip({ id, previous, minFrames, timeout }) {
         text,
       left: Math.min(...boxes.map((box) => box.left)) - chart.left,
       right: Math.max(...boxes.map((box) => box.right)) - chart.left,
-      top: boxes[0].top - chart.top,
+      top: Math.min(...boxes.map((box) => box.top)) - chart.top,
+      bottom: Math.max(...boxes.map((box) => box.bottom)) - chart.top,
       width: chart.width,
+      height: chart.height,
     };
   };
   const start = performance.now();
@@ -652,8 +689,9 @@ async function clickOutside(page) {
   await page.mouse.click(point.x, point.y);
 }
 
+// Soft, so a tooltip that stays open fails the test without stopping it.
 async function expectNoTooltipOpen(page, message) {
-  await expect
+  await softExpect
     .poll(() => page.evaluate(openTooltips), { message, timeout: SHOW_MS })
     .toEqual([]);
 }
@@ -666,10 +704,15 @@ async function expectNoTooltipOpen(page, message) {
 // The arrow keys step from point to point: ArrowRight forward on a chart laid
 // out left to right, and back on one laid out top to bottom, such as the
 // state and breakdown bar charts. Enter shows or hides the tooltip at the
-// point the keyboard last reached. So the test focuses the chart, presses
-// Enter if no tooltip shows, then steps one way until the tooltip stops
-// changing, or, if it can't move that way, the other way.
-// Pointer: it clicks three points spread across the plot with the mouse.
+// point the keyboard last reached. So the test focuses the chart, checks that
+// it has the focus, and presses Enter if no tooltip shows. Then it steps
+// forward, or, when the keyboard last left this chart at its far end, back,
+// until the tooltip stops moving, and the other way if that leaves points
+// unseen. A press that hasn't moved the tooltip after STEP_MS gets until
+// SHOW_MS while any expected point is unseen, so a slow frame can't end the
+// walk early. The walk must show each chart's points, each label once.
+// Pointer: it clicks three points spread across the plot with the mouse,
+// each of which must land on the chart.
 // Recharts opens a tooltip on mousemove or touchmove, never on touchstart or
 // touchend, so a tap opens one only through the mouse events a browser sends
 // after it (mousemove, mousedown, mouseup, click), which a click sends too.
@@ -677,14 +720,15 @@ async function expectNoTooltipOpen(page, message) {
 // they reached (a revenue line chart, the sweep and the tilt-cost bars),
 // while the keyboard opened all three, so the test clicks.
 // At each point the chart's own tooltip must show, the page must keep the
-// screen's width, and the tooltip, text included, must stay between the
-// chart's sides. A tooltip may run past the chart's foot: at 320px the
-// revenue charts' tooltips wrap taller than the charts, which covers what
-// lies below them but doesn't widen the page.
+// screen's width, and the tooltip, text included, must stay inside the
+// chart: between its sides, and between its top and its foot, so it covers
+// nothing below the chart.
 // Between the keyboard and the clicks the test blurs the chart, which hides
 // the keyboard's tooltip. After the clicks it lists what it found, then clicks
 // outside the chart and requires no tooltip to stay open anywhere. A chart
-// whose tooltip never shows, by keyboard or by click, fails the test there.
+// whose tooltip never shows, by keyboard or by click, fails the test. Every
+// check here is soft, so one run lists every chart that fails and still
+// reaches every later state.
 async function expectTooltipsFit(page, state, ids) {
   if (ids.length === 0) return;
   const { width } = page.viewportSize();
@@ -723,37 +767,69 @@ async function expectTooltipsFit(page, state, ids) {
           `${at}: the tooltip runs ${Math.round(past)}px past the chart`,
         );
       }
+      if (read.top < -0.5) {
+        problems.push(
+          `${at}: the tooltip runs ${Math.round(-read.top)}px above the chart`,
+        );
+      }
+      const below = read.bottom - read.height;
+      if (below > 0.5) {
+        problems.push(
+          `${at}: the tooltip hangs ${Math.round(below)}px below the chart`,
+        );
+      }
     };
     const awaitRead = (previous, minFrames, timeout) =>
       page.evaluate(awaitTooltip, { id, previous, minFrames, timeout });
 
-    // The keyboard's walk, which lists each point's label as it reaches it.
-    const keyed = [];
+    // The keyboard's walk: the labels of the points it shows.
+    const seen = new Set();
+    const total = POINTS[id] ?? MAX_POINTS;
+    const [forward, back] = TOP_TO_BOTTOM.has(id)
+      ? ["ArrowLeft", "ArrowRight"]
+      : ["ArrowRight", "ArrowLeft"];
+    if (!keyboardEnds.has(page)) keyboardEnds.set(page, new Map());
+    const ends = keyboardEnds.get(page);
+    let keys = [forward, back];
     // A time limit, so a chart that never drew fails here instead of waiting
     // out the test.
     await chart.focus({ timeout: SHOW_MS });
-    let read = await awaitRead(null, 1, STEP_MS);
+    await softExpect(chart, `${where}: the chart takes the focus`).toBeFocused({
+      timeout: SHOW_MS,
+    });
+    // Focus shows the first point only on a chart the keyboard hasn't moved,
+    // so the test waits the full time only there.
+    let read = await awaitRead(null, 1, ends.has(id) ? STEP_MS : SHOW_MS);
     if (!read.shown) {
       // The keyboard has reached this chart before, so focus alone shows
-      // nothing; Enter shows the tooltip where the keyboard left it.
+      // nothing; Enter shows the tooltip where the keyboard left it. A
+      // tooltip that focus showed late, and that Enter hid again, takes a
+      // second Enter.
       await page.keyboard.press("Enter");
       read = await awaitRead(null, 1, SHOW_MS);
+      if (!read.shown) {
+        await page.keyboard.press("Enter");
+        read = await awaitRead(null, 1, SHOW_MS);
+      }
+      if (ends.get(id) === forward) keys = [back, forward];
     } else if (!read.settled) {
       read = await awaitRead(null, 1, SHOW_MS);
     }
     if (read.settled) {
-      keyed.push(read.label);
+      seen.add(read.label);
       check(read, "keyboard");
-      for (const key of ["ArrowRight", "ArrowLeft"]) {
-        let moved = false;
-        while (keyed.length < MAX_POINTS) {
+      for (const key of keys) {
+        for (let step = 0; step <= MAX_POINTS; step += 1) {
           await page.keyboard.press(key);
           let next = await awaitRead(read.text, 1, STEP_MS);
-          // Only a tooltip that hasn't left its point ends the walk. One that
-          // has moved, but hasn't yet read the same on two frames in a row,
-          // as when the page stalls for a frame, gets the time a tooltip has
-          // to show.
-          if (!next.settled && next.shown && next.text !== read.text) {
+          // A tooltip that has moved but hasn't yet read the same on two
+          // frames in a row, as when the page stalls for a frame, and a press
+          // that hasn't moved it while points are still unseen, get the time
+          // a tooltip has to show.
+          if (
+            !next.settled &&
+            ((next.shown && next.text !== read.text) || seen.size < total)
+          ) {
             next = await awaitRead(read.text, 1, SHOW_MS);
           }
           if (!next.settled) {
@@ -763,11 +839,11 @@ async function expectTooltipsFit(page, state, ids) {
             break;
           }
           read = next;
-          moved = true;
-          keyed.push(read.label);
+          seen.add(read.label);
+          ends.set(id, key);
           check(read, key);
         }
-        if (moved) break;
+        if (seen.size >= total) break;
       }
     }
     await chart.blur({ timeout: SHOW_MS });
@@ -786,6 +862,11 @@ async function expectTooltipsFit(page, state, ids) {
         problems.push(`click ${index + 1}: the chart has no plot to click`);
         break;
       }
+      if (point.hit !== "the chart") {
+        problems.push(
+          `click ${index + 1} lands on ${point.hit}, not the chart`,
+        );
+      }
       await page.mouse.click(point.x, point.y);
       // Recharts moves the tooltip on a frame after the pointer moves, so the
       // read waits for a few frames before it takes the tooltip as settled.
@@ -802,19 +883,20 @@ async function expectTooltipsFit(page, state, ids) {
     // The overflow found, listed before the checks below can stop the test,
     // so a tooltip that fails to close doesn't hide it.
     expect.soft(problems, `${where}: with its tooltip open`).toEqual([]);
-    expect
-      .soft(keyed, `${where}: the keyboard steps through ${POINTS[id]} points`)
-      .toHaveLength(POINTS[id]);
+    softExpect(
+      [...seen],
+      `${where}: the keyboard shows ${total} different points`,
+    ).toHaveLength(total);
     await clickOutside(page);
     await expectNoTooltipOpen(
       page,
       `${where}: a tooltip stays open after a click outside the chart`,
     );
-    expect(
-      keyed.length,
+    softExpect(
+      seen.size,
       `${where}: the keyboard never shows the tooltip`,
     ).toBeGreaterThan(0);
-    expect(
+    softExpect(
       clicked,
       `${where}: no click on the plot shows the tooltip`,
     ).toBeGreaterThan(0);
@@ -845,15 +927,36 @@ async function expectChartDrawn(page, title) {
 // capital-scope table's three scenario rows, or, on a page without it, none
 // of them. A section that fails to draw would leave the page narrower, and a
 // grid the page no longer finds would leave the grid checks nothing to
-// measure. The state's chart list holds the section's four charts.
+// measure. Each tile and row holds text and is neither hidden nor
+// transparent. The state's chart list holds the section's four charts.
 async function expectAiScenarios(page, drawn) {
   await expect(page.locator(".ai-scenarios-stats")).toHaveCount(drawn ? 1 : 0);
-  await expect(
-    page.locator(".ai-scenarios-stats > .ai-scenarios-stat"),
-  ).toHaveCount(drawn ? 4 : 0);
+  const tiles = page.locator(".ai-scenarios-stats > .ai-scenarios-stat");
+  await expect(tiles).toHaveCount(drawn ? 4 : 0);
   const table = page.locator("table.ai-scenarios-scope-table");
-  await expect(table.locator("tbody tr")).toHaveCount(drawn ? 3 : 0);
-  if (drawn) await expect(table).toBeVisible();
+  const rows = table.locator("tbody tr");
+  await expect(rows).toHaveCount(drawn ? 3 : 0);
+  if (!drawn) return;
+  await expect(table).toBeVisible();
+  const unseen = async (items, name) =>
+    (
+      await items.evaluateAll((nodes) =>
+        nodes.map(
+          (node) =>
+            node.textContent.trim() !== "" &&
+            node.checkVisibility({
+              opacityProperty: true,
+              visibilityProperty: true,
+            }),
+        ),
+      )
+    ).flatMap((shown, index) => (shown ? [] : [`${name} ${index + 1}`]));
+  expect
+    .soft(
+      [...(await unseen(tiles, "tile")), ...(await unseen(rows, "row"))],
+      "an AI-scenario tile or table row is empty, hidden or transparent",
+    )
+    .toEqual([]);
 }
 
 // Everything the test checks in one state: the AI section, then the page's
@@ -1107,12 +1210,242 @@ for (const version of VERSIONS) {
       }
     }
 
-    // The measures end on the revenue view, so the switch happens there.
-    if (version.other) await switchCountry(page, version.other);
-
     expect(upstreamFailures).toEqual([]);
   });
 }
+
+// The switch to the other country, in a test of its own so a failure earlier
+// on the page can't keep it from running.
+for (const version of VERSIONS.filter(({ other }) => other)) {
+  test(`the ${version.name} ${version.page} page fits a 375px phone after a switch to the other country`, async ({
+    page,
+  }) => {
+    test.setTimeout(150 * 1000);
+    const upstreamFailures = [];
+    await serveUkStudyPath(page, (upstream, response) => {
+      if (![200, 304].includes(response.status())) {
+        upstreamFailures.push(`${upstream.pathname}: ${response.status()}`);
+      }
+    });
+    await page.goto(version.url);
+    await page.addStyleTag({ content: SETTLED_TOOLTIPS });
+    const revenue = measureOption(page, REVENUE);
+    await revenue.click();
+    await expect(revenue).toHaveAttribute("aria-checked", "true");
+    const expected = version.measures[REVENUE];
+    for (const title of expected.headings) {
+      await expectChartDrawn(page, title);
+    }
+    // The revenue view as it opens, with neither shift picker checked; the
+    // test of every option opens these tooltips there.
+    await expect(
+      shiftPickers(page).locator("[role=radio][aria-checked=true]"),
+    ).toHaveCount(0);
+    await expectState(page, `Measure: ${REVENUE}`, {
+      ai: version.aiScenarios,
+      charts: [...version.charts, ...expected.charts],
+    });
+    await switchCountry(page, version.other);
+    expect(upstreamFailures).toEqual([]);
+  });
+}
+
+// With reduced motion Recharts moves a tooltip to its next place at once, so
+// a tooltip that reopens wider than it closed, and is placed by its old size
+// for a frame, puts that frame on the screen. On a phone that frame once left
+// the page laid out wider than the screen, and the page stayed that wide. The
+// sequence: focus the sweep's chart, step to its last point, leave the chart,
+// pick the other income concept, then focus the chart and press Enter. These
+// tests leave Recharts' transitions as the page sets them.
+test.describe("with reduced motion", () => {
+  for (const version of VERSIONS) {
+    test(`the ${version.name} ${version.page} page keeps a 375px phone's width as the sweep's tooltip reopens`, async ({
+      page,
+    }) => {
+      test.setTimeout(60 * 1000);
+      await serveUkStudyPath(page);
+      // contextOptions would replace the phone's, so the test sets the
+      // preference on the page.
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto(version.url);
+      expect(
+        await page.evaluate(
+          () => matchMedia("(prefers-reduced-motion: reduce)").matches,
+        ),
+        "the page asks for reduced motion",
+      ).toBe(true);
+      const { width } = page.viewportSize();
+      const id = "chart-shift-sweep";
+      const chart = page.locator(
+        `#${id} .recharts-wrapper > svg.recharts-surface[role=application]`,
+      );
+      await expect(chart).toBeVisible();
+      const awaitRead = (previous) =>
+        page.evaluate(awaitTooltip, {
+          id,
+          previous,
+          minFrames: 1,
+          timeout: SHOW_MS,
+        });
+
+      await chart.focus();
+      await expect(chart).toBeFocused();
+      let read = await awaitRead(null);
+      expect(read.settled, "focus shows the sweep's tooltip").toBe(true);
+      for (
+        let step = 0;
+        step < POINTS[id] && read.label !== "100% shift";
+        step += 1
+      ) {
+        await page.keyboard.press("ArrowRight");
+        read = await awaitRead(read.text);
+        expect(read.settled, "ArrowRight moves the sweep's tooltip").toBe(true);
+      }
+      expect(read.label).toBe("100% shift");
+      await chart.blur();
+      await clickOutside(page);
+
+      const market = page
+        .locator("#shift-sweep")
+        .getByRole("radiogroup", { name: "Income concept", exact: true })
+        .getByRole("radio", { name: "Market income", exact: true });
+      await market.click();
+      await expect(market).toHaveAttribute("aria-checked", "true");
+
+      await chart.focus();
+      await page.keyboard.press("Enter");
+      read = await awaitRead(null);
+      expect(read.settled, "Enter shows the sweep's tooltip again").toBe(true);
+      softExpect(
+        read.label,
+        "Enter reopens the tooltip at the last point",
+      ).toBe("100% shift");
+      // The page as it settles, a few frames after the tooltip reopened.
+      const settled = await page.evaluate(async () => {
+        for (let frame = 0; frame < 10; frame += 1) {
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+        }
+        const root = document.documentElement;
+        return {
+          innerWidth: window.innerWidth,
+          scrollWidth: root.scrollWidth,
+          clientWidth: root.clientWidth,
+        };
+      });
+      for (const [when, at] of [
+        ["as the tooltip reopens", read],
+        ["once the page settles", settled],
+      ]) {
+        softExpect(
+          at.innerWidth,
+          `${when}: the page lays out ${at.innerWidth}px wide`,
+        ).toBe(width);
+        softExpect(
+          at.scrollWidth,
+          `${when}: the page is ${at.scrollWidth}px wide on a ${at.clientWidth}px screen`,
+        ).toBeLessThanOrEqual(at.clientWidth);
+      }
+    });
+  }
+});
+
+// Runs in the page. Reads the page on every frame for `ms` ms, from now, and
+// keeps the widest layout and the most it scrolls sideways in
+// window.__widest, which settles once the time is up.
+function watchWidth(ms) {
+  const root = document.documentElement;
+  const widest = {
+    innerWidth: window.innerWidth,
+    overflow: root.scrollWidth - root.clientWidth,
+    frames: 0,
+  };
+  window.__widest = new Promise((resolve) => {
+    const start = performance.now();
+    const frame = () => {
+      widest.frames += 1;
+      widest.innerWidth = Math.max(widest.innerWidth, window.innerWidth);
+      widest.overflow = Math.max(
+        widest.overflow,
+        root.scrollWidth - root.clientWidth,
+      );
+      if (performance.now() - start > ms) resolve(widest);
+      else requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
+}
+
+// With motion on, a tooltip that a click closed slides back from where it
+// closed when the next click reopens it, over Recharts' 400ms transition,
+// and the box can run past the chart's right edge as it starts. For each
+// chart on load, and each revenue chart once that view opens, the test clicks
+// near the plot's bottom right, clicks beside the charts to close the
+// tooltip, clicks the same spot again and then near the plot's top left, and
+// reads the page on every frame for 700ms after each click. These tests keep
+// the slide.
+test.describe("with motion on", () => {
+  for (const version of VERSIONS) {
+    test(`the ${version.name} ${version.page} page keeps a 375px phone's width as each chart's tooltip closes and reopens`, async ({
+      page,
+    }) => {
+      test.setTimeout(120 * 1000);
+      await serveUkStudyPath(page);
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      await page.goto(version.url);
+      expect(
+        await page.evaluate(
+          () => matchMedia("(prefers-reduced-motion: reduce)").matches,
+        ),
+        "the page asks for motion",
+      ).toBe(false);
+      const { width } = page.viewportSize();
+      await expect(measureOption(page, "Gini coefficient")).toBeVisible();
+      const reopen = async (state, ids) => {
+        for (const id of ids) {
+          const where = `${state} / ${id}`;
+          const steps = [
+            ["click", [0.9, 0.85]],
+            ["close", null],
+            ["reopen", [0.9, 0.85]],
+            ["move", [0.1, 0.15]],
+          ];
+          for (const [step, at] of steps) {
+            const point = at
+              ? await page.evaluate(plotPoint, { id, fx: at[0], fy: at[1] })
+              : await page.evaluate(outsidePoint);
+            expect(point, `${where}: a spot to ${step}`).not.toBe(null);
+            await page.evaluate(watchWidth, 700);
+            await page.mouse.click(point.x, point.y);
+            const widest = await page.evaluate(() => window.__widest);
+            softExpect(
+              widest.innerWidth,
+              `${where}, ${step}: the page lays out ${widest.innerWidth}px wide`,
+            ).toBe(width);
+            softExpect(
+              widest.overflow,
+              `${where}, ${step}: the page scrolls ${widest.overflow}px sideways`,
+            ).toBeLessThanOrEqual(0);
+            if (step === "close") {
+              await expectNoTooltipOpen(
+                page,
+                `${where}: a tooltip stays open after a click outside the chart`,
+              );
+            }
+          }
+        }
+      };
+      const first = Object.values(version.measures)[0];
+      await reopen("On load", [...version.charts, ...first.charts]);
+      const revenue = measureOption(page, REVENUE);
+      await revenue.click();
+      await expect(revenue).toHaveAttribute("aria-checked", "true");
+      for (const title of version.measures[REVENUE].headings) {
+        await expectChartDrawn(page, title);
+      }
+      await reopen(`Measure: ${REVENUE}`, version.measures[REVENUE].charts);
+    });
+  }
+});
 
 // A 320px phone, the narrowest in common use, such as the first iPhone SE.
 test.describe("on a 320px phone", () => {
