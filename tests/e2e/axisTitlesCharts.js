@@ -7,7 +7,8 @@
 // items it draws, and each label it draws, with how far the label runs past
 // the chart's edges and the tick labels and legend items it covers. A label
 // wrapped onto several lines draws each line as a <tspan>; its text joins
-// the lines with spaces, and its box holds them all. Recharts draws a chart
+// the lines, and any text outside them, with spaces, and its box holds them
+// all. Recharts draws a chart
 // only once it has measured its width. A chart draws its legend
 // inside its wrapper, or in a .chart-legend element right after it.
 // Positions are relative to the chart's top-left corner, so scrolling doesn't
@@ -76,11 +77,11 @@ export function readCharts() {
           bottom: box.bottom - edges.height,
           left: -box.left,
         };
-        const lines = [...label.querySelectorAll("tspan")].map(
-          (line) => line.textContent,
-        );
         return {
-          text: lines.length ? lines.join(" ") : label.textContent,
+          text: [...label.childNodes]
+            .map((node) => node.textContent.trim())
+            .filter(Boolean)
+            .join(" "),
           rotated: /rotate/.test(label.getAttribute("transform") ?? ""),
           box: [box.left, box.top, box.right, box.bottom].map(Math.round),
           past: Object.entries(past)

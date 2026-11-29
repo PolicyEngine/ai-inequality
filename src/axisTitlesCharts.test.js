@@ -343,6 +343,32 @@ test("readCharts reads a title wrapped onto lines as one title", () => {
   expect(problemsIn(read.charts, 400)).toEqual([]);
 });
 
+test("readCharts reads text outside a title's lines as part of the title", () => {
+  const expected = expectedCharts(...STATES[0]);
+  document.body.innerHTML = chartsFor(expected)
+    .map((html, i) =>
+      i === Object.keys(expected).indexOf("chart-realization")
+        ? chart({
+            id: "chart-realization",
+            titles: [
+              title("aiY"),
+              `<text class="recharts-label" data-box="120 270 300 285">Wrong prefix <tspan>${SAMPLES.realizationX}</tspan></text>`,
+            ],
+          })
+        : html,
+    )
+    .join("");
+  const read = readCharts();
+  expect(
+    read.charts.find(({ id }) => id === "chart-realization").titles,
+  ).toContainEqual(
+    expect.objectContaining({ text: `Wrong prefix ${SAMPLES.realizationX}` }),
+  );
+  expect(missingFrom(read, expected)).toEqual([
+    `chart chart-realization: 0 of its ${TITLES.realizationX.name}`,
+  ]);
+});
+
 describe("problemsIn", () => {
   const expected = expectedCharts(...STATES[0]);
   const settled = (charts) => {
@@ -404,6 +430,22 @@ describe("problemsIn", () => {
     );
     expect(problemsIn(charts, 400)).toEqual([
       `"${SAMPLES.decileX}" runs past the bottom by 9px`,
+    ]);
+  });
+
+  test("flags a wrapped title whose last line covers a tick label", () => {
+    const charts = settled(
+      chartsFor(expected).map((html, i) =>
+        i === Object.keys(expected).indexOf("chart-decile-impact")
+          ? chart({
+              id: "chart-decile-impact",
+              titles: [title("decileY"), wrapped("decileX", "300 270 390 298")],
+            })
+          : html,
+      ),
+    );
+    expect(problemsIn(charts, 400)).toEqual([
+      `"${SAMPLES.decileX}" covers 100`,
     ]);
   });
 

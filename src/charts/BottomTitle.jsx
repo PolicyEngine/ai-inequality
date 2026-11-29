@@ -1,4 +1,4 @@
-// A horizontal x-axis title that wraps to fit its chart.
+// A horizontal x-axis title that fits its chart.
 //
 // Recharts centres a title at the "bottom" of an x-axis on the plot and
 // draws it on one line, so on a phone a long title runs past the chart's
@@ -8,16 +8,22 @@
 // needs, each a <tspan>, in the label's own style. BottomTitle paints
 // nothing itself.
 //
-// A title that fits on one line stays centred on the plot. One that has to
-// wrap centres on the whole chart instead, where it has the most room: on a
-// phone the y-axis takes much of the chart's width.
-import { useLayoutEffect, useRef, useState } from "react";
+// A title that fits on one line on the plot stays centred on the plot. One
+// that doesn't moves to the centre of the whole chart, where it has the most
+// room (on a phone the y-axis takes much of the chart's width), and wraps
+// there only if it still doesn't fit on one line.
+import { useState } from "react";
 import { Label, useChartWidth } from "recharts";
 
 // The share of its room a title may fill. Recharts measures each word once
 // and keeps that width, so a word it measured in a fallback font, before
-// Inter loaded, draws wider once Inter arrives. At 13px, Inter draws a title
-// about 7% wider than Arial. The rest covers rounding.
+// Inter loaded, draws wider once Inter arrives. At 13px, Inter draws text
+// about 7% wider than Arial, Roboto or Segoe UI. The rest covers rounding.
+//
+// The room bounds lines, not words: Recharts' Text never breaks inside a
+// word, so a single word wider than the room would still run past it. No
+// word in the study's titles comes close, and the axis-titles spec fails any
+// title that runs past its chart.
 export const FILL = 0.9;
 
 // The width a title centred in box can take: twice the distance from the
@@ -31,9 +37,9 @@ export function bottomTitleWidth(chartWidth, box) {
   );
 }
 
-// Recharts' Text measures each word by giving a hidden span the label's
-// style. A span ignores a bare number for fontSize, so it would measure at
-// whatever size it last had; a length works.
+// Recharts' Text measures each word in one hidden span, which it gives the
+// label's style. A span ignores a bare number for fontSize, so it would keep
+// whatever size it last had, or the page's if it had none; a length works.
 const measurable = (style) =>
   typeof style?.fontSize === "number"
     ? { ...style, fontSize: `${style.fontSize}px` }
@@ -42,16 +48,11 @@ const measurable = (style) =>
 export default function BottomTitle(props) {
   const { viewBox, value, style } = props;
   const chartWidth = useChartWidth();
-  const text = useRef(null);
-  // The chart width and title at which the title wrapped on the plot.
-  const [wrapped, setWrapped] = useState(null);
-  const key = `${chartWidth}|${value}`;
-  const onPlot = wrapped !== key;
-  useLayoutEffect(() => {
-    if (onPlot && text.current?.querySelectorAll("tspan").length > 1) {
-      setWrapped(key);
-    }
-  });
+  // The chart width, plot and title at which the title didn't fit on the
+  // plot. Any change to them puts the title back on the plot to try again.
+  const [moved, setMoved] = useState(null);
+  const key = `${chartWidth}|${viewBox?.x}|${viewBox?.width}|${value}`;
+  const onPlot = moved !== key;
   if (!chartWidth || !viewBox) {
     return <Label {...props} content={undefined} />;
   }
@@ -64,11 +65,20 @@ export default function BottomTitle(props) {
         lowerWidth: chartWidth,
         upperWidth: chartWidth,
       };
+  // React hands this ref the title's <text> once Recharts has drawn it, every
+  // line included: after each render, and when Recharts draws the label later,
+  // in a layer of its own. A title that took more than one line on the plot
+  // moves to the chart.
+  const checkFit = (text) => {
+    if (onPlot && text?.querySelectorAll("tspan").length > 1) {
+      setMoved(key);
+    }
+  };
   return (
     <Label
       {...props}
       content={undefined}
-      labelRef={text}
+      labelRef={checkFit}
       viewBox={box}
       style={measurable(style)}
       width={bottomTitleWidth(chartWidth, box)}
