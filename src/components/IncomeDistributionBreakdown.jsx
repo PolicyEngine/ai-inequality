@@ -25,6 +25,7 @@ import {
   TOOLTIP_LABEL_STYLE,
   ZERO_LINE,
 } from "../charts/kitTheme";
+import BottomTitle from "../charts/BottomTitle";
 import { TOOLTIP_STYLE } from "../utils/chartStyles";
 import { niceTicks } from "../utils/chartTicks";
 
@@ -193,6 +194,9 @@ function CapitalBenchmarkDisclosure() {
 function IncomeDistributionBreakdown() {
   const [conceptKey, setConceptKey] = useState("market");
   const [viewKey, setViewKey] = useState("composition");
+  // The legend draws in an element below the chart. Drawn inside it, the
+  // legend began where the x-axis ended, so the axis title ran into it.
+  const [legendTarget, setLegendTarget] = useState(null);
   const concept = incomeDistributionData[conceptKey];
   const view = VIEWS[viewKey];
   const rows = chartRows(conceptKey, viewKey);
@@ -281,11 +285,15 @@ function IncomeDistributionBreakdown() {
             </div>
           </div>
 
-          <ResponsiveContainer width="100%" height={520}>
+          <ResponsiveContainer
+            id="chart-income-distribution"
+            width="100%"
+            height={520}
+          >
             <BarChart
               data={rows}
               layout="vertical"
-              margin={{ left: 28, right: 30, top: 20, bottom: 15 }}
+              margin={{ left: 28, right: 30, top: 20, bottom: 30 }}
               stackOffset="sign"
             >
               <CartesianGrid {...GRID_STYLE} />
@@ -297,9 +305,10 @@ function IncomeDistributionBreakdown() {
                 tickFormatter={view.formatter}
                 label={{
                   value: view.axisLabel,
-                  position: "insideBottom",
-                  offset: -8,
+                  position: "bottom",
+                  offset: 0,
                   style: AXIS_LABEL_STYLE,
+                  content: BottomTitle,
                 }}
               />
               <YAxis
@@ -322,15 +331,18 @@ function IncomeDistributionBreakdown() {
               />
               {/* The legend keeps the stacking order, which is the order of
                   the Components list, instead of sorting by key. */}
-              <Legend
-                {...LEGEND_PROPS}
-                itemSorter={null}
-                formatter={(value) =>
-                  concept.components.find(
-                    (component) => component.key === value,
-                  )?.label ?? value
-                }
-              />
+              {legendTarget && (
+                <Legend
+                  {...LEGEND_PROPS}
+                  portal={legendTarget}
+                  itemSorter={null}
+                  formatter={(value) =>
+                    concept.components.find(
+                      (component) => component.key === value,
+                    )?.label ?? value
+                  }
+                />
+              )}
               {concept.components.map((component) => (
                 <Bar
                   key={component.key}
@@ -343,6 +355,7 @@ function IncomeDistributionBreakdown() {
               ))}
             </BarChart>
           </ResponsiveContainer>
+          <div className="chart-legend" ref={setLegendTarget} />
 
           <div className="analysis-callout income-breakdown-note">
             <IconInfoCircle size={20} stroke={1.5} />

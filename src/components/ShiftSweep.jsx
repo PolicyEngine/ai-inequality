@@ -36,6 +36,7 @@ import {
   TOOLTIP_LABEL_STYLE,
   ZERO_LINE,
 } from "../charts/kitTheme";
+import BottomTitle from "../charts/BottomTitle";
 import { TOOLTIP_STYLE } from "../utils/chartStyles";
 import { niceTicks } from "../utils/chartTicks";
 import {
@@ -45,6 +46,7 @@ import {
   stateRow,
 } from "../utils/sweepRevenue";
 import {
+  baselineYearLabel,
   policyEngineLabel,
   predatesHeadStartCorrection,
 } from "../utils/modelMetadata";
@@ -68,7 +70,7 @@ const FEDERAL_BUCKETS_US = [
 const NATIONAL_BUCKETS_UK = [
   {
     key: "rev_fed_income_tax_net",
-    label: "Income tax",
+    label: "Income Tax and Capital Gains Tax",
   },
   {
     key: "rev_payroll_all",
@@ -275,6 +277,10 @@ const REVENUE_DESCRIPTION_US =
 // channel. A payload with its own revenue_summary_note (the UK's) skips it.
 const CORPORATE_TAX_NOTE_US =
   "PolicyEngine-US doesn't model corporate income tax, so these estimates leave out any change in corporate tax revenue.";
+
+// analysis/uk_shift_sweep.py's net_fiscal_impact totals these and nothing else.
+const CORPORATION_TAX_NOTE_UK =
+  "These estimates count Income Tax, Capital Gains Tax, National Insurance and household benefits, so they leave out any change in Corporation Tax revenue.";
 
 const REVENUE_DESCRIPTION_US_HEALTH_TANF_REST =
   "We price each new Medicaid enrollee at the baseline cost of an enrollee in their state with the same ACA benchmark premium. The federal and state charts add up to the total, apart from three groups of taxes. We count workers' state payroll taxes such as California's SDI, the Additional Medicare Tax, and local taxes on income and occupations only in the total. We put New York City's and Maryland's local income taxes in those states' charts instead.";
@@ -681,13 +687,18 @@ function summaryForMetric(
   const laborTerm = metadata.labor_label ?? "labor";
 
   if (measureKey === "gini") {
+    // Taxes and benefits dampen the shock only if net-income inequality rises
+    // less than market-income inequality. In the UK sweep it rises more.
+    const marketRise = endPoint?.marketGini - basePoint?.marketGini;
+    const dampens = endValue - startValue < marketRise;
     return (
       <>
         {config.label} rises from {startValue.toFixed(3)} at baseline to{" "}
-        {endValue.toFixed(3)} at a 100% shift.{" "}
+        {endValue.toFixed(3)} at a 100% shift.
         {conceptKey === "net"
-          ? "Current law dampens the shock, but it does not come close to offsetting it."
-          : `We move ${laborTerm} income to people in proportion to the capital income they already receive.`}
+          ? dampens &&
+            " Current law dampens the shock, but it does not come close to offsetting it."
+          : ` We move ${laborTerm} income to people in proportion to the capital income they already receive.`}
       </>
     );
   }
@@ -717,7 +728,11 @@ function summaryForMetric(
 
   const currencySymbol = metadata.currency_symbol ?? "$";
   const corporate =
-    metadata.revenue_summary_note == null ? ` ${CORPORATE_TAX_NOTE_US}` : "";
+    metadata.country_id === "uk"
+      ? ` ${CORPORATION_TAX_NOTE_UK}`
+      : metadata.revenue_summary_note == null
+        ? ` ${CORPORATE_TAX_NOTE_US}`
+        : "";
   if (metadata.revenue_summary_note == null && withHealthTanf) {
     const path = revenuePath(
       chartData,
@@ -740,6 +755,7 @@ function summaryForMetric(
 }
 
 function RevenueDecompositionChart({
+  id,
   chartData,
   currencySymbol,
   buckets,
@@ -751,6 +767,10 @@ function RevenueDecompositionChart({
   laborTerm = "labor",
   note = null,
 }) {
+  // A legend drawn inside the chart takes its height from the plot. On a
+  // phone it wraps onto many lines and left the axis too short for its
+  // title, so the legend draws in an element below the chart instead.
+  const [legendTarget, setLegendTarget] = useState(null);
   // Share mode scales each bucket value by 100 / denominatorB.
   const scale = unit === "share" && denominatorB ? 100 / denominatorB : 1;
   const scaledData = chartData.map((row) => {
@@ -788,15 +808,15 @@ function RevenueDecompositionChart({
     unit === "share"
       ? `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`
       : `${currencySymbol}${v >= 0 ? "+" : ""}${v.toFixed(1)}B`;
+  // The units toggle names the taxes in full. The axis keeps a short title,
+  // centred on the axis, so it fits the chart in either country.
   const resolvedAxisLabel =
-    unit === "share"
-      ? "Change vs baseline (% of income + payroll tax revenue)"
-      : axisLabel;
+    unit === "share" ? "Change vs baseline (% of tax revenue)" : axisLabel;
 
   return (
     <>
       <h3 className="analysis-chart-title">{title}</h3>
-      <ResponsiveContainer width="100%" height={420}>
+      <ResponsiveContainer id={id} width="100%" height={420}>
         <ComposedChart
           data={scaledData}
           margin={{ left: 20, right: 30, top: 10, bottom: 40 }}
@@ -812,6 +832,7 @@ function RevenueDecompositionChart({
               position: "bottom",
               offset: 0,
               style: AXIS_LABEL_STYLE,
+              content: BottomTitle,
             }}
           />
           <YAxis
@@ -824,6 +845,7 @@ function RevenueDecompositionChart({
               angle: -90,
               position: "insideLeft",
               offset: -10,
+              textAnchor: "middle",
               style: AXIS_LABEL_STYLE,
             }}
           />
@@ -838,7 +860,13 @@ function RevenueDecompositionChart({
               `${value}% shift`
             }
           />
-          <Legend {...LEGEND_PROPS} content={BandLegend} />
+          {legendTarget && (
+            <Legend
+              {...LEGEND_PROPS}
+              content={BandLegend}
+              portal={legendTarget}
+            />
+          )}
           {/* Band i fills with SERIES[i]; no bucket list holds more than six.
               Each band draws BAND_EDGE along its outer edge, because a band
               near zero lets two bands that are not list neighbours touch. */}
@@ -871,6 +899,7 @@ function RevenueDecompositionChart({
           )}
         </ComposedChart>
       </ResponsiveContainer>
+      <div className="chart-legend" ref={setLegendTarget} />
       {note && <p className="shift-sweep-description">{note}</p>}
     </>
   );
@@ -969,10 +998,10 @@ function DecileImpactChart({
         {omitted.length > 0 &&
           ` We leave out ${omitted.slice(0, -1).join(", ")}${omitted.length > 1 ? " and " : ""}${omitted[omitted.length - 1]}, whose baseline mean net ${omitted.length > 1 ? "incomes don't" : "income doesn't"} exceed zero.`}
       </p>
-      <ResponsiveContainer width="100%" height={360}>
+      <ResponsiveContainer id="chart-decile-impact" width="100%" height={360}>
         <BarChart
           data={rows}
-          margin={{ left: 10, right: 30, top: 10, bottom: 40 }}
+          margin={{ left: 20, right: 30, top: 10, bottom: 40 }}
         >
           <CartesianGrid {...GRID_STYLE} />
           <XAxis
@@ -984,6 +1013,7 @@ function DecileImpactChart({
               position: "bottom",
               offset: 0,
               style: AXIS_LABEL_STYLE,
+              content: BottomTitle,
             }}
           />
           <YAxis
@@ -1003,6 +1033,7 @@ function DecileImpactChart({
               angle: -90,
               position: "insideLeft",
               offset: -10,
+              textAnchor: "middle",
               style: AXIS_LABEL_STYLE,
             }}
           />
@@ -1167,6 +1198,7 @@ function StateExposureChart({ sweepData, currencySymbol, unit = "dollars" }) {
           : ""}
       </p>
       <ResponsiveContainer
+        id="chart-state-exposure"
         width="100%"
         height={Math.max(320, display.length * 22)}
       >
@@ -1194,6 +1226,7 @@ function StateExposureChart({ sweepData, currencySymbol, unit = "dollars" }) {
               position: "bottom",
               offset: 0,
               style: AXIS_LABEL_STYLE,
+              content: BottomTitle,
             }}
           />
           <YAxis
@@ -1235,14 +1268,16 @@ function StateExposureChart({ sweepData, currencySymbol, unit = "dollars" }) {
 // The unit toggle's options, in the run's currency and its country's tax names.
 // The UK file keeps Income Tax with Capital Gains Tax under fed_income_tax and
 // National Insurance under the payroll keys federalBaseDenominator adds.
+function shareTaxes(metadata) {
+  return metadata.country_id === "uk"
+    ? "Income Tax, Capital Gains Tax and National Insurance revenue"
+    : "income + payroll tax revenue";
+}
+
 function unitOptions(metadata) {
-  const taxes =
-    metadata.country_id === "uk"
-      ? "Income Tax, Capital Gains Tax and National Insurance revenue"
-      : "income + payroll tax revenue";
   return [
     { key: "dollars", label: `${metadata.currency_symbol ?? "$"} billions` },
-    { key: "share", label: `% of ${taxes}` },
+    { key: "share", label: `% of ${shareTaxes(metadata)}` },
   ];
 }
 
@@ -1389,7 +1424,7 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
             <div className="shift-sweep-control-group">
               <div className="shift-sweep-label">Measure</div>
               <div
-                className="analysis-tabs shift-sweep-tabs"
+                className="analysis-tabs shift-sweep-tabs shift-sweep-measure-tabs"
                 role="radiogroup"
                 aria-label="Measure"
               >
@@ -1505,6 +1540,7 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
 
         {isRevenue ? (
           <RevenueDecompositionChart
+            id="chart-revenue-decomposition"
             chartData={jurisdictionData}
             currencySymbol={currencySymbol}
             buckets={
@@ -1543,7 +1579,11 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
             <h3 className="analysis-chart-title">
               {config.label} by shift level
             </h3>
-            <ResponsiveContainer width="100%" height={400}>
+            <ResponsiveContainer
+              id="chart-shift-sweep"
+              width="100%"
+              height={400}
+            >
               <LineChart
                 data={chartData}
                 margin={{ left: 20, right: 30, top: 10, bottom: 35 }}
@@ -1561,6 +1601,7 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
                     position: "bottom",
                     offset: 0,
                     style: AXIS_LABEL_STYLE,
+                    content: BottomTitle,
                   }}
                 />
                 <YAxis
@@ -1573,6 +1614,7 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
                     angle: -90,
                     position: "insideLeft",
                     offset: -10,
+                    textAnchor: "middle",
                     style: AXIS_LABEL_STYLE,
                   }}
                 />
@@ -1622,6 +1664,7 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
           selectedJurisdiction === "federal" &&
           metadata.country_id !== "uk" && (
             <RevenueDecompositionChart
+              id="chart-income-tax-decomposition"
               chartData={chartData}
               currencySymbol={currencySymbol}
               buckets={FED_INCOME_TAX_BUCKETS}
@@ -1669,7 +1712,9 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
         </div>
 
         <p className="analysis-metadata">
-          {modelLabel}, {metadata.year ?? sweepData.year} baseline.{" "}
+          {modelLabel},{" "}
+          {baselineYearLabel(metadata, metadata.year ?? sweepData.year)}{" "}
+          baseline.{" "}
           <a
             className="shift-sweep-link"
             href={docsUrl}
