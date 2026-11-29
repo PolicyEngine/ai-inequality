@@ -69,8 +69,11 @@ const RETIRED_CLAIMS = [
   // Canaries: 16% was the Nov 2025 firm-adjusted estimate; no version says
   // 6-12%; the Aug 2026 revision drops the software-developer figure.
   /\b16%/,
-  /6-12%/,
+  /6[-\u2013]12%/,
   /software developers/i,
+  // The 19% is a shortfall against the less-exposed group's growth, not a
+  // gap in employment levels between the two groups.
+  /compared with same-age workers/i,
   // Iceberg measures skills AI can technically perform, not automation.
   /automatable|currently automate|capable of automating/i,
   // The labor-share estimate is a percent change, from Minniti et al.
@@ -86,7 +89,55 @@ const RETIRED_CLAIMS = [
   /adverse scenario|second-wave|no net job loss/i,
   // The projections report's 12.4% measures a different group of jobs.
   /12\.4%/,
+  // Anthropic's 52%/45% split is November 2025's; February 2026's is 53%/44%.
+  /\b52%[^.]*\b45%/,
+  // PwC's premium comes from its analysis of job adverts, not of workers' pay.
+  /AI skills earn a premium|premium for workers with AI skills/i,
+  // No public record shows FLI funding Windfall Trust.
+  /FLI-funded|Funds Windfall Trust/i,
 ];
+
+// The inline sources each country's challenge cards and callout cite, in
+// page order, so no figure can open another figure's source.
+const CHALLENGE_SOURCES = {
+  US: [
+    "BrynjolfssonChandarandChen2026",
+    "Minnitietal2025",
+    "Rockalletal2025",
+    "Chopraetal2025",
+    "CBO2025",
+    "BrynjolfssonKorinekAgrawal2025",
+  ],
+  UK: [
+    "PwCUK2026",
+    "Rockalletal2025",
+    "JungandSrinivasaDesikan2024",
+    "DSIT2026",
+    "HMTDSIT2026",
+  ],
+};
+
+// Qualifiers each overview must keep, because the figure next to each one
+// overstates its source without it.
+const QUALIFIERS = {
+  US: [
+    /19% below where it would be had it kept pace/,
+    /two most AI-exposed quintiles of occupations/,
+    /measures exposure, not job loss/,
+    /measures technical exposure, not job loss/,
+    /calibrated to UK data/,
+    /2023 congressional data/,
+    /53% of Claude\.ai conversations followed augmentation patterns and 44%/,
+  ],
+  UK: [
+    /analyses job adverts, finds an average UK wage premium of 34\.2%/,
+    /in its baseline/,
+    /positive labour income/,
+    /illustrative full-displacement scenario/,
+    /experimental AI adjustment of the Technological Opportunities scenario/,
+    /experimental AI-adjusted projection/,
+  ],
+};
 
 afterEach(cleanup);
 
@@ -114,7 +165,7 @@ test("the BibTeX export leaves out the display label", () => {
   }
 });
 
-describe.each(OVERVIEWS)("the %s overview", (_country, entry) => {
+describe.each(OVERVIEWS)("the %s overview", (country, entry) => {
   test("links every figure to a record in the references database", () => {
     renderOverview(entry);
     const links = citationLinks();
@@ -123,6 +174,31 @@ describe.each(OVERVIEWS)("the %s overview", (_country, entry) => {
       .map((link) => link.getAttribute("href"))
       .filter((href) => !recordFor(href));
     expect(unknown).toEqual([]);
+  });
+
+  test("cites each challenge figure's own source", () => {
+    renderOverview(entry);
+    const hrefs = [
+      ...document.querySelectorAll(".challenge-section a.inline-source"),
+    ].map((link) => link.getAttribute("href"));
+    expect(hrefs).toEqual(CHALLENGE_SOURCES[country].map((id) => cite(id).url));
+  });
+
+  test("opens the same page from the overview and the References list", () => {
+    renderOverview(entry);
+    // References.jsx links a record's DOI when it has one, and its url if not.
+    for (const link of citationLinks()) {
+      const ref = recordFor(link.getAttribute("href"));
+      if (ref?.doi) expect(ref.url, ref.id).toBe(`https://doi.org/${ref.doi}`);
+    }
+  });
+
+  test("keeps the qualifiers its figures need", () => {
+    renderOverview(entry);
+    const text = document.body.textContent.replace(/\s+/g, " ");
+    for (const qualifier of QUALIFIERS[country]) {
+      expect(text, String(qualifier)).toMatch(qualifier);
+    }
   });
 
   test("opens the named source's own record wherever a card names it", () => {
@@ -141,10 +217,11 @@ describe.each(OVERVIEWS)("the %s overview", (_country, entry) => {
     const iceberg = [...document.querySelectorAll("a")].filter((link) =>
       /iceberg/i.test(link.textContent ?? ""),
     );
+    // The Ecosystem section lists Project Iceberg on both overviews.
+    expect(iceberg.length).toBeGreaterThan(0);
+    const authors = [cite("Chopraetal2025").url, "https://iceberg.mit.edu/"];
     for (const link of iceberg) {
-      expect(link.getAttribute("href"), link.textContent).toMatch(
-        /^https:\/\/(arxiv\.org\/abs\/2510\.25137|iceberg\.mit\.edu)/,
-      );
+      expect(authors, link.textContent).toContain(link.getAttribute("href"));
     }
   });
 

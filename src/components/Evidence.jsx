@@ -10,7 +10,7 @@ const FINDINGS = {
       ref: "BrynjolfssonChandarandChen2026",
       title: "19% employment gap for young workers in AI-exposed jobs",
       detail:
-        "In ADP payroll data from November 2022 to June 2026, employment of workers aged 22–25 in AI-exposed occupations fell 19% behind where it would be had it kept pace with same-age workers in less-exposed ones. Experienced workers show no comparable gap, and the shortfall comes mainly from less hiring rather than more exits.",
+        "In ADP payroll data from November 2022 to June 2026, employment of workers aged 22–25 in the two most AI-exposed quintiles of occupations fell 19% behind where it would be had it kept pace with same-age workers in the three least-exposed quintiles. Experienced workers show no comparable gap, and the shortfall comes mainly from less hiring rather than more exits.",
     },
     {
       ref: "Chopraetal2025",
@@ -40,7 +40,7 @@ const FINDINGS = {
       ref: "KorinekandLockwood2026",
       title: "AI threatens the labor taxes behind most federal tax revenue",
       detail:
-        "About three quarters of US federal tax revenue comes from labor. Korinek and Lockwood recommend shifting the main revenue base from labor to consumption; some reforms make sense now, while others would be counterproductive until AI systems become far more autonomous.",
+        "Citing 2023 congressional data, Korinek and Lockwood note that labor supplies about three quarters of US federal tax revenue. They recommend shifting the main revenue base from labor to consumption; some reforms make sense now, while others would be counterproductive until AI systems become far more autonomous.",
     },
   ],
   uk: [
@@ -66,15 +66,15 @@ const FINDINGS = {
     {
       ref: "PwCUK2026",
       title:
-        "UK workers with AI skills earn a premium, while exposed roles' postings return to 2012 levels",
+        "The UK wage premium for AI skills tripled, while postings for the most exposed roles fell back to 2012 levels",
       detail:
-        "PwC's 2026 AI Jobs Barometer puts the UK wage premium for workers with AI skills at 34.2% in 2025, up from 11% in 2024. By 2025, job postings for the least AI-exposed quarter of occupations had more than doubled from 2012, while postings for the most exposed quarter had returned to about their 2012 level.",
+        "PwC's 2026 AI Jobs Barometer, which analyses job adverts, finds an average UK wage premium of 34.2% for AI skills in 2025, up from 11% in 2024. By 2025, job postings for the least AI-exposed quarter of occupations had more than doubled from 2012, while postings for the most exposed quarter had returned to about their 2012 level.",
     },
     {
       ref: "DSIT2026",
       title: "The UK government set up a unit to study AI's labour-market effects",
       detail:
-        "In January 2026 the government reported creating a Future of Work Unit to provide evidence on AI's impact on the economy and labour market, and more than one million AI courses delivered toward a goal of upskilling 10 million workers by 2030.",
+        "In January 2026 the government reported that it had set up a Future of Work Unit to provide evidence on AI's impact on the labour market, and that it had worked with industry to deliver more than one million AI courses toward its goal of upskilling 10 million workers by 2030.",
     },
   ],
 };

@@ -351,7 +351,7 @@ export const references = [
     title:
       "The Iceberg Index: Measuring Skills-centered Exposure in the AI Economy",
     year: 2025,
-    note: "arXiv preprint 2510.25137v2",
+    note: "arXiv preprint 2510.25137, version 2 (November 26, 2025)",
     label: "MIT Iceberg Index",
     url: "https://arxiv.org/abs/2510.25137",
   },
@@ -382,7 +382,8 @@ export const references = [
   {
     id: "AnthropicEconomicIndex2026",
     type: "techreport",
-    author: "Anthropic",
+    author:
+      "Massenkoff, Maxim and Lyubich, Eva and McCrory, Peter and Appel, Ruth and Heller, Ryan",
     title: "Anthropic Economic Index Report: Learning Curves",
     year: 2026,
     institution: "Anthropic",

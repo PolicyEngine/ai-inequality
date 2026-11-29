@@ -6,6 +6,7 @@ import {
 } from "@tabler/icons-react";
 
 import { cite } from "../data/references";
+import { incomeShiftUrl } from "../utils/countryConfig";
 
 // An inline link to a record in src/data/references.js, so the page and the
 // references list always open the same document.
@@ -29,11 +30,12 @@ function Challenge({ countryKey = "us" }) {
           title: "Wage inequality",
           description: (
             <>
-              <Source id="PwCUK2026">PwC's 2026 AI Jobs Barometer</Source> finds
-              a 34.2% UK wage premium for workers with AI skills in 2025, up
-              from 11% in 2024. By 2025, job postings for the most AI-exposed
-              quarter of occupations had returned to about their 2012 level,
-              while postings for the least exposed quarter had more than doubled.
+              <Source id="PwCUK2026">PwC's 2026 AI Jobs Barometer</Source>, which
+              analyses job adverts, finds an average UK wage premium of 34.2% for
+              AI skills in 2025, up from 11% in 2024. By 2025, job postings for
+              the most AI-exposed quarter of occupations had returned to about
+              their 2012 level, while postings for the least exposed quarter had
+              more than doubled.
             </>
           ),
         },
@@ -43,12 +45,19 @@ function Challenge({ countryKey = "us" }) {
           description: (
             <>
               An <Source id="Rockalletal2025">IMF working paper</Source>{" "}
-              calibrated to UK household data assumes AI raises the capital
-              share as much as automation did from 1980 to 2014, and finds AI
-              could widen wealth gaps even where it narrows wage gaps.
-              PolicyEngine's income-shift experiment runs stylised shifts of
-              labour income to capital, from 0% to 100%, through the UK
-              tax-benefit system.
+              calibrated to UK household data assumes, in its baseline, that AI
+              raises the capital share from 2014 to 2048 by as much as
+              automation did from 1980 to 2014, and finds AI could widen wealth
+              gaps even where it narrows wage gaps. PolicyEngine's{" "}
+              <a
+                href={incomeShiftUrl("uk")}
+                target="_top"
+                className="inline-page-link"
+              >
+                labour-to-capital shift experiment
+              </a>{" "}
+              runs stylised shifts of 0% to 100% of positive labour income into
+              capital income through the UK tax-benefit system.
             </>
           ),
         },
@@ -78,10 +87,12 @@ function Challenge({ countryKey = "us" }) {
               <Source id="BrynjolfssonChandarandChen2026">
                 Stanford DEL (2026)
               </Source>{" "}
-              finds a 19% employment gap for workers aged 22–25 in AI-exposed
-              jobs, compared with same-age workers in less-exposed ones, and no
-              comparable gap for experienced workers; base pay trends differ
-              little by age or exposure.
+              finds that from November 2022 to June 2026, employment of workers
+              aged 22–25 fell about 11% in the two most AI-exposed quintiles of
+              occupations and grew about 10% in the three least-exposed
+              quintiles, leaving the exposed group 19% below where it would be
+              had it kept pace. Experienced workers show no comparable gap, and base pay
+              trends differ little by age or exposure.
             </>
           ),
         },
