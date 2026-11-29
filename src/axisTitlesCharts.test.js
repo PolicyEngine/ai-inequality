@@ -1,0 +1,300 @@
+import {
+  TITLES,
+  expectedCharts,
+  missingFrom,
+  readCharts,
+} from "../tests/e2e/axisTitlesCharts";
+
+// The axis-title spec runs readCharts in the browser and judges each read
+// with missingFrom against expectedCharts. These tests feed those functions
+// pages built to break them, so a check that never fires fails here.
+// jsdom lays nothing out, so each element's box comes from a data-box
+// attribute, "left top right bottom" in page pixels, and an element without
+// one isn't drawn.
+const original = {
+  box: Element.prototype.getBoundingClientRect,
+  rects: Element.prototype.getClientRects,
+};
+beforeAll(() => {
+  Element.prototype.getBoundingClientRect = function box() {
+    const [left, top, right, bottom] = (this.getAttribute("data-box") ?? "")
+      .split(" ")
+      .map(Number);
+    return this.hasAttribute("data-box")
+      ? { left, top, right, bottom, width: right - left, height: bottom - top }
+      : { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
+  };
+  Element.prototype.getClientRects = function rects() {
+    return this.hasAttribute("data-box") ? [this.getBoundingClientRect()] : [];
+  };
+});
+afterAll(() => {
+  Element.prototype.getBoundingClientRect = original.box;
+  Element.prototype.getClientRects = original.rects;
+});
+afterEach(() => {
+  document.body.innerHTML = "";
+});
+
+// A title each TITLES rule accepts, and where it sits in a 400 × 300 chart:
+// rotated titles up the left side, horizontal ones along the bottom.
+const SAMPLES = {
+  sweepX: "Share of labor income shifted to capital",
+  rotated: "Gini coefficient",
+  decompositionY: "Change vs baseline ($B)",
+  decileY: "Change in decile-total net income ($B)",
+  decileX: "Baseline market-income decile",
+  stateX: "Change in state net revenue vs baseline ($B)",
+  aiY: "Revenue change ($B)",
+  realizationX: "Share of the AI capital flow reaching tax returns",
+  incomeDistributionX: "Percent of group total",
+};
+const ROTATED = new Set(["rotated", "decompositionY", "decileY", "aiY"]);
+const sampleOf = (rule) =>
+  Object.keys(TITLES).find((key) => TITLES[key] === rule);
+
+const title = (key, box) =>
+  `<text class="recharts-label"${
+    ROTATED.has(key) ? ' transform="rotate(-90, 12, 150)"' : ""
+  } data-box="${box ?? (ROTATED.has(key) ? "5 80 20 220" : "120 270 300 285")}">${
+    SAMPLES[key]
+  }</text>`;
+const legendItems = (count, top = 310) =>
+  Array.from(
+    { length: count },
+    (_, i) =>
+      `<li class="recharts-legend-item" data-box="${10 + i * 70} ${top} ${
+        70 + i * 70
+      } ${top + 15}">Item ${i + 1}</li>`,
+  ).join("");
+
+// One chart as Recharts draws it: a ResponsiveContainer holding a wrapper and
+// its svg, with a legend inside the wrapper or in a .chart-legend element
+// right after the container.
+function chart({
+  id,
+  titles = [],
+  legend = 0,
+  legendBelow = 0,
+  contained = true,
+  drawn = true,
+  between = "",
+  width = 400,
+  ticks = 2,
+}) {
+  const tickLabels = [
+    '<text class="recharts-cartesian-axis-tick-value" data-box="30 285 50 295">0</text>',
+    '<text class="recharts-cartesian-axis-tick-value" data-box="350 285 370 295">100</text>',
+  ].slice(0, ticks);
+  const svg = `<svg class="recharts-surface" data-box="0 0 ${width} 300">${
+    drawn ? "<defs><clipPath><rect></rect></clipPath></defs>" : ""
+  }${tickLabels.join("")}${titles.join("")}</svg>`;
+  const wrapper = `<div class="recharts-wrapper" data-box="0 0 400 300">${svg}${
+    legend ? `<ul>${legendItems(legend, 260)}</ul>` : ""
+  }</div>`;
+  const below = legendBelow
+    ? `<div class="chart-legend">${legendItems(legendBelow)}</div>`
+    : "";
+  return contained
+    ? `<div class="recharts-responsive-container" id="${id}" data-box="0 0 400 300">${wrapper}</div>${between}${below}`
+    : wrapper;
+}
+
+// A page that draws each expected chart with its own titles and, where it
+// needs one, a two-item legend: inside the tilt-cost chart, as the app draws
+// it, and below the others.
+function chartsFor(expected) {
+  return Object.entries(expected).map(([id, { titles, legend }]) =>
+    chart({
+      id,
+      titles: titles.map((rule) => title(sampleOf(rule))),
+      ...(legend &&
+        (id === "chart-tilt-cost" ? { legend: 2 } : { legendBelow: 2 })),
+    }),
+  );
+}
+
+const STATES = [
+  ["us", "/income-shift", { measure: "Net revenue", jurisdiction: "federal" }],
+  ["us", "/income-shift", { measure: "Net revenue", jurisdiction: "CA" }],
+  ["us", "/income-shift", { measure: "Gini coefficient", jurisdiction: null }],
+  [
+    "us",
+    "/policy-analysis",
+    { measure: "Net revenue", jurisdiction: "federal" },
+  ],
+  ["us", "/policy-analysis", { measure: "Poverty rate", jurisdiction: null }],
+  ["uk", "/income-shift", { measure: "Net revenue", jurisdiction: null }],
+  [
+    "uk",
+    "/policy-analysis",
+    { measure: "Gini coefficient", jurisdiction: null },
+  ],
+];
+
+test("expectedCharts lists the charts each state draws", () => {
+  const ids = (country, path, state) =>
+    Object.keys(expectedCharts(country, path, state)).sort();
+  expect(ids(...STATES[0])).toEqual([
+    "chart-decile-impact",
+    "chart-income-tax-decomposition",
+    "chart-realization",
+    "chart-revenue-decomposition",
+    "chart-state-exposure",
+    "chart-tilt-cost",
+    "chart-variant-poverty",
+    "chart-variant-revenue",
+  ]);
+  expect(ids(...STATES[1])).not.toContain("chart-income-tax-decomposition");
+  expect(ids(...STATES[4])).toEqual([
+    "chart-california-revenue",
+    "chart-government-revenue-federal",
+    "chart-government-revenue-states",
+    "chart-income-distribution",
+    "chart-shift-sweep",
+  ]);
+  expect(ids(...STATES[5])).toEqual([
+    "chart-decile-impact",
+    "chart-revenue-decomposition",
+  ]);
+  expect(ids(...STATES[6])).toEqual(["chart-shift-sweep"]);
+});
+
+test.each(STATES)(
+  "a page that draws each expected chart passes (%s %s)",
+  (country, path, state) => {
+    const expected = expectedCharts(country, path, state);
+    document.body.innerHTML = chartsFor(expected).join("");
+    expect(missingFrom(readCharts(), expected)).toEqual([]);
+  },
+);
+
+describe("each kind of break fails", () => {
+  const expected = expectedCharts(...STATES[0]);
+  const page = () => chartsFor(expected);
+  const indexOf = (id) => Object.keys(expected).indexOf(id);
+  const read = (charts) => {
+    document.body.innerHTML = charts.join("");
+    return missingFrom(readCharts(), expected);
+  };
+  const replace = (id, html) => {
+    const charts = page();
+    charts[indexOf(id)] = html;
+    return charts;
+  };
+  const decomposition = (options) =>
+    chart({
+      id: "chart-income-tax-decomposition",
+      titles: [title("sweepX"), title("decompositionY")],
+      ...options,
+    });
+
+  test("a legend below a chart that draws no items", () => {
+    expect(
+      read(replace("chart-income-tax-decomposition", decomposition({}))),
+    ).toEqual(["chart chart-income-tax-decomposition: its legend"]);
+  });
+
+  test("a legend that no longer sits right after its chart", () => {
+    expect(
+      read(
+        replace(
+          "chart-income-tax-decomposition",
+          decomposition({ legendBelow: 2, between: "<p>A note</p>" }),
+        ),
+      ),
+    ).toEqual(["chart chart-income-tax-decomposition: its legend"]);
+  });
+
+  test("the tilt-cost chart without its legend", () => {
+    expect(
+      read(
+        replace(
+          "chart-tilt-cost",
+          chart({ id: "chart-tilt-cost", titles: [title("aiY")] }),
+        ),
+      ),
+    ).toEqual(["chart chart-tilt-cost: its legend"]);
+  });
+
+  test("a chart that goes missing", () => {
+    const charts = page();
+    charts.splice(indexOf("chart-income-tax-decomposition"), 1);
+    expect(read(charts)).toEqual([
+      "chart chart-income-tax-decomposition drew 0 times",
+    ]);
+  });
+
+  test("a chart that draws twice in place of another", () => {
+    const charts = page();
+    charts[indexOf("chart-income-tax-decomposition")] =
+      charts[indexOf("chart-revenue-decomposition")];
+    expect(read(charts)).toEqual([
+      "chart chart-revenue-decomposition drew 2 times",
+      "chart chart-income-tax-decomposition drew 0 times",
+    ]);
+  });
+
+  test("a chart without an id, or outside a container", () => {
+    expect(read([...page(), chart({ id: "" })])).toEqual([
+      'an unexpected chart, "no id"',
+    ]);
+    expect(read([...page(), chart({ contained: false })])).toEqual([
+      'an unexpected chart, "no id"',
+    ]);
+  });
+
+  test("a title drawn on another chart", () => {
+    const charts = replace(
+      "chart-tilt-cost",
+      chart({ id: "chart-tilt-cost", legend: 2 }),
+    );
+    charts[indexOf("chart-realization")] = chart({
+      id: "chart-realization",
+      titles: [title("aiY"), title("aiY"), title("realizationX")],
+    });
+    expect(read(charts)).toEqual([
+      "chart chart-tilt-cost: 0 of its y-axis title",
+      "chart chart-realization: 2 of its y-axis title",
+    ]);
+  });
+
+  test.each([
+    ["no clip path yet", { drawn: false }],
+    ["no width yet", { width: 0 }],
+    ["one tick label", { ticks: 1 }],
+  ])("a chart that hasn't drawn: %s", (_, options) => {
+    expect(
+      read(
+        replace(
+          "chart-income-tax-decomposition",
+          decomposition({ legendBelow: 2, ...options }),
+        ),
+      ),
+    ).toEqual(["1 charts haven't drawn"]);
+  });
+});
+
+test("readCharts measures each label against its chart and legend", () => {
+  document.body.innerHTML = chart({
+    id: "chart-revenue-decomposition",
+    titles: [
+      title("decompositionY", "5 -40 20 220"),
+      title("sweepX", "60 300 260 318"),
+      title("decileX", "330 280 390 298"),
+    ],
+    legendBelow: 6,
+  });
+  const [read] = readCharts().charts;
+  expect(read.id).toBe("chart-revenue-decomposition");
+  expect(read.legend).toBe(6);
+  expect(read.legendPast).toEqual(["Item 6"]);
+  const [rotated, horizontal, overTick] = read.titles;
+  expect(rotated).toMatchObject({ rotated: true, past: ["top by 40px"] });
+  expect(horizontal).toMatchObject({
+    rotated: false,
+    past: ["bottom by 18px"],
+    covers: ["Item 1", "Item 2", "Item 3", "Item 4"],
+  });
+  expect(overTick).toMatchObject({ past: [], covers: ["100"] });
+});
