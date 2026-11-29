@@ -173,7 +173,7 @@ test("keeps the table's order for categories that look like numbers", () => {
   expect(cards().map(heading)).toEqual(["CPI-U", "2024", "10"]);
 });
 
-test("shows every card when a new table drops the selected category", () => {
+test("goes back to all categories when a new table drops the selected one", () => {
   const { rerender } = render(
     <UpratingViewer table={parsedTable(["constructor", "CPI-U"])} />,
   );
@@ -183,6 +183,80 @@ test("shows every card when a new table drops the selected category", () => {
   rerender(<UpratingViewer table={parsedTable(["CPI-U", "SNAP (CPI-U)"])} />);
   expect(filter().selectedIndex).toBe(0);
   expect(cards().map(heading)).toEqual(["CPI-U", "SNAP (CPI-U)"]);
+
+  // A later table that holds the category again leaves it unselected.
+  rerender(<UpratingViewer table={parsedTable(["constructor", "CPI-U"])} />);
+  expect(filter().selectedIndex).toBe(0);
+  expect(cards().map(heading)).toEqual(["constructor", "CPI-U"]);
+});
+
+test("keeps the selected category while a new table loads", () => {
+  const { rerender } = render(
+    <UpratingViewer table={parsedTable(["constructor", "CPI-U"])} />,
+  );
+  fireEvent.change(filter(), { target: { value: "constructor" } });
+
+  rerender(<UpratingViewer table={{ rows: [], loading: true, error: null }} />);
+  expect(screen.getByText("Loading the uprating table…")).toBeTruthy();
+
+  rerender(<UpratingViewer table={parsedTable(["CPI-U", "constructor"])} />);
+  expect(filter().value).toBe("constructor");
+  expect(cards().map(heading)).toEqual(["constructor"]);
+});
+
+// "CPI-U" also names a category, and " CPI-U " differs from it only in its
+// spaces, so neither the "All categories" value nor a trimmed option value
+// can stand in for a category.
+test("shows only the card each option names, spaces included", () => {
+  render(
+    <UpratingViewer table={parsedTable(["CPI-U", " CPI-U ", " CPI-U "])} />,
+  );
+  const option = (value) =>
+    [...filter().options].find((candidate) => candidate.value === value);
+
+  for (const [name, tally] of [
+    ["CPI-U", "1p 0v"],
+    [" CPI-U ", "2p 0v"],
+  ]) {
+    expect(option(name)).toBeDefined();
+    fireEvent.change(filter(), { target: { value: name } });
+    expect(filter().value).toBe(name);
+    expect(cards().map(heading)).toEqual([name]);
+    expect(cards().map(counts)).toEqual([tally]);
+  }
+});
+
+// The grid keeps the table's order. The filter lists CBO income categories
+// first, then the rest by row count, so its order here differs from the
+// table's, from row count alone and from CBO categories first alone.
+test("orders the filter's options by CBO income first, then row count", () => {
+  render(
+    <UpratingViewer
+      table={parsedTable([
+        "CPI-U",
+        "CBO net capital gains",
+        "SNAP (CPI-U)",
+        { category: "SNAP (CPI-U)", type: "variable" },
+        "CBO employment income",
+        "CPI-U",
+        { category: "SNAP (CPI-U)", type: "variable" },
+        "CBO employment income",
+      ])}
+    />,
+  );
+  expect(cards().map(heading)).toEqual([
+    "CPI-U",
+    "CBO net capital gains",
+    "SNAP (CPI-U)",
+    "CBO employment income",
+  ]);
+  const [, ...options] = filter().options;
+  expect(options.map((option) => option.textContent)).toEqual([
+    "CBO employment income (2)",
+    "CBO net capital gains (1)",
+    "SNAP (CPI-U) (3)",
+    "CPI-U (2)",
+  ]);
 });
 
 // Any category string a valid table can hold: the names above, names that
