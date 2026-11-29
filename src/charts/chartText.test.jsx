@@ -176,7 +176,8 @@ function expectKitAxes() {
 // - Strings: each string, template and regular expression the module
 //   writes, and each + or template of them, with a name standing for what
 //   the module gives it by =, by a default value, or by destructuring a
-//   literal array or object.
+//   literal array or object. A string with whitespace in it is prose, since
+//   no module path or key holds any.
 //
 // What fails whole, since code the scan can't read could change the kit's
 // objects or draw an axis it can't see:
@@ -834,7 +835,10 @@ export function axisProblems(source, file = SAMPLE_FILE) {
   });
   for (const [node, strings] of written) {
     const load = loadPath(node);
-    const names = (pattern) => !load && strings.some((s) => pattern.test(s));
+    // A module path or a key holds no whitespace, so prose such as "drawn
+    // with Recharts" names nothing.
+    const bare = load ? [] : strings.filter((s) => !/\s/.test(s));
+    const names = (pattern) => bare.some((s) => pattern.test(s));
     // A string naming recharts or the kit outside an import, such as one
     // handed to createRequire()'s require, loads what the scan can't follow.
     if (names(NAMES_RECHARTS)) {
@@ -848,7 +852,7 @@ export function axisProblems(source, file = SAMPLE_FILE) {
     }
     // Chart code takes its props as parameters, so a string spelling props
     // could only read an element's props.
-    if (drawsCharts && !load && strings.some((s) => s.includes("props"))) {
+    if (drawsCharts && bare.some((s) => s.includes("props"))) {
       flag(node, "props", "spells props, which can read an element's props");
     }
     if (drawsCharts && strings.includes("map")) {
@@ -1884,6 +1888,9 @@ describe("chart axes", () => {
         'import { chartRows } from "./compareCharts.js";\nconst a = () => <XAxis {...AXIS_PROPS} />;',
       quotedRender:
         'class Chart extends React.Component {\n  "render"() {\n    return <XAxis {...AXIS_PROPS} />;\n  }\n}',
+      // Prose holds whitespace, which no module path or key holds.
+      prose:
+        'const NOTE = "Drawn with Recharts in ui-kit\'s colours from kitTheme; props to the kit.";\nconst a = () => <XAxis {...AXIS_PROPS} />;',
     };
     for (const [form, body] of Object.entries(passes)) {
       expect(
