@@ -1,5 +1,11 @@
 import { test, expect } from "@playwright/test";
 import { appUrl } from "./basePath";
+import {
+  KNOWN_WIDE,
+  expectedCharts,
+  missingFrom,
+  readCharts,
+} from "./axisTitlesCharts";
 
 // Every label on the study's charts stays inside its chart and clear of its
 // tick labels and legend, in each state the chart controls reach, for both
@@ -52,226 +58,13 @@ const PHONE_INSET = 74;
 
 // At 1280px and 375px the spec checks every label. Some horizontal titles are
 // wider than a phone's chart, which a wrapped title would fix: at 375px it
-// excuses the one that runs past an edge, and at 320px it checks only the
-// rotated y-axis titles.
-const KNOWN_WIDE = /^Share of the AI capital flow reaching tax returns$/;
+// excuses the one that runs past an edge (KNOWN_WIDE), and at 320px it checks
+// only the rotated y-axis titles.
 const WIDTHS = [
   { width: 1280, phone: false, horizontal: true },
   { width: 375, phone: true, horizontal: true },
   { width: 320, phone: true, horizontal: false },
 ];
-
-// Each drawn chart: the id on its container, its width, its legend, and each
-// label it draws, with how far the label runs past the chart's edges and the
-// tick labels and legend items it covers. Recharts draws a chart only once it has measured its
-// width. A chart draws its legend inside its wrapper, or in a .chart-legend
-// element right after it. Positions are relative to the chart's top-left
-// corner, so scrolling doesn't change a read.
-function readCharts() {
-  const crosses = (a, b) =>
-    Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 &&
-    Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
-  const visible = (element) => element.getClientRects().length > 0;
-  const containers = [
-    ...document.querySelectorAll(".recharts-responsive-container"),
-  ].filter(visible);
-  const charts = [];
-  let undrawn = 0;
-  for (const container of containers) {
-    const chart = container.querySelector(
-      ".recharts-wrapper > svg.recharts-surface",
-    );
-    const ticks = chart
-      ? [...chart.querySelectorAll(".recharts-cartesian-axis-tick-value")]
-      : [];
-    const edges = chart?.getBoundingClientRect();
-    if (
-      !edges?.width ||
-      !chart.querySelector("defs clipPath rect") ||
-      ticks.length < 2
-    ) {
-      undrawn += 1;
-      continue;
-    }
-    const place = (element) => {
-      const box = element.getBoundingClientRect();
-      return {
-        left: box.left - edges.left,
-        top: box.top - edges.top,
-        right: box.right - edges.left,
-        bottom: box.bottom - edges.top,
-      };
-    };
-    const after = container.nextElementSibling;
-    const legend = [
-      ...chart.parentElement.querySelectorAll(".recharts-legend-item"),
-      ...(after?.classList.contains("chart-legend")
-        ? after.querySelectorAll(".recharts-legend-item")
-        : []),
-    ].map((item) => ({ text: item.textContent.trim(), box: place(item) }));
-    const obstacles = [
-      ...ticks.map((tick) => ({ text: tick.textContent, box: place(tick) })),
-      ...legend,
-    ];
-    const titles = [...chart.querySelectorAll("text.recharts-label")].map(
-      (label) => {
-        const box = place(label);
-        const past = {
-          top: -box.top,
-          right: box.right - edges.width,
-          bottom: box.bottom - edges.height,
-          left: -box.left,
-        };
-        return {
-          text: label.textContent,
-          rotated: /rotate/.test(label.getAttribute("transform") ?? ""),
-          inSweep: Boolean(label.closest("#shift-sweep")),
-          legend: legend.length,
-          box: [box.left, box.top, box.right, box.bottom].map(Math.round),
-          past: Object.entries(past)
-            .filter(([, px]) => px > 1)
-            .map(([edge, px]) => `${edge} by ${Math.round(px)}px`),
-          covers: obstacles
-            .filter((obstacle) => crosses(box, obstacle.box))
-            .map((obstacle) => obstacle.text),
-        };
-      },
-    );
-    charts.push({
-      id: container.id,
-      width: Math.round(edges.width),
-      legendPast: legend
-        .filter(({ box }) => box.left < -1 || box.right > edges.width + 1)
-        .map(({ text }) => text),
-      titles,
-    });
-  }
-  return { undrawn, charts };
-}
-
-const SWEEP_X = /^Share of (labor|labour) income shifted to capital$/;
-const DECOMPOSITION_Y = /^Change vs baseline/;
-const DECILE_Y = /^Change in (decile-total|mean household) net income/;
-const INCOME_DISTRIBUTION_X =
-  /^(Percent of group total|Aggregate dollars \(\$B\)|Percent of national total)$/;
-
-// The titles a chart must draw, each exactly once.
-const TITLES = {
-  sweepX: { name: "x-axis title", match: (title) => SWEEP_X.test(title.text) },
-  rotated: { name: "y-axis title", match: (title) => title.rotated },
-  decompositionY: {
-    name: "y-axis title",
-    match: (title) => title.rotated && DECOMPOSITION_Y.test(title.text),
-  },
-  decileY: {
-    name: "y-axis title",
-    match: (title) => title.rotated && DECILE_Y.test(title.text),
-  },
-  decileX: {
-    name: "x-axis title",
-    match: (title) => title.text === "Baseline market-income decile",
-  },
-  stateX: {
-    name: "x-axis title",
-    match: (title) =>
-      title.text.startsWith("Change in state net revenue vs baseline"),
-  },
-  aiY: {
-    name: "y-axis title",
-    match: (title) => title.rotated && title.text === "Revenue change ($B)",
-  },
-  realizationX: {
-    name: "x-axis title",
-    match: (title) => KNOWN_WIDE.test(title.text),
-  },
-  incomeDistributionX: {
-    name: "x-axis title",
-    match: (title) => INCOME_DISTRIBUTION_X.test(title.text),
-  },
-};
-
-// The charts outside the shift sweep that each page draws in every state, by
-// the id on each chart's container, with the titles each must draw and
-// whether it draws a legend.
-const PAGE_CHARTS = {
-  us: {
-    "/income-shift": {
-      "chart-tilt-cost": { titles: [TITLES.aiY] },
-      "chart-variant-revenue": { titles: [] },
-      "chart-variant-poverty": { titles: [] },
-      "chart-realization": { titles: [TITLES.aiY, TITLES.realizationX] },
-    },
-    "/policy-analysis": {
-      "chart-government-revenue-federal": { titles: [] },
-      "chart-government-revenue-states": { titles: [] },
-      "chart-california-revenue": { titles: [] },
-      "chart-income-distribution": {
-        titles: [TITLES.incomeDistributionX],
-        legend: true,
-      },
-    },
-  },
-  uk: { "/income-shift": {}, "/policy-analysis": {} },
-};
-
-// Every chart a state must draw, by id. Revenue states draw a decomposition
-// chart, plus the federal income tax decomposition in the US federal view,
-// then the decile chart and, in the US, the state chart. Other measures draw
-// the sweep chart alone.
-function expectedCharts(country, path, { measure, jurisdiction }) {
-  const charts = { ...PAGE_CHARTS[country][path] };
-  if (!/revenue/i.test(measure)) {
-    charts["chart-shift-sweep"] = { titles: [TITLES.sweepX, TITLES.rotated] };
-    return charts;
-  }
-  const decomposition = {
-    titles: [TITLES.sweepX, TITLES.decompositionY],
-    legend: true,
-  };
-  charts["chart-revenue-decomposition"] = decomposition;
-  if (jurisdiction === "federal") {
-    charts["chart-income-tax-decomposition"] = decomposition;
-  }
-  charts["chart-decile-impact"] = { titles: [TITLES.decileY, TITLES.decileX] };
-  if (country === "us") {
-    charts["chart-state-exposure"] = { titles: [TITLES.stateX] };
-  }
-  return charts;
-}
-
-// What a read still lacks: each expected chart drawn exactly once, no other
-// chart, and each chart's own titles and legend.
-function missingFrom({ undrawn, charts }, expected) {
-  if (undrawn) return [`${undrawn} charts haven't drawn`];
-  const ids = charts.map((chart) => chart.id);
-  return [
-    ...Object.keys(expected)
-      .filter((id) => ids.filter((drawn) => drawn === id).length !== 1)
-      .map(
-        (id) =>
-          `chart ${id} drew ${ids.filter((drawn) => drawn === id).length} times`,
-      ),
-    ...ids
-      .filter((id) => !(id in expected))
-      .map((id) => `an unexpected chart, "${id || "no id"}"`),
-    ...charts
-      .filter((chart) => chart.id in expected)
-      .flatMap((chart) => {
-        const { titles, legend } = expected[chart.id];
-        return [
-          ...titles
-            .map(({ name, match }) => [name, chart.titles.filter(match).length])
-            .filter(([, count]) => count !== 1)
-            .map(
-              ([name, count]) => `chart ${chart.id}: ${count} of its ${name}`,
-            ),
-          ...(legend && chart.legend < 2
-            ? [`chart ${chart.id}: its legend`]
-            : []),
-        ];
-      }),
-  ];
-}
 
 async function expectTitlesInside(
   page,
