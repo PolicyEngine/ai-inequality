@@ -35,26 +35,27 @@ test("the theme names its tokens, including the kit's own styles", () => {
   expect(tokens).toContain("--border");
 });
 
-// The plot is the chart less its left and right margins and its y-axis, so
-// the tooltip's cap takes all three off the chart's width.
+// The plot starts after the chart's left margin and its y-axis. Recharts
+// never puts the box left of the plot, so the cap takes both off the chart's
+// width and leaves the right margin to the box.
 describe("fitTooltipProps", () => {
-  it("caps the tooltip at the plot's width", () => {
+  it("caps the tooltip at the room right of the plot's left edge", () => {
     const cap = (...args) => fitTooltipProps(...args).wrapperStyle;
     expect(cap({ left: 20, right: 30, top: 10 })).toEqual({
-      maxWidth: "calc(100% - 110px)",
+      maxWidth: "calc(100% - 80px)",
     });
     expect(cap({ left: 12, right: 12, top: 10 }).maxWidth).toBe(
-      "calc(100% - 84px)",
+      "calc(100% - 72px)",
     );
     expect(cap({ left: 10, right: 30, top: 10, bottom: 30 }, 40).maxWidth).toBe(
-      "calc(100% - 80px)",
+      "calc(100% - 50px)",
     );
     expect(cap({ left: 28, right: 30, top: 20, bottom: 30 }, 92).maxWidth).toBe(
-      "calc(100% - 150px)",
+      "calc(100% - 120px)",
     );
     // LinePanel's margin and y-axis.
     expect(cap({ top: 8, right: 16, bottom: 4, left: 0 }, 68).maxWidth).toBe(
-      "calc(100% - 84px)",
+      "calc(100% - 68px)",
     );
   });
 
@@ -62,10 +63,10 @@ describe("fitTooltipProps", () => {
     const cap = (...args) => fitTooltipProps(...args).wrapperStyle.maxWidth;
     // A side the margin leaves out counts as 0, not as the default 5px.
     expect(cap({ top: 10 })).toBe("calc(100% - 60px)");
-    expect(cap({ right: 30 }, 40)).toBe("calc(100% - 70px)");
+    expect(cap({ right: 30 }, 40)).toBe("calc(100% - 40px)");
     // No margin keeps Recharts' 5px a side; no width keeps its 60px axis.
-    expect(cap()).toBe("calc(100% - 70px)");
-    expect(cap(undefined, 0)).toBe("calc(100% - 10px)");
+    expect(cap()).toBe("calc(100% - 65px)");
+    expect(cap(undefined, 0)).toBe("calc(100% - 5px)");
   });
 
   it("keeps the kit's styles and lets the text wrap", () => {

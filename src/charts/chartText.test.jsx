@@ -95,7 +95,8 @@ const SOURCES = ["src", "app"]
 // sets itemStyle, and its default tooltip keeps each row on one line, so a
 // long series name can run past the chart and widen a phone's page. Every
 // Tooltip in the site's chart code takes the kit's styles, text that wraps
-// and a box capped at its plot's width, through kitTheme's fitTooltipProps.
+// and a box capped so it stays inside its chart, through kitTheme's
+// fitTooltipProps.
 describe("chart tooltips", () => {
   const tooltips = SOURCES.flatMap(([path, code]) =>
     [...code.matchAll(/<Tooltip\b[\s\S]*?\/>/g)].map(([tag]) => [path, tag]),
@@ -111,10 +112,10 @@ describe("chart tooltips", () => {
   const FITS = /\{\.\.\.fitTooltipProps\(/;
   // Any other spread, which could set a box style over the helper's.
   const OTHER_SPREAD = /\{\.\.\.(?!fitTooltipProps\()\w/;
-  // Props that swap out the content that wraps, fix the box's position or let
-  // it leave the plot. Recharts keeps the box inside the plot only without
-  // the last two.
-  const ESCAPES = /\b(?:content|position|allowEscapeViewBox)=/;
+  // Props that swap out the content that wraps, fix the box's position, let
+  // it leave the plot or turn it to open leftward. Recharts keeps the box
+  // inside the chart only without the last three.
+  const ESCAPES = /\b(?:content|position|allowEscapeViewBox|reverseDirection)=/;
   const where = ([path, tag]) => `${path}: ${tag.slice(0, 60)}`;
 
   it("find the tooltips in every file that draws one", () => {
@@ -141,10 +142,11 @@ describe("chart tooltips", () => {
     expect(missing).toEqual([]);
   });
 
-  // A Tooltip that spreads fitTooltipProps sets no box style of its own,
-  // which would undo the wrap or the cap. One that doesn't spread it sets
-  // both itself. Neither spreads anything else, swaps in its own content,
-  // fixes its position or lets its box escape the plot.
+  // A Tooltip that spreads fitTooltipProps sets no style or class of its own
+  // on the box, its content, its label or its rows, any of which could undo
+  // the wrap or the cap. One that doesn't spread it sets both itself.
+  // Neither spreads anything else, swaps in its own content, fixes its
+  // position, lets its box escape the plot or turns it to open leftward.
   it("each wrap their text and cap their box", () => {
     const loose = tooltips
       .filter(
@@ -152,7 +154,9 @@ describe("chart tooltips", () => {
           ESCAPES.test(tag) ||
           OTHER_SPREAD.test(tag) ||
           (FITS.test(tag)
-            ? /\b(?:contentStyle|wrapperStyle)=/.test(tag)
+            ? /\b(?:contentStyle|wrapperStyle|labelStyle|itemStyle|wrapperClassName)=/.test(
+                tag,
+              )
             : !(
                 /wrapperStyle=\{\{[^}]*\bmaxWidth:/.test(tag) &&
                 /contentStyle=\{\{[^}]*\bwhiteSpace:\s*["']normal["']/.test(
@@ -213,9 +217,9 @@ describe("chart tooltips", () => {
 
 // The scans above read the source. These renders check what Recharts draws:
 // in each chart they reach, the tooltip's box wraps its text, and its cap
-// takes off the chart's width exactly what Recharts took off to draw the
-// plot, read from the width of the plot's clip rectangle. Recharts keeps a
-// hidden tooltip's box in the page, so the box is there to read.
+// takes off the chart's width exactly the room Recharts left of the plot,
+// read from the x of the plot's clip rectangle. Recharts keeps a hidden
+// tooltip's box in the page, so the box is there to read.
 function expectTooltipsFitTheirPlots() {
   const boxes = [...document.querySelectorAll(".recharts-tooltip-wrapper")];
   expect(boxes.length).toBeGreaterThan(0);
@@ -227,9 +231,8 @@ function expectTooltipsFitTheirPlots() {
       /^recharts\d+-clip$/.test(id),
     );
     expect(clip, "the plot's clip rectangle").toBeDefined();
-    const chartWidth = Number(surface.getAttribute("width"));
-    const plotWidth = Number(clip.querySelector("rect").getAttribute("width"));
-    expect(box.style.maxWidth).toBe(`calc(100% - ${chartWidth - plotWidth}px)`);
+    const plotLeft = Number(clip.querySelector("rect").getAttribute("x"));
+    expect(box.style.maxWidth).toBe(`calc(100% - ${plotLeft}px)`);
     const content = box.querySelector(".recharts-default-tooltip");
     expect(content.style.whiteSpace).toBe("normal");
     expect(content.style.overflowWrap).toBe("anywhere");

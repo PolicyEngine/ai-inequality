@@ -90,32 +90,40 @@ const RECHARTS_DEFAULT_MARGIN = { top: 5, right: 5, bottom: 5, left: 5 };
 const RECHARTS_Y_AXIS_WIDTH = 60;
 
 // Spread onto every Recharts Tooltip: the kit's styles, text that wraps, and
-// a box no wider than the plot. Recharts' default tooltip content sets
-// white-space: nowrap, so each row stays on one line however long its series
-// name runs. Recharts puts that content in a wrapper,
-// .recharts-tooltip-wrapper, which it positions absolutely inside the chart.
-// The browser caps the wrapper at the chart's width, but the rows still spill
-// past it, and on a phone a long name runs past the chart's right edge and
-// widens the page. Recharts measures the wrapper's box and moves the box so
-// that it stays inside the plot, which is the chart less its margins and its
-// y-axes. These props let the rows wrap, break any word too long for a line,
-// and cap the wrapper at the plot's width, so the box that Recharts keeps
-// inside the plot holds all the text. A box that wraps taller than the plot
-// still hangs below the chart, but that doesn't widen the page.
+// a box no wider than the room between the plot's left edge and the chart's
+// right edge. Recharts' default tooltip content sets white-space: nowrap, so
+// each row stays on one line however long its series name runs. Recharts puts
+// that content in a wrapper, .recharts-tooltip-wrapper, which it positions
+// absolutely inside the chart. The browser caps the wrapper at the chart's
+// width, but the rows still spill past it, and on a phone a long name runs
+// past the chart's right edge and widens the page. These props let the rows
+// wrap, break any word too long for a line, and cap the wrapper.
+//
+// Recharts 3.8 measures the wrapper's box and places it beside the pointer:
+// to the right if the box fits before the plot's right edge, otherwise to the
+// left, but never left of the plot's left edge. A box no wider than the chart
+// less the plot's left offset therefore ends at or before the chart's right
+// edge wherever Recharts puts it. The cap leaves the right margin to the box,
+// so the rows wrap less and the box stays shorter. Recharts can still draw
+// the box past the chart's edge for a moment, as a tooltip reopens or slides
+// back from where it closed, so Figure.css clips each chart sideways. On
+// phones it also sets the tooltip's lines closer, so the tallest tooltips
+// stay within their charts.
 //
 // Pass the margin the chart takes and the total width of its y-axes, from the
 // same constants the chart reads. A margin prop replaces Recharts' default
 // margin as a whole, and Recharts counts any side the margin leaves out as 0.
 // A YAxis that sets no width takes Recharts' 60px. A Legend that Recharts
 // draws beside the plot (align "left" or "right", with layout "vertical" or
-// verticalAlign "middle") narrows the plot by its own width, which this cap
+// verticalAlign "middle") takes its own width from the plot, which this cap
 // doesn't count, so the charts draw their legends below the plot or in a
-// portal.
+// portal. A reverseDirection prop would let the box pass the chart's right
+// edge, so no chart sets one.
 export function fitTooltipProps(
   margin = RECHARTS_DEFAULT_MARGIN,
   yAxisWidth = RECHARTS_Y_AXIS_WIDTH,
 ) {
-  const { left = 0, right = 0 } = margin;
+  const { left = 0 } = margin;
   return {
     ...TOOLTIP_PROPS,
     contentStyle: {
@@ -123,7 +131,7 @@ export function fitTooltipProps(
       whiteSpace: "normal",
       overflowWrap: "anywhere",
     },
-    wrapperStyle: { maxWidth: `calc(100% - ${left + right + yAxisWidth}px)` },
+    wrapperStyle: { maxWidth: `calc(100% - ${left + yAxisWidth}px)` },
   };
 }
 
