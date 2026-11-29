@@ -12,15 +12,15 @@ import { parseModule, sourceFiles, walk } from "./sourceTree";
 // code, so a function call such as color(dataKey) passes and comments don't
 // count; kitTheme.js names each token's hex value in one.
 //
-// A <style> element's CSS is read as one text, its children joined as React
-// joins them: JSX text loses the whitespace lines around its line breaks, so
-// a colour split across children is still seen. The scan reads that text
-// whole, skipping no comment, string or selector (see styleColours). A child
-// other than JSX text, a string or a template with no ${} is code the scan
-// can't read, and fails, as does a spread, children or dangerouslySetInnerHTML
-// prop on the element. The scan finds <style> by its tag name: CSS that
-// reaches a <style> element through a tag held in a variable, a member tag or
-// createElement() goes unread (#64). No chart file draws a <style> element.
+// A <style> element fails, whatever it holds. Chart code takes its colours
+// from kitTheme.js and has no use for a stylesheet of its own, and no scan of
+// CSS text can find every colour a stylesheet paints: a filter, an initial
+// value or one of the browser's own colour keywords paints without naming a
+// colour. The rule takes any tag whose name lowercases to style, since an HTML
+// page reads <sTyle> as <style>. Other routes to a stylesheet go unread: a tag
+// held in a variable, a member tag and createElement() (#64), and
+// dangerouslySetInnerHTML on another element or a stylesheet <link>. No chart
+// file uses any of them.
 
 const ROOT = process.cwd();
 const SRC = join(ROOT, "src");
@@ -69,75 +69,6 @@ const KEYWORDS = new Set([
   "unset",
 ]);
 
-// The CSS system colours (CSS Color 4), which paint from the user's theme,
-// with the deprecated ones browsers still paint, such as ButtonHighlight.
-const SYSTEM_COLOURS = new Set(
-  `accentcolor accentcolortext activetext buttonborder buttonface buttontext
-  canvas canvastext field fieldtext graytext highlight highlighttext linktext
-  mark marktext selecteditem selecteditemtext visitedtext activeborder
-  activecaption appworkspace background buttonhighlight buttonshadow
-  captiontext inactiveborder inactivecaption inactivecaptiontext
-  infobackground infotext menu menutext scrollbar threeddarkshadow threedface
-  threedhighlight threedlightshadow threedshadow window windowframe
-  windowtext`.split(/\s+/),
-);
-// The text React renders for a JSX text child, one [text, line] per source
-// line it keeps: tabs read as spaces, a line break drops the spaces around
-// it, a line left empty drops out, and kept lines join with one space (as
-// Babel's and SWC's JSX transforms clean a child).
-function jsxTextLines(value, firstLine) {
-  const lines = value.split(/\r\n|\n|\r/);
-  let lastNonEmpty = 0;
-  lines.forEach((line, i) => {
-    if (/[^ \t]/.test(line)) lastNonEmpty = i;
-  });
-  const kept = [];
-  lines.forEach((line, i) => {
-    let text = line.replace(/\t/g, " ");
-    if (i > 0) text = text.replace(/^ +/, "");
-    if (i < lines.length - 1) text = text.replace(/ +$/, "");
-    if (!text) return;
-    kept.push([i === lastNonEmpty ? text : `${text} `, firstLine + i]);
-  });
-  return kept;
-}
-
-// A CSS identifier: a run of letters, digits, "-", "_" and any non-ASCII
-// character, as CSS reads one, so var(--αtan) names no tan.
-const CSS_IDENT =
-  /(?:--|-?[A-Za-z_\u0080-\u{10FFFF}])[\w\u0080-\u{10FFFF}-]*/gu;
-// What hands a stylesheet paint from outside the text: an image, a font, a
-// paint worklet or another stylesheet. A data: URL can encode a hex as %23.
-const CSS_RESOURCE =
-  /\b(?:url|src|image|image-set|cross-fade|element|paint)\(|@import\b/gi;
-
-// Each colour a stylesheet could paint, as [offset, text]. The scan reads the
-// whole text and skips nothing: comments, strings, url() and selectors count,
-// since each rule that skips part of a stylesheet is one a declaration can
-// hide behind. It finds hex, colour functions and var() with a fallback; CSS
-// named and system colours as whole identifiers; any backslash, since an
-// escape can spell a colour; and any outside resource. So a colour word in a
-// comment, selector or font name fails a correct stylesheet (#64 lists them).
-function styleColours(css) {
-  const found = [];
-  for (const escape of css.matchAll(/\\/g)) {
-    found.push([escape.index, "\\ escape"]);
-  }
-  for (const resource of css.matchAll(CSS_RESOURCE)) {
-    found.push([resource.index, resource[0]]);
-  }
-  for (const match of css.matchAll(COLOUR_LITERAL)) {
-    found.push([match.index, match[0]]);
-  }
-  for (const word of css.matchAll(CSS_IDENT)) {
-    const name = word[0].toLowerCase();
-    if (NAMED_COLOURS.has(name) || SYSTEM_COLOURS.has(name)) {
-      found.push([word.index, word[0]]);
-    }
-  }
-  return found.sort(([a], [b]) => a - b);
-}
-
 // Every colour literal in a module, as "line: text", in line order.
 export function colourLiterals(source) {
   const ast = parseModule(source);
@@ -157,9 +88,6 @@ export function colourLiterals(source) {
     return out;
   };
   const reported = new Set();
-  // Strings a <style> element's CSS holds: the stylesheet scan reads them, so
-  // a hex-like selector, comment or url() in one names no colour.
-  const stylesheet = new Set();
   // A bare word anywhere in a colour prop's value names a colour, whether the
   // value is a literal, a conditional or a fallback.
   const colourProp = (value, prop) => {
@@ -174,18 +102,14 @@ export function colourLiterals(source) {
   };
   walk(ast, (node) => {
     // A string literal, JSX attribute values included.
-    if (
-      node.type === "Literal" &&
-      typeof node.value === "string" &&
-      !stylesheet.has(node)
-    ) {
+    if (node.type === "Literal" && typeof node.value === "string") {
       for (const match of node.value.matchAll(COLOUR_LITERAL)) {
         found.push([node.loc.start.line, match[0]]);
       }
     }
     // A template literal, read whole: fill in its literal parts, and treat
     // any other part after "#" as a hex value made at run time.
-    if (node.type === "TemplateLiteral" && !stylesheet.has(node)) {
+    if (node.type === "TemplateLiteral") {
       let text = "";
       node.quasis.forEach((quasi, i) => {
         text += quasi.value.cooked ?? "";
@@ -204,81 +128,13 @@ export function colourLiterals(source) {
         found.push([node.loc.start.line, `\`${match[0]}\``]);
       }
     }
-    // The CSS a <style> element holds, its children joined. JSX text reaches
-    // no string scan; espree decodes its entities, so &#123; reads as "{".
+    // A <style> element, however its tag is spelled.
     if (
-      node.type === "JSXElement" &&
-      node.openingElement.name.type === "JSXIdentifier" &&
-      node.openingElement.name.name === "style"
+      node.type === "JSXOpeningElement" &&
+      node.name.type === "JSXIdentifier" &&
+      node.name.name.toLowerCase() === "style"
     ) {
-      // Props that hand the element CSS the scan doesn't read.
-      for (const attribute of node.openingElement.attributes) {
-        const name = attribute.name?.name;
-        if (attribute.type === "JSXSpreadAttribute") {
-          found.push([
-            attribute.loc.start.line,
-            "<style> takes a spread the scan can't read",
-          ]);
-        } else if (name === "children" || name === "dangerouslySetInnerHTML") {
-          found.push([
-            attribute.loc.start.line,
-            `<style> sets ${name}, which the scan can't read`,
-          ]);
-        }
-      }
-      let css = "";
-      // Where each piece of text starts in css, on which line, and whether
-      // its line breaks are source lines, as a template's are and a string's
-      // escaped ones aren't.
-      const starts = [];
-      const add = (text, line, breaks = false) => {
-        starts.push([css.length, line, breaks]);
-        css += text;
-      };
-      for (const child of node.children) {
-        const expression =
-          child.type === "JSXExpressionContainer" ? child.expression : null;
-        if (child.type === "JSXText") {
-          for (const [text, line] of jsxTextLines(
-            child.value,
-            child.loc.start.line,
-          )) {
-            add(text, line);
-          }
-        } else if (expression?.type === "JSXEmptyExpression") {
-          continue;
-        } else if (
-          expression?.type === "Literal" &&
-          typeof expression.value === "string"
-        ) {
-          stylesheet.add(expression);
-          add(expression.value, child.loc.start.line);
-        } else if (
-          expression?.type === "TemplateLiteral" &&
-          expression.expressions.length === 0
-        ) {
-          stylesheet.add(expression);
-          stylesheet.add(expression.quasis[0]);
-          add(
-            expression.quasis[0].value.cooked ?? "",
-            child.loc.start.line,
-            true,
-          );
-        } else {
-          found.push([
-            child.loc.start.line,
-            "<style> child the scan can't read",
-          ]);
-        }
-      }
-      const lineAt = (offset) => {
-        const [start, line, breaks] = starts.findLast(([at]) => at <= offset);
-        if (!breaks) return line;
-        return line + (css.slice(start, offset).match(/\n/g) ?? []).length;
-      };
-      for (const [offset, text] of styleColours(css)) {
-        found.push([lineAt(offset), `<style> ${text}`]);
-      }
+      found.push([node.loc.start.line, `<${node.name.name}> element`]);
     }
     if (node.type === "JSXAttribute") colourProp(node.value, node.name.name);
     if (node.type === "Property" && !node.computed) {
@@ -288,11 +144,7 @@ export function colourLiterals(source) {
   // A CSS named colour anywhere, as a whole string.
   for (const [node, text] of strings(ast)) {
     const word = text.trim().toLowerCase();
-    if (
-      !reported.has(node) &&
-      !stylesheet.has(node) &&
-      NAMED_COLOURS.has(word)
-    ) {
+    if (!reported.has(node) && NAMED_COLOURS.has(word)) {
       found.push([node.loc.start.line, `"${text.trim()}"`]);
     }
   }
@@ -339,49 +191,6 @@ test("the scan finds each kind of colour literal and skips code comments", () =>
     "const t = <Line stroke={color(dataKey)} fill={rgb(x)} />;",
     'const u = { note: "The Budget Lab (2026)", fill: SERIES[0] };',
     "const v = `#fff`;",
-    "const w = <style>.series &#123; stroke: #227773; &#125;</style>;",
-    "const x = <style>{\".a { fill: red; font-family: 'Tan' }\"}</style>;",
-    "const y = <style>{`.b:hover { stroke: ${c}; color: Navy }`}</style>;",
-    "const z = <style>.c &#123; fill: var(--chart-1); &#125; /* red */</style>;",
-    'const aa = <style>.a &#123; color: #{"227773"} &#125;</style>;',
-    'const ab = <style>{".a { color: "}{"red }"}</style>;',
-    "const ac = <style><>.a &#123; fill: teal &#125;</></style>;",
-    'const ad = <style>{`.a { color: r${""}ed }`}</style>;',
-    'const ae = <style>{".a { opacity: 1; &:hover { color: red } }"}</style>;',
-    "const af = <style>{\".a { content: '/*'; color: red } /* */\"}</style>;",
-    'const ag = <style>{".a { fill: Canvas; stroke: var(--color-gray-400)"}</style>;',
-    "const ah = <style>/* was #fff */ #add &#123; fill: url(#red); &#125;</style>;",
-    'const ai = <style>{".a { color: \\\\72 ed }"}</style>;',
-    "const aj = (",
-    "  <style>",
-    "    .a &#123;",
-    "      color: navy;",
-    "    &#125;",
-    "  </style>",
-    ");",
-    'const ak = <style children={".a { color: red }"} />;',
-    "const al = <style dangerouslySetInnerHTML={{ __html: css }} />;",
-    "const am = <style {...props}>.a &#123; opacity: 1 &#125;</style>;",
-    "const an = (",
-    "  <style>",
-    "    .a &#123; color: re",
-    '    {"d }"}',
-    "  </style>",
-    ");",
-    'const ao = <style>{".a { background: url(/a/*) } .b { color: red }"}</style>;',
-    'const ap = <style>{".a { content: \\"/*\\n} .b { color: red } /* */"}</style>;',
-    'const aq = <style>{".a { font-family: Arial Black; transition: background 1s }"}</style>;',
-    'const ar = <style>{".a { color: var(--α, currentcolor) }"}</style>;',
-    'const as = <style>{".a { outline-color: ButtonHighlight }"}</style>;',
-    'const at = <style>{"/* #fff */ #add { opacity: 1; mask: url(#f00) }"}</style>;',
-    'const au = <style>{`.a { opacity: 1 }`}{".b { color: #f00 }"}</style>;',
-    'const av = <style>{".a { content: \\"x\\r} .b { color: red }"}</style>;',
-    'const aw = <style>{".a { content: red; background: --furl(red) }"}</style>;',
-    'const ax = <style>{".a { content: \\"x\\\\\\r\\n\\"; color: red }"}</style>;',
-    'const ay = <style>{".a { opacity: 1; color: /*;*/ red; z: /*;font-family:*/ red }"}</style>;',
-    "const az = <style>{\".a { mask: url('data:image/svg+xml,%3Csvg fill=%22%23ff0000%22/%3E') }\"}</style>;",
-    'const ba = <style>{"@import \\"theme.css\\"; .a { color: var(--\\ufeffx, currentcolor) }"}</style>;',
-    'const bb = <style>{".a { opacity: var(--αtan) }"}</style>;',
   ].join("\n");
   expect(colourLiterals(sample)).toEqual([
     "3: #227773",
@@ -405,52 +214,46 @@ test("the scan finds each kind of colour literal and skips code comments", () =>
     "20: color-mix(",
     "21: light-dark(",
     "24: `#fff`",
-    "25: <style> #227773",
-    "26: <style> red",
-    "26: <style> Tan",
-    "27: <style> child the scan can't read",
-    "28: <style> red",
-    "29: <style> #227773",
-    "30: <style> red",
-    "31: <style> child the scan can't read",
-    "32: <style> child the scan can't read",
-    "33: <style> red",
-    "34: <style> red",
-    "35: <style> Canvas",
-    "36: <style> #fff",
-    "36: <style> #add",
-    "36: <style> url(",
-    "36: <style> red",
-    "37: <style> \\ escape",
-    "41: <style> navy",
-    "45: <style> sets children, which the scan can't read",
-    "46: <style> sets dangerouslySetInnerHTML, which the scan can't read",
-    "47: <style> takes a spread the scan can't read",
-    "50: <style> red",
-    "54: <style> background",
-    "54: <style> url(",
-    "54: <style> red",
-    "55: <style> red",
-    "56: <style> Black",
-    "56: <style> background",
-    "57: <style> var(--α,",
-    "58: <style> ButtonHighlight",
-    "59: <style> #fff",
-    "59: <style> #add",
-    "59: <style> url(",
-    "59: <style> #f00",
-    "60: <style> #f00",
-    "61: <style> red",
-    "62: <style> red",
-    "62: <style> background",
-    "62: <style> red",
-    "63: <style> \\ escape",
-    "63: <style> red",
-    "64: <style> red",
-    "64: <style> red",
-    "65: <style> url(",
-    "66: <style> @import",
-    "66: <style> var(--\ufeffx,",
+  ]);
+});
+
+// Each fails once, at its tag. #60's case comes first; then a stylesheet
+// with no colour at all; then the forms rounds 1 and 2 of #61's review used
+// to hide a colour from the CSS scan this rule replaced.
+test("the scan fails every <style> element, whatever it holds", () => {
+  const sample = [
+    "const a = <style>.series &#123; stroke: #227773; &#125;</style>;",
+    'const b = <style>{".a { opacity: 1 }"}</style>;',
+    "const c = <sTyle>.a &#123; color: red &#125;</sTyle>;",
+    'const d = <style ref={(node) => { if (node) node.textContent = ".a { color: red }"; }} />;',
+    'const e = <style children={".a { color: red }"} />;',
+    "const f = <style dangerouslySetInnerHTML={{ __html: css }} />;",
+    "const g = <style {...props} />;",
+    "const h = (",
+    "  <style>",
+    "    .a &#123; color: re",
+    '    {"d }"}',
+    "  </style>",
+    ");",
+    'const i = <style>{".a { background: url(/a/*) } .b { color: red }"}</style>;',
+    'const j = <style>{".a { content: \\"x\\\\\\r\\n\\"; color: red }"}</style>;',
+    'const k = <style>{".a { background: url(/a\\\\)/*); color: red }"}</style>;',
+    'const l = <style>{".b { color: #f00 }"}</style>;',
+  ].join("\n");
+  expect(colourLiterals(sample)).toEqual([
+    "1: <style> element",
+    "2: <style> element",
+    "3: <sTyle> element",
+    "4: <style> element",
+    "5: <style> element",
+    "6: <style> element",
+    "7: <style> element",
+    "9: <style> element",
+    "14: <style> element",
+    "15: <style> element",
+    "16: <style> element",
+    "17: <style> element",
+    "17: #f00",
   ]);
 });
 
