@@ -78,12 +78,15 @@ function UpratingViewer({ table }) {
   const filteredData = useMemo(() => {
     let filtered = groupedData;
 
-    if (selectedCategory !== ALL_CATEGORIES) {
-      filtered = new Map(
-        groupedData.has(selectedCategory)
-          ? [[selectedCategory, groupedData.get(selectedCategory)]]
-          : [],
-      );
+    // If a new table drops the selected category, React's select falls back to
+    // its first option, "All categories", and the cards follow it.
+    if (
+      selectedCategory !== ALL_CATEGORIES &&
+      groupedData.has(selectedCategory)
+    ) {
+      filtered = new Map([
+        [selectedCategory, groupedData.get(selectedCategory)],
+      ]);
     }
 
     if (searchTerm) {
