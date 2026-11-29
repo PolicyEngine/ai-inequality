@@ -31,7 +31,7 @@ const APP = join(ROOT, "app");
 // fallback after its first comma; a CSS comment inside it, as in
 // var(--chart-1/* first series, kit */), holds no comma CSS reads.
 const COLOUR_LITERAL =
-  /#[0-9a-f]{3,8}\b|\b(?:color-mix|light-dark|rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(|var\((?:[^,()/]|\/(?!\*)|\/\*(?:[^*]|\*(?!\/))*\*\/)*,/gi;
+  /#[0-9a-f]{3,8}\b|\b(?:color-mix|light-dark|rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(|\bvar\((?:[^,()/]|\/(?!\*)|\/\*(?:[^*]|\*(?!\/))*\*\/)*,/gi;
 // A prop that takes a colour: fill, stroke, color, background and any name
 // ending in one of them, such as stopColor, textFill or backgroundColor.
 const COLOUR_PROP = /(?:fill|stroke|colou?r|background)$/i;
@@ -236,6 +236,15 @@ test("the scan reads a var() fallback past a CSS comment", () => {
     "5: var(--chart﻿1,",
     "6: var(--chart-1/* a */ x */,",
   ]);
+});
+
+// var( counts only as a whole name: a spreadsheet's COVAR( is no var().
+test("the scan reads var() only under its own name", () => {
+  const sample = [
+    'const a = "Spreadsheet check: COVAR(A2:A9, B2:B9)";',
+    'const b = <Line stroke="var(--chart-1, red)" />;',
+  ].join("\n");
+  expect(colourLiterals(sample)).toEqual(["2: var(--chart-1,"]);
 });
 
 // Each fails once, at its tag. #60's case comes first; then a stylesheet
