@@ -13,12 +13,13 @@ permissions:
   pages: write
   id-token: write
 
-# Each pull request has its own group, and so does main. A pull request's
-# newer push cancels its older run, but can no longer cancel a main run that
-# waits to deploy, as the shared "pages" group let it. Main's runs go one at a
-# time and never cancel a running one, so an older commit can't reach the
-# deploy after a newer one; a newer main push still replaces a waiting older
-# run, whose commit it includes.
+# Each pull request has its own group, and so does main, so a pull request run
+# of this file can't cancel a main run waiting to deploy. Any new run for a
+# pull request, a rerun of an older run included, cancels the one in progress.
+# Main's runs never cancel a running one, and a newer main push replaces an
+# older run that is still waiting. GitHub doesn't promise to admit waiting runs
+# in the order they were created, and a rerun deploys its own commit, so an
+# older commit can still deploy after a newer one. Rerun only main's newest run.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -83,9 +84,9 @@ jobs:
     # One Pages deploy at a time. GitHub's docs don't say whether a job that its
     # `if` skips still joins its concurrency group, so a run that doesn't deploy
     # (a pull request's) gets a group of its own and can't take the place of a
-    # deploy waiting in "pages".
+    # deploy waiting in "pages-deploy".
     concurrency:
-      group: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'pages' || format('pages-skip-{0}', github.run_id) }}
+      group: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'pages-deploy' || format('pages-deploy-skip-{0}', github.run_id) }}
       cancel-in-progress: false
     steps:
       - name: Checkout
