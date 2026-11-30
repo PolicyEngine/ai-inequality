@@ -588,7 +588,10 @@ def _uk_decile_impacts(baseline_sim, scenario_sims):
     sorted_weights = weights[sorted_idx]
     cum = np.cumsum(sorted_weights)
     total = cum[-1]
-    edges = [np.searchsorted(cum, total * i / 10) for i in range(1, 10)]
+    # A household that exactly fills a decile belongs to that decile.
+    edges = [
+        np.searchsorted(cum, total * i / 10, side="right") for i in range(1, 10)
+    ]
     decile_of_sorted = np.digitize(
         np.arange(len(sorted_idx)), edges, right=False
     ) + 1
