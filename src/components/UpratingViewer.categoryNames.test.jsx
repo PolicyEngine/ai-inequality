@@ -277,6 +277,46 @@ test("keeps the selected category when the viewer starts its own fetch", async (
   expect(cards().map(heading)).toEqual(["constructor"]);
 });
 
+// Each time the parent stops handing over a table, the viewer fetches again,
+// and it shows loading until that fetch ends, not the table an earlier one
+// loaded.
+test("keeps the selected category through a second fetch of its own", async () => {
+  const respond = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      () =>
+        new Promise((resolve) => {
+          respond.push(resolve);
+        }),
+    ),
+  );
+  const loaded = (category) => ({
+    ok: true,
+    status: 200,
+    text: async () => csvWith(category),
+  });
+
+  const { rerender } = render(<UpratingViewer />);
+  await act(async () => {
+    respond[0](loaded("SNAP (CPI-U)"));
+  });
+  expect(cards().map(heading)).toEqual(["SNAP (CPI-U)", "CPI-U"]);
+
+  rerender(<UpratingViewer table={parsedTable(["constructor", "CPI-U"])} />);
+  fireEvent.change(filter(), { target: { value: "constructor" } });
+
+  rerender(<UpratingViewer />);
+  expect(screen.getByText("Loading the uprating table…")).toBeTruthy();
+  expect(fetch).toHaveBeenCalledTimes(2);
+
+  await act(async () => {
+    respond[1](loaded("constructor"));
+  });
+  expect(filter().value).toBe("constructor");
+  expect(cards().map(heading)).toEqual(["constructor"]);
+});
+
 // The grid keeps the table's order. The filter lists CBO income categories
 // first, then the rest by row count, so its order here differs from the
 // table's, from row count alone and from CBO categories first alone.

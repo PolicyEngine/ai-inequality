@@ -9,9 +9,9 @@ import {
 
 const LOADING = { rows: [], loading: true, error: null };
 
-// Loads public/data/uprating_analysis.csv once per mount. A component whose
-// parent already holds the table passes enabled: false, and the hook skips
-// the fetch.
+// Loads public/data/uprating_analysis.csv each time `enabled` turns on, so
+// once per mount for a caller that never changes it. A component whose parent
+// already holds the table passes enabled: false, and the hook skips the fetch.
 export function useUpratingTable({ enabled = true } = {}) {
   const [state, setState] = useState({
     rows: [],
