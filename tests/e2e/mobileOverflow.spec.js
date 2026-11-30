@@ -4,10 +4,8 @@ import { UK_PATH, serveUkStudyPath } from "./ukStudyRoute";
 
 // On a 375px phone the policy-analysis and income-shift pages, at their US and
 // UK addresses, are never wider than the screen, with every chart's tooltip
-// closed or open, and an open tooltip stays inside its chart. (One left open
-// as the phone turns keeps its old place, past the narrower chart, where the
-// clip hides it; the turn test checks the page's width there.) The test
-// measures each page:
+// closed or open, and an open tooltip, once it settles, stays inside its
+// chart. The test measures each page:
 // - on load, and with the benchmark tables open;
 // - in every combination of the income breakdown's tabs, and of the
 //   AI-scenario pickers;
@@ -38,8 +36,9 @@ import { UK_PATH, serveUkStudyPath } from "./ukStudyRoute";
 // with reduced motion, a test per page reopens the sweep's tooltip after a
 // change of income concept; with motion on, a test per page closes and
 // reopens each chart's tooltip by click and reads the page on every frame of
-// the slide; and a test turns a phone from landscape to portrait with the US
-// income-shift page's tooltips closed.
+// the slide; and three tests turn a phone from landscape to portrait on the
+// US income-shift page, with its tooltips closed and with each chart's
+// tooltip left open by a tap or by the keyboard.
 const WIDTH = 375;
 const HEIGHT = 812;
 
@@ -659,65 +658,118 @@ async function awaitTooltip({ id, previous, minFrames, timeout }) {
 }
 
 // Runs in the page. Scrolls the chart's plot point at these fractions of the
-// plot's width and height to the middle of the screen, waits for the page to
-// stop moving, and returns where the point is on the screen and what lies on
-// top there, or null for a chart with no plot. The plot's box is the rect in
-// the clip path Recharts draws first in the chart's svg.
+// plot's width and height to the middle of the screen, waits for the page and
+// the plot to stop moving, and returns where the point is on the screen and
+// what lies on top there, or null for a chart with no plot. The plot's box is
+// the rect in the clip path Recharts draws first in the chart's svg, found
+// afresh on every frame, since a redraw can replace the svg.
 // The site scrolls smoothly (index.css gives html scroll-behavior: smooth), so
-// the focus() that starts the keyboard's walk can start a scroll that is still
-// running here. An instant scroll lands, and then the running scroll moves the
-// page on by another 18-29px (measured in a 320px Chromium page). The first
-// click sits 25px above the tilt-cost plot's foot at 320px, so a move that size
-// can put it below the plot, where Recharts opens no tooltip; on CI that click
-// opened none on three charts at 320px. So the point is read only once the
-// page has held still for 150ms.
+// a scroll still running can move the page on by another 18-29px after an
+// instant scroll lands (measured in a 320px Chromium page), and a page still
+// laying out can move the plot with no scroll at all. The first click sits
+// 25px above the tilt-cost plot's foot at 320px, so either move can put it
+// below the plot, where Recharts opens no tooltip. So the point is read only
+// once the page's scroll and the point's place on the screen have both held
+// for 150ms.
 async function plotPoint({ id, fx, fy }) {
-  const svg = document
-    .getElementById(id)
-    ?.querySelector(
-      ".recharts-wrapper > svg.recharts-surface[role=application]",
-    );
-  const plot = svg?.querySelector(":scope > defs > clipPath > rect");
-  if (!plot) return null;
-  const at = (name) => Number(plot.getAttribute(name));
-  const onScreen = () => {
+  const locate = () => {
+    const svg = document
+      .getElementById(id)
+      ?.querySelector(
+        ".recharts-wrapper > svg.recharts-surface[role=application]",
+      );
+    const plot = svg?.querySelector(":scope > defs > clipPath > rect");
+    if (!plot) return null;
+    const at = (name) => Number(plot.getAttribute(name));
     const box = svg.getBoundingClientRect();
     return {
+      svg,
       x: box.left + at("x") + fx * at("width"),
       y: box.top + at("y") + fy * at("height"),
     };
   };
+  const first = locate();
+  if (!first) return null;
   window.scrollTo({
     left: 0,
-    top: window.scrollY + onScreen().y - window.innerHeight / 2,
+    top: window.scrollY + first.y - window.innerHeight / 2,
     behavior: "instant",
   });
   const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+  const place = () => {
+    const spot = locate();
+    return spot ? `${window.scrollY} ${spot.x} ${spot.y}` : "no plot";
+  };
   const start = performance.now();
-  let last = window.scrollY;
+  let last = place();
   let stillSince = start;
   while (
     performance.now() - stillSince < 150 &&
     performance.now() - start < 2000
   ) {
     await frame();
-    if (window.scrollY !== last) {
-      last = window.scrollY;
+    const next = place();
+    if (next !== last) {
+      last = next;
       stillSince = performance.now();
     }
   }
-  const point = onScreen();
+  const point = locate();
+  if (!point) return null;
   const top = document.elementFromPoint(point.x, point.y);
   const hit = !top
     ? "nothing"
-    : svg.contains(top)
+    : point.svg.contains(top)
       ? "the chart"
       : `${top.tagName.toLowerCase()}${top.id ? `#${top.id}` : ""}${
           typeof top.className === "string" && top.className
             ? `.${top.className.trim().split(/\s+/).join(".")}`
             : ""
         }`;
-  return { ...point, hit, scrollY: window.scrollY };
+  return { x: point.x, y: point.y, hit, scrollY: window.scrollY };
+}
+
+// Runs in the page. Records in window.__delivered where the page's next
+// mousedown goes: what it lands on, whether that is the chart's svg, and
+// where it falls on the plot, as fractions of the plot's width and height.
+// A click aimed from plotPoint's read can still land elsewhere if the page
+// moves between the read and the click, so the test checks the click itself.
+function armClick(id) {
+  window.__delivered = null;
+  window.addEventListener(
+    "mousedown",
+    (event) => {
+      const svg = document
+        .getElementById(id)
+        ?.querySelector(
+          ".recharts-wrapper > svg.recharts-surface[role=application]",
+        );
+      const plot = svg?.querySelector(":scope > defs > clipPath > rect");
+      const target = event.target;
+      const onChart = Boolean(
+        svg && target instanceof Node && svg.contains(target),
+      );
+      let fx = NaN;
+      let fy = NaN;
+      if (plot) {
+        const box = svg.getBoundingClientRect();
+        const at = (name) => Number(plot.getAttribute(name));
+        fx = (event.clientX - box.left - at("x")) / at("width");
+        fy = (event.clientY - box.top - at("y")) / at("height");
+      }
+      window.__delivered = {
+        onPlot: onChart && fx >= 0 && fx <= 1 && fy >= 0 && fy <= 1,
+        target: !(target instanceof Element)
+          ? "nothing"
+          : onChart
+            ? "the chart"
+            : `${target.tagName.toLowerCase()}${target.id ? `#${target.id}` : ""}`,
+        fx: Math.round(fx * 100) / 100,
+        fy: Math.round(fy * 100) / 100,
+      };
+    },
+    { capture: true, once: true },
+  );
 }
 
 // Runs in the page. A point in the screen's side margin, beside the charts and
@@ -759,6 +811,41 @@ async function clickOutside(page) {
   await page.mouse.click(point.x, point.y);
 }
 
+// Clicks the chart's plot at these fractions of its width and height, or taps
+// it with `tap`. It aims from plotPoint's read, and clicks only where that
+// read finds the chart on top. It then checks where the mousedown landed
+// (a tap's mousedown comes from the browser after the touch), and aims again
+// when it missed the plot, up to three times in all. Returns the last point
+// aimed at, whether a click landed on the plot, and each miss.
+async function clickPlot(page, id, fx, fy, { tap = false } = {}) {
+  const misses = [];
+  let point = null;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    point = await page.evaluate(plotPoint, { id, fx, fy });
+    if (!point) return { point, landed: false, misses };
+    if (point.hit !== "the chart") {
+      misses.push(`the aim finds ${point.hit} on top`);
+      continue;
+    }
+    await page.evaluate(armClick, id);
+    if (tap) await page.touchscreen.tap(point.x, point.y);
+    else await page.mouse.click(point.x, point.y);
+    const delivered = await page.evaluate(() => window.__delivered);
+    if (delivered?.onPlot) {
+      if (misses.length > 0) {
+        console.log(`${id}: aimed again after ${misses.join("; ")}`);
+      }
+      return { point, landed: true, misses };
+    }
+    misses.push(
+      delivered
+        ? `the click lands on ${delivered.target} at (${delivered.fx}, ${delivered.fy}) of the plot`
+        : `the ${tap ? "tap" : "click"} sends no mousedown`,
+    );
+  }
+  return { point, landed: false, misses };
+}
+
 // Soft, so a tooltip that stays open fails the test without stopping it.
 async function expectNoTooltipOpen(page, message) {
   await softExpect
@@ -766,11 +853,15 @@ async function expectNoTooltipOpen(page, message) {
     .toEqual([]);
 }
 
-// A chart's tooltip can widen the page only while it's open, so the test
-// opens each listed chart's tooltip at every point, by keyboard and by click,
-// and measures the page with it open.
+// An open tooltip can run past its chart, so the test opens each listed
+// chart's tooltip at every point, by keyboard and by click, and measures the
+// page with it open. (A closed tooltip's hidden box can lie past its chart
+// too, where the clip in Figure.css holds it in; the motion and turn tests
+// below cover that.)
 // Keyboard: Recharts 3 makes each chart's svg a keyboard stop. Focusing a
 // chart whose tooltip the keyboard has never moved shows its first point.
+// The test focuses the chart without scrolling to it, so the focus starts no
+// smooth scroll that could move a plot the clicks then aim at.
 // The arrow keys step from point to point: ArrowRight forward on a chart laid
 // out left to right, and back on one laid out top to bottom, such as the
 // state and breakdown bar charts. Enter shows or hides the tooltip at the
@@ -781,8 +872,12 @@ async function expectNoTooltipOpen(page, message) {
 // unseen. A press that hasn't moved the tooltip after STEP_MS gets until
 // SHOW_MS while any expected point is unseen, so a slow frame can't end the
 // walk early. The walk must show each chart's points, each label once.
-// Pointer: it clicks three points spread across the plot with the mouse,
-// each of which must land on the chart.
+// Pointer: it clicks three points spread across the plot with the mouse. It
+// aims each click once the page and the plot hold still, and records where
+// the click's mousedown lands. A click that lands off the plot says nothing
+// about the tooltip, so the test aims again, up to three times, and fails
+// only if none lands on the plot; a click that lands on the plot must show
+// the tooltip.
 // Recharts opens a tooltip on mousemove or touchmove, never on touchstart or
 // touchend, so a tap opens one only through the mouse events a browser sends
 // after it (mousemove, mousedown, mouseup, click), which a click sends too.
@@ -873,7 +968,9 @@ async function expectTooltipsFit(page, state, ids) {
     let keys = [forward, back];
     // A time limit, so a chart that never drew fails here instead of waiting
     // out the test.
-    await chart.focus({ timeout: SHOW_MS });
+    await chart.evaluate((svg) => svg.focus({ preventScroll: true }), null, {
+      timeout: SHOW_MS,
+    });
     await softExpect(chart, `${where}: the chart takes the focus`).toBeFocused({
       timeout: SHOW_MS,
     });
@@ -941,17 +1038,18 @@ async function expectTooltipsFit(page, state, ids) {
     // measure the wrong point.
     let lastClick = null;
     for (const [index, [fx, fy]] of CLICKS.entries()) {
-      const point = await page.evaluate(plotPoint, { id, fx, fy });
-      if (!point) {
+      const aimed = await clickPlot(page, id, fx, fy);
+      if (!aimed.point) {
         problems.push(`click ${index + 1}: the chart has no plot to click`);
         break;
       }
-      if (point.hit !== "the chart") {
+      if (!aimed.landed) {
         problems.push(
-          `click ${index + 1} lands on ${point.hit}, not the chart`,
+          `click ${index + 1}: no click aimed at the plot lands on it (${aimed.misses.join("; ")})`,
         );
+        continue;
       }
-      await page.mouse.click(point.x, point.y);
+      const point = aimed.point;
       // Recharts moves the tooltip on a frame after the pointer moves, so the
       // read waits for a few frames before it takes the tooltip as settled.
       // The first click follows the blur, which hid the keyboard's tooltip,
@@ -1446,12 +1544,46 @@ test.describe("with reduced motion", () => {
 // keeps the widest layout and the most it scrolls sideways in
 // window.__widest, which settles once the time is up. With `afterResize` it
 // starts reading, and timing, at the first frame after the window resizes,
-// so it sees the frames before the charts redraw at the new width.
+// so it sees the frames before the charts redraw at the new width. With
+// `tips` it also keeps, in `tipPast`, the farthest any showing tooltip's box
+// or text runs past its chart's svg on any frame.
 function watchWidth(arg) {
-  const { ms, afterResize = false } =
-    typeof arg === "number" ? { ms: arg } : arg;
+  const {
+    ms,
+    afterResize = false,
+    tips = false,
+  } = typeof arg === "number" ? { ms: arg } : arg;
   const root = document.documentElement;
-  const widest = { innerWidth: 0, overflow: -Infinity, frames: 0 };
+  const widest = { innerWidth: 0, overflow: -Infinity, frames: 0, tipPast: 0 };
+  const readTips = () => {
+    for (const tip of document.querySelectorAll(".recharts-tooltip-wrapper")) {
+      if (
+        getComputedStyle(tip).visibility !== "visible" ||
+        tip.textContent.trim() === ""
+      ) {
+        continue;
+      }
+      const svg = tip.parentElement?.querySelector(
+        ":scope > svg.recharts-surface",
+      );
+      if (!svg) continue;
+      const chart = svg.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(tip);
+      for (const box of [
+        tip.getBoundingClientRect(),
+        range.getBoundingClientRect(),
+      ]) {
+        widest.tipPast = Math.max(
+          widest.tipPast,
+          chart.left - box.left,
+          box.right - chart.right,
+          chart.top - box.top,
+          box.bottom - chart.bottom,
+        );
+      }
+    }
+  };
   const read = () => {
     widest.frames += 1;
     widest.innerWidth = Math.max(widest.innerWidth, window.innerWidth);
@@ -1459,6 +1591,7 @@ function watchWidth(arg) {
       widest.overflow,
       root.scrollWidth - root.clientWidth,
     );
+    if (tips) readTips();
   };
   window.__widest = new Promise((resolve) => {
     const run = () => {
@@ -1566,6 +1699,69 @@ test.describe("with motion on", () => {
   }
 });
 
+// Runs in the page. Waits up to 2s for the chart to draw at its container's
+// width and hold it for two frames, as it does once ResponsiveContainer has
+// measured the container after a turn. Returns whether it did.
+async function awaitRedraw(id) {
+  const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+  const start = performance.now();
+  let held = 0;
+  while (performance.now() - start < 2000) {
+    const container = document.getElementById(id);
+    const chart = container?.querySelector(":scope > .recharts-wrapper");
+    held =
+      chart &&
+      Math.abs(
+        chart.getBoundingClientRect().width -
+          container.getBoundingClientRect().width,
+      ) < 0.5
+        ? held + 1
+        : 0;
+    if (held >= 2) return true;
+    await frame();
+  }
+  return false;
+}
+
+// Runs in the page. Each chart whose tooltip shows with any of its box or
+// text outside the chart's svg or the chart's container, and by how far.
+function tooltipsOutside() {
+  return [...document.querySelectorAll(".recharts-tooltip-wrapper")]
+    .filter(
+      (tip) =>
+        getComputedStyle(tip).visibility === "visible" &&
+        tip.textContent.trim() !== "",
+    )
+    .flatMap((tip) => {
+      const container = tip.closest(".recharts-responsive-container");
+      const svg = tip.parentElement?.querySelector(
+        ":scope > svg.recharts-surface",
+      );
+      const range = document.createRange();
+      range.selectNodeContents(tip);
+      const boxes = [
+        tip.getBoundingClientRect(),
+        range.getBoundingClientRect(),
+      ];
+      let past = 0;
+      for (const outer of [svg, container].filter(Boolean)) {
+        const edge = outer.getBoundingClientRect();
+        for (const box of boxes) {
+          past = Math.max(
+            past,
+            edge.left - box.left,
+            box.right - edge.right,
+            edge.top - box.top,
+            box.bottom - edge.bottom,
+          );
+        }
+      }
+      return past > 0.5
+        ? [`${container?.id || "a chart with no id"}: ${Math.round(past)}px`]
+        : [];
+    });
+}
+
 // A phone that turns from landscape to portrait with its tooltips closed.
 // Recharts leaves a closed tooltip's hidden box where it last stood, which on
 // the wider screen can lie past the narrower one's edge, and a hidden box
@@ -1646,6 +1842,163 @@ test.describe("after a turn to portrait", () => {
       "after the turn no chart's hidden tooltip lies past the chart, so this test shows nothing about the clip",
     ).toBeGreaterThan(0);
   });
+
+  // A phone that turns with a tooltip open. Recharts keeps the place it gave
+  // the tooltip on the wide chart, past the narrower chart's edge, where the
+  // clip would cut off all of its text while the tooltip stayed open; in a
+  // 375px page a tooltip opened at the Gini sweep's right end lay wholly past
+  // the 309px chart, from 44px to 273px beyond its edge. The kit's Tooltip
+  // hides it instead until the reader moves it. For each chart drawn on load, on an 812px-wide screen, the test opens
+  // the tooltip near the plot's right edge, by a tap or by the keyboard
+  // walking to the chart's last point, and requires it to show. It then
+  // turns the screen to 375px and reads the page on every frame for 700ms
+  // from the first frame after the turn: the page must keep the screen's
+  // width, and no tooltip may show past its chart on any frame, or once the
+  // 700ms are up. The chart must keep the keyboard's focus, and the reader's
+  // next tap, or the arrow key back, must show the tooltip inside the chart.
+  // A tap opens a tooltip only through the mouse events the browser sends
+  // after it, which Playwright's taps on CI have not always brought, so where
+  // a tap opens nothing the test clicks instead and says so in its output.
+  for (const how of ["tap", "keyboard"]) {
+    test(`the ${version.name} ${version.page} page hides a tooltip left open by ${how === "tap" ? "a tap" : "the keyboard"} as the phone turns, until the reader moves it`, async ({
+      page,
+    }) => {
+      test.setTimeout(120 * 1000);
+      await serveUkStudyPath(page);
+      await page.goto(version.url);
+      await page.addStyleTag({ content: SETTLED_TOOLTIPS });
+      const charts = [
+        ...version.charts,
+        ...Object.values(version.measures)[0].charts,
+      ];
+      await expectFits(page, "On load, in landscape", charts);
+      for (const id of charts) {
+        await page.setViewportSize({ width: HEIGHT, height: WIDTH });
+        expect(
+          await page.evaluate(awaitRedraw, id),
+          `${id}: the chart redraws in landscape`,
+        ).toBe(true);
+        const svg = page.locator(
+          `#${id} .recharts-wrapper > svg.recharts-surface[role=application]`,
+        );
+        const [forward, back] = TOP_TO_BOTTOM.has(id)
+          ? ["ArrowLeft", "ArrowRight"]
+          : ["ArrowRight", "ArrowLeft"];
+        // How the reader opens the tooltip, and moves it after the turn.
+        let input = how;
+        if (how === "tap") {
+          const tapped = await clickPlot(page, id, 0.9, 0.85, { tap: true });
+          const opened =
+            tapped.landed &&
+            (
+              await page.evaluate(awaitTooltip, {
+                id,
+                previous: null,
+                minFrames: 2,
+                timeout: SHOW_MS,
+              })
+            ).shown;
+          if (!opened) {
+            console.log(
+              `${id}: a tap opens no tooltip (${tapped.misses.join("; ") || "it lands on the plot"}), so the test clicks`,
+            );
+            input = "click";
+            const clicked = await clickPlot(page, id, 0.9, 0.85);
+            expect(
+              clicked.landed,
+              `${id}: a click lands on the plot (${clicked.misses.join("; ")})`,
+            ).toBe(true);
+          }
+        } else {
+          await svg.evaluate((el) => el.focus({ preventScroll: true }));
+          for (let step = 1; step < POINTS[id]; step += 1) {
+            await page.keyboard.press(forward);
+          }
+        }
+        const before = await page.evaluate(awaitTooltip, {
+          id,
+          previous: null,
+          minFrames: 2,
+          timeout: SHOW_MS,
+        });
+        expect(
+          before.settled,
+          `${id}: the ${input} shows the tooltip before the turn`,
+        ).toBe(true);
+        await svg.evaluate((el) => {
+          window.__focusedChart = el;
+        });
+        await page.evaluate(watchWidth, {
+          ms: 700,
+          afterResize: true,
+          tips: true,
+        });
+        await page.setViewportSize({ width: WIDTH, height: HEIGHT });
+        const widest = await page.evaluate(() => window.__widest);
+        softExpect(
+          widest.innerWidth,
+          `${id}: after the turn the page lays out ${widest.innerWidth}px wide`,
+        ).toBe(WIDTH);
+        softExpect(
+          widest.overflow,
+          `${id}: after the turn the page scrolls ${widest.overflow}px sideways`,
+        ).toBeLessThanOrEqual(0);
+        softExpect(
+          widest.tipPast,
+          `${id}: after the turn a tooltip shows ${Math.round(widest.tipPast)}px past its chart`,
+        ).toBeLessThanOrEqual(0.5);
+        softExpect(
+          await page.evaluate(tooltipsOutside),
+          `${id}: 700ms after the turn, the tooltips showing past their charts`,
+        ).toEqual([]);
+        if (how === "keyboard") {
+          softExpect(
+            await page.evaluate(
+              () => document.activeElement === window.__focusedChart,
+            ),
+            `${id}: the chart keeps the focus through the turn`,
+          ).toBe(true);
+          await page.keyboard.press(back);
+        } else {
+          const moved = await clickPlot(page, id, 0.9, 0.85, {
+            tap: input === "tap",
+          });
+          softExpect(
+            moved.landed,
+            `${id}: the ${input} after the turn lands on the plot (${moved.misses.join("; ")})`,
+          ).toBe(true);
+        }
+        const after = await page.evaluate(awaitTooltip, {
+          id,
+          previous: null,
+          minFrames: 4,
+          timeout: SHOW_MS,
+        });
+        softExpect(
+          after.settled,
+          `${id}: the ${how === "keyboard" ? `${back} key` : input} after the turn shows the tooltip`,
+        ).toBe(true);
+        if (after.settled) {
+          const past = Math.max(
+            -after.left,
+            after.right - after.width,
+            -after.top,
+            after.bottom - after.height,
+          );
+          softExpect(
+            past,
+            `${id}: the tooltip at "${after.label}" after the turn runs ${Math.round(past)}px past its chart`,
+          ).toBeLessThanOrEqual(0.5);
+        }
+        if (how === "keyboard") await svg.blur();
+        await clickOutside(page);
+        await expectNoTooltipOpen(
+          page,
+          `${id}: a tooltip stays open after a click outside the chart`,
+        );
+      }
+    });
+  }
 });
 
 // A 320px phone, the narrowest in common use, such as the first iPhone SE.
