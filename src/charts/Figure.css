@@ -94,8 +94,8 @@
  * the chart's right edge: for a moment as a tooltip reopens, when it places
  * the box by the size it measured while the box was hidden, then measures
  * again; with motion on, as the box slides back over 400ms from where it
- * closed; and after a resize, such as a phone turning upright, where a closed
- * tooltip's hidden box stays where it was. In Chromium's phone
+ * closed; and after a resize, such as a phone turning upright, where a
+ * tooltip, open or closed, stays where it was. In Chromium's phone
  * emulation each of these widened the page. Clipping each chart sideways
  * keeps them inside it. A clip, unlike hidden, leaves the chart's vertical
  * overflow visible and makes no scroll box, and nothing else in a chart draws
@@ -121,7 +121,7 @@
  * four lines each. Recharts draws the label as a p and each row as an li, and
  * index.css gives every p and li a line height of 1.7 and every li an 8px
  * bottom margin. Closer lines and no margin keep the tallest tooltips within
- * their charts; the kit's 2px padding still parts the rows. */
+ * their charts at 320px and up; the kit's 2px padding still parts the rows. */
 @media (max-width: 480px) {
   .recharts-default-tooltip,
   .recharts-default-tooltip .recharts-tooltip-label,

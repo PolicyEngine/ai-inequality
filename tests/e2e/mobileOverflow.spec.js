@@ -4,7 +4,9 @@ import { UK_PATH, serveUkStudyPath } from "./ukStudyRoute";
 
 // On a 375px phone the policy-analysis and income-shift pages, at their US and
 // UK addresses, are never wider than the screen, with every chart's tooltip
-// closed or open, and an open tooltip stays inside its chart. The test
+// closed or open, and an open tooltip stays inside its chart. (One left open
+// as the phone turns keeps its old place, past the narrower chart, where the
+// clip hides it; the turn test checks the page's width there.) The test
 // measures each page:
 // - on load, and with the benchmark tables open;
 // - in every combination of the income breakdown's tabs, and of the
@@ -31,8 +33,8 @@ import { UK_PATH, serveUkStudyPath } from "./ukStudyRoute";
 // the US policy-analysis page on load and in every combination of the income
 // breakdown's tabs, whose chart has the narrowest plot of any.
 // The tests above turn off the 400ms slide Recharts gives each tooltip, as
-// Recharts itself does for a reader who asks for reduced motion. Two more
-// sets of tests cover the moments a tooltip's box can draw past its chart:
+// Recharts itself does for a reader who asks for reduced motion. Three more
+// sets of tests cover the times a tooltip's box can draw past its chart:
 // with reduced motion, a test per page reopens the sweep's tooltip after a
 // change of income concept; with motion on, a test per page closes and
 // reopens each chart's tooltip by click and reads the page on every frame of
