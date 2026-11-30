@@ -794,9 +794,10 @@ async function expectNoTooltipOpen(page, message) {
 // Between the keyboard and the clicks the test blurs the chart, which hides
 // the keyboard's tooltip. After the clicks it lists what it found, then clicks
 // outside the chart and requires no tooltip to stay open anywhere. A chart
-// whose tooltip never shows, by keyboard or by click, fails the test. Every
-// check here is soft, so one run lists every chart that fails and still
-// reaches every later state.
+// whose tooltip never shows, by keyboard or by click, fails the test. The
+// tooltip checks here are soft, so one run lists every chart that fails and
+// still reaches every later state. A chart that can't take the focus, or a
+// page with no free spot beside its charts to click, stops the test.
 async function expectTooltipsFit(page, state, ids) {
   if (ids.length === 0) return;
   const { width } = page.viewportSize();
@@ -859,6 +860,9 @@ async function expectTooltipsFit(page, state, ids) {
     // The keyboard's walk: the labels of the points it shows.
     const seen = new Set();
     const total = POINTS[id] ?? MAX_POINTS;
+    // Set when the keyboard's first tooltip shows but never settles. The walk
+    // then can't run, and that one problem says why.
+    let unsettled = false;
     const [forward, back] = TOP_TO_BOTTOM.has(id)
       ? ["ArrowLeft", "ArrowRight"]
       : ["ArrowRight", "ArrowLeft"];
@@ -890,6 +894,7 @@ async function expectTooltipsFit(page, state, ids) {
       read = await awaitRead(null, 1, SHOW_MS);
     }
     if (read.shown && !read.settled) {
+      unsettled = true;
       problems.push("keyboard: the tooltip shows but doesn't settle");
     }
     if (read.settled) {
@@ -960,19 +965,23 @@ async function expectTooltipsFit(page, state, ids) {
     // The overflow found, listed before the checks below can stop the test,
     // so a tooltip that fails to close doesn't hide it.
     expect.soft(problems, `${where}: with its tooltip open`).toEqual([]);
-    softExpect(
-      [...seen],
-      `${where}: the keyboard shows ${total} different points`,
-    ).toHaveLength(total);
+    if (!unsettled) {
+      softExpect(
+        [...seen],
+        `${where}: the keyboard shows ${total} different points`,
+      ).toHaveLength(total);
+    }
     await clickOutside(page);
     await expectNoTooltipOpen(
       page,
       `${where}: a tooltip stays open after a click outside the chart`,
     );
-    softExpect(
-      seen.size,
-      `${where}: the keyboard never shows the tooltip`,
-    ).toBeGreaterThan(0);
+    if (!unsettled) {
+      softExpect(
+        seen.size,
+        `${where}: the keyboard never shows the tooltip`,
+      ).toBeGreaterThan(0);
+    }
     softExpect(
       clicked,
       `${where}: no click on the plot shows the tooltip`,
@@ -1328,10 +1337,11 @@ for (const version of VERSIONS) {
   });
 }
 
-// With reduced motion Recharts moves a tooltip to its next place at once, so
-// a tooltip that reopens wider than it closed, and is placed by its old size
-// for a frame, puts that frame on the screen. On a phone that frame once left
-// the page laid out wider than the screen, and the page stayed that wide. The
+// With reduced motion Recharts moves a tooltip to its next place at once. A
+// tooltip that reopens wider than it closed is placed by the size Recharts
+// measured while it was hidden, then measured again and moved. In Chromium's
+// phone emulation that once left the page laid out wider than the screen, and
+// the page stayed that wide. The
 // sequence: focus the sweep's chart, step to its last point, leave the chart,
 // pick the other income concept, then focus the chart and press Enter. These
 // tests leave Recharts' transitions as the page sets them.
@@ -1432,27 +1442,35 @@ test.describe("with reduced motion", () => {
 
 // Runs in the page. Reads the page on every frame for `ms` ms, from now, and
 // keeps the widest layout and the most it scrolls sideways in
-// window.__widest, which settles once the time is up.
-function watchWidth(ms) {
+// window.__widest, which settles once the time is up. With `afterResize` it
+// starts reading, and timing, at the first frame after the window resizes,
+// so it sees the frames before the charts redraw at the new width.
+function watchWidth(arg) {
+  const { ms, afterResize = false } =
+    typeof arg === "number" ? { ms: arg } : arg;
   const root = document.documentElement;
-  const widest = {
-    innerWidth: window.innerWidth,
-    overflow: root.scrollWidth - root.clientWidth,
-    frames: 0,
+  const widest = { innerWidth: 0, overflow: -Infinity, frames: 0 };
+  const read = () => {
+    widest.frames += 1;
+    widest.innerWidth = Math.max(widest.innerWidth, window.innerWidth);
+    widest.overflow = Math.max(
+      widest.overflow,
+      root.scrollWidth - root.clientWidth,
+    );
   };
   window.__widest = new Promise((resolve) => {
-    const start = performance.now();
-    const frame = () => {
-      widest.frames += 1;
-      widest.innerWidth = Math.max(widest.innerWidth, window.innerWidth);
-      widest.overflow = Math.max(
-        widest.overflow,
-        root.scrollWidth - root.clientWidth,
-      );
-      if (performance.now() - start > ms) resolve(widest);
-      else requestAnimationFrame(frame);
+    const run = () => {
+      read();
+      const start = performance.now();
+      const frame = () => {
+        read();
+        if (performance.now() - start > ms) resolve(widest);
+        else requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
     };
-    requestAnimationFrame(frame);
+    if (afterResize) window.addEventListener("resize", run, { once: true });
+    else run();
   });
 }
 
@@ -1549,11 +1567,15 @@ test.describe("with motion on", () => {
 // A phone that turns from landscape to portrait with its tooltips closed.
 // Recharts leaves a closed tooltip's hidden box where it last stood, which on
 // the wider screen can lie past the narrower one's edge, and a hidden box
-// still counts toward the page's width; in a Chromium phone emulation, with
-// the clip off, one such box left the page laid out 625px wide on a 375px
-// screen. The test clicks each chart near its plot's right edge on an
-// 812px-wide screen, closes the tooltip, turns the screen to 375px and reads
-// the page on every frame for 700ms.
+// still counts toward the page's width; in a 375px Chromium page, with the
+// clip off, one such box ended 250px past the page's edge. And until
+// ResponsiveContainer redraws a chart at the new width, the chart keeps its
+// landscape width: in the same page, at the first frame after the turn, the
+// charts ran up to 348px past the screen. The test clicks each chart the page
+// draws on load near its plot's right edge on an 812px-wide screen, closes
+// the tooltip, turns the screen to 375px and reads the page on every frame
+// for 700ms from the first frame after the turn. It then requires a hidden
+// box to lie past its chart, so a pass shows the clip holding the page.
 test.describe("after a turn to portrait", () => {
   test.use(phone(HEIGHT, WIDTH));
   const version = VERSIONS.find(
@@ -1590,8 +1612,8 @@ test.describe("after a turn to portrait", () => {
         `${id}: a tooltip stays open after a click outside the chart`,
       );
     }
+    await page.evaluate(watchWidth, { ms: 700, afterResize: true });
     await page.setViewportSize({ width: WIDTH, height: HEIGHT });
-    await page.evaluate(watchWidth, 700);
     const widest = await page.evaluate(() => window.__widest);
     softExpect(
       widest.innerWidth,
@@ -1602,6 +1624,25 @@ test.describe("after a turn to portrait", () => {
       `after the turn the page scrolls ${widest.overflow}px sideways`,
     ).toBeLessThanOrEqual(0);
     await expectFits(page, "After the turn", charts);
+    // A clip changes what the page paints and scrolls, not where a box lies,
+    // so this reads the hidden boxes the clip holds in.
+    const past = await page.evaluate(
+      (ids) =>
+        ids.filter((id) => {
+          const chart = document.querySelector(`#${id} .recharts-wrapper`);
+          const tip = chart?.querySelector(".recharts-tooltip-wrapper");
+          return (
+            tip &&
+            tip.getBoundingClientRect().right >
+              chart.getBoundingClientRect().right + 0.5
+          );
+        }),
+      charts,
+    );
+    softExpect(
+      past.length,
+      "after the turn no chart's hidden tooltip lies past the chart, so this test shows nothing about the clip",
+    ).toBeGreaterThan(0);
   });
 });
 

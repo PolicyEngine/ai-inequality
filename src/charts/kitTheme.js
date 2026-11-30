@@ -104,12 +104,13 @@ const RECHARTS_Y_AXIS_WIDTH = 60;
 // to the right if the box fits before the plot's right edge, otherwise to the
 // left, but never left of the plot's left edge. A box no wider than the chart
 // less the plot's left offset therefore ends at or before the chart's right
-// edge wherever Recharts puts it by the size it measured. The cap leaves the right margin to the box,
-// so the rows wrap less and the box stays shorter. Recharts can still draw
-// the box past the chart's edge for a moment, as a tooltip reopens or slides
-// back from where it closed, so Figure.css clips each chart sideways. On
-// phones it also sets the tooltip's lines closer, so the tallest tooltips
-// stay within their charts.
+// edge wherever Recharts puts it by its current size. The cap leaves the
+// right margin to the box, so the rows wrap less and the box stays shorter.
+// Recharts can still draw the box past the chart's edge: for a moment as a
+// tooltip reopens or slides back from where it closed, and after a resize,
+// where a closed tooltip's hidden box keeps its old place. So Figure.css
+// clips each chart sideways. On phones it also sets the tooltip's lines
+// closer, so the tallest tooltips stay within their charts.
 //
 // Pass the margin the chart takes and the total width of its y-axes, from the
 // same constants the chart reads. A margin prop replaces Recharts' default

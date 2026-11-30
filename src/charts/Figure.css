@@ -91,14 +91,21 @@
 }
 
 /* Every Recharts chart on the site. Recharts can draw a tooltip's box past
- * the chart's right edge for a moment: as a tooltip reopens it places the box
- * by the size it measured last, then measures again; with motion on, the box
- * slides back over 400ms from where it closed; and after a resize, such as a
- * phone turning upright, a closed tooltip's hidden box stays where it was. On
- * a phone any of these can widen the page, which then stays wide. Clipping
- * each chart sideways keeps them inside it. A clip, unlike hidden, leaves the
- * chart's vertical overflow visible and makes no scroll box, and nothing else
- * in a chart draws past its sides at 320px or 1280px. */
+ * the chart's right edge: for a moment as a tooltip reopens, when it places
+ * the box by the size it measured while the box was hidden, then measures
+ * again; with motion on, as the box slides back over 400ms from where it
+ * closed; and after a resize, such as a phone turning upright, where a closed
+ * tooltip's hidden box stays where it was. In Chromium's phone
+ * emulation each of these widened the page. Clipping each chart sideways
+ * keeps them inside it. A clip, unlike hidden, leaves the chart's vertical
+ * overflow visible and makes no scroll box, and nothing else in a chart draws
+ * past its sides at 320px or 1280px.
+ *
+ * After a resize the chart itself keeps its old width until
+ * ResponsiveContainer measures the new one and redraws it. The container
+ * takes the new width at once and holds nothing but the chart, which fills
+ * it, so clipping the container sideways cuts the old width and nothing else. */
+.recharts-responsive-container,
 .recharts-wrapper {
   overflow-x: clip;
 }

@@ -112,7 +112,7 @@ describe("chart tooltips", () => {
   const FITS = /\{\s*\.\.\.\s*fitTooltipProps\s*\(/;
   // Any other spread, an object literal's included, which could set a box
   // style over the helper's.
-  const OTHER_SPREAD = /\{\s*\.\.\.\s*(?!fitTooltipProps\s*\()/;
+  const OTHER_SPREAD = /\{\s*\.\.\.(?!\s*fitTooltipProps\s*\()/;
   // content swaps out the content that wraps (Recharts still clamps the box
   // around it). position fixes the box's place, allowEscapeViewBox lets it
   // leave the plot, reverseDirection turns it to open leftward, and portal
@@ -122,20 +122,30 @@ describe("chart tooltips", () => {
     /\b(?:content|position|allowEscapeViewBox|reverseDirection|portal)\s*=/;
   const where = ([path, tag]) => `${path}: ${tag.slice(0, 60)}`;
 
-  // The scan reads <Tooltip ... /> tags, so every Tooltip must be one: none
-  // imported under another name, through a namespace or made with
-  // createElement. (A tag whose props hold JSX that closes with "/>" would
-  // still cut the scan short; none does today.)
+  // The scan reads <Tooltip ... /> tags as text, so every Tooltip must be one:
+  // none imported or exported under another name, through a namespace, given
+  // another name or made with createElement. A tag whose props hold JSX that
+  // closes with "/>" would cut the scan short, which leaves the captured tag
+  // with more "{" than "}".
   it("are all written as <Tooltip /> tags", () => {
     const hidden = SOURCES.filter(
       ([, code]) =>
-        /import\s*\{[^}]*\bTooltip\s+as\b[^}]*\}\s*from\s*["']recharts["']/.test(
+        /(?:import|export)\s*\{[^}]*\bTooltip\s+as\b[^}]*\}\s*from\s*["']recharts["']/.test(
           code,
         ) ||
         /import\s*\*\s*as\s+\w+\s+from\s*["']recharts["']/.test(code) ||
+        /[=:]\s*Tooltip\s*[;,)}\n]/.test(code) ||
+        /<\w+\.Tooltip\b/.test(code) ||
         /createElement\(\s*Tooltip\b/.test(code),
     ).map(([path]) => path);
     expect(hidden).toEqual([]);
+    const cut = tooltips
+      .filter(
+        ([, tag]) =>
+          (tag.match(/\{/g) ?? []).length !== (tag.match(/\}/g) ?? []).length,
+      )
+      .map(where);
+    expect(cut).toEqual([]);
   });
 
   it("find the tooltips in every file that draws one", () => {
@@ -203,18 +213,19 @@ describe("chart tooltips", () => {
     const sideLegend = (block) =>
       [...block.matchAll(/<Legend\b[\s\S]*?\/>/g)].some(
         ([tag]) =>
-          !/\bportal=/.test(tag) &&
-          /\balign=\W*(?:left|right)\b/.test(tag) &&
-          /\b(?:layout=\W*vertical|verticalAlign=\W*middle)\b/.test(tag),
+          !/\bportal\s*=/.test(tag) &&
+          /\balign\s*=\W*(?:left|right)\b/.test(tag) &&
+          /\b(?:layout\s*=\W*vertical|verticalAlign\s*=\W*middle)\b/.test(tag),
       );
     const fitFor = (block) => {
-      const margin = block.match(/\bmargin=\{(\w+)\}/)?.[1];
+      const margin = block.match(/\bmargin\s*=\s*\{\s*(\w+)\s*\}/)?.[1];
       const axes = [...block.matchAll(/<YAxis\b[\s\S]*?\/>/g)];
       if (!margin || axes.length !== 1 || sideLegend(block)) return null;
-      if (/\{\.\.\.(?!AXIS_PROPS\})\w/.test(axes[0][0])) return null;
-      const width = axes[0][0].match(/\bwidth=(\S+)/)?.[1];
+      // A spread among the axis's props, not one inside a prop's object.
+      if (/\s\{\s*\.\.\.(?!\s*AXIS_PROPS\s*\})/.test(axes[0][0])) return null;
+      const width = axes[0][0].match(/\bwidth\s*=\s*(\{[^}]*\}|\S+)/)?.[1];
       if (width === undefined) return `{...fitTooltipProps(${margin})}`;
-      const name = width.match(/^\{(\w+)\}$/)?.[1];
+      const name = width.match(/^\{\s*(\w+)\s*\}$/)?.[1];
       return name ? `{...fitTooltipProps(${margin}, ${name})}` : null;
     };
     const withTooltips = charts
