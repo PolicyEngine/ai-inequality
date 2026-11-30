@@ -78,8 +78,9 @@ function UpratingViewer({ table }) {
   const filteredData = useMemo(() => {
     let filtered = groupedData;
 
-    // A selection the table lacks picks nothing here: a table still loading
-    // keeps it, and a loaded one shows every card until the reset below runs.
+    // A selection the table lacks, kept while a table loads or not yet cleared
+    // by the reset below, picks no group, so search and the counts read only
+    // groups the table holds.
     if (
       selectedCategory !== ALL_CATEGORIES &&
       groupedData.has(selectedCategory)

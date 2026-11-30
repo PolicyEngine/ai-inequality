@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -226,6 +227,56 @@ test("shows only the card each option names, spaces included", () => {
   }
 });
 
+// A JavaScript string, and so a category, can hold half of a surrogate pair.
+test("gives categories that are lone surrogates their own cards", () => {
+  const names = ["\ud800", "CPI-U", "\udc00"];
+  render(<UpratingViewer table={parsedTable(names)} />);
+  expect(cards().map(heading)).toEqual(names);
+
+  for (const name of names) {
+    fireEvent.change(filter(), { target: { value: name } });
+    expect(filter().value).toBe(name);
+    expect(cards().map(heading)).toEqual([name]);
+  }
+
+  fireEvent.click(cardNamed("\udc00"));
+  expect(
+    [...cardNamed("\udc00").querySelectorAll("[data-uprating-item]")].map(
+      (item) => item.dataset.upratingItem,
+    ),
+  ).toEqual(["item_2"]);
+});
+
+// When the parent stops handing over a table, the viewer fetches its own. The
+// filter keeps its selection through the fetch.
+test("keeps the selected category when the viewer starts its own fetch", async () => {
+  let respond;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      () =>
+        new Promise((resolve) => {
+          respond = resolve;
+        }),
+    ),
+  );
+  const { rerender } = render(
+    <UpratingViewer table={parsedTable(["constructor", "CPI-U"])} />,
+  );
+  fireEvent.change(filter(), { target: { value: "constructor" } });
+  expect(fetch).not.toHaveBeenCalled();
+
+  rerender(<UpratingViewer />);
+  expect(screen.getByText("Loading the uprating table…")).toBeTruthy();
+  expect(fetch).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    respond({ ok: true, status: 200, text: async () => csvWith("constructor") });
+  });
+  expect(filter().value).toBe("constructor");
+  expect(cards().map(heading)).toEqual(["constructor"]);
+});
+
 // The grid keeps the table's order. The filter lists CBO income categories
 // first, then the rest by row count, so its order here differs from the
 // table's, from row count alone and from CBO categories first alone.
@@ -259,8 +310,9 @@ test("orders the filter's options by CBO income first, then row count", () => {
   ]);
 });
 
-// Any category string a valid table can hold: the names above, names that
-// look like numbers, and strings of printable ASCII or of any code point.
+// Category strings a valid table can hold: the names above, names that look
+// like numbers, lone surrogates, and strings of printable ASCII or of any
+// Unicode scalar value.
 const categoryName = fc.oneof(
   fc.constantFrom(
     ...NAMES,
@@ -270,6 +322,8 @@ const categoryName = fc.oneof(
     "0",
     "10",
     "2024",
+    "\ud800",
+    "\udc00",
   ),
   fc.string({ minLength: 1, maxLength: 12 }),
   fc.string({ unit: "binary", minLength: 1, maxLength: 12 }),
