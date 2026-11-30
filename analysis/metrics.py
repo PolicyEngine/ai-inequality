@@ -26,16 +26,21 @@ def _calculate_first_available(sim, variable_names, *, period=None, map_to=None)
     raise ValueError("No candidate variable names were provided.")
 
 
+def _preceding_weights(weights):
+    return np.concatenate([[0.0], np.cumsum(weights[:-1])])
+
+
 def compute_decile_shares(values, weights, n=10):
     """Compute income shares by quantile.
 
     Args:
         values: Array of income values.
-        weights: Array of corresponding weights.
+        weights: Array of corresponding nonnegative weights.
         n: Number of quantile groups (default 10 for deciles).
 
     Returns:
-        List of n floats summing to 1.0 (share of total income per group).
+        List of n shares of total income. Returns zeros if total weight is
+        nonpositive or total income is zero.
     """
     values = np.asarray(values, dtype=float)
     weights = np.asarray(weights, dtype=float)
@@ -47,32 +52,27 @@ def compute_decile_shares(values, weights, n=10):
     values, weights = values[idx], weights[idx]
 
     total_w = float(weights.sum())
-    if total_w <= 0:
+    total_income = float((values * weights).sum())
+    if total_w <= 0 or total_income == 0:
         return [0.0] * n
 
-    # Split each weighted record across quantile boundaries instead of
-    # assigning the full record to a single bucket.
-    lower_bounds = np.concatenate([[0.0], np.cumsum(weights[:-1])])
-    upper_bounds = lower_bounds + weights
-    bucket_edges = np.linspace(0.0, total_w, n + 1)
-    shares = np.zeros(n, dtype=float)
+    if n == 1:
+        return [1.0]
 
-    bucket_idx = 0
-    for value, lower, upper in zip(values, lower_bounds, upper_bounds):
-        while bucket_idx < n and bucket_edges[bucket_idx + 1] <= lower:
-            bucket_idx += 1
-
-        current_idx = bucket_idx
-        while current_idx < n and bucket_edges[current_idx] < upper:
-            overlap = min(upper, bucket_edges[current_idx + 1]) - max(
-                lower, bucket_edges[current_idx]
-            )
-            if overlap > 0:
-                shares[current_idx] += value * overlap
-            current_idx += 1
-
-    total = float(shares.sum())
-    return list(shares / total) if total > 0 else list(shares)
+    # Measure each bucket from the nearest tail. Clip to the original record
+    # weight so tiny weights survive even when cumulative weights round together.
+    before = _preceding_weights(weights)
+    after = _preceding_weights(weights[::-1])[::-1]
+    shares = []
+    for i in range(n):
+        preceding, bucket = (before, i) if i < n // 2 else (after, n - 1 - i)
+        start = (bucket / n) * total_w
+        stop = ((bucket + 1) / n) * total_w
+        end = np.minimum(stop - preceding, weights)
+        begin = np.maximum(start - preceding, 0.0)
+        overlap = np.maximum(end - begin, 0.0)
+        shares.append(float((values * overlap).sum()) / total_income)
+    return shares
 
 
 def compute_top_share(values, weights, top_fraction):
@@ -80,6 +80,7 @@ def compute_top_share(values, weights, top_fraction):
 
     Splits weighted records across the cutoff when a household weight spans the
     threshold separating the top group from the rest of the distribution.
+    Returns zero if total weight is nonpositive or total income is zero.
     """
     values = np.asarray(values, dtype=float)
     weights = np.asarray(weights, dtype=float)
@@ -97,17 +98,12 @@ def compute_top_share(values, weights, top_fraction):
     total_income = float((values * weights).sum())
     if total_income == 0:
         return 0.0
+    if top_fraction == 1:
+        return 1.0
 
-    cutoff = (1 - top_fraction) * total_w
-    lower_bounds = np.concatenate([[0.0], np.cumsum(weights[:-1])])
-    upper_bounds = lower_bounds + weights
-
-    top_income = 0.0
-    for value, lower, upper in zip(values, lower_bounds, upper_bounds):
-        overlap = upper - max(lower, cutoff)
-        if overlap > 0:
-            top_income += value * overlap
-
+    after = _preceding_weights(weights[::-1])[::-1]
+    overlap = np.clip(top_fraction * total_w - after, 0.0, weights)
+    top_income = float((values * overlap).sum())
     return top_income / total_income
 
 
@@ -124,12 +120,13 @@ def lorenz_curve(values, weights, n_points=100):
 
     Args:
         values: Array of income values.
-        weights: Array of corresponding weights.
+        weights: Array of corresponding nonnegative weights.
         n_points: Number of evenly spaced points to return.
 
     Returns:
         Tuple of (x, y) arrays where x is cumulative population share
-        and y is cumulative income share.
+        and y is cumulative income share. Uses the equality diagonal if total
+        weight or total income is nonpositive.
     """
     values = np.asarray(values, dtype=float)
     weights = np.asarray(weights, dtype=float)
@@ -137,7 +134,11 @@ def lorenz_curve(values, weights, n_points=100):
     idx = np.argsort(values)
     values, weights = values[idx], weights[idx]
 
+    x = np.linspace(0, 1, n_points)
     cumw = np.cumsum(weights)
+    if not cumw.size or cumw[-1] <= 0:
+        return x, x.copy()
+
     cumwv = np.cumsum(values * weights)
     total_w, total_wv = cumw[-1], cumwv[-1]
 
@@ -147,7 +148,6 @@ def lorenz_curve(values, weights, n_points=100):
     else:
         income_fracs = pop_fracs.copy()
 
-    x = np.linspace(0, 1, n_points)
     return x, np.interp(x, pop_fracs, income_fracs)
 
 
