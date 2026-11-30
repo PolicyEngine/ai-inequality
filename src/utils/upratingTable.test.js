@@ -260,34 +260,47 @@ describe("the uprating cards", () => {
     }
   });
 
-  // 42 U.S.C. 415(i)(1)(A)-(E), (2)(A)-(B): the Commissioner compares the
-  // July-to-September CPI with that quarter in the year of the last
-  // cost-of-living raise, or with a later quarter outside July-September in
-  // which a general benefit increase took effect, and raises benefits from
-  // December only if the applicable increase percentage, rounded to 0.1%, is
-  // greater than zero. (1)(C)(ii), (F): below a 20% OASDI fund ratio, the
-  // lower of the price and wage rises applies. (1)(B): no raise in the year
-  // after a law providing a general benefit increase is enacted or the
-  // increase takes effect. 1382f(a): each 415(i) raise lifts SSI's federal
-  // rates by the same percentage, or by the CPI percentage if wages set it,
-  // rounded down to a multiple of $12 a year.
+  // 42 U.S.C. 415(i)(1)(D): each year's CPI increase percentage compares the
+  // July-to-September CPI with the most recent prior (A)(ii) base quarter, one
+  // outside July-September in which a general benefit increase took effect,
+  // or, if later, the most recent cost-of-living computation quarter.
+  // (1)(B), (2)(A): only if the applicable increase percentage, rounded to
+  // 0.1% under (1)(D)-(E), is greater than zero, the Commissioner raises
+  // primary insurance amounts, family maximums and 427/428 benefits from
+  // December, rounding each down to a multiple of $0.10; 415(g) then rounds
+  // each monthly benefit under 402 or 423 down to a multiple of $1. (1)(B)
+  // also bars a raise in the year after a law providing a general benefit
+  // increase is enacted or such an increase takes effect. (1)(C)(ii), (F):
+  // below a 20% OASDI fund ratio, the lower of the price and wage rises
+  // applies. (5): after a raise that wages set or blocked, a later raise in a
+  // year whose fund ratio exceeds 32% gets an additional catch-up percentage,
+  // which (5)(B) cuts as needed to keep the ratio at or above 32% through the
+  // following year.
+  // 1382f(a)(1)-(2): each 415(i) raise first restores to SSI's federal
+  // rates what earlier rounding cut, then lifts them by the same percentage,
+  // or, where wages set it, by the CPI percentage if that is greater, rounded
+  // down to a multiple of $12 a year.
   it("state the law's trigger for Social Security and SSI raises", () => {
     const { description } = UPRATING_CARDS.find(
       (card) => card.id === "cpi-w-and-wages",
     );
     for (const phrase of [
-      "the Commissioner of Social Security compares consumer prices from July through September with those months in the year of the last cost-of-living raise",
+      "the Commissioner of Social Security compares consumer prices from July through September with those in the July-to-September quarter that set the last cost-of-living raise",
+      "If a law's raise of all benefits took effect between those two quarters, in a quarter outside July through September, the Commissioner compares prices with the latest such quarter instead",
       "less than a fifth of that year's payouts, the Commissioner uses the rise in average wages instead if wages rose less",
-      "If the chosen rise, rounded to a tenth of a percent, comes to more than zero, the Commissioner raises benefits by that percentage from December",
-      "If Congress passes a law raising all benefits, the Commissioner makes no cost-of-living raise in the year after the law passes or in the year after its raise takes effect",
-      "When that raise takes effect outside July through September, the Commissioner next compares prices with those in the quarter it took effect",
-      "With each cost-of-living raise, the federal payment rates of Supplemental Security Income (SSI) rise by the same percentage, or by the price rise if wages set it",
+      "If the chosen rise, rounded to a tenth of a percent, comes to more than zero, the Commissioner raises the amounts that benefits are figured from by that percentage from December",
+      "The Commissioner rounds each raised amount down to a multiple of 10 cents, then rounds each monthly benefit figured from those amounts down to a whole dollar",
+      "When wages held down or blocked a raise, the Commissioner adds catch-up raises to later cost-of-living raises in years when the trust funds start out holding more than 32 percent of that year's payouts",
+      "The Commissioner cuts a catch-up as far as needed to keep the trust funds holding at least 32 percent of payouts through the next year",
+      "In the year after Congress enacts a law raising all benefits, and in the year after such a raise takes effect, the Commissioner makes no cost-of-living raise",
+      "With each cost-of-living raise, the federal payment rates of Supplemental Security Income (SSI) first get back what earlier rounding cut from them",
+      "They then rise by the same percentage or, when wages set that percentage, by the price rise if it is greater",
       "Each rate rounds down to a whole dollar a month",
     ]) {
       expect(description).toContain(phrase);
     }
     expect(description).not.toMatch(
-      /each year that consumer prices rise|run low|whenever benefits rise|if prices have risen|year of the last raise|by that rise|by any rise|Commissioner also raises the federal payment rates/i,
+      /each year that consumer prices rise|run low|whenever benefits rise|if prices have risen|year of the last raise|by that rise|by any rise|Commissioner also raises the federal payment rates|those months in the year|next compares|after the law passes|by the price rise if wages set it|raises benefits by that percentage/i,
     );
     expect(
       description.indexOf("Supplemental Security Income (SSI)"),

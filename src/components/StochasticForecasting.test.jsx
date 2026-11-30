@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import Papa from "papaparse";
@@ -32,9 +33,39 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+// The JavaScript that next build wrote into the static export, or null before
+// a build. CI builds before it tests; locally, rebuild (bun run build) so the
+// export holds current code.
+const CHUNKS = "out/_next/static";
+const builtScripts = existsSync(CHUNKS)
+  ? readdirSync(CHUNKS, { recursive: true })
+      .filter((path) => path.endsWith(".js"))
+      .map((path) => readFileSync(join(CHUNKS, path), "utf8"))
+  : null;
+
 const cards = () => [
   ...screen.getByTestId("uprating-cards").querySelectorAll("[data-card]"),
 ];
+
+// Next's compiler, unlike the one Vitest uses, once dropped the space between
+// the intro's variable count and "over time" while that text held HTML
+// entities, so the page read "542 input variablesover time". This reads the
+// bundle the export ships: the text after the count must start with a space.
+test.skipIf(!builtScripts && !process.env.CI)(
+  "the built bundle keeps the space after the intro's variable count",
+  () => {
+    expect(
+      builtScripts,
+      "build the export (bun run build) first",
+    ).not.toBeNull();
+    const after = (pattern) =>
+      builtScripts.filter((code) => pattern.test(code)).length;
+    expect(
+      after(/["'`] over time with indexes and projections/),
+    ).toBeGreaterThan(0);
+    expect(after(/["'`]over time with indexes and projections/)).toBe(0);
+  },
+);
 
 test("counts the parameters and variables the table lists", async () => {
   render(<StochasticForecasting />);

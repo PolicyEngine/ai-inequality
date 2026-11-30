@@ -303,24 +303,6 @@ for (const version of VERSIONS) {
 // nothing. It reads the rows from the CSV the page fetches. Each open card's
 // item list scrolls inside its own box, so the test also checks that every
 // list fits its box, which the page's width can't show.
-// Next's compiler, unlike the one Vitest uses, once dropped the space after
-// the intro's variable count, so this checks the built page's words.
-test("the research page's intro spaces its counts as written", async ({
-  page,
-}) => {
-  const table = await page.request.get(appUrl("/data/uprating_analysis.csv"));
-  expect(table.ok()).toBe(true);
-  const { data: rows } = Papa.parse(await table.text(), {
-    header: true,
-    skipEmptyLines: true,
-  });
-  const count = (type) => rows.filter((row) => row.type === type).length;
-  await page.goto(appUrl("/research"));
-  await expect(page.locator("#stochastic-forecasting p").first()).toContainText(
-    `PolicyEngine-US grows values in ${count("parameter")} parameter files and ${count("variable")} input variables over time`,
-  );
-});
-
 test("the research page's uprating explorer fits a 375px phone", async ({
   page,
 }) => {
