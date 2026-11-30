@@ -7,6 +7,8 @@ import {
   parseUpratingTable,
 } from "./upratingTable";
 
+const LOADING = { rows: [], loading: true, error: null };
+
 // Loads public/data/uprating_analysis.csv once per mount. A component whose
 // parent already holds the table passes enabled: false, and the hook skips
 // the fetch.
@@ -16,6 +18,14 @@ export function useUpratingTable({ enabled = true } = {}) {
     loading: enabled,
     error: null,
   });
+  // When `enabled` turns on, the effect below fetches the table after this
+  // render. From this render on, the hook reports loading, so a caller never
+  // takes the rows it held before for the table the fetch loads.
+  const [wasEnabled, setWasEnabled] = useState(enabled);
+  if (enabled !== wasEnabled) {
+    setWasEnabled(enabled);
+    if (enabled) setState(LOADING);
+  }
 
   useEffect(() => {
     if (!enabled) return undefined;
@@ -46,5 +56,5 @@ export function useUpratingTable({ enabled = true } = {}) {
     };
   }, [enabled]);
 
-  return state;
+  return enabled && !wasEnabled ? LOADING : state;
 }
