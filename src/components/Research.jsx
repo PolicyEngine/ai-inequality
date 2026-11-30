@@ -5,6 +5,7 @@ import {
   getReferencesByTopic,
   formatAPACitation,
 } from "../data/references";
+import { localSpelling } from "../utils/countryConfig";
 
 /**
  * The Research card is a single topic from the references DB, rendered with
@@ -13,7 +14,7 @@ import {
  * there is one canonical source for the literature.
  */
 
-const TOPIC_ORDER = [
+export const TOPIC_ORDER = [
   "labor_markets",
   "productivity_empirical",
   "exposure_measurement",
@@ -31,7 +32,7 @@ const TOPIC_ORDER = [
   "existential_risk",
 ];
 
-const UK_TOPIC_ORDER = [
+export const UK_TOPIC_ORDER = [
   "uk",
   "labor_markets",
   "productivity_empirical",
@@ -64,7 +65,7 @@ function ReferenceItem({ reference }) {
   );
 }
 
-function TopicCard({ slug, isExpanded, onClick }) {
+function TopicCard({ slug, countryKey, isExpanded, onClick }) {
   const topic = TOPICS[slug];
   const refs = getReferencesByTopic(slug);
   if (!topic || refs.length === 0) return null;
@@ -82,7 +83,7 @@ function TopicCard({ slug, isExpanded, onClick }) {
           gap: "0.75rem",
         }}
       >
-        <span>{topic.title}</span>
+        <span>{localSpelling(topic.title, countryKey)}</span>
         <span
           aria-hidden="true"
           style={{
@@ -94,7 +95,7 @@ function TopicCard({ slug, isExpanded, onClick }) {
           {isExpanded ? "−" : "+"}
         </span>
       </h3>
-      <p>{topic.blurb}</p>
+      <p>{localSpelling(topic.blurb, countryKey)}</p>
       <p
         style={{
           fontSize: "0.85rem",
@@ -136,9 +137,11 @@ function Research({ countryKey = "us", countrySearch = "" }) {
           margin: "0 auto 1rem",
         }}
       >
-        Our work builds on emerging research at the intersection of AI
-        economics, labor markets, inequality, and public policy. Each card below
-        opens to show the citations behind that topic.
+        {localSpelling(
+          "Our work builds on research at the intersection of AI economics, labor markets, inequality, and public policy.",
+          countryKey,
+        )}{" "}
+        Each card below opens to show the citations behind that topic.
       </p>
       <p
         style={{
@@ -160,6 +163,7 @@ function Research({ countryKey = "us", countrySearch = "" }) {
           <TopicCard
             key={slug}
             slug={slug}
+            countryKey={countryKey}
             isExpanded={expanded === slug}
             onClick={() => setExpanded(expanded === slug ? null : slug)}
           />

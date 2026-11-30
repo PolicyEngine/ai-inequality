@@ -53,6 +53,15 @@ function Home() {
           >
             Research context {"→"}
           </Link>
+          {countryKey === "uk" && (
+            <a
+              href="https://www.policyengine.org/uk/model"
+              target="_top"
+              className="cta-button secondary"
+            >
+              UK model documentation {"→"}
+            </a>
+          )}
           <Link
             to={{ pathname: "/references", search: countrySearch }}
             className="cta-button secondary"

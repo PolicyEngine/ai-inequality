@@ -13,7 +13,7 @@
  *   - url:      canonical link (prefer DOI url > publisher > working paper PDF)
  *   - doi:      optional, used for the citation link if present
  *   - topics:   array of topic slugs from `TOPICS` below — drives Research.jsx
- *   - summary:  one-sentence plain-text takeaway, surfaced in Research cards
+ *   - summary:  one- or two-sentence takeaway in plain text, for Research cards
  *
  * Topics are tags, not exclusive categories — most papers carry 2-3.
  */
@@ -22,27 +22,27 @@ export const TOPICS = {
   productivity_empirical: {
     title: "Empirical evidence on AI productivity",
     blurb:
-      "Field experiments and observational studies measuring how generative AI changes worker output, quality, and skill complementarity.",
+      "Experiments and observational studies of how generative AI changes workers' output and quality and how the gains differ by experience, plus estimates of AI's aggregate productivity potential and of how productivity statistics capture new technologies.",
   },
   labor_markets: {
     title: "AI and labor markets",
     blurb:
-      "How AI is reshaping employment, wages, and the composition of jobs — including the unresolved debate between middle-class augmentation (Autor) and high-skill displacement (Liu et al.).",
+      "How AI could change employment, wages and the mix of jobs. Autor (2024) argues, as a possibility rather than a forecast, that AI used well could help rebuild middle-skill jobs; Liu et al. (2025) project from almost two centuries of patent data that AI will shift relative labor demand toward occupations with less education and lower pay, the reverse of earlier technologies.",
   },
   exposure_measurement: {
     title: "Occupational exposure measurement",
     blurb:
-      "Methods for quantifying which occupations are most exposed to AI — the input to most distributional and macro forecasts.",
+      "Methods for measuring how exposed occupations, industries, places and skills are to AI. Projections such as PWBM's (2025) start from these measures; PWBM uses Eloundou et al.'s (2024) task exposure scores.",
   },
   ai_adoption: {
     title: "AI adoption and diffusion",
     blurb:
-      "Survey-based and telemetry-based measures of how fast AI is being used at work, and by whom.",
+      "Surveys of workers and employers, and data on how people use one AI system (Claude), showing who uses AI at work, for which tasks, and what employers expect it to change.",
   },
   growth_theory: {
     title: "Growth, productivity, and macro modeling",
     blurb:
-      "Macroeconomic models of how AI affects GDP, total factor productivity, and the long-run growth path.",
+      "Models and estimates of how AI and automation could affect productivity, GDP and long-run growth, with the earlier growth theory they build on and industry estimates of AI's economic potential.",
   },
   capital_labor: {
     title: "Capital, labor, and the Piketty debate",
@@ -52,22 +52,22 @@ export const TOPICS = {
   inequality_distribution: {
     title: "Inequality and distribution",
     blurb:
-      "Direct evidence on AI's effects on wage inequality, wealth inequality, and the cross-country distribution of gains.",
+      "Research on how AI could affect wage and wealth inequality, the labor share and the spread of gains across countries, mostly from models and simulations, with a few early empirical estimates.",
   },
   tax_policy: {
     title: "Tax policy in the age of AI",
     blurb:
-      "Public-finance responses to AI: capital taxation, consumption taxation, automation taxes, and the eroding labor-income tax base.",
+      "Tax and regulatory responses to AI: capital, consumption and automation taxes, limits on the pace of adoption, and the risk that AI erodes the labor-income tax base.",
   },
   ubi_transfers: {
-    title: "UBI, transfers, and safety-net reform",
+    title: "Income support and transfers",
     blurb:
-      "Proposed transfer-side responses — universal basic income, expanded safety nets, sovereign AI wealth funds — and what they require to be fiscally feasible.",
+      "Proposals for distributing income if AI lowers the value of work, through benefits or wider capital ownership.",
   },
   microsimulation: {
     title: "Tax-benefit microsimulation",
     blurb:
-      "Methods and platforms for translating macro shocks into household-level distributional outcomes.",
+      "Models that compute how tax and benefit rules, and reforms to them, change household incomes and their distribution.",
   },
   general_equilibrium: {
     title: "Dynamic OLG and general equilibrium",
@@ -77,27 +77,27 @@ export const TOPICS = {
   stochastic_forecasting: {
     title: "Stochastic economic forecasting",
     blurb:
-      "Probabilistic forecasting of macro inputs — joint distributions, Bayesian VARs, and growth-at-risk methods — that microsimulation can read in.",
+      "Ways to describe uncertainty in macroeconomic inputs: growth-at-risk models of the full distribution of future GDP growth, CBO's Bayesian vector autoregression for uncertainty around its economic forecast, and how CBO treats uncertainty in cost estimates.",
   },
   transformative_ai: {
     title: "Transformative AI and explosive growth",
     blurb:
-      "Scenarios in which AI drives qualitative shifts in the growth rate, R&D dynamics, or industrial output.",
+      "Models and arguments about whether AI could drive qualitative shifts in the growth rate, R&D dynamics, or industrial output.",
   },
   scenarios: {
     title: "AI scenarios and futures",
     blurb:
-      "Taxonomies of AI economic scenarios useful as inputs to policy-mediation analysis.",
+      "Scenario sets and arguments about how AI's economic effects could unfold, usable as inputs to analysis of how taxes and transfers would change the outcome.",
   },
   existential_risk: {
     title: "Long-run, existential, and welfare framing",
     blurb:
-      "Frameworks for thinking about AI alongside far-future welfare, existential risk, and longtermist evaluation.",
+      "Frameworks for weighing growth against catastrophic and existential risk and for valuing the far future, some written about AI and some about technology or catastrophe in general.",
   },
   uk: {
     title: "United Kingdom evidence",
     blurb:
-      "UK-specific evidence on AI exposure, adoption, and labour-market effects.",
+      "UK studies of AI exposure, projected AI jobs and pay premiums for AI skills, a model of AI's effects on UK inequality, and the government units set up to build evidence on AI's labour-market effects.",
   },
 };
 
@@ -119,7 +119,7 @@ export const references = [
     url: "https://academic.oup.com/qje/article/140/2/889/7929399",
     topics: ["productivity_empirical"],
     summary:
-      "Field study of 5,179 customer-support agents using GenAI: 14% average productivity gain, 34% for novices, near-zero for experienced workers. The canonical worker-level RCT.",
+      "Studying the staggered rollout of a generative AI assistant to 5,172 customer-support agents, the authors find access raised issues resolved per hour by 15% on average. Less skilled and less experienced agents resolved 30% more issues per hour and improved on every productivity measure, while the most experienced and highest-skilled agents saw small gains in speed and small declines in quality.",
   },
   {
     id: "NoyandZhang2023",
@@ -136,37 +136,36 @@ export const references = [
     url: "https://www.science.org/doi/10.1126/science.adh2586",
     topics: ["productivity_empirical"],
     summary:
-      "Mid-level professional writers using ChatGPT cut task time by 37% and improved quality, with the largest gains for initially lower-skilled workers.",
+      "In a preregistered online experiment, 453 college-educated professionals did occupation-specific midlevel writing tasks; those randomly given ChatGPT took 40% less time on average and produced output rated 18% higher in quality, and inequality between workers decreased.",
   },
   {
     id: "Pengetal2023",
-    type: "techreport",
+    type: "misc",
     author:
       "Peng, Sida and Kalliamvakou, Eirini and Cihon, Peter and Demirer, Mert",
     title:
       "The Impact of AI on Developer Productivity: Evidence from GitHub Copilot",
     year: 2023,
-    institution: "arXiv",
-    number: "2302.06590",
+    note: "arXiv preprint 2302.06590",
     url: "https://arxiv.org/abs/2302.06590",
     topics: ["productivity_empirical"],
     summary:
-      "RCT of GitHub Copilot users: 56% faster completion of a standard programming task, with larger gains for less experienced developers.",
+      "In a controlled experiment, 95 developers recruited through Upwork were randomly assigned to get GitHub Copilot (45) or not (50); among those who completed the task, the Copilot group implemented an HTTP server in JavaScript 55.8% faster (95% CI 21% to 89%). The authors report suggestive evidence that less experienced developers, developers aged 25 to 44 and those who code more hours a day gained more.",
   },
   {
     id: "DellAcquaetal2023",
     type: "techreport",
     author:
-      "Dell'Acqua, Fabrizio and McFowland III, Edward and Mollick, Ethan and Lifshitz-Assaf, Hila and Kellogg, Katherine and Rajendran, Saran and Krayer, Lisa and Candelon, François and Lakhani, Karim R.",
+      "Dell'Acqua, Fabrizio and McFowland III, Edward and Mollick, Ethan and Lifshitz-Assaf, Hila and Kellogg, Katherine C. and Rajendran, Saran and Krayer, Lisa and Candelon, François and Lakhani, Karim R.",
     title:
-      "Navigating the Jagged Technological Frontier: Field Experimental Evidence of the Effects of AI on Knowledge Worker Productivity and Quality",
+      "Navigating the Jagged Technological Frontier: Field Experimental Evidence of the Effects of Artificial Intelligence on Knowledge Worker Productivity and Quality",
     year: 2023,
     institution: "Harvard Business School",
-    number: "Working Paper 24-013",
+    number: "24-013",
     url: "https://www.hbs.edu/faculty/Pages/item.aspx?num=64700",
     topics: ["productivity_empirical"],
     summary:
-      "BCG consultants using GPT-4: large speed and quality gains on tasks inside the AI's frontier, but mistakes on tasks just outside it. Below-median performers gained most.",
+      "In a preregistered experiment run with Boston Consulting Group, 758 knowledge workers were randomly assigned; those given GPT-4 completed 12.2% more of 18 realistic consulting tasks inside AI's capability frontier, finished them 25.1% faster on average and produced significantly higher-quality work. On one complex task selected to lie outside the frontier, they were 19% less likely to reach a correct solution.",
   },
   {
     id: "HumlumandVestergaard2024",
@@ -200,14 +199,14 @@ export const references = [
     url: "https://www.science.org/doi/10.1126/science.adj0998",
     topics: ["exposure_measurement"],
     summary:
-      "Roughly 80% of US workers could have at least 10% of tasks affected by LLMs; 19% could see at least 50%. Higher-wage occupations are more exposed.",
+      "Eloundou, Manning, Mishkin and Rock estimate that about 80% of workers are in occupations with at least 10% of their tasks exposed to LLMs, meaning an LLM could cut the time a task takes by at least half, and that 18.5% are in occupations with at least half their tasks exposed; higher-wage occupations are more exposed.",
   },
   {
     id: "FeltenRajSeamans2021",
     type: "article",
     author: "Felten, Edward W. and Raj, Manav and Seamans, Robert",
     title:
-      "Occupational, Industry, and Geographic Exposure to Artificial Intelligence",
+      "Occupational, Industry, and Geographic Exposure to Artificial Intelligence: A Novel Dataset and Its Potential Uses",
     year: 2021,
     journal: "Strategic Management Journal",
     volume: 42,
@@ -217,7 +216,7 @@ export const references = [
     url: "https://onlinelibrary.wiley.com/doi/10.1002/smj.3286",
     topics: ["exposure_measurement"],
     summary:
-      "The AI Occupational Exposure (AIOE) measure that underpins most subsequent labor-economics work on AI exposure.",
+      "Felten, Raj and Seamans create and validate the AI Occupational Exposure (AIOE) measure and use it to build industry-level (AIIE) and county-level (AIGE) measures of exposure to AI.",
   },
   {
     id: "Webb2020",
@@ -229,16 +228,18 @@ export const references = [
     url: "https://papers.ssrn.com/sol3/papers.cfm?abstract_id=3482150",
     topics: ["exposure_measurement"],
     summary:
-      "Patent-text-based exposure measure: previous waves of automation hit low-wage manual work; AI exposure is concentrated in high-wage cognitive occupations.",
+      "Webb measures occupations' exposure to a technology by the overlap between patent text and job-task descriptions and finds that, unlike software and robots, AI is directed at high-skilled tasks; if past substitution patterns hold, the paper estimates AI will reduce 90:10 wage inequality but not affect the top 1%.",
   },
   {
     id: "Zakeriniaetal2024",
     type: "techreport",
-    author: "Zakerinia, Saeede and Chen, Jingyu and Srinivasan, Suraj",
+    author: "Chen, Wilbur Xinyuan and Srinivasan, Suraj and Zakerinia, Saleh",
     title:
-      "Displacement or Complementarity? The Impact of AI on Occupational Tasks",
+      "Displacement or Complementarity? The Labor Market Impact of Generative AI",
     year: 2024,
     institution: "Harvard Business School",
+    number: "25-039",
+    note: "December 2024",
     url: "https://www.hbs.edu/faculty/Pages/item.aspx?num=67045",
     topics: ["exposure_measurement"],
   },
@@ -257,7 +258,7 @@ export const references = [
     url: "https://www.nber.org/papers/w32966",
     topics: ["ai_adoption"],
     summary:
-      "Nationally representative US survey: by August 2024, 39.4% of working-age adults had used GenAI and 28% had used it at work. Adoption is faster than the PC or the internet.",
+      "In a series of nationally representative US surveys, nearly 40% of people aged 18 to 64 used generative AI as of late 2024, and 23% of employed respondents had used it for work in the previous week. Measured from each technology's first mass-market product, work adoption has matched the PC's pace and overall adoption has outpaced the PC and the internet.",
   },
   {
     id: "AnthropicEconomicIndex2026",
@@ -289,7 +290,7 @@ export const references = [
     url: "https://www.nber.org/papers/w32140",
     topics: ["labor_markets"],
     summary:
-      "Argues AI can extend expertise to middle-skill workers, partially reversing four decades of polarization — but only with deliberate policy.",
+      "Autor argues that AI, if used well, could let more workers with complementary knowledge take on decision-making tasks now reserved for elite experts, helping restore the middle-skill, middle-class jobs that automation and globalization hollowed out, and presents this as an argument about what is possible, not a forecast.",
   },
   {
     id: "AutorandThompson2025",
@@ -302,7 +303,7 @@ export const references = [
     url: "https://www.nber.org/papers/w33941",
     topics: ["labor_markets"],
     summary:
-      "Formalizes how AI redistributes expertise across the wage distribution. The theoretical complement to Autor (2024).",
+      "Autor and Thompson argue that automation raises wages but reduces employment in occupations where it removes inexpert tasks, and does the reverse where it removes expert tasks, and they document both patterns in occupational data over four decades.",
   },
   {
     id: "Liuetal2025",
@@ -315,10 +316,10 @@ export const references = [
     institution: "NBER",
     number: "34386",
     note: "Brookings Papers on Economic Activity, Fall 2025",
-    url: "https://www.brookings.edu/wp-content/uploads/2025/09/4_Liu-et-al_unembargoed.pdf",
+    url: "https://www.nber.org/papers/w34386",
     topics: ["labor_markets"],
     summary:
-      "Patent-based analysis of 200 years of innovation. AI is the first wave that favors low-education jobs and threatens high-skill workers — reversing the historical pattern.",
+      "Using patent texts spanning almost two centuries and census occupation data, the authors find that twentieth-century technology raised labor demand for occupations with higher education requirements, higher pay and more female workers; their calibrated model projects that AI will reverse this pattern, favoring lower-educated, lower-paid and more male-dominated occupations.",
   },
   {
     id: "BrynjolfssonChandarandChen2026",
@@ -333,7 +334,7 @@ export const references = [
     url: "https://digitaleconomy.stanford.edu/publication/canaries-in-the-coal-mine-six-facts-about-the-recent-employment-effects-of-artificial-intelligence/",
     topics: ["labor_markets"],
     summary:
-      "In an ADP client-firm panel, full-time employment for workers aged 22–25 in the most AI-exposed occupations ended 19% below where it would have been in June 2026 had it kept pace with same-age workers in less-exposed occupations since November 2022.",
+      "In payroll data for a panel of ADP client firms, from November 2022 to June 2026, full-time employment among workers aged 22–25 in the two most AI-exposed quintiles of occupations ended 19% below where it would be had it kept pace with full-time employment of same-age workers in the three least-exposed quintiles.",
   },
   {
     id: "Bessen2018",
@@ -379,19 +380,19 @@ export const references = [
     url: "https://academic.oup.com/economicpolicy/article/40/121/13/7728473",
     topics: ["growth_theory"],
     summary:
-      "Calibrates AI's macroeconomic impact at ~1.1-1.6% cumulative TFP gain over 10 years — well below industry projections. Predicts modest, not transformative, growth.",
+      "Using a task-based model with existing estimates of AI exposure and task-level cost savings, Acemoglu predicts that AI will raise total factor productivity by no more than 0.66% over 10 years, and by less than 0.53% once harder-to-learn tasks are taken into account.",
   },
   {
     id: "Aghion2019",
-    type: "article",
+    type: "incollection",
     author: "Aghion, Philippe and Jones, Benjamin F. and Jones, Charles I.",
     title: "Artificial Intelligence and Economic Growth",
     year: 2019,
-    note: "In Agrawal, Gans, and Goldfarb (eds.), The Economics of Artificial Intelligence",
+    note: "In A. Agrawal, J. Gans and A. Goldfarb (Eds.), The Economics of Artificial Intelligence: An Agenda. University of Chicago Press",
     url: "https://web.stanford.edu/~chadj/AJJ-AIandGrowth.pdf",
     topics: ["growth_theory", "transformative_ai"],
     summary:
-      "Models AI as raising returns to capital and automating R&D itself. The Baumol-disease branch predicts persistent labor scarcity bottlenecks.",
+      "Aghion, Jones and Jones treat AI as the latest form of automation and ask how it will affect economic growth and the division of income between labor and capital, drawing on Baumol's cost disease to argue that growth may be held back by tasks that are essential but hard to improve.",
   },
   {
     id: "AghionandBunel2024",
@@ -411,22 +412,24 @@ export const references = [
       "The Productivity J-Curve: How Intangibles Complement General Purpose Technologies",
     year: 2021,
     journal: "American Economic Journal: Macroeconomics",
+    volume: 13,
+    number: 1,
+    pages: "333-372",
     doi: "10.1257/mac.20180386",
     url: "https://pubs.aeaweb.org/doi/10.1257/mac.20180386",
     topics: ["growth_theory", "productivity_empirical"],
   },
   {
     id: "ErdilandBesiroglu2023",
-    type: "techreport",
+    type: "misc",
     author: "Erdil, Ege and Besiroglu, Tamay",
     title: "Explosive Growth from AI Automation: A Review of the Arguments",
     year: 2023,
-    institution: "arXiv",
-    number: "2309.11690",
+    note: "arXiv preprint 2309.11690, version 3 (July 15, 2024)",
     url: "https://arxiv.org/abs/2309.11690",
     topics: ["growth_theory", "transformative_ai"],
     summary:
-      "Reviews the case for >30%/year growth under full AI automation: removes labor as a bottleneck and accelerates R&D. Survey of mechanisms and counterarguments.",
+      "Erdil and Besiroglu review arguments that AI able to substitute broadly for human labor could push world economic growth above 30% a year, weigh nine counterarguments, and conclude that explosive growth is plausible but that high confidence in it is not yet warranted.",
   },
   {
     id: "BesiroglEmeryXuThompson2024",
@@ -435,18 +438,20 @@ export const references = [
     title: "Economic Impacts of AI-Augmented R&D",
     year: 2024,
     journal: "Research Policy",
-    doi: "10.1016/j.respol.2024.105028",
-    url: "https://www.sciencedirect.com/science/article/pii/S0048733324000866",
+    volume: 53,
+    number: 7,
+    pages: "105037",
+    doi: "10.1016/j.respol.2024.105037",
+    url: "https://doi.org/10.1016/j.respol.2024.105037",
     topics: ["growth_theory", "transformative_ai"],
   },
   {
     id: "ThompsonGeManso2022",
-    type: "techreport",
+    type: "misc",
     author: "Thompson, Neil C. and Ge, Shuning and Manso, Gabriel F.",
     title: "The Importance of (Exponentially More) Computing Power",
     year: 2022,
-    institution: "arXiv",
-    number: "2206.14007",
+    note: "arXiv preprint 2206.14007",
     url: "https://arxiv.org/abs/2206.14007",
     topics: ["growth_theory"],
   },
@@ -456,18 +461,21 @@ export const references = [
     author: "Villalobos, Pablo",
     title: "Scaling Laws Literature Review",
     year: 2023,
-    note: "Epoch AI blog",
-    url: "https://epoch.ai/blog/scaling-laws-literature-review",
+    note: "Epoch AI",
+    url: "https://epoch.ai/publications/scaling-laws-literature-review",
     topics: ["growth_theory"],
   },
   {
     id: "Halperinetal2025",
     type: "techreport",
     author:
-      "Halperin, Basil and Ho, Benjamin and Srinivasan, Akhil and Tao, Siyuan",
-    title: "Is Automating AI Research Enough?",
-    year: 2025,
-    url: "https://www.basilhalperin.com/papers/shs.pdf",
+      "Davidson, Tom and Halperin, Basil and Houlden, Thomas and Korinek, Anton",
+    title:
+      "When Does Automating AI Research Produce Explosive Growth? Feedback Loops in Innovation Networks",
+    year: 2026,
+    institution: "NBER",
+    number: "35155",
+    url: "https://www.nber.org/papers/w35155",
     topics: ["growth_theory", "transformative_ai"],
   },
   {
@@ -493,7 +501,7 @@ export const references = [
   {
     id: "DavidsonandHadshar2025",
     type: "misc",
-    author: "Davidson, Tom and Hadshar, Lukas",
+    author: "Davidson, Tom and Hadshar, Rose",
     title: "The Industrial Explosion",
     year: 2025,
     note: "Forethought Research",
@@ -503,7 +511,7 @@ export const references = [
   {
     id: "ErdilandBarnett2025",
     type: "misc",
-    author: "Erdil, Ege and Barnett, Megan",
+    author: "Erdil, Ege and Barnett, Matthew",
     title: "Most AI Value Will Come From Broad Automation, Not from R&D",
     year: 2025,
     note: "Epoch AI Gradient Updates",
@@ -535,7 +543,7 @@ export const references = [
     type: "misc",
     author: "Hanson, Robin",
     title: "Economic Growth Given Machine Intelligence",
-    year: 2001,
+    year: 1998,
     url: "https://mason.gmu.edu/~rhanson/aigrow.pdf",
     topics: ["growth_theory", "transformative_ai"],
   },
@@ -582,6 +590,9 @@ export const references = [
     title: "Labor- and Capital-Augmenting Technical Change",
     year: 2003,
     journal: "Journal of the European Economic Association",
+    volume: 1,
+    number: 1,
+    pages: "1-37",
     url: "https://economics.mit.edu/sites/default/files/publications/labor-and-capital-augmenting.pdf",
     topics: ["capital_labor", "growth_theory"],
   },
@@ -589,7 +600,8 @@ export const references = [
     id: "Nordhaus2004",
     type: "techreport",
     author: "Nordhaus, William D.",
-    title: "Schumpeterian Profits in the American Economy",
+    title:
+      "Schumpeterian Profits in the American Economy: Theory and Measurement",
     year: 2004,
     institution: "NBER",
     number: "10433",
@@ -598,15 +610,17 @@ export const references = [
   },
   {
     id: "Agrawal2019",
-    type: "techreport",
+    type: "article",
     author: "Agrawal, Ajay and Gans, Joshua S. and Goldfarb, Avi",
     title:
       "Exploring the Impact of Artificial Intelligence: Prediction versus Judgment",
     year: 2019,
-    institution: "NBER",
-    number: "24541",
-    url: "https://www.nber.org/papers/w24541",
-    topics: ["growth_theory"],
+    journal: "Information Economics and Policy",
+    volume: 47,
+    pages: "1-6",
+    doi: "10.1016/j.infoecopol.2019.05.001",
+    url: "https://doi.org/10.1016/j.infoecopol.2019.05.001",
+    topics: ["labor_markets"],
   },
   {
     id: "PWBM2025",
@@ -618,9 +632,9 @@ export const references = [
     note: "September 8, 2025",
     label: "Penn Wharton Budget Model",
     url: "https://budgetmodel.wharton.upenn.edu/p/2025-09-08-the-projected-impact-of-generative-ai-on-future-productivity-growth/",
-    topics: ["growth_theory", "general_equilibrium"],
+    topics: ["growth_theory"],
     summary:
-      "Generative AI projected to raise US GDP 1.5% by 2035, ~3% by 2055. About 40% of current GDP could be substantially affected.",
+      "PWBM estimates generative AI will raise the level of productivity and GDP by 1.5% by 2035 and nearly 3% by 2055, relative to a path without AI. It estimates generative AI could substantially affect 40% of current GDP; because only some exposed tasks will pay to automate, it expects AI to affect just under 10% of current GDP over time, rising to about 15% within two decades.",
   },
   {
     id: "GoldmanSachs2023",
@@ -631,10 +645,11 @@ export const references = [
       "The Potentially Large Effects of Artificial Intelligence on Economic Growth",
     year: 2023,
     institution: "Goldman Sachs Economic Research",
+    note: "Global Economics Analyst, March 26, 2023",
     url: "https://www.gspublishing.com/content/research/en/reports/2023/03/27/d64e052b-0f6e-45d7-967b-d7be35fabd16.html",
     topics: ["growth_theory"],
     summary:
-      "Industry baseline often cited by policy shops: GenAI could raise global GDP by ~7% over 10 years and exposes a quarter of work to automation.",
+      "Goldman Sachs economists estimate that widespread adoption of generative AI could eventually raise annual global GDP by 7% over a 10-year period, and that it could substitute up to one-fourth of current work in the US and Europe. They leave the estimate out of their baseline forecast because its timing and size are uncertain.",
   },
   {
     id: "WEF2025",
@@ -644,22 +659,24 @@ export const references = [
     year: 2025,
     institution: "World Economic Forum",
     url: "https://www.weforum.org/publications/the-future-of-jobs-report-2025/",
-    topics: ["ai_adoption"],
+    topics: ["ai_adoption", "labor_markets"],
     summary:
-      "Global employer survey: 22% structural labor-market churn through 2030, with AI a top driver. 92M jobs displaced, 170M created on net.",
+      "Drawing on a survey of more than 1,000 employers in 55 economies, the World Economic Forum projects that from 2025 to 2030 job creation and destruction will together amount to 22% of today's total jobs: about 170 million jobs created and 92 million displaced, a net gain of 78 million. Of these employers, 86% expect advances in AI and information processing to transform their business by 2030.",
   },
   {
     id: "McKinsey2023",
     type: "techreport",
-    author: "McKinsey Global Institute",
+    author:
+      "Chui, Michael and Hazan, Eric and Roberts, Roger and Singla, Alex and Smaje, Kate and Sukharevsky, Alex and Yee, Lareina and Zemmel, Rodney",
     title:
       "The Economic Potential of Generative AI: The Next Productivity Frontier",
     year: 2023,
     institution: "McKinsey & Company",
-    url: "https://www.mckinsey.com/capabilities/mckinsey-digital/our-insights/the-economic-potential-of-generative-ai-the-next-productivity-frontier",
+    note: "June 14, 2023",
+    url: "https://www.mckinsey.com/capabilities/tech-and-ai/our-insights/the-economic-potential-of-generative-ai-the-next-productivity-frontier",
     topics: ["growth_theory", "productivity_empirical"],
     summary:
-      "Often-cited industry estimate of $2.6-4.4T per year in productivity from generative AI across 63 use cases.",
+      "McKinsey estimates that generative AI could add the equivalent of $2.6 trillion to $4.4 trillion a year across the 63 use cases it analyzed, which span 16 business functions.",
   },
 
   // -------------------------------------------------------------------------
@@ -671,24 +688,27 @@ export const references = [
     author: "Trammell, Philip and Patel, Dwarkesh",
     title: "Capital in the 22nd Century",
     year: 2025,
-    note: "Trammell Substack",
+    note: "Trammell Substack, December 29, 2025",
     url: "https://philiptrammell.substack.com/p/capital-in-the-22nd-century",
     topics: ["capital_labor", "tax_policy", "scenarios"],
     summary:
-      "Argues AI will let capital fully substitute for labor, producing Piketty-style inequality spirals. Calls for progressive capital and rent taxation as the central policy response.",
+      "Trammell and Patel argue that advanced AI and robotics will likely make capital a substitute for labor, so that without strong redistribution inequality will grow through the generations, as Piketty predicted. They call for a global, highly progressive tax on capital or capital income, and argue that taxing land and natural resources cannot contain inequality on its own.",
   },
   {
     id: "TrammellandKorinek2023",
-    type: "techreport",
+    type: "article",
     author: "Trammell, Philip and Korinek, Anton",
     title: "Economic Growth under Transformative AI",
-    year: 2023,
-    institution: "NBER",
-    number: "31815",
-    url: "https://www.nber.org/papers/w31815",
+    year: 2026,
+    journal: "Annual Review of Economics",
+    volume: 18,
+    number: 1,
+    pages: "589-611",
+    doi: "10.1146/annurev-economics-051624-061002",
+    url: "https://doi.org/10.1146/annurev-economics-051624-061002",
     topics: ["growth_theory", "transformative_ai", "capital_labor"],
     summary:
-      "Survey of growth-model results under transformative AI: the elasticity of substitution between capital and labor is the single most decisive parameter.",
+      "Trammell and Korinek review growth models in which AI can automate essentially all work. Fully automating production would sharply raise growth and lower the labor share; automating research would speed this up but may not produce it alone; and wages may rise or fall depending on returns to scale, natural resources, tastes and the direction of technical change.",
   },
   {
     id: "RayandMookherjee2022",
@@ -714,7 +734,7 @@ export const references = [
     url: "https://www.nber.org/papers/w18629",
     topics: ["capital_labor", "general_equilibrium", "inequality_distribution"],
     summary:
-      "OLG model where smart machines depress wages enough that younger generations save less, driving long-run capital and consumption decline. An early formal warning shot.",
+      "In a stylized two-period overlapping-generations model, smart machines substitute for young unskilled workers and complement older skilled ones. Lower wages cut what the young save and invest in skills and capital, so each new generation can end up worse off than the last; the authors show that generational policy can make every generation better off.",
   },
   {
     id: "KorinekandStiglitz2021",
@@ -732,17 +752,16 @@ export const references = [
   },
   {
     id: "KorinekandJuelfs2024",
-    type: "article",
+    type: "techreport",
     author: "Korinek, Anton and Juelfs, Megan",
     title: "Preparing for the (Non-Existent?) Future of Work",
-    year: 2024,
-    journal: "Annual Review of Economics",
-    volume: 16,
-    doi: "10.1146/annurev-economics-082423-110506",
-    url: "https://www.annualreviews.org/doi/10.1146/annurev-economics-082423-110506",
+    year: 2022,
+    institution: "NBER",
+    number: "30172",
+    url: "https://www.nber.org/papers/w30172",
     topics: ["capital_labor", "ubi_transfers"],
     summary:
-      "Reviews policy options if AI hollows out the demand for human labor: human-complementing innovation policy, income support, and redistribution of capital ownership.",
+      "Korinek and Juelfs model how a utilitarian planner would allocate work and income as autonomous machines substitute for labor and drive down wages. The planner phases out work, starting with workers who have low productivity and job satisfaction, and if wages fall significantly, income must come through well-distributed capital ownership or benefits rather than through labor markets.",
   },
   {
     id: "KorinekandSuh2024",
@@ -755,7 +774,7 @@ export const references = [
     url: "https://www.nber.org/papers/w32255",
     topics: ["scenarios", "growth_theory", "capital_labor"],
     summary:
-      "Maps AGI transition into a 2x2 of timeline and substitutability. Output growth, wages, and income shares all turn on those two dials.",
+      "Korinek and Suh model work as tasks of differing complexity and compare scenarios in which automation may culminate in AGI. Wages depend on a race between automation and capital accumulation: they may rise indefinitely if automation proceeds slowly enough, but collapse if the tasks humans can do are bounded in complexity and full automation is reached.",
   },
   {
     id: "Jones2024",
@@ -764,6 +783,9 @@ export const references = [
     title: "The AI Dilemma: Growth versus Existential Risk",
     year: 2024,
     journal: "American Economic Review: Insights",
+    volume: 6,
+    number: 4,
+    pages: "575-590",
     doi: "10.1257/aeri.20230570",
     url: "https://www.aeaweb.org/articles?id=10.1257/aeri.20230570",
     topics: ["growth_theory", "existential_risk"],
@@ -793,6 +815,9 @@ export const references = [
     title: "Advantages of Artificial Intelligences, Uploads, and Digital Minds",
     year: 2012,
     journal: "International Journal of Machine Consciousness",
+    volume: 4,
+    number: 1,
+    pages: "275-291",
     url: "https://intelligence.org/files/AdvantagesOfAIs.pdf",
     topics: ["existential_risk"],
   },
@@ -804,6 +829,9 @@ export const references = [
       "Astronomical Waste: The Opportunity Cost of Delayed Technological Development",
     year: 2003,
     journal: "Utilitas",
+    volume: 15,
+    number: 3,
+    pages: "308-314",
     url: "https://nickbostrom.com/papers/astronomical-waste/",
     topics: ["existential_risk"],
   },
@@ -829,11 +857,12 @@ export const references = [
   },
   {
     id: "GreavesandMacAskill2021",
-    type: "article",
+    type: "techreport",
     author: "Greaves, Hilary and MacAskill, William",
     title: "The Case for Strong Longtermism",
     year: 2021,
     institution: "Global Priorities Institute",
+    number: "5-2021",
     url: "https://globalprioritiesinstitute.org/wp-content/uploads/The-Case-for-Strong-Longtermism-GPI-Working-Paper-June-2021-2-2.pdf",
     topics: ["existential_risk"],
   },
@@ -844,16 +873,16 @@ export const references = [
   {
     id: "Rockalletal2025",
     type: "techreport",
-    author: "Rockall, Emma and Tavares, Marina M. and Pizzinelli, Carlo",
+    author: "Rockall, Emma and Mendes Tavares, Marina and Pizzinelli, Carlo",
     title: "AI Adoption and Inequality",
     year: 2025,
     institution: "IMF",
     number: "WP/25/68",
     label: "IMF Working Paper",
     url: "https://www.imf.org/en/Publications/WP/Issues/2025/04/04/AI-Adoption-and-Inequality-565729",
-    topics: ["inequality_distribution", "capital_labor"],
+    topics: ["inequality_distribution", "capital_labor", "uk"],
     summary:
-      "In the authors' model, AI can reduce wage inequality while increasing wealth inequality, particularly when firms choose how much AI to adopt.",
+      "In a model calibrated to UK household data, AI could reduce wage inequality by displacing high-income workers, unlike earlier waves of automation. Wealth inequality rises in each AI scenario in its main results, most when firms choose how much AI to adopt.",
   },
   {
     id: "Minnitietal2025",
@@ -873,15 +902,15 @@ export const references = [
     id: "CazzanigaIMF2024",
     type: "techreport",
     author:
-      "Cazzaniga, Mauro and Jaumotte, Florence and Li, Longji and Melina, Giovanni and Panton, Augustus J. and Pizzinelli, Carlo and Rockall, Emma and Tavares, Marina M.",
+      "Cazzaniga, Mauro and Jaumotte, Florence and Li, Longji and Melina, Giovanni and Panton, Augustus J. and Pizzinelli, Carlo and Rockall, Emma and Mendes Tavares, Marina",
     title: "Gen-AI: Artificial Intelligence and the Future of Work",
     year: 2024,
     institution: "IMF",
-    number: "SDN/2024/001",
+    note: "Staff Discussion Note SDN/2024/001, January 2024",
     url: "https://www.imf.org/en/Publications/Staff-Discussion-Notes/Issues/2024/01/14/Gen-AI-Artificial-Intelligence-and-the-Future-of-Work-542379",
     topics: ["inequality_distribution"],
     summary:
-      "About 40% of jobs globally and 60% in advanced economies are exposed to AI. In advanced economies, about half of exposed jobs could benefit from AI and the rest could face reduced demand.",
+      "Applying an occupational AI-exposure index to employment data for 142 countries, IMF staff find almost 40% of global employment and about 60% of jobs in advanced economies exposed to AI. Of exposed jobs in advanced economies, they find about half may be negatively affected by AI and the rest could benefit from higher productivity.",
   },
   {
     id: "OECD2024",
@@ -891,16 +920,6 @@ export const references = [
     year: 2024,
     institution: "OECD",
     url: "https://www.oecd.org/en/publications/what-impact-has-ai-had-on-wage-inequality_7fb21f59-en.html",
-    topics: ["inequality_distribution"],
-  },
-  {
-    id: "GovAI2025",
-    type: "techreport",
-    author: "GovAI",
-    title: "AI's Impact on Income Inequality in the US",
-    year: 2025,
-    institution: "GovAI",
-    url: "https://www.governance.ai/research-paper/ais-impact-on-income-inequality-in-the-us",
     topics: ["inequality_distribution"],
   },
   {
@@ -916,11 +935,12 @@ export const references = [
   },
   {
     id: "BenzellKotlikoffYe2025",
-    type: "article",
-    author: "Benzell, Seth G. and Kotlikoff, Laurence J. and Ye, Yifan",
-    title: "The Future of Global Economic Power",
-    year: 2025,
-    journal: "Oxford Review of Economic Policy",
+    type: "misc",
+    author: "Benzell, Seth G. and Ye, Victor Yifan",
+    title:
+      "Simulating the Global Effect of Transformative AI: Growth, Welfare, Economic Power, and Policy Responses",
+    year: 2024,
+    note: "Stanford Digital Economy Lab, March 2024",
     url: "https://digitalcommons.chapman.edu/economics_articles/288/",
     topics: ["general_equilibrium", "inequality_distribution"],
   },
@@ -939,7 +959,7 @@ export const references = [
     url: "https://www.brookings.edu/articles/future-tax-policy-a-public-finance-framework-for-the-age-of-ai/",
     topics: ["tax_policy"],
     summary:
-      "AI erodes labor-based tax revenue. Argues consumption taxation becomes the primary instrument; some reforms make sense now, others would be premature.",
+      "Citing a congressional report's 2023 data, Korinek and Lockwood note that about three quarters of US federal tax revenue came from labor. They recommend shifting the main revenue base from labor to consumption, and find that some reforms make sense now, while others would be counterproductive until AI systems become far more autonomous.",
   },
   {
     id: "AcemogluManeraRestrepo2020",
@@ -948,24 +968,29 @@ export const references = [
     title: "Does the U.S. Tax Code Favor Automation?",
     year: 2020,
     journal: "Brookings Papers on Economic Activity",
+    volume: "2020",
+    number: 1,
+    pages: "231-300",
     note: "Spring 2020",
-    url: "https://www.brookings.edu/wp-content/uploads/2020/03/Acemoglu-et-al-final-paper.pdf",
+    url: "https://www.brookings.edu/wp-content/uploads/2020/12/Acemoglu-FINAL-WEB.pdf",
     topics: ["tax_policy", "capital_labor"],
     summary:
-      "Documents that the US tax code over-subsidizes capital relative to labor, distorting automation choices. The headline pre-AI policy paper on this debate.",
+      "Acemoglu, Manera and Restrepo argue that the US tax system is biased against labor and in favor of capital, more so in recent years, and that this has promoted more automation than is socially desirable.",
   },
   {
     id: "RAND2025",
     type: "techreport",
-    author: "RAND Corporation",
-    title: "Managing AI's Economic Future",
+    author: "Sytsma, Tobias",
+    title:
+      "Managing AI's Economic Future: Strategic Automation Policy in an Era of Global Competition",
     year: 2025,
     institution: "RAND",
-    number: "RRA3764-1",
+    note: "Research Report RR-A3764-1, May 2025",
+    doi: "10.7249/RRA3764-1",
     url: "https://www.rand.org/pubs/research_reports/RRA3764-1.html",
-    topics: ["tax_policy", "ubi_transfers"],
+    topics: ["tax_policy", "scenarios"],
     summary:
-      "Recommends an asymmetric automation policy: incentivize vertical (deepening) automation while moderating horizontal (broad replacement) expansion.",
+      "Simulating thousands of scenarios for 81 policy packages, the report suggests policymakers consider an asymmetric approach that strongly incentivizes vertical automation (enhancing existing automated processes) while moderately constraining horizontal automation (displacing human labor), particularly if the goal is to at least maintain historical growth patterns while managing inequality.",
   },
 
   // -------------------------------------------------------------------------
@@ -995,12 +1020,13 @@ export const references = [
     year: 2006,
     journal: "Journal of Economic Inequality",
     volume: 4,
+    number: 1,
     pages: "77-106",
     doi: "10.1007/s10888-005-9012-6",
     url: "https://link.springer.com/article/10.1007/s10888-005-9012-6",
     topics: ["microsimulation"],
     summary:
-      "Standard reference on the methodology of static and behavioral tax-benefit microsimulation for distributional analysis.",
+      "Bourguignon and Spadaro discuss microsimulation techniques and their theoretical background as tools for public-policy analysis, with emphasis on tax incidence, redistribution and poverty, and point to the limits of present approaches.",
   },
   {
     id: "SutherlandandFigari2013",
@@ -1015,7 +1041,7 @@ export const references = [
     url: "https://www.microsimulation.pub/articles/00075",
     topics: ["microsimulation"],
     summary:
-      "Documents EUROMOD, the cross-country tax-benefit microsimulation infrastructure that has set the methodological bar in Europe for two decades.",
+      "Sutherland and Figari introduce EUROMOD, the multi-country tax-benefit microsimulation model for the European Union: why it was built, how it is organized, the policies it simulates, its input data and validation, and its applications.",
   },
 
   // -------------------------------------------------------------------------
@@ -1048,7 +1074,7 @@ export const references = [
     url: "https://www.aeaweb.org/articles?id=10.1257/aer.20161923",
     topics: ["stochastic_forecasting"],
     summary:
-      "Growth-at-risk methodology: models the full conditional distribution of future GDP, not just the mean. Underpins the NY Fed's Outlook-at-Risk approach.",
+      "Adrian, Boyarchenko and Giannone use quantile regressions to model the whole distribution of future GDP growth, not just its mean, and find that downside risks rise as financial conditions tighten while the upper quantiles stay stable; the New York Fed's Outlook-at-Risk measures build on this work.",
   },
 
   // -------------------------------------------------------------------------
@@ -1059,7 +1085,7 @@ export const references = [
     type: "techreport",
     author: "Jung, Carsten and Srinivasa Desikan, Bhargav",
     title:
-      "Transformed by AI: How Generative Artificial Intelligence Could Affect Work in the UK, and How to Manage It",
+      "Transformed by AI: How Generative Artificial Intelligence Could Affect Work in the UK – and How to Manage It",
     year: 2024,
     institution: "IPPR",
     note: "March 27, 2024",
@@ -1081,7 +1107,7 @@ export const references = [
     url: "https://assets.publishing.service.gov.uk/media/656856b8cc1ec500138eef49/Gov.UK_Impact_of_AI_on_UK_Jobs_and_Training.pdf",
     topics: ["uk", "exposure_measurement"],
     summary:
-      "UK government exposure study: professional occupations, finance, information and communication, education, and London are relatively more exposed to AI.",
+      "The Department for Education's AI exposure study finds professional occupations, finance and insurance, information and communication, public administration, education, London and the South East relatively more exposed to AI, with a very similar pattern for large language models.",
   },
   {
     id: "WarwickIER2026",
@@ -1173,8 +1199,188 @@ export const references = [
     title: "Economics of Transformative AI Course Materials",
     year: 2025,
     note: "Two-week summer program hosted at the Stanford Digital Economy Lab, August 16-29, 2025",
-    url: "https://digitaleconomy.stanford.edu/programs/economics-of-transformative-ai/",
+    url: "https://docs.google.com/document/d/1hS-Pu0gq22IwB9mWeig8Ui9kvUITgHj9eH3ik2zNVpo",
     topics: ["transformative_ai", "growth_theory"],
+  },
+
+  // -------------------------------------------------------------------------
+  // Sources main's Research cards linked, restored as records
+  // -------------------------------------------------------------------------
+  {
+    id: "Gimbeletal2025",
+    type: "techreport",
+    author:
+      "Gimbel, Martha and Kinder, Molly and Kendall, Joshua and Lee, Maddie",
+    title:
+      "Evaluating the Impact of AI on the Labor Market: Current State of Affairs",
+    year: 2025,
+    institution: "The Budget Lab at Yale",
+    note: "October 1, 2025",
+    url: "https://budgetlab.yale.edu/research/evaluating-impact-ai-labor-market-current-state-affairs",
+    topics: ["labor_markets"],
+  },
+  {
+    id: "OzkanandSullivan2025",
+    type: "misc",
+    author: "Ozkan, Serdar and Sullivan, Nicholas",
+    title:
+      "Is AI Contributing to Rising Unemployment? Evidence from Occupational Variation",
+    year: 2025,
+    note: "Federal Reserve Bank of St. Louis, On the Economy blog, August 26, 2025",
+    url: "https://www.stlouisfed.org/on-the-economy/2025/aug/is-ai-contributing-unemployment-evidence-occupational-variation",
+    topics: ["labor_markets"],
+  },
+  {
+    id: "Machovecetal2025",
+    type: "article",
+    author: "Machovec, Christine and Rieley, Michael J. and Rolen, Emily",
+    title:
+      "Incorporating AI impacts in BLS employment projections: occupational case studies",
+    year: 2025,
+    journal: "Monthly Labor Review",
+    note: "February 2025",
+    doi: "10.21916/mlr.2025.1",
+    url: "https://www.bls.gov/opub/mlr/2025/article/incorporating-ai-impacts-in-bls-employment-projections.htm",
+    topics: ["labor_markets"],
+  },
+  {
+    id: "Mayeretal2025",
+    type: "techreport",
+    author:
+      "Mayer, Hannah and Yee, Lareina and Chui, Michael and Roberts, Roger",
+    title:
+      "Superagency in the workplace: Empowering people to unlock AI's full potential",
+    year: 2025,
+    institution: "McKinsey & Company",
+    note: "January 28, 2025",
+    url: "https://www.mckinsey.com/capabilities/tech-and-ai/our-insights/superagency-in-the-workplace-empowering-people-to-unlock-ais-full-potential-at-work",
+    topics: ["ai_adoption"],
+  },
+  {
+    id: "Ceruttietal2025",
+    type: "techreport",
+    author:
+      "Cerutti, Eugenio M. and Garcia Pascual, Antonio I. and Kido, Yosuke and Li, Longji and Melina, Giovanni and Mendes Tavares, Marina and Wingender, Philippe",
+    title: "The Global Impact of AI: Mind the Gap",
+    year: 2025,
+    institution: "IMF",
+    number: "WP/25/76",
+    doi: "10.5089/9798229008570.001",
+    url: "https://www.imf.org/en/Publications/WP/Issues/2025/04/11/The-Global-Impact-of-AI-Mind-the-Gap-566129",
+    topics: ["inequality_distribution"],
+  },
+  {
+    id: "Franketal2025",
+    type: "article",
+    author: "Frank, Morgan R. and Ahn, Yong-Yeol and Moro, Esteban",
+    title:
+      "AI exposure predicts unemployment risk: A new approach to technology-driven job loss",
+    year: 2025,
+    journal: "PNAS Nexus",
+    volume: 4,
+    number: 4,
+    pages: "pgaf107",
+    doi: "10.1093/pnasnexus/pgaf107",
+    url: "https://academic.oup.com/pnasnexus/article/4/4/pgaf107/8104152",
+    topics: ["exposure_measurement", "labor_markets"],
+  },
+  {
+    id: "Septiandrietal2025",
+    type: "article",
+    author: "Septiandri, Ali and Constantinides, Marios and Quercia, Daniele",
+    title:
+      "AI and the economic divide: How Artificial Intelligence could widen the divide in the U.S.",
+    year: 2025,
+    journal: "EPJ Data Science",
+    volume: 14,
+    number: 1,
+    pages: "33",
+    doi: "10.1140/epjds/s13688-025-00547-9",
+    url: "https://link.springer.com/article/10.1140/epjds/s13688-025-00547-9",
+    topics: ["inequality_distribution"],
+  },
+  {
+    id: "SchellekensandSkilling2024",
+    type: "misc",
+    author: "Schellekens, Philip and Skilling, David",
+    title: "Three Reasons Why AI May Widen Global Inequality",
+    year: 2024,
+    note: "Center for Global Development blog, October 17, 2024",
+    url: "https://www.cgdev.org/blog/three-reasons-why-ai-may-widen-global-inequality",
+    topics: ["inequality_distribution"],
+  },
+  {
+    id: "Manning2024",
+    type: "misc",
+    author: "Manning, Sam",
+    title: "AI's impact on income inequality in the US",
+    year: 2024,
+    note: "Brookings Institution commentary, July 3, 2024",
+    url: "https://www.brookings.edu/articles/ais-impact-on-income-inequality-in-the-us/",
+    topics: ["inequality_distribution"],
+  },
+  {
+    id: "Thompson2026",
+    type: "misc",
+    author: "Thompson, Ben",
+    title: "AI and the Human Condition",
+    year: 2026,
+    note: "Stratechery, January 5, 2026",
+    url: "https://stratechery.com/2026/ai-and-the-human-condition/",
+    topics: ["capital_labor"],
+  },
+  {
+    id: "Mowshowitz2026",
+    type: "misc",
+    author: "Mowshowitz, Zvi",
+    title: "Dos Capital",
+    year: 2026,
+    note: "Don't Worry About the Vase (Substack), January 5, 2026",
+    url: "https://thezvi.substack.com/p/dos-capital",
+    topics: ["capital_labor"],
+  },
+  {
+    id: "Piketty2014",
+    type: "book",
+    author: "Piketty, Thomas",
+    title: "Capital in the Twenty-First Century",
+    year: 2014,
+    note: "Translated by Arthur Goldhammer. Belknap Press of Harvard University Press",
+    url: "https://www.hup.harvard.edu/books/9780674430006",
+    topics: ["capital_labor"],
+  },
+  {
+    id: "PWBMDynamicOLG",
+    type: "misc",
+    author: "Penn Wharton Budget Model",
+    title: "Dynamic OLG",
+    url: "https://budgetmodel.wharton.upenn.edu/model/dynamic-olg/",
+    topics: ["general_equilibrium"],
+  },
+
+  // -------------------------------------------------------------------------
+  // Model documentation and forecasting sources for the Research cards
+  // -------------------------------------------------------------------------
+  {
+    id: "PolicyEngineUK",
+    type: "misc",
+    author: "PolicyEngine",
+    title: "PolicyEngine UK Model Documentation",
+    url: "https://policyengine.github.io/policyengine-uk/",
+    topics: ["microsimulation"],
+  },
+  {
+    id: "CBO2023",
+    type: "misc",
+    author: "Congressional Budget Office",
+    title:
+      "Estimating the Uncertainty of the Economic Forecast Using CBO's Bayesian Vector Autoregression Model",
+    year: 2023,
+    note: "Presentation, January 19, 2023",
+    url: "https://www.cbo.gov/publication/58883",
+    topics: ["stochastic_forecasting"],
+    summary:
+      "CBO describes how it used a Bayesian vector autoregression, conditioned on 100 joint simulations of unemployment, inflation and interest rates, to estimate the uncertainty around its November 2022 economic forecast.",
   },
 ];
 
@@ -1230,6 +1436,12 @@ export function formatAuthors(authorString) {
   return authorString;
 }
 
+// End a citation part with a period unless it already ends with one, a
+// question mark or an exclamation mark ("Is It Enough?", "the U.S.").
+function sentence(text) {
+  return /[.?!]$/.test(text) ? text : `${text}.`;
+}
+
 /**
  * Generate an APA-style citation string. HTML-safe except for the journal
  * name, which is emitted in <em>...</em>.
@@ -1250,7 +1462,7 @@ export function formatAPACitation(reference) {
   let citation = `${author} (${year ?? "n.d."}).`;
 
   if (title) {
-    citation += ` ${title}.`;
+    citation += ` ${sentence(title)}`;
   }
 
   if (journal) {
@@ -1261,14 +1473,18 @@ export function formatAPACitation(reference) {
     citation += ".";
   }
 
-  if (institution && reference.type === "techreport") {
-    citation += ` ${institution}`;
-    if (reference.number) citation += ` Working Paper ${reference.number}`;
-    citation += ".";
+  // The publisher of a work outside a journal. APA leaves it out when it
+  // repeats the author, as for a government agency's own report.
+  if (institution && !journal) {
+    const source =
+      reference.type === "techreport" && reference.number
+        ? `${institution} Working Paper ${reference.number}`
+        : institution;
+    if (source !== author) citation += ` ${sentence(source)}`;
   }
 
   if (note) {
-    citation += ` ${note}.`;
+    citation += ` ${sentence(note)}`;
   }
 
   return citation;

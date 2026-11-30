@@ -6,6 +6,7 @@ import TechnicalRequirements from "../components/TechnicalRequirements";
 import {
   countryFromSearchParams,
   countrySearchParams,
+  localSpelling,
 } from "../utils/countryConfig";
 
 function ResearchPage() {
@@ -58,13 +59,22 @@ function ResearchPage() {
             lineHeight: 1.7,
           }}
         >
-          Academic research on AI economics, labor markets, and probabilistic
-          forecasting for microsimulation
+          {localSpelling(
+            "Research on AI economics, labor markets, and probabilistic forecasting for microsimulation",
+            countryKey,
+          )}
         </p>
       </div>
       <Research countryKey={countryKey} countrySearch={countrySearch} />
-      <StochasticForecasting />
-      <TechnicalRequirements />
+      {/* Both sections describe PolicyEngine US: its uprating parameters, US
+          forecast sources and US microdata. UK visitors never had a link to
+          them, so they stay US-only. */}
+      {countryKey === "us" && (
+        <>
+          <StochasticForecasting />
+          <TechnicalRequirements />
+        </>
+      )}
       <div
         className="section"
         style={{ textAlign: "center", padding: "3rem 2rem" }}

@@ -1,15 +1,15 @@
 - bump: minor
   changes:
     added:
-      - Add ~20 references to the references DB, including Brynjolfsson, Li, Raymond (2025) "Generative AI at Work", Noy & Zhang (2023) ChatGPT productivity, Bick, Blandin, Deming (2024) GenAI adoption, Felten, Raj, Seamans (2021) AIOE exposure measure, Korinek & Suh (2024) AGI scenarios, Trammell & Korinek (2023), Acemoglu, Manera, Restrepo (2020) "Does the US Tax Code Favor Automation?", IMF Gen-AI Staff Discussion Note, Bourguignon & Spadaro (2006) microsimulation methodology, Adrian, Boyarchenko, Giannone (2019) growth-at-risk, and UK government reports.
-      - Add topic metadata and per-reference summaries to enable a single source of truth for the Research and References pages.
-      - Show the Research view to UK visitors instead of suppressing it.
+      - Add 43 references to the references database, from Brynjolfsson, Li and Raymond (2025) and the IMF (2024) Gen-AI Staff Discussion Note to UK government reports, with each summary checked against the source the record links.
+      - Keep as records the 13 sources main's Research cards linked, among them Piketty (2014), the Yale Budget Lab, the St. Louis Fed and PWBM's Dynamic OLG model.
+      - Add topic metadata and per-reference summaries, so the Research and References pages read one source.
+      - Show the Research view to UK visitors, next to the UK model documentation link.
     changed:
-      - Refactor Research cards to read topics, blurbs, and references from `references.js`, so the Research page and References page can no longer drift apart.
-      - Order Research cards by topic relevance per country.
+      - Build the Research cards from the topics, blurbs and summaries in `references.js`.
+      - Order the Research cards by topic relevance per country, and spell "labour" for UK visitors.
+      - Show the uprating and technical-requirements sections, which describe PolicyEngine US, on the US Research page only.
     fixed:
-      - Add the IMF (2024) Gen-AI Staff Discussion Note to the bibliography.
-      - Use the Iceberg Index paper as the shared citation for the overview and research pages.
-      - Replace fragile Google Doc URL for Trammell & Mazlish course materials with the Stanford DEL program page.
+      - Correct authors, titles, years, venues and links that pointed at another version or another work, among them Halperin et al., Agrawal, Gans and Goldfarb, Korinek and Juelfs, Benzell and Ye, and Sam Manning's Brookings commentary in place of "GovAI (2025)".
+      - Stop citations printing "?." or "..", "Working Paper Working Paper", or a publisher that repeats the author.
       - Preserve `?country=uk` across Research and References back-navigation links.
-      - Remove duplicate "Canaries in the Coal Mine" entry that had incorrect author attribution (Ahn et al.) for the Brynjolfsson, Chandar, Chen paper.
