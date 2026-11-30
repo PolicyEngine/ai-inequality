@@ -1354,6 +1354,7 @@ export const references = [
     type: "misc",
     author: "Penn Wharton Budget Model",
     title: "Dynamic OLG",
+    label: "PWBM Dynamic OLG model",
     url: "https://budgetmodel.wharton.upenn.edu/model/dynamic-olg/",
     topics: ["general_equilibrium"],
   },
