@@ -94,10 +94,13 @@
  * the chart's right edge: for a moment as a tooltip reopens, when it places
  * the box by the size it measured while the box was hidden, then measures
  * again; with motion on, as the box slides back over 400ms from where it
- * closed; and after a resize, such as a phone turning upright, where a
- * tooltip, open or closed, stays where it was. In Chromium's phone
- * emulation each of these widened the page. Clipping each chart sideways
- * keeps them inside it. A clip, unlike hidden, leaves the chart's vertical
+ * closed; and after a resize, such as a phone turning upright, where a closed
+ * tooltip's hidden box stays where it was. In Chromium's phone emulation each
+ * of these widened the page. Clipping each chart sideways keeps them inside
+ * it, though the two moments as a tooltip reopens can cut off part of its
+ * text until it settles. An open tooltip would also stay where it was after
+ * a resize, all of it clipped; the kit's Tooltip (Tooltip.jsx) hides it until
+ * the reader moves it. A clip, unlike hidden, leaves the chart's vertical
  * overflow visible and makes no scroll box, and nothing else in a chart draws
  * past its sides at 320px or 1280px.
  *

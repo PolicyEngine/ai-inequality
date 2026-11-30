@@ -1,6 +1,6 @@
 import { cloneElement } from "react";
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { vi } from "vitest";
@@ -121,22 +121,24 @@ describe("chart tooltips", () => {
   const ESCAPES =
     /\b(?:content|position|allowEscapeViewBox|reverseDirection|portal)\s*=/;
   const where = ([path, tag]) => `${path}: ${tag.slice(0, 60)}`;
+  const KIT_TOOLTIP = "src/charts/Tooltip.jsx";
 
   // The scan reads <Tooltip ... /> tags as text, so every Tooltip must be one:
   // none imported or exported under another name, through a namespace, given
-  // another name or made with createElement. A tag whose props hold JSX that
-  // closes with "/>" would cut the scan short, which leaves the captured tag
-  // with more "{" than "}".
+  // another name, made with createElement or written with a closing tag. A
+  // tag whose props hold JSX that closes with "/>" would cut the scan short,
+  // which leaves the captured tag with more "{" than "}". The kit's own
+  // Tooltip, which draws Recharts' under another name, is the one exception.
   it("are all written as <Tooltip /> tags", () => {
     const hidden = SOURCES.filter(
-      ([, code]) =>
-        /(?:import|export)\s*\{[^}]*\bTooltip\s+as\b[^}]*\}\s*from\s*["']recharts["']/.test(
-          code,
-        ) ||
-        /import\s*\*\s*as\s+\w+\s+from\s*["']recharts["']/.test(code) ||
-        /[=:]\s*Tooltip\s*[;,)}\n]/.test(code) ||
-        /<\w+\.Tooltip\b/.test(code) ||
-        /createElement\(\s*Tooltip\b/.test(code),
+      ([path, code]) =>
+        path !== KIT_TOOLTIP &&
+        (/(?:import|export)\s*\{[^}]*\bTooltip\s+as\b[^}]*\}/.test(code) ||
+          /import\s*\*\s*as\s+\w+\s+from\s*["']recharts["']/.test(code) ||
+          /[=:]\s*Tooltip\s*[;,)}\n]/.test(code) ||
+          /<\w+\.Tooltip\b/.test(code) ||
+          /createElement\(\s*Tooltip\b/.test(code) ||
+          /<\/Tooltip\s*>/.test(code)),
     ).map(([path]) => path);
     expect(hidden).toEqual([]);
     const cut = tooltips
@@ -146,6 +148,35 @@ describe("chart tooltips", () => {
       )
       .map(where);
     expect(cut).toEqual([]);
+  });
+
+  // The kit's Tooltip hides a tooltip left open as its chart changes width,
+  // until the reader moves it (see Tooltip.jsx). So every file that draws a
+  // tooltip imports that one, no other file imports Recharts' own, and the
+  // kit's draws Recharts' with every prop it's given and sets only active.
+  it("all come from the kit's Tooltip", () => {
+    const fromRecharts = SOURCES.filter(
+      ([path, code]) =>
+        path !== KIT_TOOLTIP &&
+        /import\s*\{[^}]*\bTooltip\b[^}]*\}\s*from\s*["']recharts["']/.test(
+          code,
+        ),
+    ).map(([path]) => path);
+    expect(fromRecharts).toEqual([]);
+    const drawing = [...new Set(tooltips.map(([path]) => path))];
+    const notKit = drawing.filter((path) => {
+      const code = SOURCES.find(([source]) => source === path)[1];
+      const from = code.match(
+        /import\s*\{\s*Tooltip\s*\}\s*from\s*["']([^"']+)["']/,
+      )?.[1];
+      return !from || join(dirname(path), from) !== KIT_TOOLTIP.slice(0, -4);
+    });
+    expect(notKit).toEqual([]);
+    const kit = SOURCES.find(([path]) => path === KIT_TOOLTIP)[1];
+    expect(kit.match(/<RechartsTooltip\b/g)).toHaveLength(1);
+    expect(kit).toMatch(
+      /<RechartsTooltip\s+\{\.\.\.props\}\s+active=\{[^{}]*\}\s*\/>/,
+    );
   });
 
   it("find the tooltips in every file that draws one", () => {

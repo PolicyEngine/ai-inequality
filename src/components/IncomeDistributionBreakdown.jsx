@@ -6,10 +6,10 @@ import {
   Legend,
   ReferenceLine,
   ResponsiveContainer,
-  Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
+import { Tooltip } from "../charts/Tooltip";
 import { IconChartBar, IconInfoCircle } from "@tabler/icons-react";
 import incomeDistributionData from "../data/incomeDistributionData.json";
 import {

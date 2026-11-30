@@ -5,10 +5,10 @@ import {
   LineChart,
   ReferenceLine,
   ResponsiveContainer,
-  Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
+import { Tooltip } from "./Tooltip";
 
 import { billions } from "./billions";
 import {
