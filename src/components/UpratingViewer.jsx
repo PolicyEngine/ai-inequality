@@ -15,6 +15,9 @@ import { useUpratingTable } from "../utils/useUpratingTable";
 const INCOME_CARD = "income-by-source";
 const isIncomeCategory = (category) =>
   cardForCategory(category).id === INCOME_CARD;
+// The filter's value for all categories. No group is named "", since a row
+// with no category groups under "Unknown", so the value can't pick one.
+const ALL_CATEGORIES = "";
 
 // A parent that already loaded the table hands it over as `table`, so the
 // page fetches it once; on its own, the viewer loads it.
@@ -22,7 +25,7 @@ function UpratingViewer({ table }) {
   const loaded = useUpratingTable({ enabled: !table });
   const { rows, loading, error } = table ?? loaded;
   const [searchTerm, setSearchTerm] = useState("");
-  const [selectedCategory, setSelectedCategory] = useState("all");
+  const [selectedCategory, setSelectedCategory] = useState(ALL_CATEGORIES);
   const [expandedCategory, setExpandedCategory] = useState(null);
 
   const data = useMemo(
@@ -35,19 +38,20 @@ function UpratingViewer({ table }) {
     [rows],
   );
 
+  // Each category's rows, in a Map: on a plain object, a category such as
+  // "constructor" or "__proto__" would find a key from Object.prototype.
   const groupedData = useMemo(() => {
-    if (!data.length) return {};
-
-    const grouped = {};
+    const grouped = new Map();
     data.forEach((row) => {
       const category = row.uprating_category || "Unknown";
-      if (!grouped[category]) {
-        grouped[category] = { parameters: [], variables: [] };
+      if (!grouped.has(category)) {
+        grouped.set(category, { parameters: [], variables: [] });
       }
+      const group = grouped.get(category);
       if (row.type === "parameter") {
-        grouped[category].parameters.push(row);
+        group.parameters.push(row);
       } else if (row.type === "variable") {
-        grouped[category].variables.push(row);
+        group.variables.push(row);
       }
     });
 
@@ -56,17 +60,17 @@ function UpratingViewer({ table }) {
 
   const categories = useMemo(() => {
     // Income-by-source categories first, then by row count.
-    return Object.keys(groupedData).sort((a, b) => {
+    return [...groupedData.keys()].sort((a, b) => {
       const aIsIncome = isIncomeCategory(a);
       const bIsIncome = isIncomeCategory(b);
 
       if (aIsIncome && !bIsIncome) return -1;
       if (!aIsIncome && bIsIncome) return 1;
 
-      const aTotal =
-        groupedData[a].parameters.length + groupedData[a].variables.length;
-      const bTotal =
-        groupedData[b].parameters.length + groupedData[b].variables.length;
+      const aGroup = groupedData.get(a);
+      const bGroup = groupedData.get(b);
+      const aTotal = aGroup.parameters.length + aGroup.variables.length;
+      const bTotal = bGroup.parameters.length + bGroup.variables.length;
       return bTotal - aTotal;
     });
   }, [groupedData]);
@@ -74,17 +78,22 @@ function UpratingViewer({ table }) {
   const filteredData = useMemo(() => {
     let filtered = groupedData;
 
-    if (selectedCategory !== "all") {
-      filtered = { [selectedCategory]: groupedData[selectedCategory] };
+    // A selection the table lacks, kept while a table loads or not yet cleared
+    // by the reset below, picks no group, so search and the counts read only
+    // groups the table holds.
+    if (
+      selectedCategory !== ALL_CATEGORIES &&
+      groupedData.has(selectedCategory)
+    ) {
+      filtered = new Map([
+        [selectedCategory, groupedData.get(selectedCategory)],
+      ]);
     }
 
     if (searchTerm) {
-      const result = {};
-      Object.keys(filtered).forEach((category) => {
-        const allRows = [
-          ...filtered[category].parameters,
-          ...filtered[category].variables,
-        ];
+      const result = new Map();
+      filtered.forEach((group, category) => {
+        const allRows = [...group.parameters, ...group.variables];
         const matchingRows = allRows.filter((row) => {
           const searchLower = searchTerm.toLowerCase();
           return (
@@ -94,10 +103,10 @@ function UpratingViewer({ table }) {
           );
         });
         if (matchingRows.length > 0) {
-          result[category] = {
+          result.set(category, {
             parameters: matchingRows.filter((r) => r.type === "parameter"),
             variables: matchingRows.filter((r) => r.type === "variable"),
-          };
+          });
         }
       });
       return result;
@@ -109,7 +118,7 @@ function UpratingViewer({ table }) {
   const totalCounts = useMemo(() => {
     let parameters = 0;
     let variables = 0;
-    Object.values(filteredData).forEach((group) => {
+    filteredData.forEach((group) => {
       parameters += group.parameters.length;
       variables += group.variables.length;
     });
@@ -138,6 +147,16 @@ function UpratingViewer({ table }) {
         <p style={{ color: "#e53e3e" }}>Error loading data: {error}</p>
       </div>
     );
+  }
+
+  // When a loaded table drops the selected category, the filter goes back to
+  // "All categories" and stays there if a later table brings the category
+  // back. While a table loads, the viewer returns above and keeps the choice.
+  if (
+    selectedCategory !== ALL_CATEGORIES &&
+    !groupedData.has(selectedCategory)
+  ) {
+    setSelectedCategory(ALL_CATEGORIES);
   }
 
   return (
@@ -237,11 +256,12 @@ function UpratingViewer({ table }) {
               minWidth: 0,
             }}
           >
-            <option value="all">All categories ({data.length} total)</option>
+            <option value={ALL_CATEGORIES}>
+              All categories ({data.length} total)
+            </option>
             {categories.map((category) => {
-              const total =
-                groupedData[category].parameters.length +
-                groupedData[category].variables.length;
+              const group = groupedData.get(category);
+              const total = group.parameters.length + group.variables.length;
               return (
                 <option key={category} value={category}>
                   {category} ({total})
@@ -269,8 +289,7 @@ function UpratingViewer({ table }) {
 
       {/* Grouped Parameter Display */}
       <div className="grid">
-        {Object.keys(filteredData).map((category) => {
-          const group = filteredData[category];
+        {[...filteredData].map(([category, group]) => {
           const allItems = [...group.parameters, ...group.variables];
           const isExpanded = expandedCategory === category;
           const isIncome = isIncomeCategory(category);
@@ -446,7 +465,7 @@ function UpratingViewer({ table }) {
         })}
       </div>
 
-      {Object.keys(filteredData).length === 0 && (
+      {filteredData.size === 0 && (
         <p
           style={{
             textAlign: "center",
