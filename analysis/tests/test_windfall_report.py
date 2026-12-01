@@ -10,6 +10,7 @@ import os
 import pytest
 
 from analysis.report_windfall_scenarios import (
+    CHART_IDENTITY_TOLERANCE_B,
     NOTE_PATH,
     OUTPUT_PATH,
     TABLES,
@@ -28,10 +29,6 @@ from analysis.windfall_scenarios import (
     study_scenarios,
     windfall_cells,
 )
-
-#: `compute_windfall_scenarios.CHART_IDENTITY_TOLERANCE_B`, repeated so this
-#: test runs without PolicyEngine.
-CHART_IDENTITY_TOLERANCE_B = 0.01
 
 #: Placeholders the note carries while results are pending.
 PLACEHOLDERS = ("FINDINGS", "LIMITS", "SCENARIO_PEAK", "TOP1_BASELINE")
@@ -175,9 +172,25 @@ def test_revenue_lines_add_up(data):
         assert abs(d["_chart_identity_residual"]) <= CHART_IDENTITY_TOLERANCE_B
 
 
-def test_tolerance_matches_the_runner():
-    runner = pytest.importorskip("analysis.compute_windfall_scenarios")
-    assert runner.CHART_IDENTITY_TOLERANCE_B == CHART_IDENTITY_TOLERANCE_B
+def test_published_columns_are_the_committed_run(data):
+    """The method table's "published" columns are the committed study's figures.
+
+    `--merge` checks the reruns' revenue fields; this also checks the TANF and
+    SNAP the table labels as published.
+    """
+    with open(os.path.join(os.path.dirname(OUTPUT_PATH), "ai_scenarios.json")) as f:
+        committed = json.load(f)
+    published = {
+        row["scenario"]["name"]: row
+        for row in committed["scenarios"]
+        if row["scenario"]["inequality"] == "proportional"
+        and not row["scenario"]["hold_shares_fixed"]
+    }
+    rows = {row["key"]: row for row in data["rows"]}
+    for name in ("Slow", "Moderate", "Rapid"):
+        rerun = rows[f"study:{name}"]
+        for field in ("total_rev_change_b", "tanf_change_b", "snap_change_b"):
+            assert rerun[field] == pytest.approx(published[name][field], abs=1e-6)
 
 
 def test_state_rows_add_up_to_the_state_line(data):

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 
@@ -26,6 +27,17 @@ NOTE_PATH = os.path.join(HERE, "WINDFALL_SCENARIOS.md")
 
 WINDFALL_ORDER = ("Slow Uptake", "Few Winners", "Open Competition")
 STUDY_ORDER = ("Slow", "Moderate", "Rapid")
+
+#: Largest chart identity residual `--merge` accepts, in $B. It repeats
+#: `compute_windfall_scenarios.CHART_IDENTITY_TOLERANCE_B` so the report and
+#: its tests need no PolicyEngine; a test keeps the two equal.
+CHART_IDENTITY_TOLERANCE_B = 0.01
+
+#: A certified Microcosm build id: dataset key, year, build letter, commit.
+BUILD_ID = re.compile(
+    r"^[a-z]+-(?P<country>[a-z]{2})-(?P<year>\d{4})-build(?P<build>[a-z])-"
+    r".*-(?P<commit>[0-9a-f]{7})-\d{8}T\d{6}Z$"
+)
 
 BLOCK = re.compile(
     r"(<!-- windfall:BEGIN (?P<name>[a-z_]+) -->\n)(?P<body>.*?)"
@@ -633,13 +645,10 @@ def checks_table(data):
             "{:.1e}",
         ),
         (
-            "Largest taxes minus transfers minus health minus revenue, $B",
+            "Largest gap between the states' own rows added up and State, $B",
             lambda r: abs(
-                r["fiscal_delta_b"]["household_tax_before_refundable_credits_change"]
-                + r["fiscal_delta_b"]["employer_payroll_tax_change"]
-                - transfers(r)
-                - health_spending(r)
-                - revenue(r)
+                sum(s["state_net_change_b"] for s in r["state_deltas"].values())
+                - state_net(r)
             ),
             "{:.1e}",
         ),
@@ -673,6 +682,21 @@ def checks_table(data):
     return table(["Check", "Value"], rows, align=["---", "---:"])
 
 
+def microcosm_build(build_id):
+    """'Microcosm's US 2024 build p (commit `cae8640`)' from a certified build id.
+
+    The frozen dataset key and release id stay in the JSON metadata; prose
+    names the data as Microcosm's.
+    """
+    match = BUILD_ID.match(build_id)
+    if match is None:
+        raise ValueError(f"not a certified Microcosm build id: {build_id!r}")
+    return (
+        f"Microcosm's {match['country'].upper()} {match['year']} build "
+        f"{match['build']} (commit `{match['commit']}`)"
+    )
+
+
 def baseline_line(data):
     baseline = data["baseline"]
     metadata = data["metadata"]
@@ -684,9 +708,8 @@ def baseline_line(data):
         f"earnings, health coverage worth "
         f"${baseline['health_b']['healthcare_benefit_value_total']:,.0f}B. Run on "
         f"{metadata['country_model_package']} {metadata['country_model_version']}, "
-        f"policyengine.py {metadata['policyengine_version']} and the "
-        f"{metadata['dataset_name']} dataset, build "
-        f"{metadata['certified_data_build_id']}.\n"
+        f"policyengine.py {metadata['policyengine_version']} and "
+        f"{microcosm_build(metadata['certified_data_build_id'])}.\n"
     )
 
 
@@ -695,10 +718,19 @@ def _money(value):
 
 
 def _moves(value, up="rises", down="falls", still="changes"):
-    """'rises by $12 billion', or 'changes by less than $0.5 billion'."""
-    if round(value) == 0:
-        return f"{still} by less than $0.5 billion"
+    """'rises by $12 billion', or 'changes by $0.5 billion or less'.
+
+    The second form covers every value the whole-billion display shows as 0,
+    exactly 0.5 included.
+    """
+    if _money(value) == "$0 billion":
+        return f"{still} by $0.5 billion or less"
     return f"{up if value > 0 else down} by {_money(value)}"
+
+
+def _upper_cents(value):
+    """`value` rounded up to the cent, so 'at most' stays true; 0.07 stays 0.07."""
+    return math.ceil(value * 100 - 1e-9) / 100
 
 
 def _join(items):
@@ -777,25 +809,40 @@ def findings_list(data):
     lines.append(
         "Letting the labor shock reach the stored labor inputs changes the study's "
         f"own revenue figures, before health coverage, by {_join(method)} $B; "
-        f"TANF and SNAP each move by at most ${program_gap:,.2f} billion."
+        f"TANF and SNAP each move by at most ${_upper_cents(program_gap):,.2f} billion."
     )
 
     deciles = []
     for name, row in centres.items():
+        impacts = row["household"]["decile_impacts"]
         known = [
             (number, d["pct_change"])
-            for number, d in enumerate(row["household"]["decile_impacts"], start=1)
+            for number, d in enumerate(impacts, start=1)
             if d["pct_change"] is not None
         ]
+        if not known:
+            deciles.append(f"no decile has positive baseline income under {name}")
+            continue
         low = min(known, key=lambda item: item[1])
         high = max(known, key=lambda item: item[1])
-        deciles.append(
-            f"{name} from {pct(low[1], signed=True)} in decile {low[0]} to "
-            f"{pct(high[1], signed=True)} in decile {high[0]}"
+        text = (
+            f"from {pct(low[1], signed=True)} (decile {low[0]}) to "
+            f"{pct(high[1], signed=True)} (decile {high[0]}) under {name}"
         )
+        missing = [
+            str(number)
+            for number, d in enumerate(impacts, start=1)
+            if d["pct_change"] is None
+        ]
+        if missing:
+            text += (
+                f", leaving out decile {_join(missing) if len(missing) > 1 else missing[0]}, "
+                "whose baseline net income is not positive"
+            )
+        deciles.append(text)
     lines.append(
-        "Across deciles of baseline market income, household net income changes "
-        f"{_join(deciles)}."
+        "By decile of baseline market income, the change in household net income "
+        f"runs {_join(deciles)}."
     )
     return "".join(f"- {line}\n" for line in lines)
 

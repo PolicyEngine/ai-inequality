@@ -6,6 +6,7 @@ published ranges and the two `AIScenario` inputs.
 
 import importlib
 import math
+import os
 import sys
 import types
 
@@ -208,19 +209,26 @@ def _runner():
     """The runner, for its pure merge checks.
 
     CI installs no microdf, which the runner imports for its household
-    measures; these checks never touch it, so a stand-in serves for the import
-    and is removed straight after, leaving other tests' `importorskip` alone.
+    measures; these checks never touch it, so a stand-in serves for the import.
+    The stand-in and every module imported under it leave `sys.modules`
+    straight after, so no later test sees a module built on it, and other
+    tests' `importorskip("microdf")` still skip. In CI a missing import fails
+    rather than skips, so these checks can't drop out unnoticed.
     """
     try:
         import microdf  # noqa: F401
     except ImportError:
+        before = set(sys.modules)
         sys.modules["microdf"] = types.SimpleNamespace(MicroSeries=None)
         try:
             return importlib.import_module("analysis.compute_windfall_scenarios")
         except ImportError as error:
+            if os.environ.get("CI"):
+                raise
             pytest.skip(f"runner needs {error}")
         finally:
-            del sys.modules["microdf"]
+            for name in set(sys.modules) - before:
+                del sys.modules[name]
     return pytest.importorskip("analysis.compute_windfall_scenarios")
 
 
@@ -309,3 +317,54 @@ def test_windfall_ranges_match_the_compare_page():
             assert WINDFALL_SCENARIOS[name][field] == pytest.approx(
                 (low / 100, high / 100), abs=1e-12
             )
+
+
+def test_runner_tolerance_matches_the_report():
+    from analysis.report_windfall_scenarios import CHART_IDENTITY_TOLERANCE_B
+
+    assert _runner().CHART_IDENTITY_TOLERANCE_B == CHART_IDENTITY_TOLERANCE_B
+
+
+def _stored_inputs(runner, unit):
+    row = {
+        "scenario": runner._jsonable(unit["scenario"].to_dict()),
+        "capital_income_vars": list(CAPITAL_SCOPES[unit["capital_scope"]]),
+        "method": unit["method"],
+    }
+    if unit["kind"] == "windfall":
+        row["windfall"] = runner._jsonable(unit["cell"].to_dict())
+    return row
+
+
+def test_inputs_match_takes_each_units_own_inputs():
+    runner = _runner()
+    for unit in runner.run_units():
+        assert runner.inputs_match(_stored_inputs(runner, unit), unit), unit["key"]
+
+
+def test_inputs_match_refuses_any_changed_input():
+    """A row run on other inputs never stands in for the unit at merge."""
+    runner = _runner()
+    units = runner.run_units()
+    study = next(u for u in units if u["kind"] == "study" and u["method"] == "sweep")
+    windfall = next(u for u in units if u["kind"] == "windfall")
+    for unit in (study, windfall):
+        row = _stored_inputs(runner, unit)
+        scenario = dict(row["scenario"])
+        scenario["annual_gdp_growth"] += 0.001
+        changed = [
+            {**row, "scenario": scenario},
+            {**row, "capital_income_vars": row["capital_income_vars"][:-1]},
+            {**row, "method": "study"},
+            {k: v for k, v in row.items() if k != "method"},
+        ]
+        if unit["kind"] == "windfall":
+            cell = dict(row["windfall"])
+            cell["labor_share_change"] += 0.01
+            changed.append({**row, "windfall": cell})
+        for bad in changed:
+            assert not runner.inputs_match(bad, unit), unit["key"]
+    other = next(
+        u for u in units if u["kind"] == "windfall" and u["key"] != windfall["key"]
+    )
+    assert not runner.inputs_match(_stored_inputs(runner, other), windfall)
