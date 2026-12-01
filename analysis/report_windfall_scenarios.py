@@ -552,7 +552,88 @@ def baseline_line(data):
     )
 
 
+def _money(value):
+    return f"${abs(value):,.0f} billion"
+
+
+def _moves(value, up="rises", down="falls"):
+    """'rises by $12 billion', or 'changes by less than $0.5 billion'."""
+    if round(value) == 0:
+        return "changes by less than $0.5 billion"
+    return f"{up if value > 0 else down} by {_money(value)}"
+
+
+def _join(items):
+    return ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def findings_list(data):
+    """The note's key figures, as sentences built from the output."""
+    baseline = data["baseline"]
+    centres = {name: centre_row(data, name) for name in WINDFALL_ORDER}
+    lines = []
+
+    revenue = [
+        f"{_moves(row['total_rev_change_b'])} under {name}"
+        for name, row in centres.items()
+    ]
+    study = [billions(study_row(data, n)["total_rev_change_b"]) for n in STUDY_ORDER]
+    lines.append(
+        "At the centre of each Windfall range, net government revenue in 2030 "
+        f"{_join(revenue)}. The study's Slow, Moderate and Rapid scenarios give "
+        f"{_join(study)} $B."
+    )
+
+    spans = [
+        f"{name} {span([r['total_rev_change_b'] for r in grid_rows(data, name)], billions)}"
+        for name in WINDFALL_ORDER
+    ]
+    lines.append(
+        f"Across each scenario's nine cells, the revenue change runs: {_join(spans)} $B."
+    )
+
+    for name, row in centres.items():
+        lines.append(
+            f"{name}: payroll tax {_moves(row['payroll_change_b'])}, federal income "
+            f"tax {_moves(row['fed_income_tax_change_b'])}, the federal line "
+            f"{_moves(federal_net(row))} and the state line {_moves(state_net(row))}. "
+            f"Transfers {_moves(transfers(row), 'rise', 'fall')}; the SPM poverty "
+            f"rate moves {pp(row['spm_poverty_rate'] - baseline['spm_poverty_rate'])} "
+            f"points and the net Gini {gini(row['net_gini'] - baseline['net_gini'])}."
+        )
+
+    scope = [
+        f"{name} {billions(family_row(data, 'capital_scope', name)['total_rev_change_b'])} "
+        f"(from {billions(centres[name]['total_rev_change_b'])})"
+        for name in WINDFALL_ORDER
+    ]
+    lines.append(
+        "Leaving pension and IRA distributions out of the capital income that "
+        f"grows changes the centres' revenue to {_join(scope)} $B."
+    )
+
+    plug = [
+        f"{name} {billions(family_row(data, 'plug_in', name)['total_rev_change_b'])}"
+        for name in WINDFALL_ORDER
+    ]
+    lines.append(
+        "Putting Windfall's annual growth rate straight into the study's "
+        f"five-year formula gives revenue changes of {_join(plug)} $B at the centres."
+    )
+
+    deciles = []
+    for name, row in centres.items():
+        impacts = row["household"]["decile_impacts"]
+        deciles.append(
+            f"{name} {pct(impacts[0]['pct_change'], signed=True)} in the bottom "
+            f"decile and {pct(impacts[-1]['pct_change'], signed=True)} in the top"
+        )
+    lines.append(f"Household net income changes by {_join(deciles)}.")
+    return "".join(f"- {line}\n" for line in lines)
+
+
 TABLES = {
+    "findings": findings_list,
     "baseline": baseline_line,
     "inputs": inputs_table,
     "headline": headline_table,

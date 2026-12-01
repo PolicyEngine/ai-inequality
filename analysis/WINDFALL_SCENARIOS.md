@@ -17,7 +17,12 @@ data behind the published Slow, Moderate and Rapid results. Windfall's figures
 come from the compare page as of 1 December 2026. The note changes nothing on
 the site.
 
+## Findings
+
 FINDINGS
+
+<!-- windfall:BEGIN findings -->
+<!-- windfall:END findings -->
 
 ## Mapping Windfall's figures onto the model
 

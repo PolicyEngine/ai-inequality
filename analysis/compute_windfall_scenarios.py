@@ -12,18 +12,31 @@ run records three household-level measures the stock runner discards:
   - unemployment compensation, a stored input in policyengine-us 1.764.6 that
     no scenario changes.
 
-Each scenario branch prices Medicaid enrollees at the baseline's cost per
-enrollee (`health_tanf.price_medicaid_at_baseline`), as the site's shift sweep
-does, so the health measures move with enrollment. Health benefits stay out of
-household net income, so this changes no revenue, transfer, poverty or
-net-income figure.
+Every run builds the site's income-shift sweep accounting (#53) beside the
+study's: each branch prices Medicaid enrollees at the baseline's cost per
+enrollee (`health_tanf.price_medicaid_at_baseline`), and the revenue
+components carry health spending by payer and TANF counted once
+(`health_tanf.household_frame`), so `net_fiscal_impact` gives the sweep's
+`total_change_with_health_tanf` and its federal and state chart lines. Neither
+changes a figure the study reports, since household net income, benefits and
+the SPM leave health coverage out. Decile impacts are kept for household net
+income and for `household_net_income_including_health_benefits`.
 
-The run also reruns the study's Slow / Moderate / Rapid proportional
-scenarios, and Rapid without retirement income, and refuses to start unless
-the runtime fingerprint, and the dataset checksum Microcosm's release manifest
-declares, match the committed `analysis/outputs/ai_scenarios.json`. The check
-on the loaded data itself is `--merge`'s: it refuses to write unless the
-baseline and the reruns reproduce that committed output.
+Each unit names its `method` for the labor shock (`METHODS`). Under "study",
+as `apply_ai_scenario` alone does and the committed study did, the shock sets
+the built `employment_income` and `self_employment_income`, so formulas that
+read their stored `*_before_lsr` inputs (the default TANF earned-income list,
+SNAP's self-employment deduction) see unshocked earnings. Under "sweep", as
+the income-shift sweep does, `labor_inputs.set_labor_income` sets the stored
+inputs to the same values, which is right because no labor supply response is
+modelled. Windfall's cells run under "sweep".
+
+The run reruns the study's Slow / Moderate / Rapid proportional scenarios, and
+Rapid without retirement income, under both methods, and refuses to start
+unless the runtime fingerprint, and the dataset checksum Microcosm's release
+manifest declares, match the committed `analysis/outputs/ai_scenarios.json`.
+The check on the loaded data itself is `--merge`'s: it refuses to write unless
+the baseline and the "study" reruns reproduce that committed output.
 
 Usage (from the repository root, with the pinned runtime's interpreter).
 One stage per process, so no process holds more than one simulation:
@@ -60,7 +73,12 @@ import numpy as np
 from microdf import MicroSeries
 
 from . import branch_arrays, health_tanf
-from .ai_scenarios import CAPITAL_INCOME_VARS, TARGET_YEAR, apply_ai_scenario
+from .ai_scenarios import (
+    CAPITAL_INCOME_VARS,
+    LABOR_INCOME_VARS,
+    TARGET_YEAR,
+    apply_ai_scenario,
+)
 from .compute_ai_scenarios import (
     _baseline_context,
     _branch_name,
@@ -73,6 +91,7 @@ from .compute_ai_scenarios import (
 )
 from .compute_decile_impacts import baseline_deciles
 from .fiscal import net_fiscal_impact, revenue_components, state_revenue_components
+from .labor_inputs import set_labor_income
 from .metrics import extract_results
 from .policyengine_runtime import managed_us_microsimulation, runtime_fingerprint
 from .windfall_scenarios import (
@@ -105,6 +124,7 @@ CODE_FILES = (
     "constants.py",
     "fiscal.py",
     "health_tanf.py",
+    "labor_inputs.py",
     "metrics.py",
     "policyengine_runtime.py",
     "windfall_scenarios.py",
@@ -126,6 +146,18 @@ HEALTH_FIELDS = (
 COMMITTED_RUN_PATH = os.path.join(HERE, "outputs", "ai_scenarios.json")
 
 BASELINE_KEY = "baseline"
+
+#: How a unit applies the labor shock.
+METHODS = {
+    "study": (
+        "as the committed study: the shock sets the built employment_income and "
+        "self_employment_income only"
+    ),
+    "sweep": (
+        "as the income-shift sweep: the shock also sets their stored "
+        "*_before_lsr inputs (labor_inputs.set_labor_income)"
+    ),
+}
 
 #: Fields compared between the reruns and the committed run.
 RERUN_CHECK_FIELDS = (
@@ -190,27 +222,31 @@ def check_runtime(metadata, expected):
 def run_units():
     """Every unit in queue order: the study's reruns first, then Windfall."""
     study = {scenario.name: scenario for scenario in study_scenarios()}
-    units = [
-        {
-            "key": f"study:{name}",
-            "kind": "study",
-            "scenario": scenario,
-            "capital_scope": "all",
-        }
-        for name, scenario in study.items()
-    ]
-    units.append(
-        {
-            "key": f"study:{STUDY_CAPITAL_SCOPE_RERUN}-excl_retirement",
-            "kind": "study",
-            "scenario": study[STUDY_CAPITAL_SCOPE_RERUN],
-            "capital_scope": "excl_retirement",
-        }
+    reruns = [(name, scenario, "all") for name, scenario in study.items()]
+    reruns.append(
+        (
+            f"{STUDY_CAPITAL_SCOPE_RERUN}-excl_retirement",
+            study[STUDY_CAPITAL_SCOPE_RERUN],
+            "excl_retirement",
+        )
     )
+    units = []
+    for method, suffix in (("study", ""), ("sweep", "-sweep")):
+        units += [
+            {
+                "key": f"study:{name}{suffix}",
+                "kind": "study",
+                "method": method,
+                "scenario": scenario,
+                "capital_scope": scope,
+            }
+            for name, scenario, scope in reruns
+        ]
     units += [
         {
             "key": f"windfall:{cell.key}",
             "kind": "windfall",
+            "method": "sweep",
             "scenario": cell.ai_scenario(),
             "capital_scope": cell.capital_scope,
             "cell": cell,
@@ -228,6 +264,41 @@ def _labor_earners(sim, year):
     return float((positive > 0).sum())
 
 
+#: Household net income with health coverage counted at its value.
+NET_WITH_HEALTH = "household_net_income_including_health_benefits"
+
+
+def _decile_impacts(scenario_net, base_net, weights, deciles):
+    """Change in household net income by baseline market-income decile."""
+    # Subtract arrays, not series, so pandas index alignment cannot pair the
+    # wrong households.
+    change = MicroSeries(
+        np.asarray(scenario_net, dtype=float) - np.asarray(base_net, dtype=float),
+        weights=weights,
+    )
+    base = MicroSeries(np.asarray(base_net, dtype=float), weights=weights)
+    by_decile_mean = change.groupby(deciles).mean()
+    by_decile_change_total = change.groupby(deciles).sum()
+    by_decile_base_total = base.groupby(deciles).sum()
+    by_decile_base_mean = base.groupby(deciles).mean()
+    impacts = []
+    for decile in range(1, 11):
+        base_total = float(by_decile_base_total[decile])
+        impacts.append(
+            {
+                "decile": decile,
+                "baseline_mean_net": float(by_decile_base_mean[decile]),
+                "mean_change": float(by_decile_mean[decile]),
+                "pct_change": (
+                    float(by_decile_change_total[decile]) / base_total
+                    if base_total > 0
+                    else None
+                ),
+            }
+        )
+    return impacts
+
+
 def baseline_households(sim, year):
     """Household-level baseline series the scenario runs compare against."""
     market = sim.calculate("household_market_income", period=year)
@@ -238,6 +309,9 @@ def baseline_households(sim, year):
             sim.calculate("household_id", period=year), dtype=np.int64
         ),
         "net": net,
+        "net_with_health": np.asarray(
+            sim.calculate(NET_WITH_HEALTH, period=year), dtype=float
+        ),
         "decile": deciles,
         "labor_earners": _labor_earners(sim, year),
         "unemployment_compensation": float(
@@ -264,32 +338,13 @@ def household_outcomes(branch, base, year):
     weights = np.asarray(net.weights, dtype=float)
     if not np.array_equal(weights, np.asarray(base["net"].weights, dtype=float)):
         raise ValueError("Scenario household weights differ from the baseline's.")
-    # Subtract arrays, not series, so pandas index alignment cannot pair the
-    # wrong households.
-    change = MicroSeries(
-        np.asarray(net, dtype=float) - np.asarray(base["net"], dtype=float),
-        weights=weights,
+    deciles = _decile_impacts(net, base["net"], weights, base["decile"])
+    deciles_with_health = _decile_impacts(
+        branch.calculate(NET_WITH_HEALTH, period=year),
+        base["net_with_health"],
+        weights,
+        base["decile"],
     )
-    by_decile_mean = change.groupby(base["decile"]).mean()
-    by_decile_change_total = change.groupby(base["decile"]).sum()
-    by_decile_base_total = base["net"].groupby(base["decile"]).sum()
-    by_decile_base_mean = base["net"].groupby(base["decile"]).mean()
-
-    deciles = []
-    for decile in range(1, 11):
-        base_total = float(by_decile_base_total[decile])
-        deciles.append(
-            {
-                "decile": decile,
-                "baseline_mean_net": float(by_decile_base_mean[decile]),
-                "mean_change": float(by_decile_mean[decile]),
-                "pct_change": (
-                    float(by_decile_change_total[decile]) / base_total
-                    if base_total > 0
-                    else None
-                ),
-            }
-        )
 
     earners = _labor_earners(branch, year)
     ui = float(
@@ -299,6 +354,7 @@ def household_outcomes(branch, base, year):
     )
     return {
         "decile_impacts": deciles,
+        "decile_impacts_including_health": deciles_with_health,
         "labor_earners": earners,
         "labor_earners_change": earners - base["labor_earners"],
         "unemployment_compensation_b": ui / 1e9,
@@ -359,6 +415,7 @@ def save_households(path, base):
         household_id=np.asarray(base["household_id"], dtype=np.int64),
         net=np.asarray(base["net"], dtype=float),
         net_weights=np.asarray(base["net"].weights, dtype=float),
+        net_with_health=np.asarray(base["net_with_health"], dtype=float),
         decile=np.asarray(base["decile"]),
         labor_earners=np.float64(base["labor_earners"]),
         unemployment_compensation=np.float64(base["unemployment_compensation"]),
@@ -381,6 +438,7 @@ def load_households(path, expected_sha256):
         return {
             "household_id": data["household_id"].copy(),
             "net": MicroSeries(data["net"].copy(), weights=data["net_weights"].copy()),
+            "net_with_health": data["net_with_health"].copy(),
             "decile": data["decile"].copy(),
             "labor_earners": float(data["labor_earners"]),
             "unemployment_compensation": float(data["unemployment_compensation"]),
@@ -410,10 +468,11 @@ def _baseline_payload(sim, year, capital_income_vars):
     row["health_b"] = _health(metrics)
     metadata = _metadata(sim, year, capital_income_vars)
     metadata["branch_arrays"] = branch_arrays.metadata()
+    frame = health_tanf.household_frame(sim, year)
     return {
         "row": row,
-        "revenue": revenue_components(sim, year=year),
-        "states": state_revenue_components(sim, year=year),
+        "revenue": revenue_components(sim, year=year, health_frame=frame),
+        "states": state_revenue_components(sim, year=year, health_frame=frame),
         "metadata": metadata,
     }
 
@@ -430,6 +489,16 @@ def _run_unit(unit, baseline, base_households, year, factory, expected, digest):
         year=year,
         capital_income_vars=capital_income_vars,
     )
+    stored_inputs = []
+    if unit["method"] == "sweep":
+        # Before the branch calculates anything that reads a stored input.
+        for var in LABOR_INCOME_VARS:
+            shocked = np.asarray(branch.calculate(var, period=year), dtype=float)
+            stored = set_labor_income(sim, branch, var, year, shocked)
+            if stored is not None:
+                stored_inputs.append(stored)
+    elif unit["method"] != "study":
+        raise ValueError(f"Unknown method {unit['method']!r}")
     # As the site's shift sweep does, and before anything reads Medicaid
     # costs: each state's Medicaid spending then moves with enrollment rather
     # than being spread back over the branch's own enrollees.
@@ -440,13 +509,17 @@ def _run_unit(unit, baseline, base_households, year, factory, expected, digest):
         branch, base_households["medicaid_denominator"], year
     )
     metrics = extract_results(branch, scenario.label, year=year)
-    revenue = revenue_components(branch, year=year)
+    frame = health_tanf.household_frame(branch, year)
+    revenue = revenue_components(branch, year=year, health_frame=frame)
     delta = net_fiscal_impact(revenue, baseline["revenue"])
-    states = state_revenue_components(branch, year=year)
+    states = state_revenue_components(branch, year=year, health_frame=frame)
+    del frame
 
     row = {
         "key": unit["key"],
         "kind": unit["kind"],
+        "method": unit["method"],
+        "labor_stored_inputs_set": stored_inputs,
         "scenario": scenario.to_dict(),
         "capital_scope": unit["capital_scope"],
         "capital_income_vars": list(capital_income_vars),
@@ -482,6 +555,8 @@ def inputs_match(row, unit):
     if row["scenario"] != _jsonable(unit["scenario"].to_dict()):
         return False
     if row.get("capital_income_vars") != list(CAPITAL_SCOPES[unit["capital_scope"]]):
+        return False
+    if row.get("method") != unit["method"]:
         return False
     if unit["kind"] == "windfall":
         return row.get("windfall") == _jsonable(unit["cell"].to_dict())
@@ -675,6 +750,30 @@ def baseline_check(baseline_row, committed):
     )
 
 
+#: Largest gap merge accepts between the sweep's chart lines plus the taxes
+#: outside them and its health-inclusive total, in $B ($1,000).
+CHART_IDENTITY_TOLERANCE_B = 1e-6
+
+
+def method_check(records, units):
+    """Problems with how each row applied the labor shock, or an empty list.
+
+    "study" rows set no stored input. "sweep" rows must all set the same,
+    non-empty list: an empty one would mean the method changed nothing.
+    """
+    problems = []
+    sweep_sets = set()
+    for unit in units:
+        stored = tuple(records[unit["key"]].get("labor_stored_inputs_set", ()))
+        if unit["method"] == "study" and stored:
+            problems.append(f"{unit['key']} set {stored}")
+        if unit["method"] == "sweep":
+            sweep_sets.add(stored)
+    if len(sweep_sets) != 1 or () in sweep_sets:
+        problems.append(f"sweep rows set {sorted(sweep_sets)}")
+    return problems
+
+
 def merge(output_path=OUTPUT_PATH, committed_path=COMMITTED_RUN_PATH):
     """Write the output from the stage checkpoint, after checking it."""
     committed = committed_run(committed_path)
@@ -703,6 +802,18 @@ def merge(output_path=OUTPUT_PATH, committed_path=COMMITTED_RUN_PATH):
     checks["Baseline"] = baseline_check(baseline["row"], committed)
     if not all(check["within_tolerance"] for check in checks.values()):
         raise SystemExit(f"Reruns do not reproduce the committed run: {checks}")
+    method_problems = method_check(records, units)
+    if method_problems:
+        raise SystemExit(f"Labor-shock method check failed: {method_problems}")
+    residual = max(
+        abs(records[u["key"]]["fiscal_delta_b"]["_chart_identity_residual"])
+        for u in units
+    )
+    if not residual <= CHART_IDENTITY_TOLERANCE_B:
+        raise SystemExit(
+            f"Federal + state + other taxes miss the health-inclusive total by "
+            f"up to {residual} $B"
+        )
 
     baseline_row = dict(baseline["row"])
     baseline_row["household"] = baseline["household"]
@@ -728,6 +839,7 @@ def merge(output_path=OUTPUT_PATH, committed_path=COMMITTED_RUN_PATH):
                 "capital_scopes": {k: list(v) for k, v in CAPITAL_SCOPES.items()},
             },
             "code_digest": digests.pop(),
+            "methods": METHODS,
             "rerun_check": checks,
             "committed_run": os.path.relpath(committed_path, os.path.dirname(HERE)),
         },
