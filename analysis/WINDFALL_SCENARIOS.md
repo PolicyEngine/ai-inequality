@@ -158,8 +158,9 @@ In policyengine-us 1.764.6, `employment_income` is
 is zero here; self-employment income is built the same way. `apply_ai_scenario`
 sets the built totals. A few formulas read the stored `_before_lsr` inputs
 instead and so never see the shock: the default TANF earned-income list and
-Massachusetts's, Montana's and South Carolina's TANF lists, and SNAP's
-self-employment deduction. The site's income-shift sweep also sets the stored
+Massachusetts's, Montana's and South Carolina's TANF lists, the self-employment
+income SNAP counts (`snap_self_employment_income_after_expense_deduction`), and
+Massachusetts's child care assistance. The site's income-shift sweep also sets the stored
 inputs (`analysis/labor_inputs.py`), so those formulas see the shocked pay.
 Every Windfall cell runs that way. The table shows the study's scenarios both
 ways: as published, with the shock reaching the stored inputs, and then also

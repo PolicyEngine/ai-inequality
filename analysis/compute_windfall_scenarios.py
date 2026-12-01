@@ -20,16 +20,21 @@ components carry health spending by payer and TANF counted once
 `total_change_with_health_tanf` and its federal and state chart lines. Neither
 changes a figure the study reports, since household net income, benefits and
 the SPM leave health coverage out. Decile impacts are kept for household net
-income and for `household_net_income_including_health_benefits`.
+income and for `household_net_income_including_health_benefits`. Per-state rows
+are the sweep's (`compute_shift_sweep._state_delta_rows`): each state's
+`state_net_change_b` counts its TANF once and its share of health spending, as
+the site's state line does.
 
 Each unit names its `method` for the labor shock (`METHODS`). Under "study",
 as `apply_ai_scenario` alone does and the committed study did, the shock sets
 the built `employment_income` and `self_employment_income`, so formulas that
-read their stored `*_before_lsr` inputs (the default TANF earned-income list,
-SNAP's self-employment deduction) see unshocked earnings. Under "sweep", as
-the income-shift sweep does, `labor_inputs.set_labor_income` sets the stored
-inputs to the same values, which is right because no labor supply response is
-modelled. Windfall's cells run under "sweep".
+read their stored `*_before_lsr` inputs (the TANF earned-income lists, the
+self-employment income SNAP counts, Massachusetts's child care assistance) see
+unshocked earnings. Under "sweep", as the income-shift sweep does,
+`labor_inputs.set_labor_income` sets the stored inputs to the same values,
+which is right because no labor supply response is modelled. Windfall's cells
+run under "sweep". Neither method shocks `sstb_self_employment_income`, which
+`LABOR_INCOME_VARS` leaves out.
 
 The run reruns the study's Slow / Moderate / Rapid proportional scenarios, and
 Rapid without retirement income, under both methods, and refuses to start
@@ -85,7 +90,6 @@ from .compute_ai_scenarios import (
     _fiscal_row,
     _metadata,
     _metrics_row,
-    _state_delta_rows,
     append_checkpoint,
     load_checkpoint,
 )
@@ -120,6 +124,7 @@ CODE_FILES = (
     "branch_arrays.py",
     "compute_ai_scenarios.py",
     "compute_decile_impacts.py",
+    "compute_shift_sweep.py",
     "compute_windfall_scenarios.py",
     "constants.py",
     "fiscal.py",
@@ -514,6 +519,9 @@ def _run_unit(unit, baseline, base_households, year, factory, expected, digest):
     delta = net_fiscal_impact(revenue, baseline["revenue"])
     states = state_revenue_components(branch, year=year, health_frame=frame)
     del frame
+    # Imported here: compute_shift_sweep loads policyengine_us, which listing
+    # units and merging don't need.
+    from .compute_shift_sweep import _state_delta_rows
 
     row = {
         "key": unit["key"],
@@ -751,8 +759,26 @@ def baseline_check(baseline_row, committed):
 
 
 #: Largest gap merge accepts between the sweep's chart lines plus the taxes
-#: outside them and its health-inclusive total, in $B ($1,000).
-CHART_IDENTITY_TOLERANCE_B = 1e-6
+#: outside them and its health-inclusive total, in $B ($10 million).
+#: policyengine-us builds each aggregate from float32 values, so the lines
+#: miss the total by rounding: the site's sweep on the same runtime and data
+#: recorded up to 1.1e-5 $B (`src/data/shiftSweepData.json`). This allows about
+#: a thousand times that, still far below any program or tax the lines could
+#: leave out; `compare_shift_sweeps` allows 0.1 $B.
+CHART_IDENTITY_TOLERANCE_B = 0.01
+
+
+def chart_identity_problems(records, units):
+    """Units whose chart lines miss the health-inclusive total, or an empty list.
+
+    Checked unit by unit, so a NaN residual fails wherever it sits.
+    """
+    return [
+        unit["key"]
+        for unit in units
+        if not abs(records[unit["key"]]["fiscal_delta_b"]["_chart_identity_residual"])
+        <= CHART_IDENTITY_TOLERANCE_B
+    ]
 
 
 def method_check(records, units):
@@ -805,14 +831,11 @@ def merge(output_path=OUTPUT_PATH, committed_path=COMMITTED_RUN_PATH):
     method_problems = method_check(records, units)
     if method_problems:
         raise SystemExit(f"Labor-shock method check failed: {method_problems}")
-    residual = max(
-        abs(records[u["key"]]["fiscal_delta_b"]["_chart_identity_residual"])
-        for u in units
-    )
-    if not residual <= CHART_IDENTITY_TOLERANCE_B:
+    missed = chart_identity_problems(records, units)
+    if missed:
         raise SystemExit(
-            f"Federal + state + other taxes miss the health-inclusive total by "
-            f"up to {residual} $B"
+            "Federal + state + other taxes miss the health-inclusive total by more "
+            f"than {CHART_IDENTITY_TOLERANCE_B} $B in: {missed}"
         )
 
     baseline_row = dict(baseline["row"])

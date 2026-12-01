@@ -29,6 +29,10 @@ from analysis.windfall_scenarios import (
     windfall_cells,
 )
 
+#: `compute_windfall_scenarios.CHART_IDENTITY_TOLERANCE_B`, repeated so this
+#: test runs without PolicyEngine.
+CHART_IDENTITY_TOLERANCE_B = 0.01
+
 #: Placeholders the note carries while results are pending.
 PLACEHOLDERS = ("FINDINGS", "LIMITS", "SCENARIO_PEAK", "TOP1_BASELINE")
 
@@ -155,13 +159,36 @@ def test_reruns_and_baseline_reproduce_the_committed_run(data):
 
 
 def test_revenue_lines_add_up(data):
-    """The report rebuilds the site's lines from components; the run carries the total."""
+    """The report's lines are the run's chart lines, which add up to Revenue.
+
+    The lines rebuild `fiscal.federal_chart_change` and `states_chart_change`
+    in float64, so with the run's residual they give the total exactly. The
+    residual itself is float32 rounding in the engine's aggregates, which
+    `--merge` caps at `CHART_IDENTITY_TOLERANCE_B`.
+    """
     for row in data["rows"]:
-        total = federal_net(row) + state_net(row) + other_net(row)
-        assert total == pytest.approx(
-            row["fiscal_delta_b"]["total_change_with_health_tanf"], abs=1e-6
+        d = row["fiscal_delta_b"]
+        lines = federal_net(row) + state_net(row) + other_net(row)
+        assert lines + d["_chart_identity_residual"] == pytest.approx(
+            revenue(row), abs=1e-9
         )
-        assert total == pytest.approx(revenue(row), abs=1e-6)
+        assert abs(d["_chart_identity_residual"]) <= CHART_IDENTITY_TOLERANCE_B
+
+
+def test_tolerance_matches_the_runner():
+    runner = pytest.importorskip("analysis.compute_windfall_scenarios")
+    assert runner.CHART_IDENTITY_TOLERANCE_B == CHART_IDENTITY_TOLERANCE_B
+
+
+def test_state_rows_add_up_to_the_state_line(data):
+    """Each state's row counts its TANF once and its health share, as the site's state line does."""
+    for row in data["rows"]:
+        states = row["state_deltas"]
+        assert len(states) >= 50
+        for state in states.values():
+            assert {"tanf_change_b", "state_health_change_b"} <= set(state)
+        total = sum(state["state_net_change_b"] for state in states.values())
+        assert total == pytest.approx(state_net(row), abs=CHART_IDENTITY_TOLERANCE_B)
 
 
 def test_labor_shock_moves_no_one_in_or_out_of_work(data):

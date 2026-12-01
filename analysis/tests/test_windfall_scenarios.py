@@ -194,3 +194,58 @@ def test_the_sites_scenario_set_is_untouched():
     windfall_cells()
     assert list(SCENARIO_INPUTS) == ["Slow", "Moderate", "Rapid"]
     assert len(default_scenario_grid()) == 12
+
+
+# ---------------------------------------------------------------------------
+# Merge checks (pure helpers in the runner)
+# ---------------------------------------------------------------------------
+
+
+def _runner():
+    return pytest.importorskip("analysis.compute_windfall_scenarios")
+
+
+def _records(runner, residuals=None, stored=("employment_income_before_lsr",)):
+    units = runner.run_units()
+    records = {}
+    for index, unit in enumerate(units):
+        residual = 0.0 if residuals is None else residuals.get(index, 0.0)
+        records[unit["key"]] = {
+            "fiscal_delta_b": {"_chart_identity_residual": residual},
+            "labor_stored_inputs_set": list(stored)
+            if unit["method"] == "sweep"
+            else [],
+        }
+    return units, records
+
+
+def test_chart_identity_check_allows_float32_noise():
+    """The site's sweep recorded residuals up to 1.1e-5 $B on this runtime."""
+    runner = _runner()
+    units, records = _records(runner, {0: 1.1e-5, 7: -7.6e-6, 20: 3.6e-6})
+    assert runner.chart_identity_problems(records, units) == []
+
+
+@pytest.mark.parametrize("position", [0, 1, 44])
+def test_chart_identity_check_refuses_a_nan_or_a_real_gap(position):
+    runner = _runner()
+    for bad in (math.nan, 0.02, -0.02):
+        units, records = _records(runner, {position: bad, 3: 2e-7})
+        assert runner.chart_identity_problems(records, units) == [
+            units[position]["key"]
+        ]
+
+
+def test_method_check_wants_one_nonempty_set_on_sweep_rows_only():
+    runner = _runner()
+    units, records = _records(runner)
+    assert runner.method_check(records, units) == []
+    _, empty = _records(runner, stored=())
+    assert runner.method_check(empty, units)
+    study = next(u["key"] for u in units if u["method"] == "study")
+    records[study]["labor_stored_inputs_set"] = ["employment_income_before_lsr"]
+    assert runner.method_check(records, units)
+    _, mixed = _records(runner)
+    sweep = [u["key"] for u in units if u["method"] == "sweep"]
+    mixed[sweep[-1]]["labor_stored_inputs_set"] = ["self_employment_income_before_lsr"]
+    assert runner.method_check(mixed, units)

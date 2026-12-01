@@ -228,8 +228,8 @@ def pp(value, digits=2):
     return _signed(f"{value * 100:+.{digits}f}")
 
 
-def billions(value):
-    return _signed(f"{value:+,.0f}")
+def billions(value, digits=0):
+    return _signed(f"{value:+,.{digits}f}")
 
 
 def gini(value, digits=4):
@@ -542,13 +542,13 @@ def method_table(data):
         rows.append(
             [
                 name,
-                billions(published["total_rev_change_b"]),
-                billions(sweep["total_rev_change_b"]),
-                billions(revenue(sweep)),
-                billions(published["tanf_change_b"]),
-                billions(sweep["tanf_change_b"]),
-                billions(published["snap_change_b"]),
-                billions(sweep["snap_change_b"]),
+                billions(published["total_rev_change_b"], 1),
+                billions(sweep["total_rev_change_b"], 1),
+                billions(revenue(sweep), 1),
+                billions(published["tanf_change_b"], 2),
+                billions(sweep["tanf_change_b"], 2),
+                billions(published["snap_change_b"], 2),
+                billions(sweep["snap_change_b"], 2),
             ]
         )
     return table(header, rows)
@@ -688,10 +688,10 @@ def _money(value):
     return f"${abs(value):,.0f} billion"
 
 
-def _moves(value, up="rises", down="falls"):
+def _moves(value, up="rises", down="falls", still="changes"):
     """'rises by $12 billion', or 'changes by less than $0.5 billion'."""
     if round(value) == 0:
-        return "changes by less than $0.5 billion"
+        return f"{still} by less than $0.5 billion"
     return f"{up if value > 0 else down} by {_money(value)}"
 
 
@@ -726,7 +726,7 @@ def findings_list(data):
             f"{name}: payroll tax {_moves(row['payroll_change_b'])} and federal "
             f"income tax {_moves(row['fed_income_tax_change_b'])}; the federal line "
             f"{_moves(federal_net(row))} and the states' {_moves(state_net(row))}. "
-            f"Cash transfers {_moves(transfers(row), 'rise', 'fall')} and health "
+            f"Cash transfers {_moves(transfers(row), 'rise', 'fall', 'change')} and health "
             f"coverage spending {_moves(health_spending(row), 'rises', 'falls')}. "
             "The SPM poverty rate moves "
             f"{pp(row['spm_poverty_rate'] - baseline['spm_poverty_rate'])} points, "
@@ -762,7 +762,7 @@ def findings_list(data):
     for name in STUDY_ORDER:
         published = study_row(data, name, method="study")["total_rev_change_b"]
         stored = study_row(data, name)["total_rev_change_b"]
-        method.append(f"{name} {billions(published)} to {billions(stored)}")
+        method.append(f"{name} {billions(published, 1)} to {billions(stored, 1)}")
     lines.append(
         "Letting the labor shock reach the stored labor inputs moves the study's "
         f"own revenue figures, before health coverage, from {_join(method)} $B."
