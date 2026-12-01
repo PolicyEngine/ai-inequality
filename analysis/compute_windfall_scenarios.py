@@ -31,6 +31,7 @@ writes the site's data files.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import gc
 import glob
 import json
@@ -38,6 +39,7 @@ import os
 
 import numpy as np
 
+from . import branch_arrays
 from .ai_scenarios import CAPITAL_INCOME_VARS, TARGET_YEAR, apply_ai_scenario
 from .compute_ai_scenarios import (
     _baseline_context,
@@ -232,11 +234,13 @@ def _baseline_payload(sim, year, capital_income_vars):
         "context": _baseline_context(sim, year, capital_income_vars),
     }
     row.update(_metrics_row(metrics))
+    metadata = _metadata(sim, year, capital_income_vars)
+    metadata["branch_arrays"] = branch_arrays.metadata()
     return {
         "row": row,
         "revenue": revenue_components(sim, year=year),
         "states": state_revenue_components(sim, year=year),
-        "metadata": _metadata(sim, year, capital_income_vars),
+        "metadata": metadata,
     }
 
 
@@ -294,20 +298,38 @@ def load_all_checkpoints(fingerprint):
     return records, baselines
 
 
-def run(
-    shard=0,
-    shards=1,
-    only=None,
+def run(shard=0, shards=1, only=None, share_branch_arrays=True, **kwargs):
+    """Run this shard's units, appending each to its own checkpoint file.
+
+    Units any checkpoint file already holds are skipped, so a unit run in an
+    earlier, differently sharded pass is not run again.
+
+    With ``share_branch_arrays``, the branches policyengine-us makes inside its
+    formulas share the simulation's cached arrays until they read them, and an
+    in-place write into a shared array raises (``analysis.branch_arrays``).
+    Without it, every branch copies the whole cache, and one scenario run
+    passed a 90 GB footprint. The reruns of Slow, Moderate and Rapid, which
+    ``merge`` checks against the committed run, show whether sharing changed
+    any result.
+    """
+    sharing = (
+        branch_arrays.shared_branch_arrays(freeze_sources=True)
+        if share_branch_arrays
+        else contextlib.nullcontext()
+    )
+    with sharing:
+        return _run(shard, shards, only, **kwargs)
+
+
+def _run(
+    shard,
+    shards,
+    only,
     year=TARGET_YEAR,
     capital_income_vars=CAPITAL_INCOME_VARS,
     factory=managed_us_microsimulation,
     verbose=True,
 ):
-    """Run this shard's units, appending each to its own checkpoint file.
-
-    Units any checkpoint file already holds are skipped, so a unit run in an
-    earlier, differently sharded pass is not run again.
-    """
     expected = expected_runtime(committed_run())
     fingerprint = runtime_fingerprint()["digest"]
     if fingerprint != expected["runtime_digest"]:
