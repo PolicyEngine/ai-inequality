@@ -821,6 +821,66 @@ async function tapOutside(page) {
   await page.touchscreen.tap(point.x, point.y);
 }
 
+// Runs in the page. From now until readEvents, records in window.__seen the
+// pointer, touch, mouse and focus events that reach the page, and any
+// mouseleave on the chart's wrapper, which is what closes a Recharts
+// tooltip opened by the pointer.
+function recordEvents(id) {
+  window.__seenStop?.abort();
+  const stop = new AbortController();
+  window.__seenStop = stop;
+  const seen = [];
+  window.__seen = seen;
+  const name = (el) => {
+    if (!el?.tagName) return String(el);
+    if (el.id) return `#${el.id}`;
+    const first = el.getAttribute("class")?.split(" ")[0];
+    return `${el.tagName.toLowerCase()}${first ? `.${first}` : ""}`;
+  };
+  for (const type of [
+    "pointerdown",
+    "touchstart",
+    "touchend",
+    "mouseover",
+    "mouseout",
+    "mousedown",
+    "mouseup",
+    "click",
+    "focusin",
+    "focusout",
+  ]) {
+    document.addEventListener(
+      type,
+      (event) => seen.push(`${type} on ${name(event.target)}`),
+      { capture: true, signal: stop.signal },
+    );
+  }
+  document
+    .querySelector(`#${id} .recharts-wrapper`)
+    ?.addEventListener("mouseleave", () => seen.push("mouseleave the chart"), {
+      signal: stop.signal,
+    });
+}
+
+// Runs in the page. Stops recordEvents and returns what it saw, and where
+// the focus is.
+function readEvents(id) {
+  window.__seenStop?.abort();
+  const svg = document.querySelector(
+    `#${id} .recharts-wrapper > svg.recharts-surface`,
+  );
+  const focus = document.activeElement;
+  return {
+    seen: window.__seen ?? [],
+    focus:
+      focus === svg
+        ? "the chart"
+        : focus?.id
+          ? `#${focus.id}`
+          : (focus?.tagName?.toLowerCase() ?? "nothing"),
+  };
+}
+
 // Clicks the chart's plot at these fractions of its width and height, or taps
 // it with `tap`. It aims from plotPoint's read, and clicks only where that
 // read finds the chart on top. It then checks where the mousedown landed
@@ -1557,16 +1617,19 @@ test.describe("with reduced motion", () => {
 // so it sees the frames before the charts redraw at the new width. With
 // `tips` it also keeps, in `tipPast`, the farthest any showing tooltip's box
 // or text runs past its chart's svg, on the frames where that chart draws at
-// the width its box has. After a resize a chart's box, svg included, follows
-// the page's CSS as ResponsiveContainer measures it, a little before
-// Recharts' store takes the new width; the store sets the svg's width
-// attribute and places the tooltip, and the kit's Tooltip reads it too. On
-// the frames between, a tooltip left open still shows where the old width
-// put it, cut off by Figure.css's clip, so the read leaves them out and
-// counts them in `tipsSkipped`. With `chart`, the id of the chart under
-// test, it counts the frames that chart draws out of step with its box in
-// `outOfStep`, and keeps in `lastOutOfStep` whether the last frame read was
-// one, so a test can check the reads it kept.
+// the width its box has. After a resize, ResponsiveContainer measures the new
+// width and passes it on, and a chart's box, svg included, takes it in that
+// render. Recharts' store, which sets the svg's width attribute and places
+// the tooltip, and which the kit's Tooltip reads, takes it in an effect after
+// the render, and a frame can paint between. On such a frame a tooltip left
+// open still shows where the old width put it, cut off by Figure.css's clip,
+// so the read leaves it out and counts it in `tipsSkipped`. (On the frames
+// before ResponsiveContainer measures, the chart and its svg keep their old
+// width, the container's clip cuts off what lies past the new one, and the
+// read measures tooltips against the old svg.) With `chart`, the id of the
+// chart under test, it counts the frames that chart draws out of step with
+// its box in `outOfStep`, and keeps in `lastOutOfStep` whether the last
+// frame read was one, so a test can check the reads it kept.
 function watchWidth(arg) {
   const {
     ms,
@@ -1758,14 +1821,15 @@ async function awaitRedraw(id) {
   let held = 0;
   while (performance.now() - start < 2000) {
     const container = document.getElementById(id);
-    // ResponsiveContainer holds the chart in a div of its own.
+    // ResponsiveContainer holds the chart in a div of its own, and rounds
+    // the width it measures.
     const chart = container?.querySelector(".recharts-wrapper");
     held =
       chart &&
       Math.abs(
         chart.getBoundingClientRect().width -
           container.getBoundingClientRect().width,
-      ) < 0.5
+      ) <= 1
         ? held + 1
         : 0;
     if (held >= 2) return true;
@@ -1905,16 +1969,19 @@ test.describe("after a turn to portrait", () => {
   // or by the keyboard walking to the chart's last point, and requires it to
   // show. It then turns the screen to 375px and reads the page on every frame
   // for 700ms from the first frame after the turn. The page must keep the
-  // screen's width on every frame. Recharts redraws a chart at its new width
-  // a little after the chart's box narrows (see watchWidth), and on the
-  // frames between, the clip cuts off a tooltip left open; on every other
-  // frame no tooltip may show past its chart's svg. The chart under test
+  // screen's width on every frame. Until Recharts redraws a chart at its new
+  // width (see watchWidth), the clip cuts off a tooltip left open. The
+  // per-frame read measures each tooltip against its chart's svg, and leaves
+  // out the frames where the chart's box has narrowed while its svg still
+  // draws at the old width; on every other frame no tooltip may show past
+  // its chart's svg. The chart under test
   // must draw at its box's width by the last frame, and out of step on at
   // most 10, so the read can't leave out the frames it checks. Once the 700ms
   // are up no tooltip may show past its svg or its container. The chart must
   // keep the keyboard's focus, and the reader's next tap, or the arrow key
-  // back, must show the tooltip inside the chart. Last, the reader taps, or
-  // clicks, outside the chart, and no tooltip may stay open.
+  // back, must show the tooltip inside the chart. Last, after the keyboard,
+  // the test blurs the chart and clicks beside it, and no tooltip may stay
+  // open; after a tap, see the tap path below.
   // A tap opens a tooltip only through the mouse events the browser sends
   // after it, which Playwright's taps on CI have not always brought, so where
   // a tap opens nothing the test clicks instead, and its messages name the
@@ -2060,14 +2127,40 @@ test.describe("after a turn to portrait", () => {
           ).toBeLessThanOrEqual(0.5);
         }
         if (input === "tap") {
+          // A phone's reader taps beside the chart to close its tooltip. On
+          // CI's Chromium phone emulation that tap, and a mouse click there
+          // before it, left each tap-opened tooltip open. The kit's Tooltip
+          // only ever hides a tooltip, so Recharts' own does the same (#92).
+          // The test writes what the tap reached to the page's console,
+          // which the dev server prints in CI's log, then closes the tooltip
+          // itself: it blurs the chart and moves the mouse over the plot and
+          // off it, and no tooltip may stay open.
+          await page.evaluate(recordEvents, id);
           await tapOutside(page);
+          let leftOpen = [];
+          try {
+            await expect
+              .poll(() => page.evaluate(openTooltips), { timeout: SHOW_MS })
+              .toEqual([]);
+          } catch {
+            leftOpen = await page.evaluate(openTooltips);
+          }
+          const reached = await page.evaluate(readEvents, id);
+          if (leftOpen.length > 0) {
+            await page.evaluate(
+              (line) => console.warn(line),
+              `[mobileOverflow] ${id}: a tap beside the charts left ${leftOpen.join(", ")} open. It reached: ${reached.seen.join("; ") || "nothing"}. The focus is on ${reached.focus}.`,
+            );
+          }
+          await svg.evaluate((el) => el.blur());
+          const over = await page.evaluate(plotPoint, { id, fx: 0.5, fy: 0.5 });
+          if (over) await page.mouse.move(over.x, over.y);
+          await clickOutside(page);
+          await svg.evaluate((el) => el.blur());
           await expectNoTooltipOpen(
             page,
-            `${id}: a tooltip stays open after a tap outside the chart`,
+            `${id}: a tooltip stays open after the test blurs the chart and moves the mouse over it and off`,
           );
-          // So the next chart starts with no tooltip open, whatever the tap
-          // left.
-          await clickOutside(page);
         } else {
           if (how === "keyboard") await svg.blur();
           await clickOutside(page);

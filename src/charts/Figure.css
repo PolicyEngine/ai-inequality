@@ -101,9 +101,9 @@
  * text until it settles. An open tooltip would also stay where it was after
  * a resize, all of it clipped; the kit's Tooltip (Tooltip.jsx) hides it,
  * once Recharts redraws the chart at its new width, until the reader moves
- * it, and the clip cuts it off on the frames before. A clip, unlike hidden, leaves the chart's vertical
- * overflow visible and makes no scroll box, and nothing else in a chart draws
- * past its sides at 320px or 1280px.
+ * it, and the clip cuts it off on the frames before. A clip, unlike hidden,
+ * leaves the chart's vertical overflow visible and makes no scroll box, and
+ * nothing else in a chart draws past its sides at 320px or 1280px.
  *
  * After a resize the chart itself keeps its old width until
  * ResponsiveContainer measures the new one and redraws it. The container
