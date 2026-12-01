@@ -1708,7 +1708,8 @@ async function awaitRedraw(id) {
   let held = 0;
   while (performance.now() - start < 2000) {
     const container = document.getElementById(id);
-    const chart = container?.querySelector(":scope > .recharts-wrapper");
+    // ResponsiveContainer holds the chart in a div of its own.
+    const chart = container?.querySelector(".recharts-wrapper");
     held =
       chart &&
       Math.abs(
@@ -1853,9 +1854,13 @@ test.describe("after a turn to portrait", () => {
   // walking to the chart's last point, and requires it to show. It then
   // turns the screen to 375px and reads the page on every frame for 700ms
   // from the first frame after the turn: the page must keep the screen's
-  // width, and no tooltip may show past its chart on any frame, or once the
-  // 700ms are up. The chart must keep the keyboard's focus, and the reader's
-  // next tap, or the arrow key back, must show the tooltip inside the chart.
+  // width, and no tooltip may show past its chart's svg on any frame. Until
+  // Recharts narrows the svg, a frame or two after the container narrows,
+  // the clip still hides the tooltip's old place, so the per-frame read
+  // measures against the svg alone. Once the 700ms are up no tooltip may
+  // show past its svg or its container. The chart must keep the keyboard's
+  // focus, and the reader's next tap, or the arrow key back, must show the
+  // tooltip inside the chart.
   // A tap opens a tooltip only through the mouse events the browser sends
   // after it, which Playwright's taps on CI have not always brought, so where
   // a tap opens nothing the test clicks instead and says so in its output.
