@@ -1,0 +1,330 @@
+"""Windfall Trust and Partnership on AI's 2030 scenarios, as AI scenario inputs.
+
+"AI Economic Scenarios for 2030" (Windfall Trust and Partnership on AI) sets out
+three main US scenarios with illustrative 2030 ranges for growth, jobs, pay and
+distribution. This module maps two of those ranges -- average annual real GDP
+growth and the workers' share of business income -- onto the two inputs the
+study's scenario machinery takes (`AIScenario.annual_gdp_growth` and
+`AIScenario.target_labor_share`), so the scenarios can run through
+`ai_scenarios.apply_ai_scenario` unchanged.
+
+It builds `AIScenario` objects directly and never touches `SCENARIO_INPUTS`,
+so the site's Slow / Moderate / Rapid scenario set is unaffected.
+
+Two mapping choices, both stated in `analysis/WINDFALL_SCENARIOS.md`:
+
+Growth window. Windfall's totals "cover 2026-2030" and are "cumulative changes
+over the four-year period, calculated by compounding the average annual rate"
+(its table note); the GDP chart is labelled "Change from Q2 2026". The study's
+`g_Y = (1 + r)^5 / G_CBO - 1` compounds five years against CBO's five-year
+factor. Plugging Windfall's annual rate into that formula would imply
+1.06^5 = 34% growth for Few Winners' top end, against Windfall's own 26%. So
+the mapping matches Windfall's four-year total and leaves the first year
+(2025 to 2026) on CBO's path:
+
+    g_Y = (1 + r_W)^4 / G_CBO^(4/5) - 1
+
+CBO's factor over those four years is not published in the study's sources;
+`G_CBO^(4/5)` assumes CBO's five-year path grows at a constant rate. The g_Y is
+then expressed as the equivalent five-year `annual_gdp_growth`, so no constant
+in `ai_scenarios.py` changes.
+
+Labor share. Windfall's measure is wages and benefits as a share of nonfarm
+business income (BLS, 53.0% in Q3 2026). The study's is labor's share of
+factor income, 55.5% before the shock. The mapping applies Windfall's change
+in points, not its level.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from .ai_scenarios import (
+    BASELINE_LABOR_SHARE,
+    CBO_CUMULATIVE_GROWTH_FACTOR,
+    HORIZON_YEARS,
+    AIScenario,
+    build_scenario,
+)
+
+WINDFALL_URL = "https://scenarios-2030.windfalltrust.org/scenariosreport5/compare"
+WINDFALL_METHODOLOGY_URL = (
+    "https://scenarios-2030.windfalltrust.org/scenariosreport5/methodology"
+)
+WINDFALL_RETRIEVED = "2026-12-01"
+
+#: Years over which Windfall compounds its average annual rates: "Totals for
+#: 2026-2030 are cumulative changes over the four-year period, calculated by
+#: compounding the average annual rate."
+WINDFALL_HORIZON_YEARS = 4
+
+#: "Latest" column of Windfall's key-indicators table.
+WINDFALL_LATEST = {
+    "gdp_growth_annual": 0.023,  # real GDP, 2025 annual (BEA)
+    "labor_share": 0.530,  # nonfarm business, Q3 2026 (BLS)
+    "unemployment_rate": 0.041,  # October 2026 (BLS)
+    "top_1_share": 0.21,  # pre-tax national income, 2024 (WID)
+}
+
+#: Windfall's three main scenarios, "illustrative U.S. figures for 2030", as
+#: (low, high) ranges from its key-indicators table. Shares and rates are
+#: fractions. Totals are cumulative over 2026-2030.
+WINDFALL_SCENARIOS = {
+    "Slow Uptake": {
+        "gdp_growth_annual": (0.015, 0.025),
+        "gdp_growth_total": (0.06, 0.10),
+        "labor_share": (0.50, 0.52),
+        "unemployment_rate": (0.04, 0.05),
+        "top_1_share": (0.21, 0.23),
+        "median_real_wage_total": (0.01, 0.03),
+    },
+    "Few Winners": {
+        "gdp_growth_annual": (0.04, 0.06),
+        "gdp_growth_total": (0.17, 0.26),
+        "labor_share": (0.42, 0.46),
+        "unemployment_rate": (0.08, 0.10),
+        "top_1_share": (0.25, 0.27),
+        "median_real_wage_total": (-0.03, 0.01),
+    },
+    "Open Competition": {
+        "gdp_growth_annual": (0.04, 0.06),
+        "gdp_growth_total": (0.17, 0.26),
+        "labor_share": (0.48, 0.51),
+        "unemployment_rate": (0.055, 0.075),
+        "top_1_share": (0.20, 0.22),
+        "median_real_wage_total": (0.03, 0.08),
+    },
+}
+
+#: Short keys for checkpoint and branch names.
+SCENARIO_KEYS = {
+    "Slow Uptake": "slow_uptake",
+    "Few Winners": "few_winners",
+    "Open Competition": "open_competition",
+}
+
+POINTS = ("low", "mid", "high")
+
+#: How Windfall's annual growth rate enters g_Y. "windfall_total" matches
+#: Windfall's four-year total (the mapping used for every headline result);
+#: "plug_in" puts the annual rate straight into the study's five-year formula,
+#: kept as a sensitivity.
+GROWTH_MAPPINGS = ("windfall_total", "plug_in")
+
+
+def range_point(bounds: tuple[float, float], point: str) -> float:
+    """The low end, midpoint or high end of a (low, high) range."""
+    low, high = bounds
+    if point == "low":
+        return low
+    if point == "high":
+        return high
+    if point == "mid":
+        return (low + high) / 2
+    raise ValueError(f"point must be one of {POINTS}, got {point!r}")
+
+
+def windfall_total_growth(annual_growth: float) -> float:
+    """Windfall's cumulative 2026-2030 growth from its average annual rate."""
+    return (1 + annual_growth) ** WINDFALL_HORIZON_YEARS - 1
+
+
+def cbo_growth_factor_over(years: float) -> float:
+    """CBO's cumulative growth factor over `years` of the five-year window.
+
+    Assumes CBO's path grows at a constant rate across the window. The study
+    recovers only the five-year factor, so this is an assumption, not a CBO
+    figure.
+    """
+    return CBO_CUMULATIVE_GROWTH_FACTOR ** (years / HORIZON_YEARS)
+
+
+def excess_growth(annual_growth: float, mapping: str = "windfall_total") -> float:
+    """g_Y: cumulative 2030 output in excess of CBO's path.
+
+    "windfall_total": Windfall's four-year total over CBO's growth across the
+    same four years, with 2025 to 2026 on CBO's path.
+    "plug_in": the study's own formula with Windfall's rate as r.
+    """
+    if mapping == "windfall_total":
+        return (1 + windfall_total_growth(annual_growth)) / cbo_growth_factor_over(
+            WINDFALL_HORIZON_YEARS
+        ) - 1
+    if mapping == "plug_in":
+        return (1 + annual_growth) ** HORIZON_YEARS / CBO_CUMULATIVE_GROWTH_FACTOR - 1
+    raise ValueError(f"mapping must be one of {GROWTH_MAPPINGS}, got {mapping!r}")
+
+
+def equivalent_annual_growth(
+    annual_growth: float, mapping: str = "windfall_total"
+) -> float:
+    """The `annual_gdp_growth` that makes `AIScenario.gdp_growth` hit g_Y.
+
+    Inverts g_Y = (1 + r)^5 / G_CBO - 1 for the study's five-year horizon.
+    """
+    g_y = excess_growth(annual_growth, mapping)
+    return ((1 + g_y) * CBO_CUMULATIVE_GROWTH_FACTOR) ** (1 / HORIZON_YEARS) - 1
+
+
+def labor_share_change(windfall_share: float) -> float:
+    """Windfall's 2030 labor share less its latest figure, in share points."""
+    return windfall_share - WINDFALL_LATEST["labor_share"]
+
+
+def mapped_labor_share(windfall_share: float) -> float:
+    """The study's 2030 labor share: its 55.5% base plus Windfall's change."""
+    return BASELINE_LABOR_SHARE + labor_share_change(windfall_share)
+
+
+@dataclass(frozen=True)
+class WindfallCell:
+    """One run: a Windfall scenario at a growth point and a labor-share point."""
+
+    scenario: str
+    gdp_point: str = "mid"
+    share_point: str = "mid"
+    inequality: str = "proportional"
+    growth_mapping: str = "windfall_total"
+    family: str = "grid"
+
+    def __post_init__(self):
+        if self.scenario not in WINDFALL_SCENARIOS:
+            raise KeyError(
+                f"Unknown Windfall scenario {self.scenario!r}; expected one of "
+                f"{list(WINDFALL_SCENARIOS)}"
+            )
+        for point in (self.gdp_point, self.share_point):
+            if point not in POINTS:
+                raise ValueError(f"point must be one of {POINTS}, got {point!r}")
+        if self.growth_mapping not in GROWTH_MAPPINGS:
+            raise ValueError(
+                f"growth_mapping must be one of {GROWTH_MAPPINGS}, "
+                f"got {self.growth_mapping!r}"
+            )
+
+    @property
+    def inputs(self) -> dict:
+        return WINDFALL_SCENARIOS[self.scenario]
+
+    @property
+    def windfall_gdp_growth(self) -> float:
+        return range_point(self.inputs["gdp_growth_annual"], self.gdp_point)
+
+    @property
+    def windfall_labor_share(self) -> float:
+        return range_point(self.inputs["labor_share"], self.share_point)
+
+    @property
+    def key(self) -> str:
+        parts = [
+            SCENARIO_KEYS[self.scenario],
+            f"gdp_{self.gdp_point}",
+            f"ls_{self.share_point}",
+        ]
+        if self.inequality != "proportional":
+            parts.append(self.inequality)
+        if self.growth_mapping != "windfall_total":
+            parts.append(self.growth_mapping)
+        return "-".join(parts)
+
+    def ai_scenario(self) -> AIScenario:
+        return AIScenario(
+            name=self.key,
+            annual_gdp_growth=equivalent_annual_growth(
+                self.windfall_gdp_growth, self.growth_mapping
+            ),
+            target_labor_share=mapped_labor_share(self.windfall_labor_share),
+            inequality=self.inequality,
+        )
+
+    def to_dict(self) -> dict:
+        scenario = self.ai_scenario()
+        return {
+            "key": self.key,
+            "family": self.family,
+            "windfall_scenario": self.scenario,
+            "gdp_point": self.gdp_point,
+            "share_point": self.share_point,
+            "inequality": self.inequality,
+            "growth_mapping": self.growth_mapping,
+            "windfall_gdp_growth_annual": self.windfall_gdp_growth,
+            "windfall_gdp_growth_total": windfall_total_growth(
+                self.windfall_gdp_growth
+            ),
+            "windfall_labor_share": self.windfall_labor_share,
+            "labor_share_change_points": labor_share_change(
+                self.windfall_labor_share
+            ),
+            "model_annual_gdp_growth": scenario.annual_gdp_growth,
+            "model_target_labor_share": scenario.target_labor_share,
+            "gdp_growth": scenario.gdp_growth,
+            "labor_growth": scenario.labor_growth,
+            "capital_growth": scenario.capital_growth,
+            "inequality_lambda": scenario.inequality_lambda,
+        }
+
+
+def centre_cells() -> list[WindfallCell]:
+    """Each Windfall scenario at the midpoint of both ranges."""
+    return [WindfallCell(name, family="centre") for name in WINDFALL_SCENARIOS]
+
+
+def edge_cells() -> list[WindfallCell]:
+    """One input at its low or high end, the other at its midpoint."""
+    cells = []
+    for name in WINDFALL_SCENARIOS:
+        for point in ("low", "high"):
+            cells.append(WindfallCell(name, gdp_point=point, family="edge"))
+            cells.append(WindfallCell(name, share_point=point, family="edge"))
+    return cells
+
+
+def corner_cells() -> list[WindfallCell]:
+    """Both inputs at an end of their ranges."""
+    return [
+        WindfallCell(name, gdp_point=gdp, share_point=share, family="corner")
+        for name in WINDFALL_SCENARIOS
+        for gdp in ("low", "high")
+        for share in ("low", "high")
+    ]
+
+
+def plug_in_cells() -> list[WindfallCell]:
+    """Centres with Windfall's annual rate put straight into the study's g_Y."""
+    return [
+        WindfallCell(name, growth_mapping="plug_in", family="plug_in")
+        for name in WINDFALL_SCENARIOS
+    ]
+
+
+def wage_spread_cells() -> list[WindfallCell]:
+    """Compressive and expansive wage spreads at the two fast-adoption centres.
+
+    Slow Uptake is left out: its centre puts g_Y near zero, so lambda = 1 +/- g_Y
+    barely moves from 1.
+    """
+    return [
+        WindfallCell(name, inequality=variant, family="wage_spread")
+        for name in ("Few Winners", "Open Competition")
+        for variant in ("compressive", "expansive")
+    ]
+
+
+def windfall_cells() -> list[WindfallCell]:
+    """Every Windfall run, in the order the runner queues them."""
+    return (
+        centre_cells()
+        + edge_cells()
+        + corner_cells()
+        + plug_in_cells()
+        + wage_spread_cells()
+    )
+
+
+#: The study's own scenarios, rerun in the same process so the comparison sits
+#: on one run and the rerun can be checked against the committed output.
+STUDY_SCENARIOS = ("Slow", "Moderate", "Rapid")
+
+
+def study_scenarios() -> list[AIScenario]:
+    return [build_scenario(name, inequality="proportional") for name in STUDY_SCENARIOS]

@@ -1,0 +1,165 @@
+"""Tests for the mapping from Windfall's 2030 scenarios to the study's inputs.
+
+No PolicyEngine dependency: this is the arithmetic between Windfall's
+published ranges and the two `AIScenario` inputs.
+"""
+
+import math
+
+import pytest
+from hypothesis import given
+from hypothesis import strategies as st
+
+from analysis.ai_scenarios import (
+    BASELINE_LABOR_SHARE,
+    CBO_CUMULATIVE_GROWTH_FACTOR,
+    SCENARIO_INPUTS,
+    default_scenario_grid,
+)
+from analysis.windfall_scenarios import (
+    POINTS,
+    WINDFALL_LATEST,
+    WINDFALL_SCENARIOS,
+    WindfallCell,
+    cbo_growth_factor_over,
+    centre_cells,
+    corner_cells,
+    edge_cells,
+    equivalent_annual_growth,
+    excess_growth,
+    labor_share_change,
+    mapped_labor_share,
+    range_point,
+    windfall_cells,
+    windfall_total_growth,
+)
+
+GROWTH = st.floats(min_value=-0.05, max_value=0.15, allow_nan=False)
+SHARE = st.floats(min_value=0.30, max_value=0.60, allow_nan=False)
+
+
+@pytest.mark.parametrize("name", list(WINDFALL_SCENARIOS))
+def test_four_year_compounding_reproduces_windfalls_printed_totals(name):
+    """Windfall prints both rows; compounding four years links them."""
+    inputs = WINDFALL_SCENARIOS[name]
+    for annual, total in zip(inputs["gdp_growth_annual"], inputs["gdp_growth_total"]):
+        assert round(windfall_total_growth(annual), 2) == pytest.approx(total)
+
+
+def test_five_year_plug_in_overshoots_windfalls_top_total():
+    """The reason the mapping matches totals rather than plugging rates in."""
+    top = WINDFALL_SCENARIOS["Few Winners"]["gdp_growth_annual"][1]
+    assert (1 + top) ** 5 - 1 > 0.33
+    assert windfall_total_growth(top) < 0.27
+
+
+def test_cbo_factor_spans_the_study_window():
+    assert cbo_growth_factor_over(5) == pytest.approx(CBO_CUMULATIVE_GROWTH_FACTOR)
+    assert cbo_growth_factor_over(0) == pytest.approx(1.0)
+
+
+@given(GROWTH)
+def test_windfall_total_mapping_is_four_years_over_cbo(rate):
+    expected = (1 + rate) ** 4 / CBO_CUMULATIVE_GROWTH_FACTOR ** (4 / 5) - 1
+    assert excess_growth(rate) == pytest.approx(expected, abs=1e-12)
+
+
+@given(GROWTH, st.sampled_from(["windfall_total", "plug_in"]))
+def test_equivalent_rate_round_trips_through_the_study_formula(rate, mapping):
+    equivalent = equivalent_annual_growth(rate, mapping)
+    via_study = (1 + equivalent) ** 5 / CBO_CUMULATIVE_GROWTH_FACTOR - 1
+    assert via_study == pytest.approx(excess_growth(rate, mapping), abs=1e-12)
+
+
+@given(GROWTH)
+def test_plug_in_passes_the_rate_through(rate):
+    assert equivalent_annual_growth(rate, "plug_in") == pytest.approx(rate, abs=1e-12)
+
+
+@given(GROWTH, st.floats(min_value=1e-6, max_value=0.1))
+def test_excess_growth_rises_with_windfall_growth(low, step):
+    assert excess_growth(low) < excess_growth(low + step)
+
+
+def test_at_cbos_pace_there_is_no_excess_growth():
+    cbo_rate = CBO_CUMULATIVE_GROWTH_FACTOR ** (1 / 5) - 1
+    assert excess_growth(cbo_rate) == pytest.approx(0.0, abs=1e-12)
+
+
+def test_slow_uptake_low_end_runs_below_cbos_path():
+    low = WINDFALL_SCENARIOS["Slow Uptake"]["gdp_growth_annual"][0]
+    assert excess_growth(low) < 0
+
+
+@given(SHARE)
+def test_labor_share_moves_by_windfalls_points(share):
+    assert mapped_labor_share(share) - BASELINE_LABOR_SHARE == pytest.approx(
+        share - WINDFALL_LATEST["labor_share"], abs=1e-12
+    )
+
+
+def test_latest_labor_share_maps_to_the_study_base():
+    assert mapped_labor_share(WINDFALL_LATEST["labor_share"]) == pytest.approx(
+        BASELINE_LABOR_SHARE
+    )
+
+
+def test_every_windfall_range_lowers_the_labor_share():
+    for inputs in WINDFALL_SCENARIOS.values():
+        for share in inputs["labor_share"]:
+            assert labor_share_change(share) < 0
+
+
+def test_few_winners_centre_inputs():
+    cell = WindfallCell("Few Winners")
+    assert cell.windfall_gdp_growth == pytest.approx(0.05)
+    assert cell.windfall_labor_share == pytest.approx(0.44)
+    scenario = cell.ai_scenario()
+    assert scenario.target_labor_share == pytest.approx(0.465)
+    assert scenario.gdp_growth == pytest.approx(1.05**4 / 1.0976**0.8 - 1)
+
+
+@pytest.mark.parametrize("cell", windfall_cells(), ids=lambda cell: cell.key)
+def test_cells_satisfy_the_factor_share_identities(cell):
+    """theta1 (1 + g_Y) = theta0 (1 + g) for labor and for capital."""
+    scenario = cell.ai_scenario()
+    g_y = scenario.gdp_growth
+    assert scenario.target_labor_share * (1 + g_y) == pytest.approx(
+        scenario.baseline_labor_share * (1 + scenario.labor_growth)
+    )
+    assert scenario.target_capital_share * (1 + g_y) == pytest.approx(
+        scenario.baseline_capital_share * (1 + scenario.capital_growth)
+    )
+
+
+@pytest.mark.parametrize("cell", windfall_cells(), ids=lambda cell: cell.key)
+def test_cells_hit_their_mapped_growth(cell):
+    scenario = cell.ai_scenario()
+    assert scenario.gdp_growth == pytest.approx(
+        excess_growth(cell.windfall_gdp_growth, cell.growth_mapping), abs=1e-12
+    )
+
+
+def test_grid_covers_every_low_mid_high_pair_once():
+    grid = centre_cells() + edge_cells() + corner_cells()
+    pairs = {(c.scenario, c.gdp_point, c.share_point) for c in grid}
+    assert len(grid) == len(pairs) == len(WINDFALL_SCENARIOS) * len(POINTS) ** 2
+
+
+def test_unit_keys_are_unique():
+    keys = [cell.key for cell in windfall_cells()]
+    assert len(keys) == len(set(keys))
+
+
+def test_range_points():
+    assert range_point((0.42, 0.46), "low") == 0.42
+    assert range_point((0.42, 0.46), "high") == 0.46
+    assert math.isclose(range_point((0.42, 0.46), "mid"), 0.44)
+    with pytest.raises(ValueError):
+        range_point((0.42, 0.46), "centre")
+
+
+def test_the_sites_scenario_set_is_untouched():
+    windfall_cells()
+    assert list(SCENARIO_INPUTS) == ["Slow", "Moderate", "Rapid"]
+    assert len(default_scenario_grid()) == 12
