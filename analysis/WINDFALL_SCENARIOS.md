@@ -47,9 +47,10 @@ the fast-adoption scenarios. Putting Windfall's 6% straight into the study's
 formula would compound five years (34% from 2025) where Windfall compounds four
 (26% from 2026). So the mapping leaves 2025 to 2026 on CBO's path and matches
 Windfall's four-year total against CBO's growth over the same four years:
-`g_Y = (1 + r)^4 / (G_CBO / 1.022) - 1`. CBO's February 2026 projections put
-real GDP growth at 2.2% in 2026 and about 1.8% a year after that, and
-1.022 × 1.018⁴ = 1.0976. The runner passes the result to the model as the
+`g_Y = (1 + r)^4 / (G_CBO / 1.022) - 1`. CBO's February 2026 projections
+([The Budget and Economic Outlook: 2026 to 2036](https://www.cbo.gov/data/budget-economic-data))
+put real GDP growth at 2.2% in 2026, fourth quarter to fourth quarter, and
+about 1.8% a year after that, and 1.022 × 1.018⁴ = 1.0976. The runner passes the result to the model as the
 equivalent five-year annual rate, so no constant in `ai_scenarios.py` changes.
 The sensitivity table below also runs each centre with Windfall's rate put
 straight into the study's formula.
@@ -105,9 +106,11 @@ labor shock" below).
 Changes against the 2030 current-law baseline, $B unless noted. The study's
 scenarios here are the second pass, run the same way as Windfall's. Revenue is
 government net revenue as the site's income-shift sweep counts it: taxes,
-employer payroll tax included, less refundable credits, cash benefits and
-government spending on health coverage, with TANF counted once
-(`fiscal.net_fiscal_impact`'s `total_change_with_health_tanf`). Federal, State
+employer payroll tax included, less refundable credits, benefits (cash and
+in-kind, such as SNAP, WIC, school meals and housing and child care
+subsidies) and government spending on health coverage, with TANF counted once
+(`fiscal.net_fiscal_impact`'s `total_change_with_health_tanf`). As in the
+study, benefits leave out Head Start and Early Head Start. Federal, State
 and Other taxes split it as the sweep's federal and state lines do
 (`src/utils/sweepRevenue.js`), and the three add up to Revenue, up to the
 float32 rounding the checks table reports. Federal is
@@ -115,11 +118,18 @@ federal income tax, workers' Social Security and Medicare tax, self-employment
 tax and every employer payroll tax (federal unemployment tax and the small
 state and local employer taxes included), less federal refundable credits, the
 federal benefits other than TANF, and the federal share of health spending.
-State is state income and use tax less state refundable credits, state
+State is state income and use tax, New York City and Maryland county income
+taxes included, less state refundable credits (New York City's included), state
 benefits, TANF and the states' share of health spending. Other taxes are those
 no chart line holds: the Additional Medicare Tax, workers' state payroll taxes,
-and local and flat taxes. Cash transfers is the change in refundable credits
-and cash benefits together, TANF counted once. Health coverage is the change in
+the wage and earnings taxes of Philadelphia, Kansas City, St. Louis, Yonkers
+and Wilmington, local occupational taxes, and the flat tax. Federal income tax
+is before refundable credits. Social Security and Medicare is the tax on
+wages, worker and employer shares, plus self-employment tax; it leaves out the
+federal unemployment tax and employer state and local taxes, which Federal
+counts, and the Additional Medicare Tax and workers' state payroll taxes,
+which Other counts. Transfers is the change in refundable credits and
+benefits together, cash and in-kind, TANF counted once. Health coverage is the change in
 government spending on Medicaid, CHIP, the Medicare Savings Programs, ACA
 premium tax credits, the Basic Health Program and Healthier Oregon, as
 `analysis/health_tanf.py` prices and splits it between the federal government
@@ -161,8 +171,9 @@ In policyengine-us 1.764.6, `employment_income` is
 `employment_income_before_lsr` plus a labor-supply response, and the response
 is zero here; self-employment income is built the same way. `apply_ai_scenario`
 sets the built totals. A few formulas read the stored `_before_lsr` inputs
-instead and so never see the shock: the default TANF earned-income list and
-Massachusetts's, Montana's and South Carolina's TANF lists, the self-employment
+instead and so never see the shock: the default TANF earned-income list,
+Massachusetts's cash-assistance list (TAFDC and EAEDC), Montana's and South
+Carolina's TANF lists, the self-employment
 income SNAP counts (`snap_self_employment_income_after_expense_deduction`), and
 Massachusetts's child care assistance. The site's income-shift sweep also sets the stored
 inputs (`analysis/labor_inputs.py`), so those formulas see the shocked pay.
@@ -183,34 +194,38 @@ counting health coverage spending and TANF once, as Revenue does above.
 **No one loses a job.** `apply_ai_scenario` moves labor income by rescaling
 each person's positive wages and self-employment income; it leaves zero
 earnings at zero and never sets positive earnings to zero. Under the
-proportional variant every earner's pay moves by the same factor, `1 + g_L`.
+proportional variant every earner's pay moves by the same factor, `1 + g_L`
+(other than income from specified service businesses; see below).
 So the model turns Windfall's shift away from labor into a change in every
 earner's pay: pay grows more slowly than output in every Windfall cell, since
 every range lowers the labor share, and falls against the baseline wherever
 `g_L` is negative. Windfall instead puts part of the shift on people who lose
 work. Its unemployment rate reaches 8–10% by 2030 in Few Winners, 5.5–7.5% in
-Open Competition and 4–5% in Slow Uptake, against 4.1% in October 2026. The
-table below shows that the weighted number of people with earnings does not
+Open Competition and 4–5% in Slow Uptake, against 4.1% in October 2026, and
+the share of adults aged 25–54 with a job falls from 80.7% to 75–77% in Few
+Winners; its pay measure is hourly so that fewer hours don't pull it down. The
+model holds hours fixed too. The table below shows that the weighted number of people with earnings does not
 change at the centres; the checks table confirms it for every run.
 
-**Transfers are a lower bound on what unemployment would cost.** Unemployment
-compensation is a stored input in policyengine-us 1.764.6, with no formula,
-so no scenario changes it; the checks table confirms a zero change in every
-run. Windfall's unemployment rises in all three scenarios, most in Few
-Winners, so the transfer figures here leave out the unemployment insurance
-that rise would pay, by an amount this note does not estimate. SNAP, Medicaid and other
-means-tested programs respond only to the pay changes the model produces, and
+**Transfers leave out unemployment insurance.** Unemployment compensation is a
+stored input in policyengine-us 1.764.6, with no formula, so no scenario
+changes it; the checks table confirms a zero change in every run. Windfall's
+unemployment rises at the centre of all three scenarios, most in Few Winners,
+so the transfer figures here understate the unemployment insurance that rise
+would pay, by an amount this note does not estimate. SNAP, Medicaid and other
+means-tested programs respond only to the income changes the model produces
+(pay, and the capital income that grows at `g_K`), and
 a worker who loses a job in Windfall's Few Winners, and claims SNAP and
 Medicaid, appears here as an earner whose pay moved with everyone else's. Job
 losses would likely add to those programs' costs too, but that is inference,
 not a model result: putting the same loss of labor income on fewer people also
 leaves more pay with those who keep their jobs, and this note does not
-estimate the net effect.
+estimate the net effect, or even its sign.
 
 **Health coverage counts in Revenue, not in net income.** Medicaid, CHIP and
-ACA premium tax credits stay out of household net income and the SPM
-(`gov.simulation.include_health_benefits_in_net_income` is false), as in the
-study. Revenue above counts their spending, as the site's income-shift sweep
+ACA premium tax credits stay out of household net income
+(`gov.simulation.include_health_benefits_in_net_income` is false) and out of
+SPM resources, whose benefit list leaves them out, as in the study. Revenue above counts their spending, as the site's income-shift sweep
 does; the study's published revenue does not (the method table shows both).
 Each scenario prices Medicaid enrollees at the baseline's cost per enrollee, as
 the sweep does, so Medicaid spending moves with enrollment; without that, the
@@ -218,8 +233,9 @@ model spreads each state's fixed spending over whoever is enrolled and the
 Medicaid total cannot change. Gini and deciles are given both with and without
 the value of coverage. That value is policyengine-us's
 `healthcare_benefit_value`, so it also counts coverage the spending figure
-leaves out: Colorado's OmniSalud, the part of Healthier Oregon that Medicaid
-already prices, and CHIP and Medicare Savings Program coverage that no
+leaves out: Colorado's OmniSalud, the Healthier Oregon cost policyengine-us
+also books for people it prices in Medicaid or CHIP or who don't take Medicaid
+up, and CHIP and Medicare Savings Program coverage that no
 government funds for people whose immigration status rules them out. The two
 need not move together.
 
@@ -245,15 +261,19 @@ realization response. With the realization rate at 1.0, the realized share of
 capital income stays at its baseline level: `g_K` scales the capital income
 the microdata records, all of it in the individual tax base. New capital
 income goes to households in proportion to their existing positive capital
-income. `AI_SCENARIOS.md` discusses each of these.
+income. The SPM poverty line is anchored: it does not rise with incomes inside
+the simulation, so where output grows faster than CBO's path, as in Few
+Winners and Open Competition, a relative line would rise and poverty would
+rise by more than reported here. `AI_SCENARIOS.md` discusses each of these.
 
-Two parts of the shock still stop at the built totals. The capital shock sets
-the capital income totals, but the pension subtractions of Arizona, Michigan,
-Minnesota, Missouri and Oklahoma read the pension components beneath them, and
-other formulas may too; nothing here sets those components. Neither the study
-nor these runs grow income from specified service businesses
-(`sstb_self_employment_income`), which the default TANF earned-income list also
-reads.
+The capital shock stops at the built totals. It sets the capital income
+totals, but some formulas read the components beneath them, including the
+pension subtractions of Arizona, Idaho, Michigan, Minnesota, Missouri,
+Nebraska and Oklahoma; nothing here sets those components. Separately, neither
+the study nor these runs grow income from specified service businesses
+(`sstb_self_employment_income`, which `LABOR_INCOME_VARS` leaves out). It stays
+at its baseline level everywhere it is read: income and self-employment tax,
+the EITC, SNAP, TANF and market income.
 
 **Windfall's figures are illustrative.** Its authors chose them to fit each
 scenario's story, not from a model, so these runs show what the study's

@@ -47,7 +47,7 @@ def load(path=OUTPUT_PATH):
 def revenue(row):
     """Net government revenue as the site's income-shift sweep counts it, $B.
 
-    Taxes less refundable credits, cash benefits (TANF counted once) and health
+    Taxes less refundable credits, benefits, cash and in-kind (TANF counted once), and health
     coverage spending: `fiscal.net_fiscal_impact`'s
     `total_change_with_health_tanf`.
     """
@@ -113,7 +113,7 @@ def other_net(row):
 
 
 def transfers(row):
-    """Change in refundable credits plus cash benefits, TANF counted once, $B.
+    """Change in refundable credits plus benefits, cash and in-kind, TANF counted once, $B.
 
     `household_benefits` holds some states' TANF twice (`tanf` and a copy in
     `household_state_benefits`); the sweep's accounting removes the copy.
@@ -220,6 +220,8 @@ def _signed(text):
 
 
 def pct(value, digits=1, signed=False):
+    if value is None:
+        return "—"
     sign = "+" if signed else ""
     return _signed(f"{value * 100:{sign}.{digits}f}%")
 
@@ -338,8 +340,8 @@ RESULT_HEADER = [
     "State",
     "Other taxes",
     "Federal income tax",
-    "Payroll",
-    "Cash transfers",
+    "Social Security and Medicare",
+    "Transfers",
     "Health coverage",
     "Poverty, pp",
     "Net Gini",
@@ -374,8 +376,12 @@ def range_table(data):
         ("State, $B", state_net, billions),
         ("Other taxes, $B", other_net, billions),
         ("Federal income tax, $B", lambda r: r["fed_income_tax_change_b"], billions),
-        ("Payroll, $B", lambda r: r["payroll_change_b"], billions),
-        ("Cash transfers, $B", transfers, billions),
+        (
+            "Social Security and Medicare, $B",
+            lambda r: r["payroll_change_b"],
+            billions,
+        ),
+        ("Transfers, $B", transfers, billions),
         ("Health coverage, $B", health_spending, billions),
         (
             "Poverty, pp",
@@ -565,7 +571,7 @@ def jobs_table(data):
         "People with earnings, change (millions)",
         "Unemployment compensation, $B",
         "SNAP, $B",
-        "Health coverage value (outside totals), $B",
+        "Health coverage value (outside net income), $B",
         "Windfall top 1% share of pre-tax national income, 2030",
         "Model top 1% share of household market income, pp vs 2030 baseline",
     ]
@@ -723,10 +729,11 @@ def findings_list(data):
 
     for name, row in centres.items():
         lines.append(
-            f"{name}: payroll tax {_moves(row['payroll_change_b'])} and federal "
+            f"{name}: Social Security and Medicare tax "
+            f"{_moves(row['payroll_change_b'])} and federal "
             f"income tax {_moves(row['fed_income_tax_change_b'])}; the federal line "
             f"{_moves(federal_net(row))} and the states' {_moves(state_net(row))}. "
-            f"Cash transfers {_moves(transfers(row), 'rise', 'fall', 'change')} and health "
+            f"Transfers {_moves(transfers(row), 'rise', 'fall', 'change')} and health "
             f"coverage spending {_moves(health_spending(row), 'rises', 'falls')}. "
             "The SPM poverty rate moves "
             f"{pp(row['spm_poverty_rate'] - baseline['spm_poverty_rate'])} points, "
@@ -759,23 +766,37 @@ def findings_list(data):
     )
 
     method = []
+    program_gap = 0.0
     for name in STUDY_ORDER:
-        published = study_row(data, name, method="study")["total_rev_change_b"]
-        stored = study_row(data, name)["total_rev_change_b"]
-        method.append(f"{name} {billions(published, 1)} to {billions(stored, 1)}")
+        published = study_row(data, name, method="study")
+        stored = study_row(data, name)
+        change = stored["total_rev_change_b"] - published["total_rev_change_b"]
+        method.append(f"{name} {billions(change, 2)}")
+        for field in ("tanf_change_b", "snap_change_b"):
+            program_gap = max(program_gap, abs(stored[field] - published[field]))
     lines.append(
-        "Letting the labor shock reach the stored labor inputs moves the study's "
-        f"own revenue figures, before health coverage, from {_join(method)} $B."
+        "Letting the labor shock reach the stored labor inputs changes the study's "
+        f"own revenue figures, before health coverage, by {_join(method)} $B; "
+        f"TANF and SNAP each move by at most ${program_gap:,.2f} billion."
     )
 
     deciles = []
     for name, row in centres.items():
-        impacts = row["household"]["decile_impacts"]
+        known = [
+            (number, d["pct_change"])
+            for number, d in enumerate(row["household"]["decile_impacts"], start=1)
+            if d["pct_change"] is not None
+        ]
+        low = min(known, key=lambda item: item[1])
+        high = max(known, key=lambda item: item[1])
         deciles.append(
-            f"{name} {pct(impacts[0]['pct_change'], signed=True)} in the bottom "
-            f"decile and {pct(impacts[-1]['pct_change'], signed=True)} in the top"
+            f"{name} from {pct(low[1], signed=True)} in decile {low[0]} to "
+            f"{pct(high[1], signed=True)} in decile {high[0]}"
         )
-    lines.append(f"Household net income changes by {_join(deciles)}.")
+    lines.append(
+        "Across deciles of baseline market income, household net income changes "
+        f"{_join(deciles)}."
+    )
     return "".join(f"- {line}\n" for line in lines)
 
 

@@ -4,7 +4,10 @@ No PolicyEngine dependency: this is the arithmetic between Windfall's
 published ranges and the two `AIScenario` inputs.
 """
 
+import importlib
 import math
+import sys
+import types
 
 import pytest
 from hypothesis import given
@@ -202,6 +205,22 @@ def test_the_sites_scenario_set_is_untouched():
 
 
 def _runner():
+    """The runner, for its pure merge checks.
+
+    CI installs no microdf, which the runner imports for its household
+    measures; these checks never touch it, so a stand-in serves for the import
+    and is removed straight after, leaving other tests' `importorskip` alone.
+    """
+    try:
+        import microdf  # noqa: F401
+    except ImportError:
+        sys.modules["microdf"] = types.SimpleNamespace(MicroSeries=None)
+        try:
+            return importlib.import_module("analysis.compute_windfall_scenarios")
+        except ImportError as error:
+            pytest.skip(f"runner needs {error}")
+        finally:
+            del sys.modules["microdf"]
     return pytest.importorskip("analysis.compute_windfall_scenarios")
 
 
@@ -249,3 +268,44 @@ def test_method_check_wants_one_nonempty_set_on_sweep_rows_only():
     sweep = [u["key"] for u in units if u["method"] == "sweep"]
     mixed[sweep[-1]]["labor_stored_inputs_set"] = ["self_employment_income_before_lsr"]
     assert runner.method_check(mixed, units)
+
+
+def test_windfall_ranges_match_the_compare_page():
+    """Every range, transcribed a second time from Windfall's key-indicators table.
+
+    https://scenarios-2030.windfalltrust.org/scenariosreport5/compare, as of
+    1 December 2026, in percent as the page prints them.
+    """
+    page = {
+        "Slow Uptake": {
+            "gdp_growth_annual": (1.5, 2.5),
+            "gdp_growth_total": (6, 10),
+            "labor_share": (50, 52),
+            "unemployment_rate": (4, 5),
+            "top_1_share": (21, 23),
+            "median_real_wage_total": (1, 3),
+        },
+        "Few Winners": {
+            "gdp_growth_annual": (4, 6),
+            "gdp_growth_total": (17, 26),
+            "labor_share": (42, 46),
+            "unemployment_rate": (8, 10),
+            "top_1_share": (25, 27),
+            "median_real_wage_total": (-3, 1),
+        },
+        "Open Competition": {
+            "gdp_growth_annual": (4, 6),
+            "gdp_growth_total": (17, 26),
+            "labor_share": (48, 51),
+            "unemployment_rate": (5.5, 7.5),
+            "top_1_share": (20, 22),
+            "median_real_wage_total": (3, 8),
+        },
+    }
+    assert set(WINDFALL_SCENARIOS) == set(page)
+    for name, ranges in page.items():
+        assert set(WINDFALL_SCENARIOS[name]) == set(ranges)
+        for field, (low, high) in ranges.items():
+            assert WINDFALL_SCENARIOS[name][field] == pytest.approx(
+                (low / 100, high / 100), abs=1e-12
+            )
