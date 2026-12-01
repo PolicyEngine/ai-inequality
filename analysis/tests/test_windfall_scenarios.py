@@ -12,16 +12,21 @@ from hypothesis import strategies as st
 
 from analysis.ai_scenarios import (
     BASELINE_LABOR_SHARE,
+    CAPITAL_INCOME_VARS,
+    CAPITAL_INCOME_VARS_EXCL_RETIREMENT,
     CBO_CUMULATIVE_GROWTH_FACTOR,
     SCENARIO_INPUTS,
     default_scenario_grid,
 )
 from analysis.windfall_scenarios import (
+    CAPITAL_SCOPES,
+    CBO_GROWTH_2026,
+    CBO_GROWTH_2026_2030,
     POINTS,
     WINDFALL_LATEST,
     WINDFALL_SCENARIOS,
     WindfallCell,
-    cbo_growth_factor_over,
+    capital_scope_cells,
     centre_cells,
     corner_cells,
     edge_cells,
@@ -53,14 +58,24 @@ def test_five_year_plug_in_overshoots_windfalls_top_total():
     assert windfall_total_growth(top) < 0.27
 
 
-def test_cbo_factor_spans_the_study_window():
-    assert cbo_growth_factor_over(5) == pytest.approx(CBO_CUMULATIVE_GROWTH_FACTOR)
-    assert cbo_growth_factor_over(0) == pytest.approx(1.0)
+def test_cbos_2026_rate_splits_the_study_factor_along_cbos_path():
+    """CBO: 2.2% in 2026, then about 1.8% a year, compounds to the study's G."""
+    assert (1 + CBO_GROWTH_2026) * 1.018**4 == pytest.approx(
+        CBO_CUMULATIVE_GROWTH_FACTOR, abs=1e-4
+    )
+    assert (1 + CBO_GROWTH_2026) * CBO_GROWTH_2026_2030 == pytest.approx(
+        CBO_CUMULATIVE_GROWTH_FACTOR
+    )
+
+
+def test_cbo_four_year_factor_sits_between_cbos_quarterly_alignments():
+    """CBO's quarterly path: Q4 2026-Q4 2030 1.0732, Q2 2026-Q2 2030 1.0744."""
+    assert 1.0732 < CBO_GROWTH_2026_2030 < 1.0744
 
 
 @given(GROWTH)
 def test_windfall_total_mapping_is_four_years_over_cbo(rate):
-    expected = (1 + rate) ** 4 / CBO_CUMULATIVE_GROWTH_FACTOR ** (4 / 5) - 1
+    expected = (1 + rate) ** 4 / (CBO_CUMULATIVE_GROWTH_FACTOR / 1.022) - 1
     assert excess_growth(rate) == pytest.approx(expected, abs=1e-12)
 
 
@@ -81,8 +96,8 @@ def test_excess_growth_rises_with_windfall_growth(low, step):
     assert excess_growth(low) < excess_growth(low + step)
 
 
-def test_at_cbos_pace_there_is_no_excess_growth():
-    cbo_rate = CBO_CUMULATIVE_GROWTH_FACTOR ** (1 / 5) - 1
+def test_at_cbos_pace_after_2026_there_is_no_excess_growth():
+    cbo_rate = CBO_GROWTH_2026_2030 ** (1 / 4) - 1
     assert excess_growth(cbo_rate) == pytest.approx(0.0, abs=1e-12)
 
 
@@ -116,7 +131,7 @@ def test_few_winners_centre_inputs():
     assert cell.windfall_labor_share == pytest.approx(0.44)
     scenario = cell.ai_scenario()
     assert scenario.target_labor_share == pytest.approx(0.465)
-    assert scenario.gdp_growth == pytest.approx(1.05**4 / 1.0976**0.8 - 1)
+    assert scenario.gdp_growth == pytest.approx(1.05**4 / (1.0976 / 1.022) - 1)
 
 
 @pytest.mark.parametrize("cell", windfall_cells(), ids=lambda cell: cell.key)
@@ -138,6 +153,22 @@ def test_cells_hit_their_mapped_growth(cell):
     assert scenario.gdp_growth == pytest.approx(
         excess_growth(cell.windfall_gdp_growth, cell.growth_mapping), abs=1e-12
     )
+
+
+def test_capital_scope_cells_drop_only_retirement_distributions():
+    assert CAPITAL_SCOPES["all"] == CAPITAL_INCOME_VARS
+    dropped = set(CAPITAL_INCOME_VARS) - set(CAPITAL_INCOME_VARS_EXCL_RETIREMENT)
+    assert dropped == {"taxable_pension_income", "taxable_ira_distributions"}
+    for cell in capital_scope_cells():
+        assert cell.capital_income_vars == CAPITAL_INCOME_VARS_EXCL_RETIREMENT
+        centre = WindfallCell(cell.scenario)
+        assert cell.ai_scenario().to_dict() | {"name": None, "label": None} == (
+            centre.ai_scenario().to_dict() | {"name": None, "label": None}
+        )
+
+
+def test_latest_top_1_share_is_the_charts_unrounded_figure():
+    assert WINDFALL_LATEST["top_1_share"] == pytest.approx(0.207)
 
 
 def test_grid_covers_every_low_mid_high_pair_once():

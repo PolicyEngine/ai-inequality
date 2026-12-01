@@ -30,7 +30,7 @@ STUDY_ORDER = ("Slow", "Moderate", "Rapid")
 BLOCK = re.compile(
     r"(<!-- windfall:BEGIN (?P<name>[a-z_]+) -->\n)(?P<body>.*?)"
     r"(<!-- windfall:END (?P=name) -->)",
-    re.S,
+    re.DOTALL,
 )
 
 
@@ -44,37 +44,57 @@ def load(path=OUTPUT_PATH):
 # ---------------------------------------------------------------------------
 
 
-def state_net(row):
-    """State tax less state refundable credits and state benefits, $B."""
-    return (
-        row["state_tax_change_b"]
-        - row["state_refundable_credits_change_b"]
-        - row["state_benefits_change_b"]
-    )
-
-
 def federal_net(row):
-    """Federal income tax and payroll tax less federal transfers, $B."""
-    federal_credits = (
-        row["refundable_credits_change_b"] - row["state_refundable_credits_change_b"]
-    )
-    federal_benefits = row["benefits_change_b"] - row["state_benefits_change_b"]
+    """The site's federal chart line, without health spending, $B.
+
+    Federal income tax less federal refundable credits; employee Social
+    Security and Medicare tax, self-employment tax and every employer payroll
+    tax; less the benefits outside `household_state_benefits` (TANF included).
+    """
+    d = row["fiscal_delta_b"]
     return (
-        row["fed_income_tax_change_b"]
-        + row["payroll_change_b"]
-        - federal_credits
-        - federal_benefits
+        d["fed_income_tax_before_refundable_credits_change"]
+        - (
+            d["household_refundable_tax_credits_change"]
+            - d["state_refundable_credits_change"]
+        )
+        + d["employee_social_security_tax_change"]
+        + d["employee_medicare_tax_change"]
+        + d["self_employment_tax_change"]
+        + d["employer_payroll_tax_change"]
+        - (d["household_benefits_change"] - d["state_benefits_change"])
+    )
+
+
+def state_net(row):
+    """State income tax less state refundable credits and state benefits, $B."""
+    d = row["fiscal_delta_b"]
+    return (
+        d["state_tax_before_refundable_credits_change"]
+        - d["state_refundable_credits_change"]
+        - d["state_benefits_change"]
     )
 
 
 def other_net(row):
-    """Taxes neither line holds: Additional Medicare, state payroll, flat, local."""
-    return row["total_rev_change_b"] - federal_net(row) - state_net(row)
+    """Taxes the site's charts leave out (`fiscal.OUTSIDE_CHART_TAXES`), $B.
+
+    Additional Medicare Tax, workers' state payroll taxes, the flat tax, and
+    local income and occupational taxes. Carried from the run, not derived
+    from the total, so `federal + state + other == total` is a real check.
+    """
+    return row["fiscal_delta_b"]["taxes_outside_charts_change"]
 
 
 def transfers(row):
     """Change in refundable credits plus benefits, $B (positive: more paid)."""
     return row["refundable_credits_change_b"] + row["benefits_change_b"]
+
+
+def health_change(row, baseline):
+    """Change in the cash value of health coverage, $B (outside the totals)."""
+    field = "healthcare_benefit_value_total"
+    return row["health_b"][field] - baseline["health_b"][field]
 
 
 # ---------------------------------------------------------------------------
@@ -102,6 +122,15 @@ def centre_row(data, scenario):
     )
 
 
+def family_row(data, family, scenario, **match):
+    return next(
+        r
+        for r in windfall_rows(data, family)
+        if r["windfall"]["windfall_scenario"] == scenario
+        and all(r["windfall"][k] == v for k, v in match.items())
+    )
+
+
 def grid_rows(data, scenario):
     return [
         r
@@ -119,6 +148,7 @@ def cell_row(data, scenario, gdp_point, share_point, inequality="proportional"):
             and cell["share_point"] == share_point
             and cell["inequality"] == inequality
             and cell["growth_mapping"] == "windfall_total"
+            and cell["capital_scope"] == "all"
         ):
             return row
     raise KeyError((scenario, gdp_point, share_point, inequality))
@@ -129,24 +159,31 @@ def cell_row(data, scenario, gdp_point, share_point, inequality="proportional"):
 # ---------------------------------------------------------------------------
 
 
-def pct(value, digits=1, signed=False):
-    sign = "+" if signed else ""
-    return f"{value * 100:{sign}.{digits}f}%".replace("-", "−")
-
-
-def pp(value, digits=2):
-    return f"{value * 100:+.{digits}f}".replace("-", "−")
-
-
-def billions(value):
-    text = f"{value:+,.0f}"
-    if text in ("+0", "-0"):
-        text = "0"
+def _signed(text):
+    """Drop the sign from a rounded zero, then use a true minus sign."""
+    if (
+        text.lstrip("+-").rstrip("%").replace(",", "").replace(".", "").strip("0") == ""
+        and text[:1] in "+-"
+    ):
+        text = text[1:]
     return text.replace("-", "−")
 
 
+def pct(value, digits=1, signed=False):
+    sign = "+" if signed else ""
+    return _signed(f"{value * 100:{sign}.{digits}f}%")
+
+
+def pp(value, digits=2):
+    return _signed(f"{value * 100:+.{digits}f}")
+
+
+def billions(value):
+    return _signed(f"{value:+,.0f}")
+
+
 def gini(value, digits=4):
-    return f"{value:+.{digits}f}".replace("-", "−")
+    return _signed(f"{value:+.{digits}f}")
 
 
 def span(values, fmt):
@@ -196,7 +233,7 @@ def inputs_table(data):
                 f"{total_low * 100:g}–{total_high * 100:g}%",
                 pct(cell["gdp_growth"], signed=True),
                 f"{share_low * 100:g}–{share_high * 100:g}%",
-                f"{cell['labor_share_change_points'] * 100:+.1f}".replace("-", "−"),
+                _signed(f"{cell['labor_share_change'] * 100:+.1f}"),
                 pct(cell["model_target_labor_share"]),
                 pct(cell["labor_growth"], signed=True),
                 pct(cell["capital_growth"], signed=True),
@@ -213,8 +250,8 @@ def inputs_table(data):
                 "",
                 pct(scenario["gdp_growth"], signed=True),
                 "",
-                f"{(scenario['target_labor_share'] - baseline_share) * 100:+.1f}".replace(
-                    "-", "−"
+                _signed(
+                    f"{(scenario['target_labor_share'] - baseline_share) * 100:+.1f}"
                 ),
                 pct(scenario["target_labor_share"]),
                 pct(scenario["labor_growth"], signed=True),
@@ -229,6 +266,7 @@ def _result_cells(row, baseline):
         billions(row["total_rev_change_b"]),
         billions(federal_net(row)),
         billions(state_net(row)),
+        billions(other_net(row)),
         billions(row["fed_income_tax_change_b"]),
         billions(row["payroll_change_b"]),
         billions(transfers(row)),
@@ -243,6 +281,7 @@ RESULT_HEADER = [
     "Revenue",
     "Federal",
     "State",
+    "Other taxes",
     "Federal income tax",
     "Payroll",
     "Transfers",
@@ -273,6 +312,8 @@ def range_table(data):
         ("Revenue, $B", lambda r: r["total_rev_change_b"], billions),
         ("Federal, $B", federal_net, billions),
         ("State, $B", state_net, billions),
+        ("Other taxes, $B", other_net, billions),
+        ("Federal income tax, $B", lambda r: r["fed_income_tax_change_b"], billions),
         ("Payroll, $B", lambda r: r["payroll_change_b"], billions),
         ("Transfers, $B", transfers, billions),
         (
@@ -313,7 +354,7 @@ def grid_table(data):
                     ]
                     + _result_cells(row, baseline)
                 )
-    return table(header, rows, align=["---", "---:", "---:"] + ["---:"] * 9)
+    return table(header, rows, align=["---", "---:", "---:"] + ["---:"] * 10)
 
 
 def decile_table(data):
@@ -341,7 +382,11 @@ def sensitivity_table(data):
     for name in WINDFALL_ORDER:
         centre = centre_row(data, name)
         rows.append(
-            [name, "Centre (four-year total)", pct(centre["scenario"]["gdp_growth"], signed=True)]
+            [
+                name,
+                "Centre (four-year total)",
+                pct(centre["scenario"]["gdp_growth"], signed=True),
+            ]
             + _result_cells(centre, baseline)
         )
         plug = next(
@@ -350,7 +395,11 @@ def sensitivity_table(data):
             if r["windfall"]["windfall_scenario"] == name
         )
         rows.append(
-            [name, "Rate plugged into g_Y", pct(plug["scenario"]["gdp_growth"], signed=True)]
+            [
+                name,
+                "Rate plugged into g_Y",
+                pct(plug["scenario"]["gdp_growth"], signed=True),
+            ]
             + _result_cells(plug, baseline)
         )
         for variant in ("compressive", "expansive"):
@@ -369,22 +418,41 @@ def sensitivity_table(data):
                     ]
                     + _result_cells(spread[0], baseline)
                 )
-    return table(header, rows, align=["---", "---", "---:"] + ["---:"] * 9)
+        scope = family_row(data, "capital_scope", name)
+        rows.append(
+            [
+                name,
+                "Without pension and IRA distributions",
+                pct(scope["scenario"]["gdp_growth"], signed=True),
+            ]
+            + _result_cells(scope, baseline)
+        )
+    for key, label in (
+        ("study:Rapid", "Study's Rapid"),
+        ("study:Rapid-excl_retirement", "Study's Rapid without pension and IRA"),
+    ):
+        row = next(r for r in data["rows"] if r["key"] == key)
+        rows.append(
+            ["Rapid (study)", label, pct(row["scenario"]["gdp_growth"], signed=True)]
+            + _result_cells(row, baseline)
+        )
+    return table(header, rows, align=["---", "---", "---:"] + ["---:"] * 10)
 
 
 def jobs_table(data):
-    """What Windfall says about jobs and pay, and what the model does."""
+    """What Windfall says about jobs, pay and the top 1%, and what the model does."""
     baseline = data["baseline"]
     header = [
         "Scenario",
         "Windfall unemployment, 2030",
-        "Windfall typical pay, 2026–2030",
-        "Model: every earner's pay vs baseline path",
+        "Windfall median real hourly wage, change 2026–2030",
+        "Model: each earner's pay vs 2030 baseline",
         "People with earnings, change (millions)",
         "Unemployment compensation, $B",
         "SNAP, $B",
-        "Windfall top 1% share, change",
-        "Model top 1% market share, pp",
+        "Health coverage value (outside totals), $B",
+        "Windfall top 1% share of pre-tax national income, 2030",
+        "Model top 1% share of household market income, pp vs 2030 baseline",
     ]
     latest = data["metadata"]["windfall"]["latest"]
     rows = []
@@ -397,17 +465,20 @@ def jobs_table(data):
         rows.append(
             [
                 name,
-                f"{unemployment_low * 100:g}–{unemployment_high * 100:g}% "
-                f"(latest {latest['unemployment_rate'] * 100:g}%)",
-                f"{wage_low * 100:+g} to {wage_high * 100:+g}%".replace("-", "−"),
-                pct(row["windfall"]["labor_growth"], signed=True),
-                f"{row['household']['labor_earners_change'] / 1e6:+.2f}".replace(
-                    "-", "−"
+                (
+                    f"{unemployment_low * 100:g}–{unemployment_high * 100:g}% "
+                    f"(latest {latest['unemployment_rate'] * 100:g}%)"
                 ),
+                _signed(f"{wage_low * 100:+g}% to {wage_high * 100:+g}%"),
+                pct(row["windfall"]["labor_growth"], signed=True),
+                _signed(f"{row['household']['labor_earners_change'] / 1e6:+.2f}"),
                 billions(row["household"]["unemployment_compensation_change_b"]),
                 billions(row["snap_change_b"]),
-                f"{(top_low - latest['top_1_share']) * 100:+g} to "
-                f"{(top_high - latest['top_1_share']) * 100:+g}".replace("-", "−"),
+                billions(health_change(row, baseline)),
+                (
+                    f"{top_low * 100:g}–{top_high * 100:g}% "
+                    f"(latest {latest['top_1_share'] * 100:g}%)"
+                ),
                 pp(row["market_top_1_share"] - baseline["market_top_1_share"]),
             ]
         )
@@ -419,38 +490,48 @@ def checks_table(data):
     metadata = data["metadata"]
     rows = []
     for name, check in metadata["rerun_check"].items():
-        rows.append([f"{name} rerun vs committed run", f"{check['max_abs_gap']:.1e}"])
+        label = name.removeprefix("study:").replace(
+            "-excl_retirement", " without pension and IRA"
+        )
+        rows.append(
+            [
+                f"{label} vs the committed run, largest gap",
+                f"{check['max_abs_gap']:.1e}",
+            ]
+        )
     all_rows = data["rows"]
-    rows.append(
-        [
+    measures = [
+        (
             "Largest net-income identity residual, $B",
-            f"{max(abs(r['identity_residual_b']) for r in all_rows):.1e}",
-        ]
-    )
-    rows.append(
-        [
+            lambda r: abs(r["identity_residual_b"]),
+            "{:.1e}",
+        ),
+        (
+            "Largest federal + state + other taxes minus revenue, $B",
+            lambda r: abs(
+                federal_net(r) + state_net(r) + other_net(r) - r["total_rev_change_b"]
+            ),
+            "{:.1e}",
+        ),
+        (
             "Largest labor-growth miss",
-            f"{max(abs(r['diagnostics']['labor_growth_error']) for r in all_rows):.1e}",
-        ]
-    )
-    rows.append(
-        [
-            "Largest change in people with earnings",
-            f"{max(abs(r['household']['labor_earners_change']) for r in all_rows):,.0f}",
-        ]
-    )
-    rows.append(
-        [
-            "Largest change in unemployment compensation, $B",
-            f"{max(abs(r['household']['unemployment_compensation_change_b']) for r in all_rows):.1e}",
-        ]
-    )
-    rows.append(
-        [
-            "Largest tax change outside the federal and state lines, $B",
-            f"{max(abs(other_net(r)) for r in all_rows):.2f}",
-        ]
-    )
+            lambda r: abs(r["diagnostics"]["labor_growth_error"]),
+            "{:.1e}",
+        ),
+        (
+            "Largest change in people with earnings, any run",
+            lambda r: abs(r["household"]["labor_earners_change"]),
+            "{:,.0f}",
+        ),
+        (
+            "Largest change in unemployment compensation, any run, $B",
+            lambda r: abs(r["household"]["unemployment_compensation_change_b"]),
+            "{:.1e}",
+        ),
+    ]
+    for label, measure, fmt in measures:
+        rows.append([label, fmt.format(max(measure(r) for r in all_rows))])
+    rows.append(["Runs", f"{len(all_rows)}"])
     return table(["Check", "Value"], rows, align=["---", "---:"])
 
 
@@ -462,10 +543,12 @@ def baseline_line(data):
         f"net Gini {baseline['net_gini']:.4f}, top 1% share of household market "
         f"income {pct(baseline['market_top_1_share'], 2)}, "
         f"{baseline['household']['labor_earners'] / 1e6:.1f} million people with "
-        f"earnings. Run on {metadata['country_model_package']} "
-        f"{metadata['country_model_version']}, policyengine.py "
-        f"{metadata['policyengine_version']} and {metadata['dataset_name']} "
-        f"({metadata['certified_data_build_id']}).\n"
+        f"earnings, health coverage worth "
+        f"${baseline['health_b']['healthcare_benefit_value_total']:,.0f}B. Run on "
+        f"{metadata['country_model_package']} {metadata['country_model_version']}, "
+        f"policyengine.py {metadata['policyengine_version']} and the "
+        f"{metadata['dataset_name']} dataset, build "
+        f"{metadata['certified_data_build_id']}.\n"
     )
 
 

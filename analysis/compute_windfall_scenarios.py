@@ -12,19 +12,37 @@ run records three household-level measures the stock runner discards:
   - unemployment compensation, a stored input in policyengine-us 1.764.6 that
     no scenario changes.
 
+Each scenario branch prices Medicaid enrollees at the baseline's cost per
+enrollee (`health_tanf.price_medicaid_at_baseline`), as the site's shift sweep
+does, so the health measures move with enrollment. Health benefits stay out of
+household net income, so this changes no revenue, transfer, poverty or
+net-income figure.
+
 The run also reruns the study's Slow / Moderate / Rapid proportional
-scenarios and refuses to start unless the runtime fingerprint and dataset
-checksum match the committed `analysis/outputs/ai_scenarios.json`. `--merge`
-checks the reruns against that committed output.
+scenarios, and Rapid without retirement income, and refuses to start unless
+the runtime fingerprint, and the dataset checksum Microcosm's release manifest
+declares, match the committed `analysis/outputs/ai_scenarios.json`. The check
+on the loaded data itself is `--merge`'s: it refuses to write unless the
+baseline and the reruns reproduce that committed output.
 
-Usage (from the repository root, with the pinned runtime's interpreter):
+Usage (from the repository root, with the pinned runtime's interpreter).
+One stage per process, so no process holds more than one simulation:
 
-    HF_HUB_OFFLINE=1 python -m analysis.compute_windfall_scenarios --shard 0/2
-    HF_HUB_OFFLINE=1 python -m analysis.compute_windfall_scenarios --shard 1/2
+    HF_HUB_OFFLINE=1 python -m analysis.compute_windfall_scenarios \
+        --stage baseline --households ~/somewhere/baseline_households.npz
+    python -m analysis.compute_windfall_scenarios --list-units
+    HF_HUB_OFFLINE=1 python -m analysis.compute_windfall_scenarios \
+        --stage unit --unit study:Rapid --households ~/somewhere/baseline_households.npz
+    ...one `--stage unit` process per listed unit...
     python -m analysis.compute_windfall_scenarios --merge
 
-Without `--shard`, one process runs every unit. Each shard keeps its own
-checkpoint file, so a killed shard resumes where it stopped. Nothing here
+The baseline stage saves the baseline's household arrays (record-level
+microdata) to `--households`, which must sit outside this repository, and
+records the file's checksum in the checkpoint; each unit stage refuses arrays
+whose checksum differs. Every record carries a digest of the analysis code
+that produced it (`CODE_FILES`): a unit stage refuses to add a row under code
+that differs from the staged baseline's, and `--merge` refuses rows from more
+than one version. A killed stage resumes from the checkpoint. Nothing here
 writes the site's data files.
 """
 
@@ -33,13 +51,15 @@ from __future__ import annotations
 import argparse
 import contextlib
 import gc
-import glob
+import hashlib
 import json
+import math
 import os
 
 import numpy as np
+from microdf import MicroSeries
 
-from . import branch_arrays
+from . import branch_arrays, health_tanf
 from .ai_scenarios import CAPITAL_INCOME_VARS, TARGET_YEAR, apply_ai_scenario
 from .compute_ai_scenarios import (
     _baseline_context,
@@ -56,6 +76,10 @@ from .fiscal import net_fiscal_impact, revenue_components, state_revenue_compone
 from .metrics import extract_results
 from .policyengine_runtime import managed_us_microsimulation, runtime_fingerprint
 from .windfall_scenarios import (
+    CAPITAL_SCOPES,
+    CBO_GROWTH_2026,
+    CBO_GROWTH_2026_2030,
+    STUDY_CAPITAL_SCOPE_RERUN,
     STUDY_SCENARIOS,
     WINDFALL_HORIZON_YEARS,
     WINDFALL_LATEST,
@@ -63,14 +87,38 @@ from .windfall_scenarios import (
     WINDFALL_RETRIEVED,
     WINDFALL_SCENARIOS,
     WINDFALL_URL,
-    cbo_growth_factor_over,
     study_scenarios,
     windfall_cells,
 )
 
 HERE = os.path.dirname(__file__)
 OUTPUT_PATH = os.path.join(HERE, "outputs", "windfall_scenarios.json")
-CHECKPOINT_STEM = os.path.join(HERE, "outputs", "windfall_scenarios_checkpoint")
+STAGE_CHECKPOINT = os.path.join(HERE, "outputs", "windfall_scenarios_checkpoint.jsonl")
+
+#: The analysis modules whose code decides a row's numbers.
+CODE_FILES = (
+    "ai_scenarios.py",
+    "branch_arrays.py",
+    "compute_ai_scenarios.py",
+    "compute_decile_impacts.py",
+    "compute_windfall_scenarios.py",
+    "constants.py",
+    "fiscal.py",
+    "health_tanf.py",
+    "metrics.py",
+    "policyengine_runtime.py",
+    "windfall_scenarios.py",
+)
+
+#: Health coverage totals `extract_results` computes. Household net income
+#: and the revenue totals leave health coverage out, so these are reported
+#: beside them, in $B.
+HEALTH_FIELDS = (
+    "healthcare_benefit_value_total",
+    "medicaid_cost_total",
+    "chip_benefit_total",
+    "aca_ptc_total",
+)
 
 #: The study's committed run. Its runtime fingerprint and dataset checksum are
 #: what "the pinned runtime and data" means here; its proportional rows are
@@ -95,6 +143,15 @@ RERUN_CHECK_FIELDS = (
 #: The same runtime on the same data should reproduce the committed run to
 #: floating-point noise.
 RERUN_TOLERANCE = 1e-6
+
+
+def code_digest(files=CODE_FILES):
+    """SHA-256 over the analysis modules that produce a row."""
+    digest = hashlib.sha256()
+    for name in files:
+        with open(os.path.join(HERE, name), "rb") as handle:
+            digest.update(name.encode() + b"\0" + handle.read() + b"\0")
+    return digest.hexdigest()
 
 
 def committed_run(path=COMMITTED_RUN_PATH):
@@ -132,24 +189,35 @@ def check_runtime(metadata, expected):
 
 def run_units():
     """Every unit in queue order: the study's reruns first, then Windfall."""
+    study = {scenario.name: scenario for scenario in study_scenarios()}
     units = [
-        {"key": f"study:{scenario.name}", "kind": "study", "scenario": scenario}
-        for scenario in study_scenarios()
+        {
+            "key": f"study:{name}",
+            "kind": "study",
+            "scenario": scenario,
+            "capital_scope": "all",
+        }
+        for name, scenario in study.items()
     ]
+    units.append(
+        {
+            "key": f"study:{STUDY_CAPITAL_SCOPE_RERUN}-excl_retirement",
+            "kind": "study",
+            "scenario": study[STUDY_CAPITAL_SCOPE_RERUN],
+            "capital_scope": "excl_retirement",
+        }
+    )
     units += [
         {
             "key": f"windfall:{cell.key}",
             "kind": "windfall",
             "scenario": cell.ai_scenario(),
+            "capital_scope": cell.capital_scope,
             "cell": cell,
         }
         for cell in windfall_cells()
     ]
     return units
-
-
-def shard_units(units, shard, shards):
-    return units[shard::shards]
 
 
 def _labor_earners(sim, year):
@@ -177,6 +245,10 @@ def baseline_households(sim, year):
                 "unemployment_compensation", period=year, map_to="household"
             ).sum()
         ),
+        "person_id": np.asarray(
+            sim.calculate("person_id", period=year), dtype=np.int64
+        ),
+        "medicaid_denominator": health_tanf.medicaid_denominator(sim, year),
     }
 
 
@@ -189,7 +261,15 @@ def household_outcomes(branch, base, year):
         raise ValueError("Scenario households are not in the baseline's order.")
 
     net = branch.calculate("household_net_income", period=year)
-    change = net - base["net"]
+    weights = np.asarray(net.weights, dtype=float)
+    if not np.array_equal(weights, np.asarray(base["net"].weights, dtype=float)):
+        raise ValueError("Scenario household weights differ from the baseline's.")
+    # Subtract arrays, not series, so pandas index alignment cannot pair the
+    # wrong households.
+    change = MicroSeries(
+        np.asarray(net, dtype=float) - np.asarray(base["net"], dtype=float),
+        weights=weights,
+    )
     by_decile_mean = change.groupby(base["decile"]).mean()
     by_decile_change_total = change.groupby(base["decile"]).sum()
     by_decile_base_total = base["net"].groupby(base["decile"]).sum()
@@ -227,6 +307,99 @@ def household_outcomes(branch, base, year):
     }
 
 
+REPO_ROOT = os.path.dirname(os.path.abspath(HERE))
+
+
+def file_sha256(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _inside_a_git_tree(real):
+    """Whether ``real`` or any folder above it holds a ``.git`` entry.
+
+    Asking the file system, rather than comparing path strings, also catches
+    another checkout and a case-insensitive spelling of this one.
+    """
+    folder = os.path.dirname(real)
+    while True:
+        if os.path.exists(os.path.join(folder, ".git")):
+            return True
+        parent = os.path.dirname(folder)
+        if parent == folder:
+            return False
+        folder = parent
+
+
+def _outside_repo(path):
+    """Refuse a path inside any git checkout: the arrays are record-level."""
+    real = os.path.realpath(os.path.expanduser(path))
+    if _inside_a_git_tree(real):
+        raise SystemExit(
+            f"{path} is inside a git checkout. The baseline household arrays "
+            "are record-level microdata; keep them outside every git repository."
+        )
+    if not real.endswith(".npz"):
+        raise SystemExit(f"{path}: the household arrays file must end in .npz")
+    return real
+
+
+def save_households(path, base):
+    """Write the baseline household arrays a later unit process needs.
+
+    Returns the file's SHA-256, which the baseline checkpoint record keeps.
+    """
+    path = _outside_repo(path)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    np.savez(
+        path,
+        household_id=np.asarray(base["household_id"], dtype=np.int64),
+        net=np.asarray(base["net"], dtype=float),
+        net_weights=np.asarray(base["net"].weights, dtype=float),
+        decile=np.asarray(base["decile"]),
+        labor_earners=np.float64(base["labor_earners"]),
+        unemployment_compensation=np.float64(base["unemployment_compensation"]),
+        person_id=np.asarray(base["person_id"], dtype=np.int64),
+        medicaid_denominator=np.asarray(base["medicaid_denominator"], dtype=float),
+    )
+    return file_sha256(path)
+
+
+def load_households(path, expected_sha256):
+    """Read the arrays `save_households` wrote, after checking their checksum."""
+    path = _outside_repo(path)
+    found = file_sha256(path)
+    if found != expected_sha256:
+        raise SystemExit(
+            f"{path} has checksum {found}; the baseline checkpoint recorded "
+            f"{expected_sha256}. Rerun --stage baseline."
+        )
+    with np.load(path, allow_pickle=False) as data:
+        return {
+            "household_id": data["household_id"].copy(),
+            "net": MicroSeries(data["net"].copy(), weights=data["net_weights"].copy()),
+            "decile": data["decile"].copy(),
+            "labor_earners": float(data["labor_earners"]),
+            "unemployment_compensation": float(data["unemployment_compensation"]),
+            "person_id": data["person_id"].copy(),
+            "medicaid_denominator": data["medicaid_denominator"].copy(),
+        }
+
+
+def _household_summary(base):
+    return {
+        "labor_earners": base["labor_earners"],
+        "unemployment_compensation_b": base["unemployment_compensation"] / 1e9,
+    }
+
+
+def _health(metrics):
+    return {field: metrics[field] / 1e9 for field in HEALTH_FIELDS}
+
+
 def _baseline_payload(sim, year, capital_income_vars):
     metrics = extract_results(sim, "Baseline", year=year)
     row = {
@@ -234,6 +407,7 @@ def _baseline_payload(sim, year, capital_income_vars):
         "context": _baseline_context(sim, year, capital_income_vars),
     }
     row.update(_metrics_row(metrics))
+    row["health_b"] = _health(metrics)
     metadata = _metadata(sim, year, capital_income_vars)
     metadata["branch_arrays"] = branch_arrays.metadata()
     return {
@@ -244,15 +418,26 @@ def _baseline_payload(sim, year, capital_income_vars):
     }
 
 
-def _run_unit(unit, baseline, base_households, year, capital_income_vars, factory):
+def _run_unit(unit, baseline, base_households, year, factory, expected, digest):
     scenario = unit["scenario"]
+    capital_income_vars = CAPITAL_SCOPES[unit["capital_scope"]]
     sim = factory()
+    check_runtime(_metadata(sim, year, capital_income_vars), expected)
     branch, diagnostics = apply_ai_scenario(
         sim,
         _branch_name(scenario),
         scenario,
         year=year,
         capital_income_vars=capital_income_vars,
+    )
+    # As the site's shift sweep does, and before anything reads Medicaid
+    # costs: each state's Medicaid spending then moves with enrollment rather
+    # than being spread back over the branch's own enrollees.
+    person_id = np.asarray(branch.calculate("person_id", period=year), dtype=np.int64)
+    if not np.array_equal(person_id, base_households["person_id"]):
+        raise ValueError("Scenario people are not in the baseline's order.")
+    health_tanf.price_medicaid_at_baseline(
+        branch, base_households["medicaid_denominator"], year
     )
     metrics = extract_results(branch, scenario.label, year=year)
     revenue = revenue_components(branch, year=year)
@@ -263,6 +448,10 @@ def _run_unit(unit, baseline, base_households, year, capital_income_vars, factor
         "key": unit["key"],
         "kind": unit["kind"],
         "scenario": scenario.to_dict(),
+        "capital_scope": unit["capital_scope"],
+        "capital_income_vars": list(capital_income_vars),
+        "code_digest": digest,
+        "branch_arrays": branch_arrays.metadata(),
         "diagnostics": diagnostics,
         "state_deltas": _state_delta_rows(states, baseline["states"]),
         "household": household_outcomes(branch, base_households, year),
@@ -270,66 +459,53 @@ def _run_unit(unit, baseline, base_households, year, capital_income_vars, factor
     if unit["kind"] == "windfall":
         row["windfall"] = unit["cell"].to_dict()
     row.update(_metrics_row(metrics))
+    row["health_b"] = _health(metrics)
     row.update(_fiscal_row(delta))
+    # Every component `net_fiscal_impact` computes, so the report can split
+    # the total without the simulator.
+    row["fiscal_delta_b"] = {key: value / 1e9 for key, value in delta.items()}
     del branch, sim
     gc.collect()
     return row
 
 
-def checkpoint_path(shard, shards):
-    if shards == 1:
-        return f"{CHECKPOINT_STEM}.jsonl"
-    return f"{CHECKPOINT_STEM}.shard{shard}of{shards}.jsonl"
+def _jsonable(value):
+    return json.loads(json.dumps(value, default=float))
 
 
-def load_all_checkpoints(fingerprint):
-    """Units from every checkpoint file this runtime wrote, keyed by unit.
+def inputs_match(row, unit):
+    """Whether a stored row was run with the inputs the current code gives.
 
-    Baselines are returned separately, one per file, so `merge` can confirm
-    every shard computed the same baseline.
+    Checkpoints are keyed by unit and runtime only, so without this a change
+    to the mapping would leave rows run on the old inputs in place.
     """
-    records, baselines = {}, []
-    for path in sorted(glob.glob(f"{CHECKPOINT_STEM}*.jsonl")):
-        for key, payload in load_checkpoint(path, fingerprint).items():
-            if key == BASELINE_KEY:
-                baselines.append(payload)
-            else:
-                records[key] = payload
-    return records, baselines
+    if row["scenario"] != _jsonable(unit["scenario"].to_dict()):
+        return False
+    if row.get("capital_income_vars") != list(CAPITAL_SCOPES[unit["capital_scope"]]):
+        return False
+    if unit["kind"] == "windfall":
+        return row.get("windfall") == _jsonable(unit["cell"].to_dict())
+    return True
 
 
-def run(shard=0, shards=1, only=None, share_branch_arrays=True, **kwargs):
-    """Run this shard's units, appending each to its own checkpoint file.
+def load_stage_checkpoint(fingerprint, path=None):
+    """The staged baseline record (or None) and the unit rows, keyed by unit."""
+    records = load_checkpoint(path or STAGE_CHECKPOINT, fingerprint)
+    baseline = records.pop(BASELINE_KEY, None)
+    return baseline, records
 
-    Units any checkpoint file already holds are skipped, so a unit run in an
-    earlier, differently sharded pass is not run again.
 
-    With ``share_branch_arrays``, the branches policyengine-us makes inside its
-    formulas share the simulation's cached arrays until they read them, and an
-    in-place write into a shared array raises (``analysis.branch_arrays``).
-    Without it, every branch copies the whole cache, and one scenario run
-    passed a 90 GB footprint. The reruns of Slow, Moderate and Rapid, which
-    ``merge`` checks against the committed run, show whether sharing changed
-    any result.
-    """
-    sharing = (
-        branch_arrays.shared_branch_arrays(freeze_sources=True)
-        if share_branch_arrays
-        else contextlib.nullcontext()
+def _print_row(row):
+    print(
+        f"    revenue {row['total_rev_change_b']:+,.1f}B"
+        f"  payroll {row['payroll_change_b']:+,.1f}B"
+        f"  poverty {row['spm_poverty_rate']:.2%}"
+        f"  net Gini {row['net_gini']:.4f}",
+        flush=True,
     )
-    with sharing:
-        return _run(shard, shards, only, **kwargs)
 
 
-def _run(
-    shard,
-    shards,
-    only,
-    year=TARGET_YEAR,
-    capital_income_vars=CAPITAL_INCOME_VARS,
-    factory=managed_us_microsimulation,
-    verbose=True,
-):
+def _expected_and_fingerprint():
     expected = expected_runtime(committed_run())
     fingerprint = runtime_fingerprint()["digest"]
     if fingerprint != expected["runtime_digest"]:
@@ -337,105 +513,200 @@ def _run(
             f"Runtime fingerprint {fingerprint} does not match the committed "
             f"run's {expected['runtime_digest']}."
         )
+    return expected, fingerprint
 
-    path = checkpoint_path(shard, shards)
-    done, _ = load_all_checkpoints(fingerprint)
-    own = load_checkpoint(path, fingerprint)
-    units = [
-        u
-        for u in shard_units(run_units(), shard, shards)
-        if u["key"] not in done and (only is None or u["key"] in only)
-    ]
-    if verbose:
-        print(f"Shard {shard}/{shards}: {len(units)} unit(s) to run", flush=True)
-    if not units and BASELINE_KEY in own:
-        return path
-    done = own
 
-    # The household series are not checkpointed, so a resumed shard rebuilds
-    # the baseline; it is deterministic, so the rebuilt one matches the stored.
+def run_stage(stage, households, unit_key=None, share_branch_arrays=True, **kwargs):
+    """Run one stage in this process: the baseline, or exactly one unit."""
+    sharing = (
+        branch_arrays.shared_branch_arrays(freeze_sources=True)
+        if share_branch_arrays
+        else contextlib.nullcontext()
+    )
+    with sharing:
+        if stage == "baseline":
+            return _baseline_stage(households, **kwargs)
+        return _unit_stage(unit_key, households, **kwargs)
+
+
+def _baseline_stage(
+    households,
+    year=TARGET_YEAR,
+    capital_income_vars=CAPITAL_INCOME_VARS,
+    factory=managed_us_microsimulation,
+):
+    expected, fingerprint = _expected_and_fingerprint()
+    digest = code_digest()
+    _outside_repo(households)
+    staged, _ = load_stage_checkpoint(fingerprint)
+    if staged is not None:
+        recorded = staged.get("household_arrays_sha256")
+        if (
+            staged.get("code_digest") == digest
+            and recorded
+            and os.path.exists(os.path.expanduser(households))
+            and file_sha256(os.path.expanduser(households)) == recorded
+        ):
+            print("Baseline already in the checkpoint; nothing to do.", flush=True)
+            return STAGE_CHECKPOINT
+        raise SystemExit(
+            f"{STAGE_CHECKPOINT} holds a baseline from other code, or whose "
+            "household arrays are missing or changed. Move that checkpoint out "
+            "of analysis/outputs and rerun."
+        )
+
     sim = factory()
     baseline = _baseline_payload(sim, year, capital_income_vars)
     check_runtime(baseline["metadata"], expected)
     base_households = baseline_households(sim, year)
-    del sim
-    gc.collect()
-    if BASELINE_KEY not in done:
-        baseline_record = dict(baseline)
-        baseline_record["household"] = {
-            "labor_earners": base_households["labor_earners"],
-            "unemployment_compensation_b": base_households[
-                "unemployment_compensation"
-            ]
-            / 1e9,
-        }
-        append_checkpoint(path, BASELINE_KEY, baseline_record, fingerprint)
+    record = dict(baseline)
+    record["household"] = _household_summary(base_households)
+    record["household_arrays_sha256"] = save_households(households, base_households)
+    record["code_digest"] = digest
+    append_checkpoint(STAGE_CHECKPOINT, BASELINE_KEY, record, fingerprint)
+    print(
+        f"Baseline: poverty {baseline['row']['spm_poverty_rate']:.2%}, "
+        f"net Gini {baseline['row']['net_gini']:.4f}, "
+        f"household arrays sha256 {record['household_arrays_sha256'][:12]}",
+        flush=True,
+    )
+    return STAGE_CHECKPOINT
 
-    for unit in units:
-        if verbose:
-            print(f"  {unit['key']} ...", flush=True)
-        row = _run_unit(
-            unit, baseline, base_households, year, capital_income_vars, factory
+
+def _unit_stage(
+    unit_key,
+    households,
+    year=TARGET_YEAR,
+    factory=managed_us_microsimulation,
+):
+    expected, fingerprint = _expected_and_fingerprint()
+    digest = code_digest()
+    units = {unit["key"]: unit for unit in run_units()}
+    if unit_key not in units:
+        raise SystemExit(f"Unknown unit {unit_key!r}; see --list-units.")
+    baseline, done = load_stage_checkpoint(fingerprint)
+    if baseline is None or "household_arrays_sha256" not in baseline:
+        raise SystemExit("No staged baseline; run --stage baseline first.")
+    if baseline.get("code_digest") != digest:
+        raise SystemExit(
+            "The staged baseline came from other code. Move "
+            f"{STAGE_CHECKPOINT} out of analysis/outputs and rerun the baseline."
         )
-        append_checkpoint(path, unit["key"], row, fingerprint)
-        if verbose:
-            print(
-                f"    revenue {row['total_rev_change_b']:+,.1f}B"
-                f"  payroll {row['payroll_change_b']:+,.1f}B"
-                f"  poverty {row['spm_poverty_rate']:.2%}"
-                f"  net Gini {row['net_gini']:.4f}",
-                flush=True,
+    if unit_key in done:
+        if not (
+            done[unit_key].get("code_digest") == digest
+            and inputs_match(done[unit_key], units[unit_key])
+        ):
+            raise SystemExit(
+                f"{unit_key} is in the checkpoint from other code or inputs. "
+                f"Move {STAGE_CHECKPOINT} out of analysis/outputs and rerun."
             )
-    return path
+        print(f"{unit_key} already in the checkpoint; nothing to do.", flush=True)
+        return STAGE_CHECKPOINT
+    base_households = load_households(households, baseline["household_arrays_sha256"])
+    print(f"  {unit_key} ...", flush=True)
+    row = _run_unit(
+        units[unit_key],
+        baseline,
+        base_households,
+        year,
+        factory,
+        expected,
+        digest,
+    )
+    append_checkpoint(STAGE_CHECKPOINT, unit_key, row, fingerprint)
+    _print_row(row)
+    return STAGE_CHECKPOINT
 
 
-def rerun_check(rows_by_key, committed):
-    """Largest gap between each rerun and the committed proportional row."""
-    committed_rows = {
+def _gap_summary(gaps):
+    within = all(gap <= RERUN_TOLERANCE for gap in gaps.values())  # NaN fails
+    largest = (
+        math.nan
+        if any(math.isnan(gap) for gap in gaps.values())
+        else max(gaps.values())
+    )
+    return {"max_abs_gap": largest, "gaps": gaps, "within_tolerance": within}
+
+
+def _committed_reference_rows(committed):
+    """The committed rows each study rerun must reproduce, keyed by unit."""
+    proportional = {
         row["scenario"]["name"]: row
         for row in committed["scenarios"]
         if row["scenario"]["inequality"] == "proportional"
         and not row["scenario"]["hold_shares_fixed"]
     }
+    references = {f"study:{name}": proportional[name] for name in STUDY_SCENARIOS}
+    excluding = {
+        row["scenario"]["name"]: row
+        for row in committed["sensitivities"]["capital_scope_excluding_retirement"]
+    }
+    references[f"study:{STUDY_CAPITAL_SCOPE_RERUN}-excl_retirement"] = excluding[
+        STUDY_CAPITAL_SCOPE_RERUN
+    ]
+    return references
+
+
+def rerun_check(rows_by_key, committed):
+    """Largest gap between each rerun and the committed row it reproduces."""
     result = {}
-    for name in STUDY_SCENARIOS:
-        rerun = rows_by_key[f"study:{name}"]
-        reference = committed_rows[name]
-        gaps = {
-            field: abs(rerun[field] - reference[field]) for field in RERUN_CHECK_FIELDS
-        }
-        result[name] = {
-            "max_abs_gap": max(gaps.values()),
-            "gaps": gaps,
-            "within_tolerance": max(gaps.values()) <= RERUN_TOLERANCE,
-        }
+    for key, reference in _committed_reference_rows(committed).items():
+        rerun = rows_by_key[key]
+        result[key] = _gap_summary(
+            {
+                field: abs(rerun[field] - reference[field])
+                for field in RERUN_CHECK_FIELDS
+            }
+        )
     return result
 
 
+def baseline_check(baseline_row, committed):
+    """Gap between the staged baseline and the committed run's baseline."""
+    reference = committed["baseline"]
+    fields = [
+        field
+        for field, value in reference.items()
+        if isinstance(value, (int, float)) and not isinstance(value, bool)
+    ]
+    return _gap_summary(
+        {field: abs(baseline_row[field] - reference[field]) for field in fields}
+    )
+
+
 def merge(output_path=OUTPUT_PATH, committed_path=COMMITTED_RUN_PATH):
-    """Combine shard checkpoints into one output, after checking the reruns."""
+    """Write the output from the stage checkpoint, after checking it."""
     committed = committed_run(committed_path)
     expected = expected_runtime(committed)
-    records, baselines = load_all_checkpoints(expected["runtime_digest"])
+    baseline, records = load_stage_checkpoint(expected["runtime_digest"])
 
-    if not baselines:
-        raise SystemExit("No baseline in any checkpoint.")
-    baseline = baselines[0]
-    for other in baselines[1:]:
-        if other["revenue"] != baseline["revenue"] or other["row"] != baseline["row"]:
-            raise SystemExit("Shards computed different baselines.")
+    if baseline is None:
+        raise SystemExit("No baseline in the checkpoint.")
     check_runtime(baseline["metadata"], expected)
-    missing = [u["key"] for u in run_units() if u["key"] not in records]
+    units = run_units()
+    missing = [u["key"] for u in units if u["key"] not in records]
     if missing:
         raise SystemExit(f"{len(missing)} unit(s) not run yet: {missing}")
+    digests = {baseline.get("code_digest")} | {
+        records[u["key"]].get("code_digest") for u in units
+    }
+    if len(digests) != 1 or None in digests:
+        raise SystemExit(f"Rows come from more than one code version: {digests}")
+    stale = [u["key"] for u in units if not inputs_match(records[u["key"]], u)]
+    if stale:
+        raise SystemExit(
+            f"Rows run with inputs the current code no longer gives: {stale}"
+        )
 
     checks = rerun_check(records, committed)
+    checks["Baseline"] = baseline_check(baseline["row"], committed)
     if not all(check["within_tolerance"] for check in checks.values()):
         raise SystemExit(f"Reruns do not reproduce the committed run: {checks}")
 
     baseline_row = dict(baseline["row"])
     baseline_row["household"] = baseline["household"]
-    rows = [records[unit["key"]] for unit in run_units()]
+    rows = [records[unit["key"]] for unit in units]
     result = {
         "year": TARGET_YEAR,
         "metadata": {
@@ -452,10 +723,11 @@ def merge(output_path=OUTPUT_PATH, committed_path=COMMITTED_RUN_PATH):
                 "latest": WINDFALL_LATEST,
                 "scenarios": WINDFALL_SCENARIOS,
                 "horizon_years": WINDFALL_HORIZON_YEARS,
-                "cbo_growth_factor_over_horizon": cbo_growth_factor_over(
-                    WINDFALL_HORIZON_YEARS
-                ),
+                "cbo_growth_2026": CBO_GROWTH_2026,
+                "cbo_growth_2026_2030": CBO_GROWTH_2026_2030,
+                "capital_scopes": {k: list(v) for k, v in CAPITAL_SCOPES.items()},
             },
+            "code_digest": digests.pop(),
             "rerun_check": checks,
             "committed_run": os.path.relpath(committed_path, os.path.dirname(HERE)),
         },
@@ -471,33 +743,43 @@ def merge(output_path=OUTPUT_PATH, committed_path=COMMITTED_RUN_PATH):
     return result
 
 
-def _parse_shard(text):
-    shard, shards = (int(part) for part in text.split("/"))
-    if not 0 <= shard < shards:
-        raise argparse.ArgumentTypeError(f"bad shard {text!r}")
-    return shard, shards
-
-
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--shard", type=_parse_shard, default=(0, 1))
-    parser.add_argument(
-        "--only",
-        nargs="+",
-        help="Run only these unit keys (e.g. study:Rapid), for a gate run.",
-    )
     parser.add_argument("--merge", action="store_true")
     parser.add_argument("--output", default=OUTPUT_PATH)
+    parser.add_argument(
+        "--stage",
+        choices=("baseline", "unit"),
+        help="Run one stage in this process (see the module docstring).",
+    )
+    parser.add_argument("--unit", help="With --stage unit: the unit key to run.")
+    parser.add_argument(
+        "--households",
+        help="With --stage: the baseline household arrays (.npz, outside the repo).",
+    )
+    parser.add_argument(
+        "--list-units", action="store_true", help="Print every unit key, in order."
+    )
     args = parser.parse_args(argv)
+    if args.list_units:
+        for unit in run_units():
+            print(unit["key"])
+        return
+    if args.stage:
+        if not args.households:
+            parser.error("--stage needs --households")
+        if args.stage == "unit" and not args.unit:
+            parser.error("--stage unit needs --unit")
+        path = run_stage(args.stage, args.households, unit_key=args.unit)
+        print(f"Stage {args.stage} done: {path}")
+        return
     if args.merge:
         result = merge(args.output)
         print(f"Saved {len(result['rows'])} rows to {args.output}")
         for name, check in result["metadata"]["rerun_check"].items():
             print(f"  rerun {name}: max gap {check['max_abs_gap']:.2e}")
         return
-    shard, shards = args.shard
-    path = run(shard, shards, only=set(args.only) if args.only else None)
-    print(f"Shard {shard}/{shards} done: {path}")
+    parser.error("give --stage, --merge or --list-units")
 
 
 if __name__ == "__main__":
