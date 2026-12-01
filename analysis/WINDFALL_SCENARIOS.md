@@ -86,32 +86,44 @@ reports its results both ways, since they are taxed at ordinary rates
 Few Winners' `g_K` is about twice Rapid's.
 
 The same run recomputes the study's Slow, Moderate and Rapid scenarios, and
-Rapid without pension and IRA distributions. The runner stops unless its
-runtime fingerprint, and the dataset checksum that Microcosm's release
-manifest declares, match those of the committed
+Rapid without pension and IRA distributions, twice. The first pass applies the
+labor shock the way the study does, so it can reproduce the published figures.
+The runner stops unless its runtime fingerprint, and the dataset checksum that
+Microcosm's release manifest declares, match those of the committed
 `analysis/outputs/ai_scenarios.json`. The check on the loaded data itself is
-that the four reruns and the baseline reproduce the committed figures; the
-checks table below reports the gaps.
+that these four reruns and the baseline reproduce the committed figures; the
+checks table below reports the gaps. The second pass applies the shock the way
+the site's income-shift sweep does, as every Windfall cell does, and gives the
+study's scenarios on the same footing as Windfall's ("Two ways to apply the
+labor shock" below).
 
 ## Results
 
 <!-- windfall:BEGIN baseline -->
 <!-- windfall:END baseline -->
 
-Changes against the 2030 current-law baseline, $B unless noted. Revenue is
-government net revenue: taxes, employer payroll tax included, less refundable
-credits and benefits. Federal, State and Other taxes split it the way the
-site's federal and state charts do, except that they leave out health programs,
-as the totals do, and count TANF as State where `household_state_benefits` holds
-it and as Federal otherwise, rather than moving it as the charts do. The three add up to Revenue. Federal is federal income tax, workers' Social
-Security and Medicare tax, self-employment tax and every employer payroll tax
-(federal unemployment tax and the small state and local employer taxes
-included), less federal refundable credits and the benefits outside state
-benefits. State is state income and use tax less state refundable credits and
-state benefits. Other taxes are those no chart band holds: the Additional
-Medicare Tax, workers' state payroll taxes, and local and flat taxes. Transfers
-is the change in refundable credits and benefits together. Poverty is the SPM
-rate, in percentage points. The top 1% share is of household market income.
+Changes against the 2030 current-law baseline, $B unless noted. The study's
+scenarios here are the second pass, run the same way as Windfall's. Revenue is
+government net revenue as the site's income-shift sweep counts it: taxes,
+employer payroll tax included, less refundable credits, cash benefits and
+spending on Medicaid, CHIP and ACA premium tax credits, with TANF counted once
+(`fiscal.net_fiscal_impact`'s `total_change_with_health_tanf`). Federal, State
+and Other taxes split it as the sweep's federal and state lines do
+(`src/utils/sweepRevenue.js`), and the three add up to Revenue. Federal is
+federal income tax, workers' Social Security and Medicare tax, self-employment
+tax and every employer payroll tax (federal unemployment tax and the small
+state and local employer taxes included), less federal refundable credits, the
+federal benefits other than TANF, and the federal share of health spending.
+State is state income and use tax less state refundable credits, state
+benefits, TANF and the states' share of health spending. Other taxes are those
+no chart line holds: the Additional Medicare Tax, workers' state payroll taxes,
+and local and flat taxes. Cash transfers is the change in refundable credits
+and cash benefits together, TANF counted once; Health coverage is the change in
+government spending on Medicaid, CHIP and ACA premium tax credits. Poverty is
+the SPM rate, in percentage points. Net Gini is of household net income, which
+leaves out health coverage, as the site's other charts do; Net Gini with health
+counts its value (`household_net_income_including_health_benefits`). The top 1%
+share is of household market income.
 
 <!-- windfall:BEGIN headline -->
 <!-- windfall:END headline -->
@@ -132,6 +144,29 @@ decile of baseline household market income. Deciles follow
 
 <!-- windfall:BEGIN deciles -->
 <!-- windfall:END deciles -->
+
+The same, counting the value of health coverage in net income before and after
+(`household_net_income_including_health_benefits`).
+
+<!-- windfall:BEGIN deciles_health -->
+<!-- windfall:END deciles_health -->
+
+### Two ways to apply the labor shock
+
+In policyengine-us 1.764.6, `employment_income` is
+`employment_income_before_lsr` plus a labor-supply response, and the response
+is zero here; self-employment income is built the same way. `apply_ai_scenario`
+sets the built totals. A few formulas read the stored `_before_lsr` inputs
+instead and so never see the shock: the default TANF earned-income list and
+Massachusetts's, Montana's and South Carolina's TANF lists, and SNAP's
+self-employment deduction. The site's income-shift sweep also sets the stored
+inputs (`analysis/labor_inputs.py`), so those formulas see the shocked pay.
+Every Windfall cell runs that way. The table shows the study's scenarios both
+ways: as published, with the shock reaching the stored inputs, and then also
+counting health coverage spending and TANF once, as Revenue does above.
+
+<!-- windfall:BEGIN method -->
+<!-- windfall:END method -->
 
 ### Sensitivities
 
@@ -158,26 +193,25 @@ compensation is a stored input in policyengine-us 1.764.6, with no formula,
 so no scenario changes it; the checks table confirms a zero change in every
 run. Windfall's unemployment rises in all three scenarios, most in Few
 Winners, so the transfer figures here leave out the unemployment insurance
-that rise would pay, by an amount this note does not estimate. SNAP and other
-means-tested programs respond only to the pay changes the model produces (TANF
-and SNAP's self-employment deduction not even to those; see "What the study
-already leaves out"), and a worker who loses a job in Windfall's Few Winners, and claims SNAP and
+that rise would pay, by an amount this note does not estimate. SNAP, Medicaid and other
+means-tested programs respond only to the pay changes the model produces, and
+a worker who loses a job in Windfall's Few Winners, and claims SNAP and
 Medicaid, appears here as an earner whose pay moved with everyone else's. Job
 losses would likely add to those programs' costs too, but that is inference,
 not a model result: putting the same loss of labor income on fewer people also
 leaves more pay with those who keep their jobs, and this note does not
-estimate the net effect. Medicaid's change sits outside the totals in any case
-(next paragraph).
+estimate the net effect.
 
-**Health programs sit outside the totals.** As in the study, Medicaid, CHIP
-and ACA premium tax credits are valued but kept out of household net income,
-and so out of the revenue and transfer figures above
-(`gov.simulation.include_health_benefits_in_net_income` is false). The table
-below reports the change in their value, `healthcare_benefit_value`,
-separately. Each scenario prices Medicaid enrollees at the baseline's cost per
-enrollee, as the site's shift sweep does, so Medicaid spending moves with
-enrollment; without that, the model spreads each state's fixed spending over
-whoever is enrolled and the Medicaid total cannot change.
+**Health coverage counts in Revenue, not in net income.** Medicaid, CHIP and
+ACA premium tax credits stay out of household net income and the SPM
+(`gov.simulation.include_health_benefits_in_net_income` is false), as in the
+study. Revenue above counts their spending, as the site's income-shift sweep
+does; the study's published revenue does not (the method table shows both).
+Each scenario prices Medicaid enrollees at the baseline's cost per enrollee, as
+the sweep does, so Medicaid spending moves with enrollment; without that, the
+model spreads each state's fixed spending over whoever is enrolled and the
+Medicaid total cannot change. Gini and deciles are given both with and without
+the value of coverage.
 
 **Pay and the top 1% are measured differently.** Windfall's typical-pay range
 is the change in the median real hourly wage from 2026 to 2030 (its footnote
@@ -203,16 +237,13 @@ the microdata records, all of it in the individual tax base. New capital
 income goes to households in proportion to their existing positive capital
 income. `AI_SCENARIOS.md` discusses each of these.
 
-The study's shock also misses a few formulas. `apply_ai_scenario` sets wages,
-self-employment income and the capital income totals, but some formulas read
-the stored inputs beneath them and so see pre-shock values: the default TANF
-earned-income list and Massachusetts's, Montana's and South Carolina's TANF
-lists, SNAP's self-employment deduction, and the pension subtractions of
-Arizona, Michigan, Minnesota, Missouri and Oklahoma, and possibly others.
-`analysis/labor_inputs.py` fixes the labor part for the site's shift sweep.
-Applying it here would stop the reruns reproducing the committed study, so
-these runs keep the study's behavior, and their TANF and SNAP changes leave out
-part of the response.
+Two parts of the shock still stop at the built totals. The capital shock sets
+the capital income totals, but the pension subtractions of Arizona, Michigan,
+Minnesota, Missouri and Oklahoma read the pension components beneath them, and
+other formulas may too; nothing here sets those components. Neither the study
+nor these runs grow income from specified service businesses
+(`sstb_self_employment_income`), which the default TANF earned-income list also
+reads.
 
 **Windfall's figures are illustrative.** Its authors chose them to fit each
 scenario's story, not from a model, so these runs show what the study's
@@ -239,8 +270,9 @@ From the repository root, with the interpreter of an environment that has
 policyengine.py 5.0.1, policyengine-us 1.764.6, policyengine-core 3.30.3 and
 spm-calculator 0.3.1 (the committed run's runtime fingerprint), and Microcosm's
 US 2024 build p in the Hugging Face cache. Each stage runs in its own process,
-one simulation per process; a stage's footprint peaked at about 17 GB for the
-baseline and SCENARIO_PEAK for a scenario. `HOUSEHOLDS` must be a path outside
+one simulation per process, 45 scenario stages after the baseline; a stage's
+footprint peaked at about 17 GB for the baseline and SCENARIO_PEAK for a
+scenario. `HOUSEHOLDS` must be a path outside
 the repository: the baseline stage writes record-level household arrays there,
 and the runner refuses a path inside it.
 
@@ -258,8 +290,9 @@ A stopped loop resumes: each unit already in the checkpoint is skipped. A unit
 stage refuses household arrays whose checksum differs from the one the
 baseline stage recorded. `--merge` refuses to write
 `analysis/outputs/windfall_scenarios.json` unless every unit ran with the
-inputs the current code gives and the reruns of Slow, Moderate and Rapid
-reproduce the committed run. `analysis/tests/test_windfall_report.py` fails if
+inputs and labor-shock method the current code gives, the first-pass reruns of
+Slow, Moderate and Rapid reproduce the committed run, and every row's federal,
+state and outside-chart lines add up to its revenue. `analysis/tests/test_windfall_report.py` fails if
 any table here disagrees with that file, and
 `analysis/tests/test_windfall_scenarios.py` tests the mapping. Neither test
 needs PolicyEngine.

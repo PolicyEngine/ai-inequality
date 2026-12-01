@@ -18,6 +18,7 @@ from analysis.report_windfall_scenarios import (
     note_blocks,
     other_net,
     render,
+    revenue,
     state_net,
 )
 from analysis.windfall_scenarios import (
@@ -60,10 +61,25 @@ def test_note_has_no_placeholders_left():
 def test_output_covers_every_unit(data):
     keys = [row["key"] for row in data["rows"]]
     expected = {f"windfall:{cell.key}" for cell in windfall_cells()}
-    expected |= {f"study:{name}" for name in ("Slow", "Moderate", "Rapid")}
-    expected.add(f"study:{STUDY_CAPITAL_SCOPE_RERUN}-excl_retirement")
+    for suffix in ("", "-sweep"):
+        expected |= {f"study:{name}{suffix}" for name in ("Slow", "Moderate", "Rapid")}
+        expected.add(f"study:{STUDY_CAPITAL_SCOPE_RERUN}-excl_retirement{suffix}")
     assert len(keys) == len(set(keys))
     assert set(keys) == expected
+
+
+def test_each_row_applied_its_labor_shock_method(data):
+    """Only the reproduction reruns leave the stored labor inputs unshocked."""
+    sweep_sets = set()
+    for row in data["rows"]:
+        if row["key"].startswith("study:") and not row["key"].endswith("-sweep"):
+            assert row["method"] == "study"
+            assert row["labor_stored_inputs_set"] == []
+        else:
+            assert row["method"] == "sweep"
+            sweep_sets.add(tuple(row["labor_stored_inputs_set"]))
+    assert len(sweep_sets) == 1
+    assert sweep_sets.pop()
 
 
 def test_rows_come_from_one_code_version(data):
@@ -81,10 +97,19 @@ def test_rows_carry_health_and_the_full_fiscal_split(data):
         }
     assert data["baseline"]["health_b"]["healthcare_benefit_value_total"] > 0
     for row in data["rows"]:
-        assert "taxes_outside_charts_change" in row["fiscal_delta_b"]
-        assert row["fiscal_delta_b"]["total_change"] == pytest.approx(
+        delta = row["fiscal_delta_b"]
+        assert "taxes_outside_charts_change" in delta
+        assert delta["total_change"] == pytest.approx(
             row["total_rev_change_b"], abs=1e-9
         )
+        # The health frame's accounting, as the site's income-shift sweep has it.
+        assert delta["total_change_with_health_tanf"] == pytest.approx(
+            delta["total_change"]
+            + delta["tanf_in_state_benefits_change"]
+            - delta["health_total_change"],
+            abs=1e-9,
+        )
+        assert len(row["household"]["decile_impacts_including_health"]) == 10
 
 
 def test_output_records_the_windfall_inputs_it_ran(data):
@@ -101,12 +126,13 @@ def _jsonable(value):
 def test_rows_ran_the_inputs_the_current_code_gives(data):
     """A mapping change after the run would leave the output stale."""
     rows = {row["key"]: row for row in data["rows"]}
-    for scenario in study_scenarios():
-        row = rows[f"study:{scenario.name}"]
-        assert row["scenario"] == _jsonable(scenario.to_dict())
-        assert row["capital_income_vars"] == list(CAPITAL_SCOPES["all"])
-    row = rows[f"study:{STUDY_CAPITAL_SCOPE_RERUN}-excl_retirement"]
-    assert row["capital_income_vars"] == list(CAPITAL_SCOPES["excl_retirement"])
+    for suffix in ("", "-sweep"):
+        for scenario in study_scenarios():
+            row = rows[f"study:{scenario.name}{suffix}"]
+            assert row["scenario"] == _jsonable(scenario.to_dict())
+            assert row["capital_income_vars"] == list(CAPITAL_SCOPES["all"])
+        row = rows[f"study:{STUDY_CAPITAL_SCOPE_RERUN}-excl_retirement{suffix}"]
+        assert row["capital_income_vars"] == list(CAPITAL_SCOPES["excl_retirement"])
     for cell in windfall_cells():
         row = rows[f"windfall:{cell.key}"]
         assert row["scenario"] == _jsonable(cell.ai_scenario().to_dict())
@@ -129,10 +155,13 @@ def test_reruns_and_baseline_reproduce_the_committed_run(data):
 
 
 def test_revenue_lines_add_up(data):
-    """Other taxes are carried from the run, so this is not true by definition."""
+    """The report rebuilds the site's lines from components; the run carries the total."""
     for row in data["rows"]:
         total = federal_net(row) + state_net(row) + other_net(row)
-        assert total == pytest.approx(row["total_rev_change_b"], abs=1e-6)
+        assert total == pytest.approx(
+            row["fiscal_delta_b"]["total_change_with_health_tanf"], abs=1e-6
+        )
+        assert total == pytest.approx(revenue(row), abs=1e-6)
 
 
 def test_labor_shock_moves_no_one_in_or_out_of_work(data):

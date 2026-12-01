@@ -44,12 +44,25 @@ def load(path=OUTPUT_PATH):
 # ---------------------------------------------------------------------------
 
 
-def federal_net(row):
-    """The site's federal chart line, without health spending, $B.
+def revenue(row):
+    """Net government revenue as the site's income-shift sweep counts it, $B.
 
-    Federal income tax less federal refundable credits; employee Social
-    Security and Medicare tax, self-employment tax and every employer payroll
-    tax; less the benefits outside `household_state_benefits` (TANF included).
+    Taxes less refundable credits, cash benefits (TANF counted once) and health
+    coverage spending: `fiscal.net_fiscal_impact`'s
+    `total_change_with_health_tanf`.
+    """
+    return row["fiscal_delta_b"]["total_change_with_health_tanf"]
+
+
+def federal_net(row):
+    """The site's federal sweep line with health and TANF counted, $B.
+
+    Mirrors `federalRow(scenario, true)` in `src/utils/sweepRevenue.js` and
+    `fiscal.federal_chart_change`: federal income tax less federal refundable
+    credits; employee Social Security and Medicare tax, self-employment tax and
+    every employer payroll tax; less the benefits outside
+    `household_state_benefits` other than TANF, which the states' line holds;
+    less federal health spending.
     """
     d = row["fiscal_delta_b"]
     return (
@@ -62,17 +75,30 @@ def federal_net(row):
         + d["employee_medicare_tax_change"]
         + d["self_employment_tax_change"]
         + d["employer_payroll_tax_change"]
-        - (d["household_benefits_change"] - d["state_benefits_change"])
+        - (
+            d["household_benefits_change"]
+            - d["state_benefits_change"]
+            - d["tanf_change"]
+        )
+        - d["federal_health_change"]
     )
 
 
 def state_net(row):
-    """State income tax less state refundable credits and state benefits, $B."""
+    """Every state's sweep line added up, with health and TANF counted, $B.
+
+    Mirrors `stateDeltaRow(delta, true)` and `fiscal.states_chart_change`:
+    state income and use tax less state refundable credits, the benefits in
+    `household_state_benefits`, the TANF those benefits don't already hold,
+    and the states' health spending.
+    """
     d = row["fiscal_delta_b"]
     return (
         d["state_tax_before_refundable_credits_change"]
         - d["state_refundable_credits_change"]
         - d["state_benefits_change"]
+        - d["tanf_charge_change"]
+        - d["state_health_change"]
     )
 
 
@@ -87,12 +113,30 @@ def other_net(row):
 
 
 def transfers(row):
-    """Change in refundable credits plus benefits, $B (positive: more paid)."""
-    return row["refundable_credits_change_b"] + row["benefits_change_b"]
+    """Change in refundable credits plus cash benefits, TANF counted once, $B.
+
+    `household_benefits` holds some states' TANF twice (`tanf` and a copy in
+    `household_state_benefits`); the sweep's accounting removes the copy.
+    Positive: more paid.
+    """
+    d = row["fiscal_delta_b"]
+    return (
+        row["refundable_credits_change_b"]
+        + row["benefits_change_b"]
+        - d["tanf_in_state_benefits_change"]
+    )
+
+
+def health_spending(row):
+    """Change in government health coverage spending, $B (positive: more)."""
+    return row["fiscal_delta_b"]["health_total_change"]
 
 
 def health_change(row, baseline):
-    """Change in the cash value of health coverage, $B (outside the totals)."""
+    """Change in the value of health coverage to households, $B.
+
+    Revenue counts government spending on coverage (`health_spending`), not this.
+    """
     field = "healthcare_benefit_value_total"
     return row["health_b"][field] - baseline["health_b"][field]
 
@@ -102,8 +146,14 @@ def health_change(row, baseline):
 # ---------------------------------------------------------------------------
 
 
-def study_row(data, name):
-    return next(r for r in data["rows"] if r["key"] == f"study:{name}")
+def study_row(data, name, method="sweep"):
+    """The study scenario's row under a labor-shock method.
+
+    The "sweep" rows are the comparison basis for Windfall's cells, which run
+    the same way; the "study" rows reproduce the committed study.
+    """
+    suffix = "-sweep" if method == "sweep" else ""
+    return next(r for r in data["rows"] if r["key"] == f"study:{name}{suffix}")
 
 
 def windfall_rows(data, family=None):
@@ -263,15 +313,20 @@ def inputs_table(data):
 
 def _result_cells(row, baseline):
     return [
-        billions(row["total_rev_change_b"]),
+        billions(revenue(row)),
         billions(federal_net(row)),
         billions(state_net(row)),
         billions(other_net(row)),
         billions(row["fed_income_tax_change_b"]),
         billions(row["payroll_change_b"]),
         billions(transfers(row)),
+        billions(health_spending(row)),
         pp(row["spm_poverty_rate"] - baseline["spm_poverty_rate"]),
         gini(row["net_gini"] - baseline["net_gini"]),
+        gini(
+            row["net_gini_including_health_benefits"]
+            - baseline["net_gini_including_health_benefits"]
+        ),
         pp(row["market_top_1_share"] - baseline["market_top_1_share"]),
     ]
 
@@ -284,11 +339,16 @@ RESULT_HEADER = [
     "Other taxes",
     "Federal income tax",
     "Payroll",
-    "Transfers",
+    "Cash transfers",
+    "Health coverage",
     "Poverty, pp",
     "Net Gini",
+    "Net Gini with health",
     "Top 1% market share, pp",
 ]
+
+#: Column alignment for tables that start with label columns.
+NUMERIC_COLUMNS = len(RESULT_HEADER) - 1
 
 
 def headline_table(data):
@@ -309,19 +369,28 @@ def range_table(data):
     """Each Windfall scenario's centre and its spread across the 3x3 grid."""
     baseline = data["baseline"]
     measures = [
-        ("Revenue, $B", lambda r: r["total_rev_change_b"], billions),
+        ("Revenue, $B", revenue, billions),
         ("Federal, $B", federal_net, billions),
         ("State, $B", state_net, billions),
         ("Other taxes, $B", other_net, billions),
         ("Federal income tax, $B", lambda r: r["fed_income_tax_change_b"], billions),
         ("Payroll, $B", lambda r: r["payroll_change_b"], billions),
-        ("Transfers, $B", transfers, billions),
+        ("Cash transfers, $B", transfers, billions),
+        ("Health coverage, $B", health_spending, billions),
         (
             "Poverty, pp",
             lambda r: r["spm_poverty_rate"] - baseline["spm_poverty_rate"],
             pp,
         ),
         ("Net Gini", lambda r: r["net_gini"] - baseline["net_gini"], gini),
+        (
+            "Net Gini with health",
+            lambda r: (
+                r["net_gini_including_health_benefits"]
+                - baseline["net_gini_including_health_benefits"]
+            ),
+            gini,
+        ),
     ]
     header = ["Measure"]
     for name in WINDFALL_ORDER:
@@ -354,12 +423,12 @@ def grid_table(data):
                     ]
                     + _result_cells(row, baseline)
                 )
-    return table(header, rows, align=["---", "---:", "---:"] + ["---:"] * 10)
+    return table(
+        header, rows, align=["---", "---:", "---:"] + ["---:"] * NUMERIC_COLUMNS
+    )
 
 
-def decile_table(data):
-    """Percent change in household net income by baseline market-income decile."""
-    header = ["Scenario"] + [str(d) for d in range(1, 11)]
+def _decile_rows(data, field):
     rows = []
     entries = [(f"{n} (Windfall centre)", centre_row(data, n)) for n in WINDFALL_ORDER]
     entries += [(f"{n} (study)", study_row(data, n)) for n in STUDY_ORDER]
@@ -368,10 +437,20 @@ def decile_table(data):
             [label]
             + [
                 pct(d["pct_change"], digits=1, signed=True)
-                for d in row["household"]["decile_impacts"]
+                for d in row["household"][field]
             ]
         )
-    return table(header, rows)
+    return table(["Scenario"] + [str(d) for d in range(1, 11)], rows)
+
+
+def decile_table(data):
+    """Percent change in household net income by baseline market-income decile."""
+    return _decile_rows(data, "decile_impacts")
+
+
+def decile_health_table(data):
+    """The same, for household net income with health coverage at its value."""
+    return _decile_rows(data, "decile_impacts_including_health")
 
 
 def sensitivity_table(data):
@@ -428,15 +507,51 @@ def sensitivity_table(data):
             + _result_cells(scope, baseline)
         )
     for key, label in (
-        ("study:Rapid", "Study's Rapid"),
-        ("study:Rapid-excl_retirement", "Study's Rapid without pension and IRA"),
+        ("study:Rapid-sweep", "Study's Rapid"),
+        (
+            "study:Rapid-excl_retirement-sweep",
+            "Study's Rapid without pension and IRA",
+        ),
     ):
         row = next(r for r in data["rows"] if r["key"] == key)
         rows.append(
             ["Rapid (study)", label, pct(row["scenario"]["gdp_growth"], signed=True)]
             + _result_cells(row, baseline)
         )
-    return table(header, rows, align=["---", "---", "---:"] + ["---:"] * 10)
+    return table(
+        header, rows, align=["---", "---", "---:"] + ["---:"] * NUMERIC_COLUMNS
+    )
+
+
+def method_table(data):
+    """The study's scenarios as published, then on the income-shift sweep's accounting."""
+    header = [
+        "Scenario",
+        "Revenue as published (study's accounting)",
+        "Labor shock reaches stored inputs",
+        "Also counting health coverage, TANF once",
+        "TANF, published",
+        "TANF, stored inputs",
+        "SNAP, published",
+        "SNAP, stored inputs",
+    ]
+    rows = []
+    for name in STUDY_ORDER:
+        published = study_row(data, name, method="study")
+        sweep = study_row(data, name)
+        rows.append(
+            [
+                name,
+                billions(published["total_rev_change_b"]),
+                billions(sweep["total_rev_change_b"]),
+                billions(revenue(sweep)),
+                billions(published["tanf_change_b"]),
+                billions(sweep["tanf_change_b"]),
+                billions(published["snap_change_b"]),
+                billions(sweep["snap_change_b"]),
+            ]
+        )
+    return table(header, rows)
 
 
 def jobs_table(data):
@@ -508,8 +623,17 @@ def checks_table(data):
         ),
         (
             "Largest federal + state + other taxes minus revenue, $B",
+            lambda r: abs(federal_net(r) + state_net(r) + other_net(r) - revenue(r)),
+            "{:.1e}",
+        ),
+        (
+            "Largest taxes minus transfers minus health minus revenue, $B",
             lambda r: abs(
-                federal_net(r) + state_net(r) + other_net(r) - r["total_rev_change_b"]
+                r["fiscal_delta_b"]["household_tax_before_refundable_credits_change"]
+                + r["fiscal_delta_b"]["employer_payroll_tax_change"]
+                - transfers(r)
+                - health_spending(r)
+                - revenue(r)
             ),
             "{:.1e}",
         ),
@@ -531,6 +655,14 @@ def checks_table(data):
     ]
     for label, measure, fmt in measures:
         rows.append([label, fmt.format(max(measure(r) for r in all_rows))])
+    stored = sorted(
+        {
+            ", ".join(r["labor_stored_inputs_set"])
+            for r in all_rows
+            if r["method"] == "sweep"
+        }
+    )
+    rows.append(["Stored labor inputs the sweep runs set", "; ".join(stored)])
     rows.append(["Runs", f"{len(all_rows)}"])
     return table(["Check", "Value"], rows, align=["---", "---:"])
 
@@ -573,19 +705,16 @@ def findings_list(data):
     centres = {name: centre_row(data, name) for name in WINDFALL_ORDER}
     lines = []
 
-    revenue = [
-        f"{_moves(row['total_rev_change_b'])} under {name}"
-        for name, row in centres.items()
-    ]
-    study = [billions(study_row(data, n)["total_rev_change_b"]) for n in STUDY_ORDER]
+    moves = [f"{_moves(revenue(row))} under {name}" for name, row in centres.items()]
+    study = [billions(revenue(study_row(data, n))) for n in STUDY_ORDER]
     lines.append(
-        "At the centre of each Windfall range, net government revenue in 2030 "
-        f"{_join(revenue)}. The study's Slow, Moderate and Rapid scenarios give "
-        f"{_join(study)} $B."
+        "At the centre of each Windfall range, net government revenue in 2030, "
+        f"health coverage counted, {_join(moves)}. The study's Slow, Moderate and "
+        f"Rapid scenarios, counted the same way, give {_join(study)} $B."
     )
 
     spans = [
-        f"{name} {span([r['total_rev_change_b'] for r in grid_rows(data, name)], billions)}"
+        f"{name} {span([revenue(r) for r in grid_rows(data, name)], billions)}"
         for name in WINDFALL_ORDER
     ]
     lines.append(
@@ -594,17 +723,25 @@ def findings_list(data):
 
     for name, row in centres.items():
         lines.append(
-            f"{name}: payroll tax {_moves(row['payroll_change_b'])}, federal income "
-            f"tax {_moves(row['fed_income_tax_change_b'])}, the federal line "
-            f"{_moves(federal_net(row))} and the state line {_moves(state_net(row))}. "
-            f"Transfers {_moves(transfers(row), 'rise', 'fall')}; the SPM poverty "
-            f"rate moves {pp(row['spm_poverty_rate'] - baseline['spm_poverty_rate'])} "
-            f"points and the net Gini {gini(row['net_gini'] - baseline['net_gini'])}."
+            f"{name}: payroll tax {_moves(row['payroll_change_b'])} and federal "
+            f"income tax {_moves(row['fed_income_tax_change_b'])}; the federal line "
+            f"{_moves(federal_net(row))} and the states' {_moves(state_net(row))}. "
+            f"Cash transfers {_moves(transfers(row), 'rise', 'fall')} and health "
+            f"coverage spending {_moves(health_spending(row), 'rises', 'falls')}. "
+            "The SPM poverty rate moves "
+            f"{pp(row['spm_poverty_rate'] - baseline['spm_poverty_rate'])} points, "
+            f"the net Gini {gini(row['net_gini'] - baseline['net_gini'])} and the "
+            "net Gini with health coverage "
+            + gini(
+                row["net_gini_including_health_benefits"]
+                - baseline["net_gini_including_health_benefits"]
+            )
+            + "."
         )
 
     scope = [
-        f"{name} {billions(family_row(data, 'capital_scope', name)['total_rev_change_b'])} "
-        f"(from {billions(centres[name]['total_rev_change_b'])})"
+        f"{name} {billions(revenue(family_row(data, 'capital_scope', name)))} "
+        f"(from {billions(revenue(centres[name]))})"
         for name in WINDFALL_ORDER
     ]
     lines.append(
@@ -613,12 +750,22 @@ def findings_list(data):
     )
 
     plug = [
-        f"{name} {billions(family_row(data, 'plug_in', name)['total_rev_change_b'])}"
+        f"{name} {billions(revenue(family_row(data, 'plug_in', name)))}"
         for name in WINDFALL_ORDER
     ]
     lines.append(
         "Putting Windfall's annual growth rate straight into the study's "
         f"five-year formula gives revenue changes of {_join(plug)} $B at the centres."
+    )
+
+    method = []
+    for name in STUDY_ORDER:
+        published = study_row(data, name, method="study")["total_rev_change_b"]
+        stored = study_row(data, name)["total_rev_change_b"]
+        method.append(f"{name} {billions(published)} to {billions(stored)}")
+    lines.append(
+        "Letting the labor shock reach the stored labor inputs moves the study's "
+        f"own revenue figures, before health coverage, from {_join(method)} $B."
     )
 
     deciles = []
@@ -639,6 +786,8 @@ TABLES = {
     "headline": headline_table,
     "ranges": range_table,
     "deciles": decile_table,
+    "deciles_health": decile_health_table,
+    "method": method_table,
     "sensitivities": sensitivity_table,
     "jobs": jobs_table,
     "grid": grid_table,
