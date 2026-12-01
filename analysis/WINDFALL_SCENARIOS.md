@@ -106,10 +106,11 @@ Changes against the 2030 current-law baseline, $B unless noted. The study's
 scenarios here are the second pass, run the same way as Windfall's. Revenue is
 government net revenue as the site's income-shift sweep counts it: taxes,
 employer payroll tax included, less refundable credits, cash benefits and
-spending on Medicaid, CHIP and ACA premium tax credits, with TANF counted once
+government spending on health coverage, with TANF counted once
 (`fiscal.net_fiscal_impact`'s `total_change_with_health_tanf`). Federal, State
 and Other taxes split it as the sweep's federal and state lines do
-(`src/utils/sweepRevenue.js`), and the three add up to Revenue. Federal is
+(`src/utils/sweepRevenue.js`), and the three add up to Revenue, up to the
+float32 rounding the checks table reports. Federal is
 federal income tax, workers' Social Security and Medicare tax, self-employment
 tax and every employer payroll tax (federal unemployment tax and the small
 state and local employer taxes included), less federal refundable credits, the
@@ -118,8 +119,11 @@ State is state income and use tax less state refundable credits, state
 benefits, TANF and the states' share of health spending. Other taxes are those
 no chart line holds: the Additional Medicare Tax, workers' state payroll taxes,
 and local and flat taxes. Cash transfers is the change in refundable credits
-and cash benefits together, TANF counted once; Health coverage is the change in
-government spending on Medicaid, CHIP and ACA premium tax credits. Poverty is
+and cash benefits together, TANF counted once. Health coverage is the change in
+government spending on Medicaid, CHIP, the Medicare Savings Programs, ACA
+premium tax credits, the Basic Health Program and Healthier Oregon, as
+`analysis/health_tanf.py` prices and splits it between the federal government
+and the states. Poverty is
 the SPM rate, in percentage points. Net Gini is of household net income, which
 leaves out health coverage, as the site's other charts do; Net Gini with health
 counts its value (`household_net_income_including_health_benefits`). The top 1%
@@ -212,7 +216,12 @@ Each scenario prices Medicaid enrollees at the baseline's cost per enrollee, as
 the sweep does, so Medicaid spending moves with enrollment; without that, the
 model spreads each state's fixed spending over whoever is enrolled and the
 Medicaid total cannot change. Gini and deciles are given both with and without
-the value of coverage.
+the value of coverage. That value is policyengine-us's
+`healthcare_benefit_value`, so it also counts coverage the spending figure
+leaves out: Colorado's OmniSalud, the part of Healthier Oregon that Medicaid
+already prices, and CHIP and Medicare Savings Program coverage that no
+government funds for people whose immigration status rules them out. The two
+need not move together.
 
 **Pay and the top 1% are measured differently.** Windfall's typical-pay range
 is the change in the median real hourly wage from 2026 to 2030 (its footnote
