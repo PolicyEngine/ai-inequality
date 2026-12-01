@@ -21,9 +21,12 @@ import {
 // tooltip already closed as the width changes also keeps its old place, but
 // stays hidden, and the clip holds its box in.
 //
-// Recharts reads the chart's width for its svg from the same store as
-// useChartWidth, so this hides the tooltip in the same render that narrows
-// the chart. Every chart draws its tooltip through this component, as a
+// Recharts sets the svg's width attribute, and places the tooltip, from the
+// same store as useChartWidth, so this hides the tooltip in the same render
+// that redraws the chart at its new width. The chart's box, svg included,
+// follows the page's CSS a little sooner, as ResponsiveContainer measures it,
+// and on the frames between, a tooltip left open still shows where the old
+// width put it, cut off by Figure.css's clip. Every chart draws its tooltip through this component, as a
 // Tooltip tag that spreads fitTooltipProps, and chartText.test.jsx checks
 // that no other file draws Recharts' own.
 export function Tooltip(props) {
