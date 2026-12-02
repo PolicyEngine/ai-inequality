@@ -3,12 +3,13 @@
 These run without the model output, so CI checks them on every push:
 
 * the note's Revenue, Federal and State lines are `fiscal.net_fiscal_impact`'s
-  total and the site's chart functions, for any component changes, and the
+  total and the website's chart functions, for any component changes, and the
   lines plus the taxes outside them leave the run's chart residual;
 * Transfers counts the TANF copy in `household_state_benefits` once, and the
   health and transfer signs read "positive: more paid";
 * the direction words, bounds and number formats the findings use, and the
-  findings sentences themselves on a full hand-built output;
+  findings sentences themselves on a full hand-built output, including the
+  grid's spans, the sensitivities and which centre directions each reverses;
 * `cell_row`, `centre_row` and `grid_rows` pick exactly the cells the note
   describes from the full set of Windfall cells, in either row order;
 * the baseline line names the data as Microcosm's, never by its frozen key.
@@ -282,7 +283,43 @@ def _fiscal(revenue):
     return delta
 
 
-def _outcomes(revenue, deciles=None):
+POINT_INDEX = {"low": -1, "mid": 0, "high": 1}
+
+#: Capital-scope runs: revenue (Few Winners' reverses its centre's), and decile
+#: changes (Few Winners loses in eight deciles, Slow Uptake in all ten).
+SCOPE_REVENUE = {"Slow Uptake": -120.0, "Few Winners": -30.0, "Open Competition": 0.2}
+SCOPE_DECILES = {
+    "Slow Uptake": [
+        -0.001,
+        -0.004,
+        -0.006,
+        -0.01,
+        -0.012,
+        -0.016,
+        -0.01,
+        -0.008,
+        -0.005,
+        -0.002,
+    ],
+    "Few Winners": [
+        0.001,
+        -0.005,
+        -0.01,
+        -0.02,
+        -0.021,
+        -0.01,
+        -0.005,
+        -0.002,
+        -0.001,
+        0.05,
+    ],
+    "Open Competition": [0.01] * 10,
+}
+
+
+def _outcomes(revenue, deciles=None, poverty=0.13, net_gini=0.47, capital=1000.0):
+    """One run's outputs. Against `_full_data`'s baseline, poverty and both
+    Ginis rise, and the run adds `capital` x 0.1 of new capital income."""
     return {
         "fiscal_delta_b": _fiscal(revenue),
         "total_rev_change_b": revenue,
@@ -290,16 +327,49 @@ def _outcomes(revenue, deciles=None):
         "fed_income_tax_change_b": 20.0,
         "refundable_credits_change_b": 1.0,
         "benefits_change_b": -3.0,
-        "spm_poverty_rate": 0.13,
-        "net_gini": 0.47,
-        "net_gini_including_health_benefits": 0.45,
+        "spm_poverty_rate": poverty,
+        "net_gini": net_gini,
+        "net_gini_including_health_benefits": net_gini - 0.02,
+        "diagnostics": {
+            "baseline_positive_capital": capital,
+            "effective_capital_growth": 0.1,
+        },
         "household": {
             "decile_impacts": [{"pct_change": d} for d in (deciles or [0.01] * 10)]
         },
     }
 
 
-def _full_data():
+def _cell_outcomes(cell):
+    """Outcomes for a Windfall cell.
+
+    Grid revenue rises with the labor share and with growth around each
+    centre. The plug-in adds $10 billion to each centre and reverses nothing.
+    The capital-scope runs add two-fifths less new capital income. The
+    compressive spread lowers poverty and both Ginis below the baseline, so it
+    reverses those directions; the expansive spread reverses none.
+    """
+    centre = CENTRE_REVENUE[cell.scenario]
+    if cell.family in ("centre", "edge", "corner"):
+        revenue = (
+            centre
+            + 100.0 * POINT_INDEX[cell.share_point]
+            + 30.0 * POINT_INDEX[cell.gdp_point]
+        )
+        deciles = DECILES[cell.scenario] if cell.family == "centre" else None
+        return _outcomes(revenue, deciles)
+    if cell.family == "plug_in":
+        return _outcomes(centre + 10.0)
+    if cell.family == "capital_scope":
+        return _outcomes(
+            SCOPE_REVENUE[cell.scenario], SCOPE_DECILES[cell.scenario], capital=600.0
+        )
+    if cell.inequality == "compressive":
+        return _outcomes(centre, poverty=0.11, net_gini=0.45)
+    return _outcomes(centre, poverty=0.14, net_gini=0.48)
+
+
+def _full_data(grid_revenue=None):
     rows = []
     for name, programs in PROGRAMS.items():
         for suffix, at in (("", 0), ("-sweep", 1)):
@@ -313,11 +383,12 @@ def _full_data():
             )
             rows.append(row)
     for cell in windfall_cells():
-        centre = cell.family == "centre"
-        row = _outcomes(
-            CENTRE_REVENUE[cell.scenario] if centre else 50.0,
-            DECILES[cell.scenario] if centre else None,
-        )
+        row = _cell_outcomes(cell)
+        point = (cell.scenario, cell.gdp_point, cell.share_point)
+        if cell.family in ("centre", "edge", "corner") and point in (
+            grid_revenue or {}
+        ):
+            row["fiscal_delta_b"] = _fiscal(grid_revenue[point])
         row.update(key=cell.key, kind="windfall", windfall=cell.to_dict())
         rows.append(row)
     baseline = {
@@ -339,9 +410,91 @@ def test_findings_name_each_centres_revenue_direction(findings):
     assert "changes by $0.5 billion or less under Open Competition" in findings
 
 
+def test_findings_span_the_grid_and_say_revenue_rises_with_the_share(findings):
+    assert (
+        "the revenue change runs: Slow Uptake −231 to +29, Few Winners +106 to "
+        "+366 and Open Competition −130 to +130 $B. At each growth rate in every "
+        "scenario, revenue rises with the labor share."
+    ) in findings
+
+
+def test_findings_name_the_rows_where_revenue_does_not_rise_with_the_share():
+    lines = report.findings_list(
+        _full_data(grid_revenue={("Few Winners", "high", "low"): 1000.0})
+    )
+    assert (
+        "Revenue does not rise with the labor share for Few Winners at high growth."
+        in lines
+    )
+    assert "At each growth rate in every scenario" not in lines
+
+
+def test_findings_split_each_centres_revenue_into_federal_and_state(findings):
+    assert (
+        "Slow Uptake: Social Security and Medicare tax falls by $10 billion and "
+        "federal income tax rises by $20 billion; federal net revenue falls by "
+        "$101 billion and state net revenue changes by $0.5 billion or less."
+    ) in findings
+
+
+def test_findings_give_the_plug_in_revenue_and_its_gap_from_the_centre(findings):
+    assert (
+        "gives revenue changes of Slow Uptake −91 (+10 from the centre), Few "
+        "Winners +246 (+10 from the centre) and Open Competition +10 (+10 from "
+        "the centre) $B."
+    ) in findings
+
+
+def test_findings_give_the_capital_scope_cut_revenue_and_deciles(findings):
+    assert (
+        "cuts the new capital income by 40% at every centre and changes the "
+        "centres' revenue to Slow Uptake −120 (from −101), Few Winners −30 (from "
+        "+236) and Open Competition 0 (from 0) $B."
+    ) in findings
+    assert (
+        "from −1.6% (decile 6) to −0.1% (decile 1) under Slow Uptake, from −2.1% "
+        "(decile 5) to +5.0% (decile 10) under Few Winners and from +1.0% (decile "
+        "1) to +1.0% (decile 1) under Open Competition; the deciles that lose net "
+        "income number 10 under Slow Uptake, 8 under Few Winners and 0 under Open "
+        "Competition."
+    ) in findings
+
+
+def test_findings_give_a_range_when_the_capital_scope_cut_differs():
+    data = _full_data()
+    for row in report.windfall_rows(data, "capital_scope"):
+        if row["windfall"]["windfall_scenario"] == "Few Winners":
+            row["diagnostics"]["baseline_positive_capital"] = 500.0
+    assert "cuts the new capital income by 40% to 50% across the centres" in (
+        report.findings_list(data)
+    )
+
+
+def test_findings_list_each_sensitivitys_reversals(findings):
+    assert (
+        "Against the centres' directions of revenue, poverty, the net Gini and the "
+        "net Gini with health coverage: putting the rate straight into the formula "
+        "reverses none; leaving pension and IRA distributions out reverses Few "
+        "Winners' revenue; the compressive wage spread reverses Few Winners' "
+        "poverty, net Gini and net Gini with health coverage, and Open "
+        "Competition's poverty, net Gini and net Gini with health coverage; the "
+        "expansive wage spread reverses none."
+    ) in findings
+
+
+def test_reversals_ignore_a_zero_change():
+    data = _full_data()
+    for row in report.windfall_rows(data, "plug_in"):
+        row["fiscal_delta_b"] = _fiscal(0.0)
+    assert report.reversals(data)["putting the rate straight into the formula"] == []
+
+
 def test_findings_bound_the_program_moves_from_above(findings):
     assert "TANF and SNAP each move by at most $0.11 billion." in findings
-    assert "Slow −0.04, Moderate +0.05 and Rapid −0.14 $B" in findings
+    assert (
+        "changes the study's own revenue figures, not counting health coverage "
+        "spending, by Slow −0.04, Moderate +0.05 and Rapid −0.14 $B"
+    ) in findings
 
 
 def test_findings_give_each_centres_decile_extremes(findings):
@@ -357,6 +510,14 @@ def test_findings_read_transfers_and_health_as_more_paid(findings):
     # transfers = refundable 1 + benefits -3 - TANF copy 0 = -2, so they fall
     assert "Transfers fall by $2 billion" in findings
     assert "health coverage spending changes by $0.5 billion or less" in findings
+
+
+@pytest.mark.parametrize(
+    ("items", "text"),
+    [([], ""), (["a"], "a"), (["a", "b"], "a and b"), (["a", "b", "c"], "a, b and c")],
+)
+def test_join_reads_as_a_list(items, text):
+    assert report._join(items) == text
 
 
 # ---------------------------------------------------------------------------

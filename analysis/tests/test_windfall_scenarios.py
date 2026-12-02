@@ -1,10 +1,13 @@
 """Tests for the mapping from Windfall's 2030 scenarios to the study's inputs.
 
 No PolicyEngine dependency: this is the arithmetic between Windfall's
-published ranges and the two `AIScenario` inputs.
+published ranges and the two `AIScenario` inputs, plus the runner's merge
+checks and its guard on where the record-level household arrays may go.
 """
 
+import copy
 import importlib
+import json
 import math
 import os
 import sys
@@ -368,3 +371,226 @@ def test_inputs_match_refuses_any_changed_input():
         u for u in units if u["kind"] == "windfall" and u["key"] != windfall["key"]
     )
     assert not runner.inputs_match(_stored_inputs(runner, other), windfall)
+
+
+# ---------------------------------------------------------------------------
+# Merge, end to end, on a checkpoint rebuilt from the committed output
+#
+# The output holds every checkpoint payload: each row is its unit's payload,
+# and the baseline row plus its household summary is the baseline's. So the
+# checkpoint can be rebuilt without PolicyEngine, and `merge` must write the
+# committed output back from it, and refuse each kind of bad checkpoint.
+# These tests write only under pytest's tmp_path.
+# ---------------------------------------------------------------------------
+
+#: Metadata `merge` adds on top of the baseline's own.
+MERGE_METADATA = (
+    "description",
+    "windfall",
+    "code_digest",
+    "methods",
+    "rerun_check",
+    "committed_run",
+)
+
+
+def _committed_output(runner):
+    if not os.path.exists(runner.OUTPUT_PATH):
+        pytest.skip("windfall_scenarios.json not built")
+    with open(runner.OUTPUT_PATH) as handle:
+        return json.load(handle)
+
+
+def _checkpoint_records(runner, output):
+    """(key, payload) pairs that reproduce `output`, baseline first."""
+    baseline_row = {k: v for k, v in output["baseline"].items() if k != "household"}
+    metadata = {k: v for k, v in output["metadata"].items() if k not in MERGE_METADATA}
+    baseline = {
+        "code_digest": output["metadata"]["code_digest"],
+        "household": output["baseline"]["household"],
+        "metadata": metadata,
+        "row": baseline_row,
+    }
+    return [(runner.BASELINE_KEY, baseline)] + [
+        (row["key"], row) for row in output["rows"]
+    ]
+
+
+def _write_checkpoint(path, records, fingerprint, fingerprints=None):
+    with open(path, "w") as handle:
+        for key, payload in records:
+            record = {
+                "key": key,
+                "payload": payload,
+                "fingerprint": (fingerprints or {}).get(key, fingerprint),
+            }
+            handle.write(json.dumps(record) + "\n")
+
+
+@pytest.fixture(scope="module")
+def merge_inputs():
+    runner = _runner()
+    output = _committed_output(runner)
+    fingerprint = runner.expected_runtime(runner.committed_run())["runtime_digest"]
+    return runner, output, fingerprint
+
+
+def _merge(merge_inputs, tmp_path, monkeypatch, change=None, fingerprints=None):
+    runner, output, fingerprint = merge_inputs
+    records = copy.deepcopy(_checkpoint_records(runner, output))
+    if change is not None:
+        records = change(dict(records)) or records
+        if isinstance(records, dict):
+            records = list(records.items())
+    checkpoint = tmp_path / "checkpoint.jsonl"
+    _write_checkpoint(checkpoint, records, fingerprint, fingerprints)
+    monkeypatch.setattr(runner, "STAGE_CHECKPOINT", str(checkpoint))
+    out = tmp_path / "out.json"
+    return runner, out, lambda: runner.merge(str(out), runner.COMMITTED_RUN_PATH)
+
+
+def test_merge_writes_the_committed_output_back(merge_inputs, tmp_path, monkeypatch):
+    _, out, merge = _merge(merge_inputs, tmp_path, monkeypatch)
+    merge()
+    with open(out) as handle:
+        assert json.load(handle) == merge_inputs[1]
+
+
+def _set(key, *path, value):
+    """A change that sets one field of one record's payload."""
+
+    def change(records):
+        target = records[key]
+        for step in path[:-1]:
+            target = target[step]
+        target[path[-1]] = value(target[path[-1]]) if callable(value) else value
+        return records
+
+    return change
+
+
+def _drop(key):
+    def change(records):
+        del records[key]
+        return records
+
+    return change
+
+
+SLOW = "study:Slow"
+CELL = "windfall:few_winners-gdp_mid-ls_mid"
+
+MERGE_REFUSALS = {
+    "no baseline": (_drop("baseline"), "No baseline"),
+    "missing unit": (_drop(CELL), "not run yet"),
+    "other runtime's data": (
+        _set("baseline", "metadata", "certified_data_artifact_sha256", value="0" * 64),
+        "Runtime does not match",
+    ),
+    "two code versions": (
+        _set(CELL, "code_digest", value="0" * 64),
+        "more than one code",
+    ),
+    "stale inputs": (
+        _set(CELL, "scenario", "annual_gdp_growth", value=lambda v: v + 0.001),
+        "no longer gives",
+    ),
+    "rerun gap": (
+        _set(SLOW, "total_rev_change_b", value=lambda v: v + 2e-6),
+        "do not reproduce",
+    ),
+    "rerun NaN": (_set(SLOW, "net_gini", value=math.nan), "do not reproduce"),
+    "baseline gap": (
+        _set("baseline", "row", "spm_poverty_rate", value=lambda v: v + 1e-5),
+        "do not reproduce",
+    ),
+    "study row with stored inputs": (
+        _set(SLOW, "labor_stored_inputs_set", value=["employment_income_before_lsr"]),
+        "method check",
+    ),
+    "chart residual": (
+        _set(CELL, "fiscal_delta_b", "_chart_identity_residual", value=0.02),
+        "miss the health-inclusive total",
+    ),
+}
+
+
+@pytest.mark.parametrize("case", list(MERGE_REFUSALS))
+def test_merge_refuses_a_bad_checkpoint(case, merge_inputs, tmp_path, monkeypatch):
+    change, message = MERGE_REFUSALS[case]
+    _, out, merge = _merge(merge_inputs, tmp_path, monkeypatch, change)
+    with pytest.raises(SystemExit, match=message):
+        merge()
+    assert not out.exists()
+
+
+def test_merge_skips_a_row_another_runtime_wrote(merge_inputs, tmp_path, monkeypatch):
+    _, out, merge = _merge(
+        merge_inputs, tmp_path, monkeypatch, fingerprints={CELL: "another-runtime"}
+    )
+    with (
+        pytest.warns(UserWarning, match="another runtime"),
+        pytest.raises(SystemExit, match="not run yet"),
+    ):
+        merge()
+    assert not out.exists()
+
+
+def test_gap_summary_fails_a_nan():
+    summary = _runner()._gap_summary({"a": math.nan, "b": 0.0})
+    assert not summary["within_tolerance"]
+    assert math.isnan(summary["max_abs_gap"])
+
+
+# ---------------------------------------------------------------------------
+# The record-level household arrays stay outside every git checkout
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def outside(tmp_path):
+    runner = _runner()
+    if runner._inside_a_git_tree(str(tmp_path / "probe")):
+        pytest.skip("pytest's tmp_path sits inside a git checkout here")
+    return runner, tmp_path
+
+
+def test_outside_repo_refuses_a_path_in_this_checkout(outside):
+    runner, _ = outside
+    with pytest.raises(SystemExit, match="inside a git checkout"):
+        runner._outside_repo(os.path.join(runner.REPO_ROOT, "households.npz"))
+
+
+def test_outside_repo_refuses_any_other_checkout(outside):
+    runner, tmp_path = outside
+    (tmp_path / "other" / ".git").mkdir(parents=True)
+    with pytest.raises(SystemExit, match="inside a git checkout"):
+        runner._outside_repo(str(tmp_path / "other" / "deep" / "households.npz"))
+
+
+def test_outside_repo_follows_a_symlink_into_the_checkout(outside):
+    runner, tmp_path = outside
+    link = tmp_path / "link"
+    link.symlink_to(runner.REPO_ROOT, target_is_directory=True)
+    with pytest.raises(SystemExit, match="inside a git checkout"):
+        runner._outside_repo(str(link / "households.npz"))
+
+
+def test_outside_repo_wants_an_npz(outside):
+    runner, tmp_path = outside
+    with pytest.raises(SystemExit, match="must end in .npz"):
+        runner._outside_repo(str(tmp_path / "households.npy"))
+
+
+def test_outside_repo_accepts_an_npz_outside_every_checkout(outside):
+    runner, tmp_path = outside
+    path = tmp_path / "households.npz"
+    assert runner._outside_repo(str(path)) == os.path.realpath(path)
+
+
+def test_load_households_checks_the_checksum_before_reading(outside):
+    runner, tmp_path = outside
+    path = tmp_path / "households.npz"
+    path.write_bytes(b"not an npz")
+    with pytest.raises(SystemExit, match="checksum"):
+        runner.load_households(str(path), "0" * 64)

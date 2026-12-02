@@ -57,7 +57,7 @@ def load(path=OUTPUT_PATH):
 
 
 def revenue(row):
-    """Net government revenue as the site's income-shift sweep counts it, $B.
+    """Net government revenue as the website's income-shift sweep counts it, $B.
 
     Taxes less refundable credits, benefits, cash and in-kind (TANF counted once), and health
     coverage spending: `fiscal.net_fiscal_impact`'s
@@ -67,7 +67,7 @@ def revenue(row):
 
 
 def federal_net(row):
-    """The site's federal sweep line with health and TANF counted, $B.
+    """The website's federal sweep line with health and TANF counted, $B.
 
     Mirrors `federalRow(scenario, true)` in `src/utils/sweepRevenue.js` and
     `fiscal.federal_chart_change`: federal income tax less federal refundable
@@ -115,7 +115,7 @@ def state_net(row):
 
 
 def other_net(row):
-    """Taxes the site's charts leave out (`fiscal.OUTSIDE_CHART_TAXES`), $B.
+    """Taxes the website's charts leave out (`fiscal.OUTSIDE_CHART_TAXES`), $B.
 
     Additional Medicare Tax, workers' state payroll taxes, the flat tax, and
     local income and occupational taxes. Carried from the run, not derived
@@ -280,8 +280,8 @@ def inputs_table(data):
         "Labor share, 2030",
         "Change, points",
         "Model labor share",
-        "Labor income (g_L)",
-        "Capital income (g_K)",
+        "Labor income vs baseline (g_L)",
+        "Capital income vs baseline (g_K)",
     ]
     rows = []
     for name in WINDFALL_ORDER:
@@ -494,7 +494,7 @@ def sensitivity_table(data):
         rows.append(
             [
                 name,
-                "Rate plugged into g_Y",
+                "Rate put straight into the formula",
                 pct(plug["scenario"]["gdp_growth"], signed=True),
             ]
             + _result_cells(plug, baseline)
@@ -618,6 +618,30 @@ def jobs_table(data):
     return table(header, rows)
 
 
+def committed_references(data):
+    """The committed rows each "study" rerun reproduces, keyed by unit.
+
+    Mirrors `compute_windfall_scenarios._committed_reference_rows`, read from
+    the committed run that `metadata.committed_run` names.
+    """
+    path = os.path.join(os.path.dirname(HERE), data["metadata"]["committed_run"])
+    with open(path) as handle:
+        committed = json.load(handle)
+    proportional = {
+        row["scenario"]["name"]: row
+        for row in committed["scenarios"]
+        if row["scenario"]["inequality"] == "proportional"
+        and not row["scenario"]["hold_shares_fixed"]
+    }
+    references = {f"study:{name}": proportional[name] for name in STUDY_ORDER}
+    excluding = {
+        row["scenario"]["name"]: row
+        for row in committed["sensitivities"]["capital_scope_excluding_retirement"]
+    }
+    references["study:Rapid-excl_retirement"] = excluding["Rapid"]
+    return references
+
+
 def checks_table(data):
     """Reruns against the committed run, and the pipeline's own diagnostics."""
     metadata = data["metadata"]
@@ -626,13 +650,33 @@ def checks_table(data):
         label = name.removeprefix("study:").replace(
             "-excl_retirement", " without pension and IRA"
         )
+        fields = (
+            "every baseline figure"
+            if name == "Baseline"
+            else f"the {len(check['gaps'])} checked fields"
+        )
         rows.append(
             [
-                f"{label} vs the committed run, largest gap",
+                f"{label} vs the committed run, largest gap in {fields}",
                 f"{check['max_abs_gap']:.1e}",
             ]
         )
     all_rows = data["rows"]
+    by_key = {r["key"]: r for r in all_rows}
+    field = "net_gini_including_health_benefits"
+    health_gini_gap = max(
+        abs(by_key[key][field] - reference[field])
+        for key, reference in committed_references(data).items()
+    )
+    rows.append(
+        [
+            (
+                "Reruns vs the committed run, largest gap in the net Gini with "
+                "health coverage (not checked: Medicaid priced per enrollee)"
+            ),
+            f"{health_gini_gap:.1e}",
+        ]
+    )
     measures = [
         (
             "Largest net-income identity residual, $B",
@@ -736,7 +780,113 @@ def _upper_cents(value):
 
 
 def _join(items):
+    items = list(items)
+    if len(items) < 2:
+        return "".join(items)
     return ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def _possessive(name):
+    return f"{name}'" if name.endswith("s") else f"{name}'s"
+
+
+def _sign(value):
+    return (value > 0) - (value < 0)
+
+
+def _decile_span(row, name):
+    """'from X (decile n) to Y (decile m) under Name', or why there is none."""
+    impacts = row["household"]["decile_impacts"]
+    known = [
+        (number, d["pct_change"])
+        for number, d in enumerate(impacts, start=1)
+        if d["pct_change"] is not None
+    ]
+    if not known:
+        return f"no decile has positive baseline income under {name}"
+    low = min(known, key=lambda item: item[1])
+    high = max(known, key=lambda item: item[1])
+    text = (
+        f"from {pct(low[1], signed=True)} (decile {low[0]}) to "
+        f"{pct(high[1], signed=True)} (decile {high[0]}) under {name}"
+    )
+    missing = [
+        str(number)
+        for number, d in enumerate(impacts, start=1)
+        if d["pct_change"] is None
+    ]
+    if missing:
+        text += (
+            f", leaving out decile {_join(missing) if len(missing) > 1 else missing[0]}, "
+            "whose baseline net income is not positive"
+        )
+    return text
+
+
+#: The centre measures whose direction a sensitivity can reverse.
+DIRECTION_MEASURES = (
+    ("revenue", lambda row, base: revenue(row)),
+    ("poverty", lambda row, base: row["spm_poverty_rate"] - base["spm_poverty_rate"]),
+    ("net Gini", lambda row, base: row["net_gini"] - base["net_gini"]),
+    (
+        "net Gini with health coverage",
+        lambda row, base: (
+            row["net_gini_including_health_benefits"]
+            - base["net_gini_including_health_benefits"]
+        ),
+    ),
+)
+
+
+def sensitivity_runs(data, name):
+    """Each centre sensitivity that ran for `name`, as (label, row) pairs."""
+    runs = [
+        (
+            "putting the rate straight into the formula",
+            family_row(data, "plug_in", name),
+        ),
+        (
+            "leaving pension and IRA distributions out",
+            family_row(data, "capital_scope", name),
+        ),
+    ]
+    for variant in ("compressive", "expansive"):
+        rows = [
+            r
+            for r in windfall_rows(data, "wage_spread")
+            if r["windfall"]["windfall_scenario"] == name
+            and r["windfall"]["inequality"] == variant
+        ]
+        if rows:
+            runs.append((f"the {variant} wage spread", rows[0]))
+    return runs
+
+
+def reversals(data):
+    """{sensitivity label: [(scenario, [measures it reverses])]} at the centres."""
+    baseline = data["baseline"]
+    found = {}
+    for name in WINDFALL_ORDER:
+        centre = centre_row(data, name)
+        for label, row in sensitivity_runs(data, name):
+            flipped = [
+                measure
+                for measure, value in DIRECTION_MEASURES
+                if _sign(value(row, baseline)) * _sign(value(centre, baseline)) < 0
+            ]
+            entry = found.setdefault(label, [])
+            if flipped:
+                entry.append((name, flipped))
+    return found
+
+
+def new_capital_income(row):
+    """New capital income the run adds, $: base it grows times its growth."""
+    diagnostics = row["diagnostics"]
+    return (
+        diagnostics["baseline_positive_capital"]
+        * diagnostics["effective_capital_growth"]
+    )
 
 
 def findings_list(data):
@@ -749,24 +899,41 @@ def findings_list(data):
     study = [billions(revenue(study_row(data, n))) for n in STUDY_ORDER]
     lines.append(
         "At the centre of each Windfall range, net government revenue in 2030, "
-        f"health coverage counted, {_join(moves)}. The study's Slow, Moderate and "
-        f"Rapid scenarios, counted the same way, give {_join(study)} $B."
+        f"after the change in health coverage spending, {_join(moves)}. The "
+        f"study's Slow, Moderate and Rapid scenarios, counted the same way, give "
+        f"{_join(study)} $B."
     )
 
     spans = [
         f"{name} {span([revenue(r) for r in grid_rows(data, name)], billions)}"
         for name in WINDFALL_ORDER
     ]
+    not_rising = [
+        f"{name} at {gdp_point} growth"
+        for name in WINDFALL_ORDER
+        for gdp_point in ("low", "mid", "high")
+        if not (
+            revenue(cell_row(data, name, gdp_point, "low"))
+            < revenue(cell_row(data, name, gdp_point, "mid"))
+            < revenue(cell_row(data, name, gdp_point, "high"))
+        )
+    ]
     lines.append(
-        f"Across each scenario's nine cells, the revenue change runs: {_join(spans)} $B."
+        f"Across each scenario's nine cells, the revenue change runs: {_join(spans)} $B. "
+        + (
+            "At each growth rate in every scenario, revenue rises with the labor share."
+            if not not_rising
+            else f"Revenue does not rise with the labor share for {_join(not_rising)}."
+        )
     )
 
     for name, row in centres.items():
         lines.append(
             f"{name}: Social Security and Medicare tax "
             f"{_moves(row['payroll_change_b'])} and federal "
-            f"income tax {_moves(row['fed_income_tax_change_b'])}; the federal line "
-            f"{_moves(federal_net(row))} and the states' {_moves(state_net(row))}. "
+            f"income tax {_moves(row['fed_income_tax_change_b'])}; federal net "
+            f"revenue {_moves(federal_net(row))} and state net revenue "
+            f"{_moves(state_net(row))}. "
             f"Transfers {_moves(transfers(row), 'rise', 'fall', 'change')} and health "
             f"coverage spending {_moves(health_spending(row), 'rises', 'falls')}. "
             "The SPM poverty rate moves "
@@ -780,23 +947,66 @@ def findings_list(data):
             + "."
         )
 
-    scope = [
-        f"{name} {billions(revenue(family_row(data, 'capital_scope', name)))} "
-        f"(from {billions(revenue(centres[name]))})"
-        for name in WINDFALL_ORDER
-    ]
-    lines.append(
-        "Leaving pension and IRA distributions out of the capital income that "
-        f"grows changes the centres' revenue to {_join(scope)} $B."
-    )
-
-    plug = [
-        f"{name} {billions(revenue(family_row(data, 'plug_in', name)))}"
-        for name in WINDFALL_ORDER
-    ]
+    plug = []
+    for name in WINDFALL_ORDER:
+        plugged = revenue(family_row(data, "plug_in", name))
+        plug.append(
+            f"{name} {billions(plugged)} "
+            f"({billions(plugged - revenue(centres[name]))} from the centre)"
+        )
     lines.append(
         "Putting Windfall's annual growth rate straight into the study's "
-        f"five-year formula gives revenue changes of {_join(plug)} $B at the centres."
+        f"five-year formula gives revenue changes of {_join(plug)} $B."
+    )
+
+    scopes = {name: family_row(data, "capital_scope", name) for name in WINDFALL_ORDER}
+    cuts = sorted(
+        {
+            round(
+                100
+                * (1 - new_capital_income(scopes[n]) / new_capital_income(centres[n]))
+            )
+            for n in WINDFALL_ORDER
+        }
+    )
+    cut = (
+        f"by {cuts[0]}% at every centre"
+        if len(cuts) == 1
+        else f"by {cuts[0]}% to {cuts[-1]}% across the centres"
+    )
+    scope = [
+        f"{name} {billions(revenue(scopes[name]))} (from {billions(revenue(centres[name]))})"
+        for name in WINDFALL_ORDER
+    ]
+    losing = []
+    for name in WINDFALL_ORDER:
+        impacts = scopes[name]["household"]["decile_impacts"]
+        count = sum(
+            1 for d in impacts if d["pct_change"] is not None and d["pct_change"] < 0
+        )
+        losing.append(f"{count} under {name}")
+    lines.append(
+        "Leaving pension and IRA distributions out of the capital income that "
+        f"grows, with g_K unchanged, cuts the new capital income {cut} and "
+        f"changes the centres' revenue to {_join(scope)} $B. By decile, the change "
+        "in household net income then runs "
+        + _join([_decile_span(scopes[name], name) for name in WINDFALL_ORDER])
+        + f"; the deciles that lose net income number {_join(losing)}."
+    )
+
+    found = reversals(data)
+    parts = []
+    for label, entries in found.items():
+        named = [f"{_possessive(name)} {_join(measures)}" for name, measures in entries]
+        if not named:
+            parts.append(f"{label} reverses none")
+        elif len(named) == 1:
+            parts.append(f"{label} reverses {named[0]}")
+        else:
+            parts.append(f"{label} reverses {', '.join(named[:-1])}, and {named[-1]}")
+    lines.append(
+        "Against the centres' directions of revenue, poverty, the net Gini and the "
+        f"net Gini with health coverage: {'; '.join(parts)}."
     )
 
     method = []
@@ -810,41 +1020,14 @@ def findings_list(data):
             program_gap = max(program_gap, abs(stored[field] - published[field]))
     lines.append(
         "Letting the labor shock reach the stored labor inputs changes the study's "
-        f"own revenue figures, before health coverage, by {_join(method)} $B; "
-        f"TANF and SNAP each move by at most ${_upper_cents(program_gap):,.2f} billion."
+        f"own revenue figures, not counting health coverage spending, by "
+        f"{_join(method)} $B; TANF and SNAP each move by at most "
+        f"${_upper_cents(program_gap):,.2f} billion."
     )
 
-    deciles = []
-    for name, row in centres.items():
-        impacts = row["household"]["decile_impacts"]
-        known = [
-            (number, d["pct_change"])
-            for number, d in enumerate(impacts, start=1)
-            if d["pct_change"] is not None
-        ]
-        if not known:
-            deciles.append(f"no decile has positive baseline income under {name}")
-            continue
-        low = min(known, key=lambda item: item[1])
-        high = max(known, key=lambda item: item[1])
-        text = (
-            f"from {pct(low[1], signed=True)} (decile {low[0]}) to "
-            f"{pct(high[1], signed=True)} (decile {high[0]}) under {name}"
-        )
-        missing = [
-            str(number)
-            for number, d in enumerate(impacts, start=1)
-            if d["pct_change"] is None
-        ]
-        if missing:
-            text += (
-                f", leaving out decile {_join(missing) if len(missing) > 1 else missing[0]}, "
-                "whose baseline net income is not positive"
-            )
-        deciles.append(text)
     lines.append(
         "By decile of baseline market income, the change in household net income "
-        f"runs {_join(deciles)}."
+        f"runs {_join([_decile_span(row, name) for name, row in centres.items()])}."
     )
     return "".join(f"- {line}\n" for line in lines)
 

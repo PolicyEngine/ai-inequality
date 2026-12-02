@@ -1,10 +1,13 @@
-"""The Windfall note's tables must match the committed run output.
+"""The Windfall note's tables and prose must match the committed run output.
 
 Runs without PolicyEngine: it reads `analysis/outputs/windfall_scenarios.json`
-and `analysis/WINDFALL_SCENARIOS.md` and regenerates every marked table.
+and `analysis/WINDFALL_SCENARIOS.md`, regenerates every marked table, and
+checks each direction, ratio and figure the hand-written prose states against
+the output.
 """
 
 import json
+import math
 import os
 
 import pytest
@@ -14,13 +17,25 @@ from analysis.report_windfall_scenarios import (
     NOTE_PATH,
     OUTPUT_PATH,
     TABLES,
+    WINDFALL_ORDER,
+    cell_row,
+    centre_row,
+    committed_references,
+    family_row,
     federal_net,
+    grid_rows,
+    health_spending,
     load,
+    new_capital_income,
     note_blocks,
     other_net,
+    pct,
     render,
     revenue,
+    reversals,
     state_net,
+    study_row,
+    transfers,
 )
 from analysis.windfall_scenarios import (
     CAPITAL_SCOPES,
@@ -103,7 +118,7 @@ def test_rows_carry_health_and_the_full_fiscal_split(data):
         assert delta["total_change"] == pytest.approx(
             row["total_rev_change_b"], abs=1e-9
         )
-        # The health frame's accounting, as the site's income-shift sweep has it.
+        # The health frame's accounting, as the website's income-shift sweep has it.
         assert delta["total_change_with_health_tanf"] == pytest.approx(
             delta["total_change"]
             + delta["tanf_in_state_benefits_change"]
@@ -141,7 +156,28 @@ def test_rows_ran_the_inputs_the_current_code_gives(data):
         assert row["capital_income_vars"] == list(cell.capital_income_vars)
 
 
+#: The fields `--merge` compares between each rerun and the committed run
+#: (`compute_windfall_scenarios.RERUN_CHECK_FIELDS`).
+RERUN_CHECK_FIELDS = (
+    "total_rev_change_b",
+    "fed_income_tax_change_b",
+    "payroll_change_b",
+    "state_tax_change_b",
+    "benefits_change_b",
+    "spm_poverty_rate",
+    "net_gini",
+    "market_gini",
+)
+
+
+def _committed():
+    with open(os.path.join(os.path.dirname(OUTPUT_PATH), "ai_scenarios.json")) as f:
+        return json.load(f)
+
+
 def test_reruns_and_baseline_reproduce_the_committed_run(data):
+    """The recorded check covers the four reruns and the baseline, and the
+    figures themselves match the committed run, not just the record."""
     checks = data["metadata"]["rerun_check"]
     assert set(checks) == {
         "study:Slow",
@@ -153,6 +189,39 @@ def test_reruns_and_baseline_reproduce_the_committed_run(data):
     for check in checks.values():
         assert check["within_tolerance"]
         assert check["max_abs_gap"] <= 1e-6
+    rows = {row["key"]: row for row in data["rows"]}
+    references = committed_references(data)
+    assert set(references) == set(checks) - {"Baseline"}
+    for key, reference in references.items():
+        assert set(checks[key]["gaps"]) == set(RERUN_CHECK_FIELDS)
+        for field in RERUN_CHECK_FIELDS:
+            assert rows[key][field] == pytest.approx(reference[field], abs=1e-6), (
+                key,
+                field,
+            )
+    committed_baseline = _committed()["baseline"]
+    numeric = [
+        field
+        for field, value in committed_baseline.items()
+        if isinstance(value, (int, float)) and not isinstance(value, bool)
+    ]
+    assert set(checks["Baseline"]["gaps"]) == set(numeric)
+    for field in numeric:
+        assert data["baseline"][field] == pytest.approx(
+            committed_baseline[field], abs=1e-6
+        ), field
+
+
+def test_reruns_health_gini_gap_stays_small(data):
+    """Pricing Medicaid per enrollee moves only the health-inclusive Gini, and
+    only slightly; the checks table reports the gap."""
+    rows = {row["key"]: row for row in data["rows"]}
+    field = "net_gini_including_health_benefits"
+    gaps = [
+        abs(rows[key][field] - reference[field])
+        for key, reference in committed_references(data).items()
+    ]
+    assert max(gaps) < 1e-3
 
 
 def test_revenue_lines_add_up(data):
@@ -178,8 +247,7 @@ def test_published_columns_are_the_committed_run(data):
     `--merge` checks the reruns' revenue fields; this also checks the TANF and
     SNAP the table labels as published.
     """
-    with open(os.path.join(os.path.dirname(OUTPUT_PATH), "ai_scenarios.json")) as f:
-        committed = json.load(f)
+    committed = _committed()
     published = {
         row["scenario"]["name"]: row
         for row in committed["scenarios"]
@@ -194,13 +262,14 @@ def test_published_columns_are_the_committed_run(data):
 
 
 def test_state_rows_add_up_to_the_state_line(data):
-    """Each state's row counts its TANF once and its health share, as the site's state line does."""
+    """Each state's row counts its TANF once and its health share, as the
+    website's state line does."""
     for row in data["rows"]:
         states = row["state_deltas"]
         assert len(states) >= 50
         for state in states.values():
             assert {"tanf_change_b", "state_health_change_b"} <= set(state)
-        total = sum(state["state_net_change_b"] for state in states.values())
+        total = math.fsum(state["state_net_change_b"] for state in states.values())
         assert total == pytest.approx(state_net(row), abs=CHART_IDENTITY_TOLERANCE_B)
 
 
@@ -220,3 +289,323 @@ def test_no_scenario_changes_unemployment_compensation(data):
 def test_net_income_identity_closes(data):
     for row in data["rows"]:
         assert abs(row["identity_residual_b"]) < 1e-3
+
+
+# ---------------------------------------------------------------------------
+# The hand-written prose, against the output
+#
+# Each test names the note's words and checks them against the rows, so a
+# rerun that changes a direction or ratio fails here until the prose changes.
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def prose():
+    with open(NOTE_PATH) as handle:
+        return " ".join(handle.read().split())
+
+
+def _scenario(row):
+    return row["scenario"]
+
+
+def _poverty(row, data):
+    return row["spm_poverty_rate"] - data["baseline"]["spm_poverty_rate"]
+
+
+def _net_gini(row, data):
+    return row["net_gini"] - data["baseline"]["net_gini"]
+
+
+def _spread(data, name, variant):
+    return family_row(data, "wage_spread", name, inequality=variant)
+
+
+def test_growth_not_the_labor_share_sets_the_centres_direction(data, prose):
+    assert "at the centres of its ranges growth sets the direction" in prose
+    centres = {name: centre_row(data, name) for name in WINDFALL_ORDER}
+    growth = {name: _scenario(row)["gdp_growth"] for name, row in centres.items()}
+    share = {
+        name: _scenario(row)["target_labor_share"] for name, row in centres.items()
+    }
+    assert revenue(centres["Slow Uptake"]) < 0
+    assert revenue(centres["Few Winners"]) > 0
+    assert revenue(centres["Open Competition"]) > 0
+    # Growth separates them; the labor share does not, since Few Winners cuts
+    # it furthest and still raises revenue.
+    assert growth["Slow Uptake"] < min(
+        growth["Few Winners"], growth["Open Competition"]
+    )
+    assert share["Few Winners"] < share["Slow Uptake"]
+    assert "Few Winners and Open Competition both put 2030 output 13% above" in prose
+    for name in ("Few Winners", "Open Competition"):
+        assert round(growth[name] * 100) == 13
+
+
+def test_slow_uptakes_centre_loses_pay_and_both_taxes(data, prose):
+    assert (
+        "so labor income falls, payroll and income taxes fall with it, and revenue falls"
+        in prose
+    )
+    row = centre_row(data, "Slow Uptake")
+    assert _scenario(row)["labor_growth"] < 0
+    assert row["payroll_change_b"] < 0
+    assert row["fed_income_tax_change_b"] < 0
+    assert revenue(row) < 0
+
+
+def test_revenue_rises_with_the_labor_share_at_every_growth_rate(data, prose):
+    assert (
+        "at each growth rate in every scenario, a lower labor share means less revenue"
+        in prose
+    )
+    for name in WINDFALL_ORDER:
+        for gdp_point in ("low", "mid", "high"):
+            low, mid, high = (
+                revenue(cell_row(data, name, gdp_point, share))
+                for share in ("low", "mid", "high")
+            )
+            assert low < mid < high, (name, gdp_point)
+
+
+def test_few_winners_moves_capital_up_and_pay_down(data, prose):
+    assert "Few Winners lowers it by 9 points" in prose
+    assert "Capital income grows by over a third while labor income falls" in prose
+    row = centre_row(data, "Few Winners")
+    scenario = _scenario(row)
+    assert (
+        scenario["baseline_labor_share"] - scenario["target_labor_share"]
+    ) * 100 == (pytest.approx(9.0))
+    assert scenario["capital_growth"] > 1 / 3
+    assert scenario["labor_growth"] < 0
+    assert row["fed_income_tax_change_b"] > 0
+    assert row["payroll_change_b"] < 0
+
+
+def test_open_competition_raises_revenue_most(data, prose):
+    assert "Open Competition lowers it by 3.5 points" in prose
+    assert "nearly four times as much as under the study's Rapid scenario" in prose
+    row = centre_row(data, "Open Competition")
+    scenario = _scenario(row)
+    assert (
+        scenario["baseline_labor_share"] - scenario["target_labor_share"]
+    ) * 100 == (pytest.approx(3.5))
+    assert scenario["labor_growth"] > 0
+    assert scenario["capital_growth"] > 0
+    assert revenue(row) == max(revenue(centre_row(data, n)) for n in WINDFALL_ORDER)
+    assert 3.5 < revenue(row) / revenue(study_row(data, "Rapid")) < 4
+
+
+def test_net_gini_and_poverty_directions_at_the_centres(data, prose):
+    assert (
+        "The net Gini rises in all three, most under Few Winners, by more than twice"
+        in prose
+    )
+    gini = {n: _net_gini(centre_row(data, n), data) for n in WINDFALL_ORDER}
+    assert min(gini.values()) > 0
+    assert max(gini, key=gini.get) == "Few Winners"
+    assert gini["Few Winners"] > 2 * _net_gini(study_row(data, "Rapid"), data)
+    assert (
+        "poverty rate rises under Slow Uptake and Few Winners and falls under Open "
+        "Competition" in prose
+    )
+    assert _poverty(centre_row(data, "Slow Uptake"), data) > 0
+    assert _poverty(centre_row(data, "Few Winners"), data) > 0
+    assert _poverty(centre_row(data, "Open Competition"), data) < 0
+
+
+def test_few_winners_top_decile_grows_several_times_as_fast(data, prose):
+    assert (
+        "grows several times as fast, in percentage terms, as the bottom two" in prose
+    )
+    impacts = [
+        d["pct_change"]
+        for d in centre_row(data, "Few Winners")["household"]["decile_impacts"]
+    ]
+    assert min(impacts[:2]) > 0
+    assert impacts[9] > 3 * max(impacts[:2])
+
+
+def test_which_scenarios_change_sign_across_their_cells(data, prose):
+    assert (
+        "Revenue changes sign across the cells of Slow Uptake and of Few Winners; "
+        "only Open Competition raises revenue in every cell. Poverty changes sign "
+        "across the cells of all three." in prose
+    )
+    for name in WINDFALL_ORDER:
+        cells = grid_rows(data, name)
+        revenues = [revenue(r) for r in cells]
+        poverty = [_poverty(r, data) for r in cells]
+        if name == "Open Competition":
+            assert min(revenues) > 0
+        else:
+            assert min(revenues) < 0 < max(revenues)
+        assert min(poverty) < 0 < max(poverty), name
+
+
+def test_which_sensitivities_reverse_which_directions(data, prose):
+    assert "Two assumptions can reverse a centre's direction." in prose
+    assert "but reverses no direction" in prose
+    found = {
+        label: {name: set(measures) for name, measures in entries}
+        for label, entries in reversals(data).items()
+    }
+    assert found["putting the rate straight into the formula"] == {}
+    assert found["leaving pension and IRA distributions out"] == {
+        "Few Winners": {"revenue"}
+    }
+    assert {"poverty", "net Gini"} <= found["the compressive wage spread"][
+        "Few Winners"
+    ]
+    assert "net Gini" in found["the compressive wage spread"]["Open Competition"]
+    assert "poverty" in found["the expansive wage spread"]["Open Competition"]
+
+
+def test_capital_scope_cuts_about_two_fifths_and_hurts_most_deciles(data, prose):
+    assert "the new capital income shrinks by about two-fifths" in prose
+    assert "about two-fifths less new capital income than the centre" in prose
+    for name in WINDFALL_ORDER:
+        cut = 1 - new_capital_income(
+            family_row(data, "capital_scope", name)
+        ) / new_capital_income(centre_row(data, name))
+        assert 0.35 < cut < 0.45, name
+    assert (
+        "revenue falls instead, and most deciles below the top lose net income" in prose
+    )
+    scope = family_row(data, "capital_scope", "Few Winners")
+    assert revenue(scope) < 0
+    below_top = [d["pct_change"] for d in scope["household"]["decile_impacts"][:9]]
+    assert sum(1 for d in below_top if d is not None and d < 0) > len(below_top) / 2
+
+
+def test_few_winners_capital_growth_is_about_twice_rapids(data, prose):
+    assert "Few Winners' `g_K` is about twice Rapid's" in prose
+    ratio = (
+        _scenario(centre_row(data, "Few Winners"))["capital_growth"]
+        / study_row(data, "Rapid")["scenario"]["capital_growth"]
+    )
+    assert 1.8 < ratio < 2.2
+
+
+def test_wage_spreads_move_poverty_and_the_net_gini_as_stated(data, prose):
+    assert "With the study's compressive wage spread both fall" in prose
+    assert "with its expansive spread both rise by more than twice as much" in prose
+    centre = centre_row(data, "Few Winners")
+    compressive = _spread(data, "Few Winners", "compressive")
+    expansive = _spread(data, "Few Winners", "expansive")
+    for measure in (_poverty, _net_gini):
+        assert measure(centre, data) > 0
+        assert measure(compressive, data) < 0
+        assert measure(expansive, data) > 2 * measure(centre, data)
+    assert "the compressive spread turns the rise in the net Gini into a fall" in prose
+    assert "the expansive spread turns the fall in poverty into a rise" in prose
+    centre = centre_row(data, "Open Competition")
+    assert (
+        _net_gini(centre, data)
+        > 0
+        > _net_gini(_spread(data, "Open Competition", "compressive"), data)
+    )
+    assert (
+        _poverty(centre, data)
+        < 0
+        < _poverty(_spread(data, "Open Competition", "expansive"), data)
+    )
+
+
+def test_plug_in_moves_revenue_more_than_either_assumption(data, prose):
+    assert (
+        "moves Few Winners' and Open Competition's revenue further than either "
+        "assumption" in prose
+    )
+    for name in ("Few Winners", "Open Competition"):
+        centre = revenue(centre_row(data, name))
+        plug_in = abs(revenue(family_row(data, "plug_in", name)) - centre)
+        others = [
+            family_row(data, "capital_scope", name),
+            _spread(data, name, "compressive"),
+            _spread(data, name, "expansive"),
+        ]
+        assert all(plug_in > abs(revenue(row) - centre) for row in others), name
+
+
+def test_slow_uptake_can_fall_below_cbo_and_cuts_the_share_more(data, prose):
+    assert (
+        "Slow Uptake can fall below CBO's path and cuts the labor share more" in prose
+    )
+    assert (
+        "Its labor share falls 1 to 3 points, against 0.5 points in the study's Slow "
+        "and 1.7 in Moderate." in prose
+    )
+    assert _scenario(cell_row(data, "Slow Uptake", "low", "mid"))["gdp_growth"] < 0
+    falls = {
+        round(
+            (_scenario(r)["baseline_labor_share"] - _scenario(r)["target_labor_share"])
+            * 100,
+            1,
+        )
+        for r in grid_rows(data, "Slow Uptake")
+    }
+    assert (min(falls), max(falls)) == (1.0, 3.0)
+    for name, fall in (("Slow", 0.5), ("Moderate", 1.7)):
+        scenario = study_row(data, name)["scenario"]
+        assert (
+            round(
+                (scenario["baseline_labor_share"] - scenario["target_labor_share"])
+                * 100,
+                1,
+            )
+            == fall
+        )
+
+
+def test_unemployment_rises_most_in_few_winners(data, prose):
+    assert "Windfall's higher unemployment, 8–10% in 2030 under Few Winners" in prose
+    assert (
+        "unemployment rises at the centre of all three scenarios, most in Few Winners"
+        in prose
+    )
+    windfall = data["metadata"]["windfall"]
+    centres = {
+        name: sum(inputs["unemployment_rate"]) / 2
+        for name, inputs in windfall["scenarios"].items()
+    }
+    assert min(centres.values()) > windfall["latest"]["unemployment_rate"]
+    assert max(centres, key=centres.get) == "Few Winners"
+    assert windfall["scenarios"]["Few Winners"]["unemployment_rate"] == [0.08, 0.10]
+
+
+def test_pay_directions_in_the_relative_line_inference(data, prose):
+    assert "where pay rises, as in Open Competition" in prose
+    assert "in Slow Uptake, where pay falls and capital income grows little" in prose
+    assert "in Few Winners, where pay falls while capital income grows" in prose
+    assert _scenario(centre_row(data, "Open Competition"))["labor_growth"] > 0
+    slow = _scenario(centre_row(data, "Slow Uptake"))
+    assert slow["labor_growth"] < 0
+    assert (
+        slow["capital_growth"] < study_row(data, "Rapid")["scenario"]["capital_growth"]
+    )
+    few = _scenario(centre_row(data, "Few Winners"))
+    assert few["labor_growth"] < 0 < few["capital_growth"]
+
+
+def test_public_finance_comparison_directions(data, prose):
+    assert (
+        "revenue falls under Slow Uptake; under Few Winners, Social Security and "
+        "Medicare tax falls while transfers and health coverage spending rise; under "
+        "Open Competition, transfers and health coverage spending fall rather than "
+        "rise." in prose
+    )
+    assert revenue(centre_row(data, "Slow Uptake")) < 0
+    few = centre_row(data, "Few Winners")
+    assert few["payroll_change_b"] < 0
+    assert transfers(few) > 0
+    assert health_spending(few) > 0
+    open_competition = centre_row(data, "Open Competition")
+    assert transfers(open_competition) < 0
+    assert health_spending(open_competition) < 0
+
+
+def test_top_1_share_baseline_figure(data, prose):
+    share = pct(data["baseline"]["market_top_1_share"], 2)
+    assert share == "11.95%"
+    assert f"({share} in the 2030 baseline)" in prose
