@@ -647,7 +647,9 @@ def checks_table(data):
         (
             "Largest gap between the states' own rows added up and State, $B",
             lambda r: abs(
-                sum(s["state_net_change_b"] for s in r["state_deltas"].values())
+                # fsum rounds exactly, so the printed residual is the same on
+                # every Python (3.12 changed what sum() returns for floats).
+                math.fsum(s["state_net_change_b"] for s in r["state_deltas"].values())
                 - state_net(r)
             ),
             "{:.1e}",
