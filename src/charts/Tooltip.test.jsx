@@ -67,9 +67,19 @@ function nextFrame() {
   });
 }
 
-const held = () =>
-  screen.getByTestId("recharts-tooltip").getAttribute("data-active") ===
-  "false";
+// Whether the kit's Tooltip holds Recharts' shut. It says so twice: in the
+// `active` it passes Recharts and in its g's data-tooltip-hold, which a test
+// in a browser reads. The two must agree.
+const held = () => {
+  const passed =
+    screen.getByTestId("recharts-tooltip").getAttribute("data-active") ===
+    "false";
+  const mark = document
+    .querySelector("g[data-tooltip-hold]")
+    .getAttribute("data-tooltip-hold");
+  expect(mark).toBe(passed ? "held" : "none");
+  return passed;
+};
 
 // Draws the chart, opens its tooltip, then changes its width.
 function turn(rerender, width = 375) {

@@ -1690,7 +1690,20 @@ function watchWidth(arg) {
     outOfStep: 0,
     lastOutOfStep: false,
     shownAfterRedraw: 0,
+    // What the kit's Tooltip says of the chart under test (its g's
+    // data-tooltip-hold: "held" or "none"), on the first and last frames
+    // read, and on how many frames it held the tooltip.
+    holdAtStart: null,
+    lastHold: null,
+    held: 0,
+    // The first frame, once the chart has redrawn, that shows its tooltip.
+    firstShown: null,
+    // The frame, once its chart has redrawn, that shows a tooltip furthest
+    // past its chart, with that tooltip's place and transition.
+    worst: null,
   };
+  let start = performance.now();
+  const since = () => Math.round(performance.now() - start);
   // ResponsiveContainer's div, which holds nothing but the chart.
   const containerOf = (svg) =>
     svg?.closest(".recharts-responsive-container") ?? null;
@@ -1744,8 +1757,20 @@ function watchWidth(arg) {
         continue;
       }
       widest.tipPast = Math.max(widest.tipPast, past);
+      if (past > 0.5 && past > (widest.worst?.past ?? 0)) {
+        widest.worst = {
+          past: Math.round(past),
+          frame: widest.frames,
+          ms: since(),
+          chart: tip.closest("[id^='chart-']")?.id ?? "a chart with no id",
+          transform: tip.style.transform,
+          transition: tip.style.transition || "none",
+          text: tip.textContent.trim().slice(0, 40),
+        };
+      }
       if (chartId != null && document.getElementById(chartId)?.contains(tip)) {
         widest.shownAfterRedraw += 1;
+        widest.firstShown ??= { frame: widest.frames, ms: since() };
       }
     }
     if (clipped) widest.clippedBeforeRedraw += 1;
@@ -1764,13 +1789,20 @@ function watchWidth(arg) {
         ),
       );
       if (widest.lastOutOfStep) widest.outOfStep += 1;
+      const hold =
+        document
+          .querySelector(`#${chartId} g[data-tooltip-hold]`)
+          ?.getAttribute("data-tooltip-hold") ?? "missing";
+      widest.holdAtStart ??= hold;
+      widest.lastHold = hold;
+      if (hold === "held") widest.held += 1;
     }
     if (tips) readTips();
   };
   window.__widest = new Promise((resolve) => {
     const run = () => {
+      start = performance.now();
       read();
-      const start = performance.now();
       const frame = () => {
         read();
         if (performance.now() - start > ms) resolve(widest);
@@ -2133,6 +2165,9 @@ test.describe("after a turn to portrait", () => {
         await page.evaluate(openTooltips),
         `${id}: the tooltips that show once the screen has turned back and forth with no input`,
       ).not.toContain(id);
+      console.log(
+        `${id}: once the screen has turned back and forth after the ${input}, the hold reads ${await page.evaluate(holdOf, id)}`,
+      );
       const again =
         "on the same point once the screen has turned back and forth";
       await expectShows(page, id, `the ${input} ${again}`, press(again));
@@ -2158,70 +2193,93 @@ test.describe("after a turn to portrait", () => {
     });
   }
 
-  // The keyboard's test, in one page for all five charts. The chart must
-  // keep the keyboard's focus through the turn. Last, the test blurs the
-  // chart and clicks beside it, and no tooltip may stay open.
-  test(`the ${version.name} ${version.page} page hides a tooltip left open by the keyboard as the phone turns, until the reader moves it`, async ({
-    page,
-  }) => {
-    test.setTimeout(120 * 1000);
-    await serveUkStudyPath(page);
-    await page.goto(version.url);
-    await page.addStyleTag({ content: SETTLED_TOOLTIPS });
-    await expectFits(page, "On load, in landscape", charts);
-    for (const id of charts) {
-      await page.setViewportSize({ width: HEIGHT, height: WIDTH });
-      expect(
-        await page.evaluate(awaitRedraw, id),
-        `${id}: the chart redraws in landscape`,
-      ).toBe(true);
-      const svg = page.locator(
-        `#${id} .recharts-wrapper > svg.recharts-surface[role=application]`,
-      );
-      const [forward, back] = TOP_TO_BOTTOM.has(id)
-        ? ["ArrowLeft", "ArrowRight"]
-        : ["ArrowRight", "ArrowLeft"];
-      await svg.evaluate((el) => el.focus({ preventScroll: true }));
-      for (let step = 1; step < POINTS[id]; step += 1) {
-        await page.keyboard.press(forward);
-      }
-      const before = await page.evaluate(awaitTooltip, {
-        id,
-        previous: null,
-        minFrames: 2,
-        timeout: SHOW_MS,
-      });
-      expect(
-        before.settled,
-        `${id}: the keyboard shows the tooltip before the turn`,
-      ).toBe(true);
-      await svg.evaluate((el) => {
-        window.__focusedChart = el;
-      });
-      await expectTurnHides(page, id, "keyboard");
-      softExpect(
-        await page.evaluate(
-          () => document.activeElement === window.__focusedChart,
-        ),
-        `${id}: the chart keeps the focus through the turn`,
-      ).toBe(true);
-      await expectShows(
-        page,
-        id,
-        `the ${back} key after the turn`,
-        async (arm) => {
-          await arm();
-          await page.keyboard.press(back);
-        },
-      );
-      await svg.blur();
-      await clickOutside(page);
-      await expectNoTooltipOpen(
-        page,
-        `${id}: a tooltip stays open after a click outside the chart`,
-      );
-    }
-  });
+  // The keyboard's tests, each in one page for all five charts: one with the
+  // tooltips' slide off and one with motion on. A key moves the tooltip with
+  // no mouse involved, so the turn leaves it open and the kit's Tooltip must
+  // hold it shut, which the test checks. The chart must keep the keyboard's
+  // focus through the turn. With motion on, Recharts slides a tooltip over
+  // 400ms from its last place to its next, and the key after the turn must
+  // show it with no frame past its chart (see expectShows). Last, the test
+  // blurs the chart and clicks beside it, and no tooltip may stay open.
+  for (const motion of [false, true]) {
+    test(
+      motion
+        ? `the ${version.name} ${version.page} page, with motion on, shows a tooltip the keyboard left open across a turn without sliding it in from past its chart`
+        : `the ${version.name} ${version.page} page hides a tooltip left open by the keyboard as the phone turns, until the reader moves it`,
+      async ({ page }) => {
+        test.setTimeout(120 * 1000);
+        await serveUkStudyPath(page);
+        await page.goto(version.url);
+        if (motion) {
+          expect(
+            await page.evaluate(
+              () => matchMedia("(prefers-reduced-motion: reduce)").matches,
+            ),
+            "the page asks for motion",
+          ).toBe(false);
+        } else {
+          await page.addStyleTag({ content: SETTLED_TOOLTIPS });
+        }
+        await expectFits(page, "On load, in landscape", charts);
+        for (const id of charts) {
+          await page.setViewportSize({ width: HEIGHT, height: WIDTH });
+          expect(
+            await page.evaluate(awaitRedraw, id),
+            `${id}: the chart redraws in landscape`,
+          ).toBe(true);
+          const svg = page.locator(
+            `#${id} .recharts-wrapper > svg.recharts-surface[role=application]`,
+          );
+          const [forward, back] = TOP_TO_BOTTOM.has(id)
+            ? ["ArrowLeft", "ArrowRight"]
+            : ["ArrowRight", "ArrowLeft"];
+          await svg.evaluate((el) => el.focus({ preventScroll: true }));
+          for (let step = 1; step < POINTS[id]; step += 1) {
+            await page.keyboard.press(forward);
+          }
+          const before = await page.evaluate(awaitTooltip, {
+            id,
+            previous: null,
+            minFrames: 2,
+            timeout: SHOW_MS,
+          });
+          expect(
+            before.settled,
+            `${id}: the keyboard shows the tooltip before the turn`,
+          ).toBe(true);
+          await svg.evaluate((el) => {
+            window.__focusedChart = el;
+          });
+          await expectTurnHides(page, id, "keyboard");
+          softExpect(
+            await page.evaluate(holdOf, id),
+            `${id}: after the turn the kit's Tooltip holds the keyboard's tooltip shut, rather than finding it closed`,
+          ).toBe("held");
+          softExpect(
+            await page.evaluate(
+              () => document.activeElement === window.__focusedChart,
+            ),
+            `${id}: the chart keeps the focus through the turn`,
+          ).toBe(true);
+          await expectShows(
+            page,
+            id,
+            `the ${back} key after the turn`,
+            async (arm) => {
+              await arm();
+              await page.keyboard.press(back);
+            },
+          );
+          await svg.blur();
+          await clickOutside(page);
+          await expectNoTooltipOpen(
+            page,
+            `${id}: a tooltip stays open after a click outside the chart`,
+          );
+        }
+      },
+    );
+  }
 
   // With motion on, Recharts slides an open tooltip over 400ms from its last
   // place to its next. After a turn its last place lies on the wider chart,
@@ -2317,8 +2375,9 @@ async function expectTurnHides(page, id, input) {
   ).toBe(0);
   softExpect(
     widest.tipPast,
-    `${id}: after the ${input} and the turn, a tooltip shows ${Math.round(widest.tipPast)}px past its chart once the chart has redrawn`,
+    `${id}: after the ${input} and the turn, a tooltip shows ${Math.round(widest.tipPast)}px past its chart once the chart has redrawn (${framesSeen(widest)})`,
   ).toBeLessThanOrEqual(0.5);
+  console.log(`${id}: after the ${input} and the turn, ${framesSeen(widest)}`);
   if (widest.clippedBeforeRedraw > 0) {
     console.log(
       `${id}: before the chart redrew, the clip cut off a tooltip on ${widest.clippedBeforeRedraw} of ${widest.frames} frames, by up to ${Math.round(widest.pastBeforeRedraw)}px`,
@@ -2366,9 +2425,32 @@ async function expectShows(page, id, what, move) {
   if (widest) {
     softExpect(
       widest.tipPast,
-      `${id}: as ${what} shows the tooltip, a tooltip shows ${Math.round(widest.tipPast)}px past its chart`,
+      `${id}: as ${what} shows the tooltip, a tooltip shows ${Math.round(widest.tipPast)}px past its chart (${framesSeen(widest)})`,
     ).toBeLessThanOrEqual(0.5);
+    console.log(`${id}: as ${what} shows the tooltip, ${framesSeen(widest)}`);
   }
+}
+
+// What watchWidth saw of the kit's Tooltip on the chart under test, and the
+// frame that showed a tooltip furthest past its chart, if any.
+function framesSeen(widest) {
+  const shown = widest.firstShown
+    ? `first shown on frame ${widest.firstShown.frame} (${widest.firstShown.ms}ms)`
+    : "not shown once redrawn";
+  const worst = widest.worst
+    ? `; furthest past: ${widest.worst.chart}'s tooltip, ${widest.worst.past}px, on frame ${widest.worst.frame} (${widest.worst.ms}ms), at ${widest.worst.transform || "no transform"}, transition ${widest.worst.transition}, reading "${widest.worst.text}"`
+    : "";
+  return `the hold reads ${widest.holdAtStart} then ${widest.lastHold}, held on ${widest.held} of ${widest.frames} frames; ${shown}${worst}`;
+}
+
+// Runs in the page. What the kit's Tooltip says of a chart's tooltip: "held"
+// while it holds it shut, "none" otherwise.
+function holdOf(id) {
+  return (
+    document
+      .querySelector(`#${id} g[data-tooltip-hold]`)
+      ?.getAttribute("data-tooltip-hold") ?? "missing"
+  );
 }
 
 // A 320px phone, the narrowest in common use, such as the first iPhone SE.

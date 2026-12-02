@@ -49,7 +49,9 @@ const POINTER_INPUTS = ["mousemove", "mouseenter", "touchmove"];
 // the render, and a frame can paint between.
 //
 // Recharts draws a chart's children inside its svg, so the empty g below
-// lies in the chart's wrapper div, and the hold finds the div from it.
+// lies in the chart's wrapper div, and the hold finds the div from it. Its
+// data-tooltip-hold reads "held" while the hold lasts and "none" otherwise,
+// so a test can tell a held tooltip from a closed one; both draw nothing.
 // Every chart draws its tooltip through this component, as a Tooltip tag
 // that spreads fitTooltipProps, and chartText.test.jsx checks that no other
 // file draws Recharts' own.
@@ -110,7 +112,7 @@ export function Tooltip(props) {
         {...props}
         active={next != null ? false : props.active}
       />
-      <g ref={anchor} data-tooltip-hold="" />
+      <g ref={anchor} data-tooltip-hold={next != null ? "held" : "none"} />
     </>
   );
 }
