@@ -294,6 +294,12 @@ function expectTooltipsFitTheirPlots() {
       /^recharts\d+-clip$/.test(id),
     );
     expect(clip, "the plot's clip rectangle").toBeDefined();
+    // The kit's Tooltip finds its chart's wrapper div from a g it draws in
+    // the svg, to watch the pointer there.
+    expect(
+      surface.querySelector("g[data-tooltip-hold]"),
+      "the kit's Tooltip's g, inside the chart's svg",
+    ).not.toBeNull();
     const plotLeft = Number(clip.querySelector("rect").getAttribute("x"));
     expect(box.style.maxWidth).toBe(`calc(100% - ${plotLeft}px)`);
     const content = box.querySelector(".recharts-default-tooltip");
