@@ -14,7 +14,8 @@ import { parseModule, sourceFiles, walk } from "./sourceTree";
 // kitTheme.js names each token's hex value in one. A template's part made at
 // run time after "#" and up to two hex digits fails as a hex value, even one
 // that makes none, such as `#${id}-data` for an in-page link or
-// `Rank #${rank}`.
+// `Rank #${rank}`. A "#" that opens a url() reference names an element, not a
+// colour, so url(#abc) and `url(#a${id})` pass.
 //
 // It guards against chart code written in ordinary ways and reviewed in a
 // pull request, not code written to evade it. It doesn't read a CSS escape
@@ -48,9 +49,10 @@ const APP = join(ROOT, "app");
 // fallback after its first comma; a CSS comment inside it, as in
 // var(--chart-1/* first series, kit */), holds no comma CSS reads. A
 // backslash in a string's value inside one fails too, since a CSS escape
-// such as \) can move where its name ends.
+// such as \) can move where its name ends. A "#" that opens url(, as in
+// url(#abc) or url("#abc"), starts an element's id, not a hex value.
 const COLOUR_LITERAL =
-  /#[0-9a-f]{3,8}\b|\b(?:color-mix|light-dark|rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(|\bvar\((?:[^,()/\\]|\/(?!\*)|\/\*(?:[^*]|\*(?!\/))*\*\/)*[,\\]/gi;
+  /(?<!\burl\(\s*["']?)#[0-9a-f]{3,8}\b|\b(?:color-mix|light-dark|rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(|\bvar\((?:[^,()/\\]|\/(?!\*)|\/\*(?:[^*]|\*(?!\/))*\*\/)*[,\\]/gi;
 // A prop that takes a colour: fill, stroke, color, background and any name
 // ending in one of them, such as stopColor, textFill or backgroundColor.
 const COLOUR_PROP = /(?:fill|stroke|colou?r|background)$/i;
@@ -145,8 +147,10 @@ export function colourLiterals(source) {
             text = read(part, text);
           } else {
             // Up to two hex digits after "#" leave a value the part could
-            // finish; three or more already match as a hex value below.
-            if (/#[0-9a-f]{0,2}$/i.test(text)) {
+            // finish; three or more already match as a hex value below. A
+            // "#" that opens url( starts an id, which the part can't make a
+            // colour.
+            if (/(?<!\burl\(\s*["']?)#[0-9a-f]{0,2}$/i.test(text)) {
               found.push([node.loc.start.line, "#${…}"]);
             }
             text += " ";
@@ -325,6 +329,22 @@ test("the scan reads a nested run-time part after # and a tagged template's raw 
     "6: #${…}",
     "7: `#c00`",
   ]);
+});
+
+// A "#" that opens a url() reference names an element, so the hex value and
+// the run-time part after it pass; a "#" outside url() still fails, in the
+// same string or alone.
+test("the scan passes a url() reference to an element's id", () => {
+  const sample = [
+    "const a = <g clipPath={`url(#a${id})`} />;",
+    "const b = <g clipPath={`url(#${id})`} />;",
+    'const c = <rect fill="url(#abc)" />;',
+    "const d = <g mask={`URL( '#ab${id}' )`} />;",
+    "const e = <line stroke={`#a${id}`} />;",
+    "const f = <line stroke={`url(#a) #0${x}`} />;",
+    'const g = <line stroke="url(#abc) #abc" />;',
+  ].join("\n");
+  expect(colourLiterals(sample)).toEqual(["5: #${…}", "6: #${…}", "7: #abc"]);
 });
 
 // Each fails once, at its tag. #60's case comes first; then a stylesheet

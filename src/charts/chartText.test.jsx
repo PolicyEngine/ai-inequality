@@ -254,7 +254,10 @@ function expectKitAxes() {
 // member read such as el[key]; reflection on an element, such as Reflect or
 // Object.values; a write to a member of an imported name, such as
 // Figure.Frame = Wrap; a module that imports itself, whose components then
-// pass as another module's; require reached as a member, such as
+// pass as another module's; another file beside BottomTitle.jsx, such as a
+// BottomTitle.ts that the bundler tries first for the path with no
+// extension, since the scan reads the path, not the file it resolves to;
+// require reached as a member, such as
 // module.require; another module that changes what this one exports or
 // passes as a prop; code that changes how JavaScript itself behaves, such
 // as a Proxy, Symbol.species or another well-known symbol, a write to a
