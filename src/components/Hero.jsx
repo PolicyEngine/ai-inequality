@@ -7,21 +7,22 @@ const HERO_CONTENT = {
     stats: [
       {
         value: "11.7%",
-        label: "of US labor market automatable today",
+        label: "of US wage value is in skills AI can technically perform",
         source: "MIT Iceberg Index",
-        url: "https://futuretech.mit.edu/research",
+        url: "https://arxiv.org/abs/2510.25137",
       },
       {
-        value: "16%",
-        label: "decline in early-career tech employment",
-        source: "Stanford DEL 2025",
-        url: "https://digitaleconomy.stanford.edu/publications/canaries-in-the-coal-mine/",
+        value: "19%",
+        label:
+          "fewer 22–25-year-olds in AI-exposed jobs than if they had kept pace with less-exposed peers since late 2022",
+        source: "Stanford DEL 2026",
+        url: "https://digitaleconomy.stanford.edu/publication/canaries-in-the-coal-mine-six-facts-about-the-recent-employment-effects-of-artificial-intelligence/",
       },
       {
         value: "$1.2T",
-        label: "in wage value at stake",
+        label: "in US wage value tied to skills AI can technically perform",
         source: "MIT Iceberg Index",
-        url: "https://futuretech.mit.edu/research",
+        url: "https://arxiv.org/abs/2510.25137",
       },
     ],
   },
@@ -31,19 +32,20 @@ const HERO_CONTENT = {
     stats: [
       {
         value: "59%",
-        label: "of UK work tasks exposed in deeper GenAI adoption",
+        label: "of UK hours worked are on tasks exposed to more integrated AI",
         source: "IPPR",
-        url: "https://www.ippr.org/media-office/up-to-8-million-uk-jobs-at-risk-from-ai-unless-government-acts-finds-ippr",
+        url: "https://www.ippr.org/articles/transformed-by-ai",
       },
       {
         value: "£144bn",
-        label: "annual GDP gain in IPPR's central second-wave scenario",
+        label: "more GDP a year in IPPR's central integrated-AI scenario",
         source: "IPPR",
-        url: "https://www.ippr.org/media-office/up-to-8-million-uk-jobs-at-risk-from-ai-unless-government-acts-finds-ippr",
+        url: "https://www.ippr.org/articles/transformed-by-ai",
       },
       {
         value: "3.9m",
-        label: "UK jobs directly involving AI activities by 2035",
+        label:
+          "UK jobs directly involving AI activities by 2035 in an experimental AI-adjusted projection",
         source: "GOV.UK AI skills projections",
         url: "https://www.gov.uk/government/publications/ai-skills-for-life-and-work-labour-market-and-skills-projections/ai-skills-for-life-and-work-labour-market-and-skills-projections",
       },
