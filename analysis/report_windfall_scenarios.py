@@ -651,7 +651,7 @@ def checks_table(data):
             "-excl_retirement", " without pension and IRA"
         )
         fields = (
-            "every baseline figure"
+            f"the {len(check['gaps'])} baseline summary measures"
             if name == "Baseline"
             else f"the {len(check['gaps'])} checked fields"
         )

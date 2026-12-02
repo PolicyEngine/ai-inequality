@@ -206,10 +206,21 @@ def test_reruns_and_baseline_reproduce_the_committed_run(data):
         if isinstance(value, (int, float)) and not isinstance(value, bool)
     ]
     assert set(checks["Baseline"]["gaps"]) == set(numeric)
+    with open(NOTE_PATH) as handle:
+        assert f"committed baseline's {len(numeric)} summary measures" in " ".join(
+            handle.read().split()
+        )
     for field in numeric:
         assert data["baseline"][field] == pytest.approx(
             committed_baseline[field], abs=1e-6
         ), field
+    # Beyond what `--merge` checks: the decile shares and the context figures.
+    assert data["baseline"]["decile_shares"] == pytest.approx(
+        committed_baseline["decile_shares"], abs=1e-6
+    )
+    assert data["baseline"]["context"] == pytest.approx(
+        committed_baseline["context"], abs=1e-6
+    )
 
 
 def test_reruns_health_gini_gap_stays_small(data):
@@ -321,8 +332,11 @@ def _spread(data, name, variant):
     return family_row(data, "wage_spread", name, inequality=variant)
 
 
-def test_growth_not_the_labor_share_sets_the_centres_direction(data, prose):
-    assert "at the centres of its ranges growth sets the direction" in prose
+def test_slow_uptake_lowers_revenue_and_the_fast_growth_centres_raise_it(data, prose):
+    assert (
+        "At the centres of their ranges, Slow Uptake lowers revenue and the two "
+        "fast-growth scenarios raise it." in prose
+    )
     centres = {name: centre_row(data, name) for name in WINDFALL_ORDER}
     growth = {name: _scenario(row)["gdp_growth"] for name, row in centres.items()}
     share = {
@@ -331,8 +345,8 @@ def test_growth_not_the_labor_share_sets_the_centres_direction(data, prose):
     assert revenue(centres["Slow Uptake"]) < 0
     assert revenue(centres["Few Winners"]) > 0
     assert revenue(centres["Open Competition"]) > 0
-    # Growth separates them; the labor share does not, since Few Winners cuts
-    # it furthest and still raises revenue.
+    # The two that raise revenue are the fast-growth ones, though Few Winners
+    # cuts the labor share furthest.
     assert growth["Slow Uptake"] < min(
         growth["Few Winners"], growth["Open Competition"]
     )

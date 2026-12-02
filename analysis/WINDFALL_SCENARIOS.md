@@ -22,17 +22,17 @@ the study's website,
 ## Findings
 
 Run through the model, Windfall's scenarios move revenue in different
-directions, and at the centres of its ranges growth sets the direction. Slow
-Uptake's output barely outpaces CBO's path while its labor share falls 2
-points, so labor income falls, payroll and income taxes fall with it, and
-revenue falls. Few Winners and Open Competition both put 2030 output 13% above
-CBO's path, and revenue rises under both. The labor share sets the size and the
-mix: at each growth rate in every scenario, a lower labor share means less
-revenue. Few Winners lowers it by 9 points. Capital income grows by over a third
-while labor income falls, so federal income tax rises while Social Security and
-Medicare taxes fall. Open Competition lowers it by 3.5 points and raises labor
-and capital income together, and revenue rises most: nearly four times as much
-as under the study's Rapid scenario.
+directions. At the centres of their ranges, Slow Uptake lowers revenue and the
+two fast-growth scenarios raise it. Slow Uptake's output barely outpaces CBO's
+path while its labor share falls 2 points, so labor income falls, payroll and
+income taxes fall with it, and revenue falls. Few Winners and Open Competition
+both put 2030 output 13% above CBO's path, and revenue rises under both. The
+labor share moves the size and the mix: at each growth rate in every scenario, a
+lower labor share means less revenue. Few Winners lowers it by 9 points. Capital
+income grows by over a third while labor income falls, so federal income tax
+rises while Social Security and Medicare taxes fall. Open Competition lowers it
+by 3.5 points and raises labor and capital income together, and revenue rises
+most: nearly four times as much as under the study's Rapid scenario.
 
 The net Gini rises in all three, most under Few Winners, by more than twice
 as much as under the study's Rapid scenario. Under Few Winners, the top
@@ -168,8 +168,9 @@ labor shock the way the study does, so it can reproduce the published figures.
 The runner stops unless its runtime fingerprint, and the dataset checksum that
 Microcosm's release manifest declares, match those of the committed
 `analysis/outputs/ai_scenarios.json`. The check on the loaded data itself is
-that the baseline reproduces every committed baseline figure, and the four
-reruns reproduce the committed revenue, federal income tax, payroll tax, state
+that the baseline reproduces the committed baseline's 16 summary measures
+(poverty, Ginis, income shares, mean incomes and revenue), and the four reruns
+reproduce the committed revenue, federal income tax, payroll tax, state
 tax, benefits, SPM poverty rate, net Gini and market Gini. Pricing Medicaid at
 the baseline's cost per enrollee, as the website's income-shift sweep does,
 moves the reruns' net Gini with health coverage slightly off the committed
@@ -489,7 +490,7 @@ Windfall's layoffs would bring, lie outside this model.
 | Moderate vs the committed run, largest gap in the 8 checked fields | 0.0e+00 |
 | Rapid vs the committed run, largest gap in the 8 checked fields | 0.0e+00 |
 | Rapid without pension and IRA vs the committed run, largest gap in the 8 checked fields | 0.0e+00 |
-| Baseline vs the committed run, largest gap in every baseline figure | 0.0e+00 |
+| Baseline vs the committed run, largest gap in the 16 baseline summary measures | 0.0e+00 |
 | Reruns vs the committed run, largest gap in the net Gini with health coverage (not checked: Medicaid priced per enrollee) | 2.0e-04 |
 | Largest net-income identity residual, $B | 3.9e-05 |
 | Largest federal + state + other taxes minus revenue, $B | 9.2e-06 |
