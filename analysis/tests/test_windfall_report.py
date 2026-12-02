@@ -274,14 +274,28 @@ def test_published_columns_are_the_committed_run(data):
 
 def test_state_rows_add_up_to_the_state_line(data):
     """Each state's row counts its TANF once and its health share, as the
-    website's state line does."""
+    website's state line does (`stateDeltaRow(delta, true)`), and the rows add
+    up to the State line. Both sides sum the same float64 household values, so
+    the gaps are rounding, far below any component that could slip."""
     for row in data["rows"]:
         states = row["state_deltas"]
         assert len(states) >= 50
         for state in states.values():
-            assert {"tanf_change_b", "state_health_change_b"} <= set(state)
+            line = (
+                (
+                    state["state_tax_before_refundable_credits_change_b"]
+                    - state["state_refundable_credits_change_b"]
+                )
+                - (
+                    state["state_benefits_change_b"]
+                    - state["tanf_in_state_benefits_change_b"]
+                )
+                - state["tanf_change_b"]
+                - state["state_health_change_b"]
+            )
+            assert state["state_net_change_b"] == pytest.approx(line, abs=1e-9)
         total = math.fsum(state["state_net_change_b"] for state in states.values())
-        assert total == pytest.approx(state_net(row), abs=CHART_IDENTITY_TOLERANCE_B)
+        assert total == pytest.approx(state_net(row), abs=1e-9)
 
 
 def test_labor_shock_moves_no_one_in_or_out_of_work(data):
@@ -623,3 +637,11 @@ def test_top_1_share_baseline_figure(data, prose):
     share = pct(data["baseline"]["market_top_1_share"], 2)
     assert share == "11.95%"
     assert f"({share} in the 2030 baseline)" in prose
+
+
+def test_city_taxes_and_the_flat_tax_never_change(data, prose):
+    assert "In these runs the city taxes and the flat tax never change" in prose
+    for row in data["rows"]:
+        delta = row["fiscal_delta_b"]
+        assert delta["flat_tax_change"] == 0
+        assert delta["local_income_tax_before_refundable_credits_change"] == 0

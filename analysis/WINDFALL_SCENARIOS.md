@@ -206,7 +206,11 @@ City and Maryland county income taxes included, less state refundable credits
 spending. Other taxes are those no chart line holds: the Additional Medicare
 Tax, workers' state payroll taxes, the local income, wage and earnings taxes of
 Philadelphia, Kansas City, St. Louis, Yonkers and Wilmington, local occupational
-taxes, and the flat tax. Federal income tax is before refundable credits. Social
+taxes, and the flat tax. In these runs the city taxes and the flat tax never
+change: the city taxes read taxable-earnings inputs and residence flags that no
+scenario sets, so Other moves with the Additional Medicare Tax, workers' state
+payroll taxes and local occupational taxes. Federal income tax is before
+refundable credits. Social
 Security and Medicare is the tax on wages, worker and employer shares, plus
 self-employment tax; it leaves out the federal unemployment tax and employer
 state and local taxes, which Federal counts, and the Additional Medicare Tax and
