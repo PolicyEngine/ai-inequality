@@ -37,9 +37,10 @@ import { UK_PATH, serveUkStudyPath } from "./ukStudyRoute";
 // change of income concept; with motion on, a test per page closes and
 // reopens each chart's tooltip by click and reads the page on every frame of
 // the slide; and eight tests turn a phone from landscape to portrait on the
-// US income-shift page: one with its tooltips closed, one per chart with its
-// tooltip left open by a tap, one with each chart's tooltip left open by the
-// keyboard, and one, with motion on, with each left open by a click.
+// US income-shift page: one with its tooltips closed, one per chart (with
+// motion on) with its tooltip left open by touch, and two with each chart's
+// tooltip left open by the keyboard (one with the slide off, one with motion
+// on).
 const WIDTH = 375;
 const HEIGHT = 812;
 
@@ -683,10 +684,18 @@ async function plotPoint({ id, fx, fy }) {
     if (!plot) return null;
     const at = (name) => Number(plot.getAttribute(name));
     const box = svg.getBoundingClientRect();
+    const plotLeft = box.left + at("x");
+    const plotTop = box.top + at("y");
+    const plotWidth = at("width");
+    const plotHeight = at("height");
     return {
       svg,
-      x: box.left + at("x") + fx * at("width"),
-      y: box.top + at("y") + fy * at("height"),
+      x: plotLeft + fx * plotWidth,
+      y: plotTop + fy * plotHeight,
+      svgLeft: box.left,
+      plotLeft,
+      plotTop,
+      plotHeight,
     };
   };
   const first = locate();
@@ -727,7 +736,16 @@ async function plotPoint({ id, fx, fy }) {
             ? `.${top.className.trim().split(/\s+/).join(".")}`
             : ""
         }`;
-  return { x: point.x, y: point.y, hit, scrollY: window.scrollY };
+  return {
+    x: point.x,
+    y: point.y,
+    hit,
+    scrollY: window.scrollY,
+    svgLeft: point.svgLeft,
+    plotLeft: point.plotLeft,
+    plotTop: point.plotTop,
+    plotHeight: point.plotHeight,
+  };
 }
 
 // Runs in the page. Records in window.__delivered where the page's next
@@ -820,87 +838,150 @@ async function clickOutside(page) {
   await page.mouse.click(point.x, point.y);
 }
 
-// Taps the same spot beside the charts, as a phone's reader would to close a
-// tooltip a tap opened.
-async function tapOutside(page) {
-  const point = await page.evaluate(outsidePoint);
-  expect(point, "a spot beside the charts, away from every control").not.toBe(
-    null,
+// Runs in the page. Records in window.__touched where the page's touchmove
+// events land relative to the chart's wrapper and plot, until readTouch.
+function armTouch(id) {
+  const controls =
+    "a, button, input, select, textarea, label, summary, [role=radio], [role=tab], [role=button], [role=link], [role=checkbox], [role=switch], [role=option]";
+  window.__touchedStop?.abort();
+  const stop = new AbortController();
+  window.__touchedStop = stop;
+  window.__touched = null;
+  window.addEventListener(
+    "touchmove",
+    (event) => {
+      const touch = event.touches[0];
+      if (!touch) return;
+      const wrapper = document.querySelector(`#${id} .recharts-wrapper`);
+      const svg = wrapper?.querySelector(
+        ":scope > svg.recharts-surface[role=application]",
+      );
+      const plot = svg?.querySelector(":scope > defs > clipPath > rect");
+      const target = event.target;
+      const onChart = Boolean(
+        wrapper && target instanceof Node && wrapper.contains(target),
+      );
+      let fx = NaN;
+      let fy = NaN;
+      if (svg && plot) {
+        const box = svg.getBoundingClientRect();
+        const at = (name) => Number(plot.getAttribute(name));
+        fx = (touch.clientX - box.left - at("x")) / at("width");
+        fy = (touch.clientY - box.top - at("y")) / at("height");
+      }
+      const control =
+        !onChart && target instanceof Element ? target.closest(controls) : null;
+      window.__touched = {
+        onChart,
+        onPlot: onChart && fx >= 0 && fx <= 1 && fy >= 0 && fy <= 1,
+        control: control
+          ? `the ${control.getAttribute("role") || control.tagName.toLowerCase()} "${control.textContent.trim().slice(0, 40)}"`
+          : null,
+        target: !(target instanceof Element)
+          ? "nothing"
+          : onChart
+            ? "the chart"
+            : `${target.tagName.toLowerCase()}${target.id ? `#${target.id}` : ""}`,
+        fx: Math.round(fx * 100) / 100,
+        fy: Math.round(fy * 100) / 100,
+      };
+    },
+    { capture: true, signal: stop.signal },
   );
-  await page.touchscreen.tap(point.x, point.y);
 }
 
-// Runs in the page. From now until readEvents, records in window.__seen the
-// pointer, touch, mouse and focus events that reach the page, and any
-// mouseleave on the chart's wrapper, which is what closes a Recharts
-// tooltip opened by the pointer.
-function recordEvents(id) {
-  window.__seenStop?.abort();
-  const stop = new AbortController();
-  window.__seenStop = stop;
-  const seen = [];
-  window.__seen = seen;
-  const name = (el) => {
-    if (!el?.tagName) return String(el);
-    if (el.id) return `#${el.id}`;
-    const first = el.getAttribute("class")?.split(" ")[0];
-    return `${el.tagName.toLowerCase()}${first ? `.${first}` : ""}`;
-  };
-  for (const type of [
-    "pointerdown",
-    "touchstart",
-    "touchend",
-    "mouseover",
-    "mouseout",
-    "mousedown",
-    "mouseup",
-    "click",
-    "focusin",
-    "focusout",
-  ]) {
-    document.addEventListener(
-      type,
-      (event) => seen.push(`${type} on ${name(event.target)}`),
-      { capture: true, signal: stop.signal },
+// Runs in the page. Stops armTouch and returns the last touchmove it saw.
+function readTouch() {
+  window.__touchedStop?.abort();
+  return window.__touched;
+}
+
+// Dispatches a short horizontal touch slide from x0 to x1 at y via Chromium's
+// DevTools protocol. Moving past Chromium's tap slop cancels tap recognition,
+// so the browser delivers real touchmove events to Recharts without
+// synthesising the trailing mouseout/mouseleave toward its unmoved cursor at
+// (0, 0) that Playwright's touchscreen.tap triggers in headless Chromium.
+async function touchSlide(cdp, x0, x1, y) {
+  const mid = (x0 + x1) / 2;
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x: x0, y, id: 1 }],
+  });
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchMove",
+    touchPoints: [{ x: mid, y, id: 1 }],
+  });
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchMove",
+    touchPoints: [{ x: x1, y, id: 1 }],
+  });
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
+  });
+}
+
+// Slides a finger onto the chart's plot at (fx, fy), verifying via armTouch
+// that the final touchmove landed on the plot.
+async function touchPlot(page, cdp, id, fx, fy, { before } = {}) {
+  const misses = [];
+  let point = null;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    point = await page.evaluate(plotPoint, { id, fx, fy });
+    if (!point) return { point, landed: false, misses };
+    if (point.hit !== "the chart") {
+      misses.push(`the aim finds ${point.hit} on top`);
+      continue;
+    }
+    const startX = Math.max(point.plotLeft + 4, point.x - 24);
+    await page.evaluate(armTouch, id);
+    await before?.();
+    await touchSlide(cdp, startX, point.x, point.y);
+    const delivered = await page.evaluate(readTouch);
+    if (delivered?.onPlot) {
+      if (misses.length > 0) {
+        console.log(`${id}: aimed again after ${misses.join("; ")}`);
+      }
+      return { point, landed: true, misses };
+    }
+    if (delivered?.control) {
+      misses.push(
+        `the touch lands on a control, ${delivered.control}, at (${delivered.fx}, ${delivered.fy}) of the plot`,
+      );
+      return { point, landed: false, misses, control: delivered.control };
+    }
+    misses.push(
+      delivered
+        ? `the touch lands on ${delivered.target} at (${delivered.fx}, ${delivered.fy}) of the plot`
+        : "the touch sends no touchmove",
     );
   }
-  document
-    .querySelector(`#${id} .recharts-wrapper`)
-    ?.addEventListener("mouseleave", () => seen.push("mouseleave the chart"), {
-      signal: stop.signal,
-    });
+  return { point, landed: false, misses };
 }
 
-// Runs in the page. Stops recordEvents and returns what it saw, and where
-// the focus is.
-function readEvents(id) {
-  window.__seenStop?.abort();
-  const svg = document.querySelector(
-    `#${id} .recharts-wrapper > svg.recharts-surface`,
-  );
-  const focus = document.activeElement;
-  return {
-    seen: window.__seen ?? [],
-    focus:
-      focus === svg
-        ? "the chart"
-        : focus?.id
-          ? `#${focus.id}`
-          : (focus?.tagName?.toLowerCase() ?? "nothing"),
-  };
+// Slides a finger horizontally across the chart's y-axis band (inside
+// .recharts-wrapper, outside the plot) to verify off-plot touchmove keeps a
+// held tooltip shut.
+async function touchMargin(page, cdp, id) {
+  const point = await page.evaluate(plotPoint, { id, fx: 0.5, fy: 0.5 });
+  if (!point) return null;
+  const x0 = point.svgLeft + 8;
+  const x1 = Math.min(point.plotLeft - 8, point.svgLeft + 32);
+  const y = point.plotTop + 0.5 * point.plotHeight;
+  await page.evaluate(armTouch, id);
+  await touchSlide(cdp, x0, x1, y);
+  return page.evaluate(readTouch);
 }
 
-// Clicks the chart's plot at these fractions of its width and height, or taps
-// it with `tap`. It aims from plotPoint's read, and clicks only where that
-// read finds the chart on top. It then checks where the mousedown landed
-// (a tap's mousedown comes from the browser after the touch), and aims again
-// when it missed the plot, up to three times in all. A miss that lands on a
-// control, such as a picker's option, may have changed what the page shows,
-// so it aims no more and names the control in `control`, for the caller to
-// fail. With `before`, it calls that just before each click, once the aim
-// holds. Returns the last point aimed at, whether a click landed on the
-// plot, and each miss.
-async function clickPlot(page, id, fx, fy, { tap = false, before } = {}) {
+// Clicks the chart's plot at these fractions of its width and height. It aims
+// from plotPoint's read, and clicks only where that read finds the chart on
+// top. It then checks where the mousedown landed, and aims again when it
+// missed the plot, up to three times in all. A miss that lands on a control,
+// such as a picker's option, may have changed what the page shows, so it aims
+// no more and names the control in `control`, for the caller to fail. With
+// `before`, it calls that just before each click, once the aim holds. Returns
+// the last point aimed at, whether a click landed on the plot, and each miss.
+async function clickPlot(page, id, fx, fy, { before } = {}) {
   const misses = [];
   let point = null;
   for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -912,8 +993,7 @@ async function clickPlot(page, id, fx, fy, { tap = false, before } = {}) {
     }
     await page.evaluate(armClick, id);
     await before?.();
-    if (tap) await page.touchscreen.tap(point.x, point.y);
-    else await page.mouse.click(point.x, point.y);
+    await page.mouse.click(point.x, point.y);
     const delivered = await page.evaluate(() => window.__delivered);
     if (delivered?.onPlot) {
       if (misses.length > 0) {
@@ -921,17 +1001,16 @@ async function clickPlot(page, id, fx, fy, { tap = false, before } = {}) {
       }
       return { point, landed: true, misses };
     }
-    const how = tap ? "tap" : "click";
     if (delivered?.control) {
       misses.push(
-        `the ${how} lands on a control, ${delivered.control}, at (${delivered.fx}, ${delivered.fy}) of the plot`,
+        `the click lands on a control, ${delivered.control}, at (${delivered.fx}, ${delivered.fy}) of the plot`,
       );
       return { point, landed: false, misses, control: delivered.control };
     }
     misses.push(
       delivered
-        ? `the ${how} lands on ${delivered.target} at (${delivered.fx}, ${delivered.fy}) of the plot`
-        : `the ${how} sends no mousedown`,
+        ? `the click lands on ${delivered.target} at (${delivered.fx}, ${delivered.fy}) of the plot`
+        : "the click sends no mousedown",
     );
   }
   return { point, landed: false, misses };
@@ -1691,8 +1770,8 @@ function watchWidth(arg) {
     lastOutOfStep: false,
     shownAfterRedraw: 0,
     // What the kit's Tooltip says of the chart under test (its g's
-    // data-tooltip-hold: "held" or "none"), on the first and last frames
-    // read, and on how many frames it held the tooltip.
+    // data-tooltip-hold: "held", "shown" or "none"), on the first and last
+    // frames read, and on how many frames it held the tooltip.
     holdAtStart: null,
     lastHold: null,
     held: 0,
@@ -2069,61 +2148,47 @@ test.describe("after a turn to portrait", () => {
     ...Object.values(version.measures)[0].charts,
   ];
 
-  // A test per chart for the tap, each in a page of its own, so that until
-  // its last check the test drives the page by the touchscreen alone. In one
-  // page for all five charts, the mouse that closed one chart's tooltip had
-  // last moved elsewhere, and Chromium 156 then sent the next chart, after
-  // the tap that opened its tooltip, a mouseleave toward that old place,
-  // which closed the tooltip under test. After the tap that shows the
-  // tooltip in portrait, the test turns the screen back to 812px and to
-  // 375px again, with no input between, and taps the same point. Recharts
-  // places the tooltip there at the coordinate it already held, and the
-  // kit's Tooltip must show it all the same. A tap opens a tooltip only
-  // through the mouse events the browser sends after it, which Playwright's
-  // taps on CI have not always brought, so where the first tap opens
-  // nothing the test clicks instead, throughout, and its messages name the
-  // input it used. Last, it taps beside the charts and writes what that tap
-  // reached to the page's console, checking nothing more (#92).
+  // A test per chart for touch, each in a page of its own and with motion on,
+  // driving the page by touch alone (via touchPlot, which slides past
+  // Chromium's tap slop so headless Chromium doesn't synthesise a trailing
+  // mouseout/mouseleave toward its unmoved cursor at (0, 0), which otherwise
+  // races Recharts' rAF and either clears the hold early or closes the
+  // tooltip). After the turn to portrait, the test checks that the tooltip is
+  // held shut, that an off-plot touchmove on the y-axis band keeps it held,
+  // and that an on-plot touch shows it again inside its chart with Recharts'
+  // transition off (no frame past the chart, hold "shown"). It then turns
+  // back to 812px and to 375px again with no input between, checks that the
+  // tooltip is held again, and touches the exact same plot point, where
+  // Recharts computes the coordinate it already held and the kit's Tooltip
+  // must show it again without a slide.
   for (const id of charts) {
-    test(`the ${version.name} ${version.page} page hides the ${id} tooltip a tap left open as the phone turns, until the next tap`, async ({
+    test(`the ${version.name} ${version.page} page, with motion on, hides the ${id} tooltip touch left open across a turn until the next on-plot touch`, async ({
       page,
     }) => {
       test.setTimeout(90 * 1000);
       await serveUkStudyPath(page);
       await page.goto(version.url);
-      await page.addStyleTag({ content: SETTLED_TOOLTIPS });
+      expect(
+        await page.evaluate(
+          () => matchMedia("(prefers-reduced-motion: reduce)").matches,
+        ),
+        "the page asks for motion",
+      ).toBe(false);
       await expectFits(page, "On load, in landscape", charts);
       expect(
         await page.evaluate(awaitRedraw, id),
         `${id}: the chart draws in landscape`,
       ).toBe(true);
-      let input = "tap";
-      const tapped = await clickPlot(page, id, 0.9, 0.85, { tap: true });
+      const cdp = await page.context().newCDPSession(page);
+      const opened = await touchPlot(page, cdp, id, 0.9, 0.85);
       expect(
-        tapped.control,
-        `${id}: the tap lands on a control (${tapped.misses.join("; ")})`,
+        opened.control,
+        `${id}: the touch lands on a control (${opened.misses.join("; ")})`,
       ).toBeUndefined();
-      const opened =
-        tapped.landed &&
-        (
-          await page.evaluate(awaitTooltip, {
-            id,
-            previous: null,
-            minFrames: 2,
-            timeout: SHOW_MS,
-          })
-        ).shown;
-      if (!opened) {
-        console.log(
-          `${id}: a tap opens no tooltip (${tapped.misses.join("; ") || "it lands on the plot"}), so the test clicks`,
-        );
-        input = "click";
-        const clicked = await clickPlot(page, id, 0.9, 0.85);
-        expect(
-          clicked.landed,
-          `${id}: a click lands on the plot (${clicked.misses.join("; ")})`,
-        ).toBe(true);
-      }
+      expect(
+        opened.landed,
+        `${id}: the touch lands on the plot (${opened.misses.join("; ")})`,
+      ).toBe(true);
       const before = await page.evaluate(awaitTooltip, {
         id,
         previous: null,
@@ -2132,25 +2197,54 @@ test.describe("after a turn to portrait", () => {
       });
       expect(
         before.settled,
-        `${id}: the ${input} shows the tooltip before the turn`,
+        `${id}: the touch shows the tooltip before the turn`,
       ).toBe(true);
-      await expectTurnHides(page, id, input);
-      const press = (when) => async (arm) => {
-        const moved = await clickPlot(page, id, 0.9, 0.85, {
-          tap: input === "tap",
+      await expectTurnHides(page, id, "touch");
+      softExpect(
+        await page.evaluate(holdOf, id),
+        `${id}: after the turn the kit's Tooltip holds the touched tooltip shut`,
+      ).toBe("held");
+      const marginTouch = await touchMargin(page, cdp, id);
+      softExpect(
+        marginTouch?.onChart,
+        `${id}: the off-plot touch reaches the chart's wrapper`,
+      ).toBe(true);
+      softExpect(
+        marginTouch?.onPlot,
+        `${id}: the off-plot touch stays outside the plot`,
+      ).toBe(false);
+      await page.evaluate(async () => {
+        for (let i = 0; i < 4; i += 1) {
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+        }
+      });
+      softExpect(
+        await page.evaluate(holdOf, id),
+        `${id}: an off-plot touchmove on the y-axis band keeps the tooltip held`,
+      ).toBe("held");
+      softExpect(
+        await page.evaluate(openTooltips),
+        `${id}: an off-plot touchmove shows no tooltip`,
+      ).not.toContain(id);
+      const slide = (when) => async (arm) => {
+        const moved = await touchPlot(page, cdp, id, 0.9, 0.85, {
           before: arm,
         });
         softExpect(
           moved.landed,
-          `${id}: the ${input} ${when} lands on the plot (${moved.misses.join("; ")})`,
+          `${id}: the touch ${when} lands on the plot (${moved.misses.join("; ")})`,
         ).toBe(true);
       };
       await expectShows(
         page,
         id,
-        `the ${input} after the turn`,
-        press("after the turn"),
+        "the touch after the turn",
+        slide("after the turn"),
       );
+      softExpect(
+        await page.evaluate(holdOf, id),
+        `${id}: after revealing on touch, the hold reads shown`,
+      ).toBe("shown");
       for (const [width, height] of [
         [HEIGHT, WIDTH],
         [WIDTH, HEIGHT],
@@ -2165,31 +2259,17 @@ test.describe("after a turn to portrait", () => {
         await page.evaluate(openTooltips),
         `${id}: the tooltips that show once the screen has turned back and forth with no input`,
       ).not.toContain(id);
-      console.log(
-        `${id}: once the screen has turned back and forth after the ${input}, the hold reads ${await page.evaluate(holdOf, id)}`,
-      );
+      softExpect(
+        await page.evaluate(holdOf, id),
+        `${id}: once the screen has turned back and forth after the touch, the hold reads held`,
+      ).toBe("held");
       const again =
         "on the same point once the screen has turned back and forth";
-      await expectShows(page, id, `the ${input} ${again}`, press(again));
-      if (input === "tap") {
-        await page.evaluate(recordEvents, id);
-        await tapOutside(page);
-        let leftOpen = [];
-        try {
-          await expect
-            .poll(() => page.evaluate(openTooltips), { timeout: SHOW_MS })
-            .toEqual([]);
-        } catch {
-          leftOpen = await page.evaluate(openTooltips);
-        }
-        const reached = await page.evaluate(readEvents, id);
-        if (leftOpen.length > 0) {
-          await page.evaluate(
-            (line) => console.warn(line),
-            `[mobileOverflow] ${id}: a tap beside the charts left ${leftOpen.join(", ")} open. It reached: ${reached.seen.join("; ") || "nothing"}. The focus is on ${reached.focus}.`,
-          );
-        }
-      }
+      await expectShows(page, id, `the touch ${again}`, slide(again));
+      softExpect(
+        await page.evaluate(holdOf, id),
+        `${id}: after revealing on the same point after a round trip, the hold reads shown`,
+      ).toBe("shown");
     });
   }
 
@@ -2197,10 +2277,12 @@ test.describe("after a turn to portrait", () => {
   // tooltips' slide off and one with motion on. A key moves the tooltip with
   // no mouse involved, so the turn leaves it open and the kit's Tooltip must
   // hold it shut, which the test checks. The chart must keep the keyboard's
-  // focus through the turn. With motion on, Recharts slides a tooltip over
-  // 400ms from its last place to its next, and the key after the turn must
-  // show it with no frame past its chart (see expectShows). Last, the test
-  // blurs the chart and clicks beside it, and no tooltip may stay open.
+  // focus through the turn. With motion on, Recharts would otherwise slide
+  // the newly filled box from where the held label-only box stood; the kit's
+  // Tooltip turns the transition off until the tooltip next moves, so the key
+  // after the turn must show it with no frame past its chart (see
+  // expectShows). Last, the test blurs the chart and clicks beside it, and no
+  // tooltip may stay open.
   for (const motion of [false, true]) {
     test(
       motion
@@ -2270,6 +2352,10 @@ test.describe("after a turn to portrait", () => {
               await page.keyboard.press(back);
             },
           );
+          softExpect(
+            await page.evaluate(holdOf, id),
+            `${id}: after revealing on ${back}, the hold reads shown`,
+          ).toBe("shown");
           await svg.blur();
           await clickOutside(page);
           await expectNoTooltipOpen(
@@ -2280,59 +2366,6 @@ test.describe("after a turn to portrait", () => {
       },
     );
   }
-
-  // With motion on, Recharts slides an open tooltip over 400ms from its last
-  // place to its next. After a turn its last place lies on the wider chart,
-  // so a tooltip shown as it gets its new place would slide in from past the
-  // narrower chart's edge, cut off by the clip as it came. The kit's Tooltip
-  // shows it only once it has moved there unseen. For each chart, the test
-  // opens the tooltip by a click near the plot's right edge at 812px, turns
-  // the screen to 375px and clicks the same spot of the plot, and on no frame
-  // may a tooltip show past its chart (see expectShows). It drives the page
-  // by the mouse alone.
-  test(`the ${version.name} ${version.page} page, with motion on, shows a tooltip after a turn without sliding it in from past its chart`, async ({
-    page,
-  }) => {
-    test.setTimeout(120 * 1000);
-    await serveUkStudyPath(page);
-    await page.goto(version.url);
-    await expectFits(page, "On load, in landscape", charts);
-    for (const id of charts) {
-      await page.setViewportSize({ width: HEIGHT, height: WIDTH });
-      expect(
-        await page.evaluate(awaitRedraw, id),
-        `${id}: the chart redraws in landscape`,
-      ).toBe(true);
-      const clicked = await clickPlot(page, id, 0.9, 0.85);
-      expect(
-        clicked.landed,
-        `${id}: a click lands on the plot (${clicked.misses.join("; ")})`,
-      ).toBe(true);
-      const before = await page.evaluate(awaitTooltip, {
-        id,
-        previous: null,
-        minFrames: 2,
-        timeout: SHOW_MS,
-      });
-      expect(
-        before.settled,
-        `${id}: the click shows the tooltip before the turn`,
-      ).toBe(true);
-      await expectTurnHides(page, id, "click");
-      await expectShows(page, id, "the click after the turn", async (arm) => {
-        const moved = await clickPlot(page, id, 0.9, 0.85, { before: arm });
-        softExpect(
-          moved.landed,
-          `${id}: the click after the turn lands on the plot (${moved.misses.join("; ")})`,
-        ).toBe(true);
-      });
-      await clickOutside(page);
-      await expectNoTooltipOpen(
-        page,
-        `${id}: a tooltip stays open after a click outside the chart`,
-      );
-    }
-  });
 });
 
 // Turns the screen from 812px landscape to 375px portrait with the tooltip
@@ -2444,7 +2477,7 @@ function framesSeen(widest) {
 }
 
 // Runs in the page. What the kit's Tooltip says of a chart's tooltip: "held"
-// while it holds it shut, "none" otherwise.
+// while it holds it shut, "shown" until it next moves, "none" otherwise.
 function holdOf(id) {
   return (
     document

@@ -5,8 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // sets it, then redraws.
 const chart = vi.hoisted(() => ({}));
 
-// Recharts' own Tooltip, drawn as a g that shows the `active` it was given:
-// "false" while the kit's Tooltip holds it shut, "undefined" otherwise.
+// Recharts' own Tooltip, drawn as a g that shows the `active` it was given,
+// "false" while the kit's Tooltip holds it shut and "undefined" otherwise,
+// and the `isAnimationActive`, "false" from the end of a hold until the
+// tooltip next moves and the chart's own otherwise.
 vi.mock("recharts", async (importOriginal) => {
   const { createElement } = await import("react");
   return {
@@ -15,9 +17,11 @@ vi.mock("recharts", async (importOriginal) => {
       createElement("g", {
         "data-testid": "recharts-tooltip",
         "data-active": String(props.active),
+        "data-animate": String(props.isAnimationActive),
       }),
     useChartWidth: () => chart.width,
     useIsTooltipActive: () => chart.active,
+    usePlotArea: () => chart.plotArea,
     // Recharts returns a new object on every call.
     useActiveTooltipCoordinate: () =>
       chart.coordinate == null ? undefined : { ...chart.coordinate },
@@ -26,11 +30,11 @@ vi.mock("recharts", async (importOriginal) => {
 
 const { Tooltip } = await import("./Tooltip");
 
-function Chart() {
+function Chart(props) {
   return (
     <div className="recharts-wrapper" data-testid="wrapper">
       <svg>
-        <Tooltip />
+        <Tooltip {...props} />
       </svg>
     </div>
   );
@@ -43,6 +47,7 @@ beforeEach(() => {
     width: 812,
     active: true,
     coordinate: { x: 700, y: 120 },
+    plotArea: { x: 65, y: 5, width: 305, height: 260 },
   });
   frames = [];
   let id = 0;
@@ -67,18 +72,30 @@ function nextFrame() {
   });
 }
 
-// Whether the kit's Tooltip holds Recharts' shut. It says so twice: in the
-// `active` it passes Recharts and in its g's data-tooltip-hold, which a test
-// in a browser reads. The two must agree.
-const held = () => {
-  const passed =
-    screen.getByTestId("recharts-tooltip").getAttribute("data-active") ===
-    "false";
-  const mark = document
+// What the kit's Tooltip says in its g's data-tooltip-hold, which a test in a
+// browser reads: "held", "shown" or "none".
+const mark = () =>
+  document
     .querySelector("g[data-tooltip-hold]")
     .getAttribute("data-tooltip-hold");
-  expect(mark).toBe(passed ? "held" : "none");
-  return passed;
+const passed = (name) =>
+  screen.getByTestId("recharts-tooltip").getAttribute(`data-${name}`);
+
+// Whether the kit's Tooltip holds Recharts' shut. It says so twice, in the
+// `active` it passes Recharts and in its g's mark, and the two must agree.
+const held = () => {
+  const shut = passed("active") === "false";
+  expect(mark() === "held").toBe(shut);
+  return shut;
+};
+
+// Whether the kit's Tooltip turns Recharts' transition off, as it does from
+// the end of a hold until the tooltip next moves. It says so twice, in the
+// `isAnimationActive` it passes Recharts and in its g's mark.
+const still = () => {
+  const off = passed("animate") === "false";
+  expect(mark() === "shown").toBe(off);
+  return off;
 };
 
 // Draws the chart, opens its tooltip, then changes its width.
@@ -98,7 +115,11 @@ describe("the kit's Tooltip", () => {
   for (const [name, fire] of [
     ["mousemove", (el) => fireEvent.mouseMove(el)],
     ["mouseenter", (el) => fireEvent.mouseEnter(el)],
-    ["touchmove", (el) => fireEvent.touchMove(el)],
+    [
+      "touchmove",
+      (el) =>
+        fireEvent.touchMove(el, { touches: [{ clientX: 120, clientY: 150 }] }),
+    ],
   ]) {
     it(`lets it show two frames after a ${name} on the chart, at the same coordinate`, () => {
       const { rerender } = render(<Chart />);
@@ -111,6 +132,23 @@ describe("the kit's Tooltip", () => {
       expect(held()).toBe(false);
     });
   }
+
+  it("keeps it shut on a touchmove outside the plot or with no touches", () => {
+    const { rerender } = render(<Chart />);
+    turn(rerender);
+    const wrapper = screen.getByTestId("wrapper");
+    fireEvent.touchMove(wrapper, { touches: [] });
+    fireEvent.touchMove(wrapper, { touches: [{ clientX: 20, clientY: 150 }] });
+    fireEvent.touchMove(wrapper, { touches: [{ clientX: 200, clientY: 285 }] });
+    expect(frames).toEqual([]);
+    expect(held()).toBe(true);
+    fireEvent.touchMove(wrapper, { touches: [{ clientX: 120, clientY: 150 }] });
+    nextFrame();
+    expect(held()).toBe(true);
+    nextFrame();
+    expect(held()).toBe(false);
+    expect(still()).toBe(true);
+  });
 
   it("lets it show on pointer input after a width that changed and changed back", () => {
     const { rerender } = render(<Chart />);
@@ -191,6 +229,76 @@ describe("the kit's Tooltip", () => {
     chart.active = true;
     rerender(<Chart />);
     expect(held()).toBe(false);
+  });
+
+  it("shows it again with Recharts' transition off, until it next moves", () => {
+    const { rerender } = render(<Chart />);
+    expect(still()).toBe(false);
+    turn(rerender);
+    expect(still()).toBe(false);
+    fireEvent.mouseMove(screen.getByTestId("wrapper"));
+    nextFrame();
+    nextFrame();
+    expect(held()).toBe(false);
+    expect(still()).toBe(true);
+    rerender(<Chart />);
+    expect(still()).toBe(true);
+    chart.coordinate = { x: 300, y: 120 };
+    rerender(<Chart />);
+    expect(still()).toBe(false);
+    expect(mark()).toBe("none");
+  });
+
+  it("turns the transition back on as the tooltip closes", () => {
+    const { rerender } = render(<Chart />);
+    turn(rerender);
+    fireEvent.mouseMove(screen.getByTestId("wrapper"));
+    nextFrame();
+    nextFrame();
+    expect(still()).toBe(true);
+    chart.active = false;
+    rerender(<Chart />);
+    expect(still()).toBe(false);
+    chart.active = true;
+    rerender(<Chart />);
+    expect(still()).toBe(false);
+    expect(mark()).toBe("none");
+  });
+
+  it("holds it shut again if the width changes before it moves", () => {
+    const { rerender } = render(<Chart />);
+    turn(rerender);
+    fireEvent.mouseMove(screen.getByTestId("wrapper"));
+    nextFrame();
+    nextFrame();
+    expect(still()).toBe(true);
+    turn(rerender, 600);
+    expect(held()).toBe(true);
+    expect(still()).toBe(false);
+  });
+
+  // Guards the `hold.shown != null` check in the release effect: without it,
+  // a coordinate-change release (`hold.moved === true`) would keep scheduling
+  // new frames every two frames while the tooltip stays shown.
+  it("schedules no further frames once the tooltip shows again", () => {
+    const { rerender } = render(<Chart />);
+    turn(rerender);
+    chart.coordinate = { x: 300, y: 120 };
+    rerender(<Chart />);
+    nextFrame();
+    nextFrame();
+    expect(held()).toBe(false);
+    expect(still()).toBe(true);
+    expect(frames).toEqual([]);
+    fireEvent.mouseMove(screen.getByTestId("wrapper"));
+    expect(frames).toEqual([]);
+  });
+
+  it("passes the chart's own active and isAnimationActive while it holds nothing", () => {
+    render(<Chart active isAnimationActive={false} />);
+    expect(passed("active")).toBe("true");
+    expect(passed("animate")).toBe("false");
+    expect(mark()).toBe("none");
   });
 
   it("stops listening once its chart is gone", () => {

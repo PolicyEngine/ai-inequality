@@ -153,7 +153,8 @@ describe("chart tooltips", () => {
   // The kit's Tooltip hides a tooltip left open as its chart changes width,
   // until the reader moves it (see Tooltip.jsx). So every file that draws a
   // tooltip imports that one, no other file imports Recharts' own, and the
-  // kit's draws Recharts' with every prop it's given and sets only active.
+  // kit's draws Recharts' with every prop it's given and sets only active
+  // and isAnimationActive.
   it("all come from the kit's Tooltip", () => {
     const fromRecharts = SOURCES.filter(
       ([path, code]) =>
@@ -175,7 +176,7 @@ describe("chart tooltips", () => {
     const kit = SOURCES.find(([path]) => path === KIT_TOOLTIP)[1];
     expect(kit.match(/<RechartsTooltip\b/g)).toHaveLength(1);
     expect(kit).toMatch(
-      /<RechartsTooltip\s+\{\.\.\.props\}\s+active=\{[^{}]*\}\s*\/>/,
+      /<RechartsTooltip\s+\{\.\.\.props\}\s+active=\{[^{}]*\}\s+isAnimationActive=\{[^{}]*\}\s*\/>/,
     );
   });
 
