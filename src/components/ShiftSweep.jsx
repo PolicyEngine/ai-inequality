@@ -14,10 +14,10 @@ import {
   ReferenceArea,
   ReferenceLine,
   ResponsiveContainer,
-  Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
+import { Tooltip } from "../charts/Tooltip";
 import { IconArrowsExchange, IconInfoCircle } from "@tabler/icons-react";
 import defaultSweepData from "../data/shiftSweepData.json";
 import {
@@ -32,13 +32,11 @@ import {
   LOSS,
   SERIES,
   TEXT,
-  TOOLTIP_ITEM_STYLE,
-  TOOLTIP_LABEL_STYLE,
   ZERO_LINE,
+  fitTooltipProps,
 } from "../charts/kitTheme";
 import { billions } from "../charts/billions";
 import BottomTitle from "../charts/BottomTitle";
-import { TOOLTIP_STYLE } from "../utils/chartStyles";
 import { niceTicks } from "../utils/chartTicks";
 import {
   countsHealthTanf,
@@ -769,6 +767,10 @@ function summaryForMetric(
   );
 }
 
+// The chart's margin, which its tooltip's cap reads too. The y-axis keeps
+// Recharts' default width, which fitTooltipProps assumes when given none.
+const DECOMPOSITION_MARGIN = { left: 20, right: 30, top: 10, bottom: 40 };
+
 function RevenueDecompositionChart({
   id,
   chartData,
@@ -834,7 +836,7 @@ function RevenueDecompositionChart({
       <ResponsiveContainer id={id} width="100%" height={420}>
         <ComposedChart
           data={scaledData}
-          margin={{ left: 20, right: 30, top: 10, bottom: 40 }}
+          margin={DECOMPOSITION_MARGIN}
           stackOffset="sign"
         >
           <CartesianGrid {...GRID_STYLE} />
@@ -866,9 +868,7 @@ function RevenueDecompositionChart({
           />
           <ReferenceLine y={0} {...ZERO_LINE} />
           <Tooltip
-            contentStyle={TOOLTIP_STYLE}
-            labelStyle={TOOLTIP_LABEL_STYLE}
-            itemStyle={TOOLTIP_ITEM_STYLE}
+            {...fitTooltipProps(DECOMPOSITION_MARGIN)}
             formatter={(value, name) => [tooltipFormatter(value), name]}
             labelFormatter={(value) =>
               scaledData.find((row) => row.shift === value)?.label ??
@@ -919,6 +919,10 @@ function RevenueDecompositionChart({
     </>
   );
 }
+
+// The chart's margin, which its tooltip's cap reads too. The y-axis keeps
+// Recharts' default width, which fitTooltipProps assumes when given none.
+const DECILE_MARGIN = { left: 20, right: 30, top: 10, bottom: 40 };
 
 function DecileImpactChart({
   sweepData,
@@ -1014,10 +1018,7 @@ function DecileImpactChart({
           ` We leave out ${omitted.slice(0, -1).join(", ")}${omitted.length > 1 ? " and " : ""}${omitted[omitted.length - 1]}, whose baseline mean net ${omitted.length > 1 ? "incomes don't" : "income doesn't"} exceed zero.`}
       </p>
       <ResponsiveContainer id="chart-decile-impact" width="100%" height={360}>
-        <BarChart
-          data={rows}
-          margin={{ left: 20, right: 30, top: 10, bottom: 40 }}
-        >
+        <BarChart data={rows} margin={DECILE_MARGIN}>
           <CartesianGrid {...GRID_STYLE} />
           <XAxis
             {...AXIS_PROPS}
@@ -1054,9 +1055,7 @@ function DecileImpactChart({
           />
           <ReferenceLine y={0} {...ZERO_LINE} />
           <Tooltip
-            contentStyle={TOOLTIP_STYLE}
-            labelStyle={TOOLTIP_LABEL_STYLE}
-            itemStyle={TOOLTIP_ITEM_STYLE}
+            {...fitTooltipProps(DECILE_MARGIN)}
             formatter={(value, name) => [
               unit === "share"
                 ? `${value >= 0 ? "+" : ""}${value.toFixed(1)}%`
@@ -1079,6 +1078,11 @@ function DecileImpactChart({
     </div>
   );
 }
+
+// The chart's margin and the width of its state-code axis, which its
+// tooltip's cap reads too.
+const STATE_EXPOSURE_MARGIN = { left: 10, right: 30, top: 10, bottom: 30 };
+const STATE_AXIS_WIDTH = 40;
 
 function StateExposureChart({ sweepData, currencySymbol, unit = "dollars" }) {
   const [selectedShift, setSelectedShift] = useState(50);
@@ -1220,7 +1224,7 @@ function StateExposureChart({ sweepData, currencySymbol, unit = "dollars" }) {
         <BarChart
           data={display}
           layout="vertical"
-          margin={{ left: 10, right: 30, top: 10, bottom: 30 }}
+          margin={STATE_EXPOSURE_MARGIN}
         >
           <CartesianGrid {...GRID_STYLE} />
           <XAxis
@@ -1248,15 +1252,13 @@ function StateExposureChart({ sweepData, currencySymbol, unit = "dollars" }) {
             {...AXIS_PROPS}
             type="category"
             dataKey="state"
-            width={40}
+            width={STATE_AXIS_WIDTH}
             interval={0}
             tick={{ ...AXIS_STYLE, fontSize: 11, fontWeight: 600 }}
           />
           <ReferenceLine x={0} {...ZERO_LINE} />
           <Tooltip
-            contentStyle={TOOLTIP_STYLE}
-            labelStyle={TOOLTIP_LABEL_STYLE}
-            itemStyle={TOOLTIP_ITEM_STYLE}
+            {...fitTooltipProps(STATE_EXPOSURE_MARGIN, STATE_AXIS_WIDTH)}
             formatter={(value, name) => [
               unit === "share"
                 ? `${value >= 0 ? "+" : ""}${value.toFixed(1)}%`
@@ -1319,6 +1321,10 @@ function stateBaseDenominator(totals, code) {
   // mode leaves the state out.
   return own > 0 ? own : null;
 }
+
+// The sweep chart's margin, which its tooltip's cap reads too. The y-axis
+// keeps Recharts' default width, which fitTooltipProps assumes when given none.
+const SWEEP_MARGIN = { left: 20, right: 30, top: 10, bottom: 35 };
 
 function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
   const [selectedMeasure, setSelectedMeasure] = useState("gini");
@@ -1599,10 +1605,7 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
               width="100%"
               height={400}
             >
-              <LineChart
-                data={chartData}
-                margin={{ left: 20, right: 30, top: 10, bottom: 35 }}
-              >
+              <LineChart data={chartData} margin={SWEEP_MARGIN}>
                 <CartesianGrid {...GRID_STYLE} />
                 <XAxis
                   {...AXIS_PROPS}
@@ -1649,9 +1652,7 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
                   />
                 )}
                 <Tooltip
-                  contentStyle={TOOLTIP_STYLE}
-                  labelStyle={TOOLTIP_LABEL_STYLE}
-                  itemStyle={TOOLTIP_ITEM_STYLE}
+                  {...fitTooltipProps(SWEEP_MARGIN)}
                   formatter={(value) => [
                     config.tooltipFormatter(value),
                     config.label,

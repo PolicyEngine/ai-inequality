@@ -89,3 +89,51 @@
 .study-figure-footnote + .study-figure-source {
   margin-top: 0.5rem;
 }
+
+/* Every Recharts chart on the site. Recharts can draw a tooltip's box past
+ * the chart's right edge: for a moment as a tooltip reopens, when it places
+ * the box by the size it measured while the box was hidden, then measures
+ * again; with motion on, as the box slides back over 400ms from where it
+ * closed; and after a resize, such as a phone turning upright, where a closed
+ * tooltip's hidden box stays where it was. In Chromium's phone emulation each
+ * of these widened the page. Clipping each chart sideways keeps them inside
+ * it, though the two moments as a tooltip reopens can cut off part of its
+ * text until it settles. An open tooltip would also stay where it was after
+ * a resize, all of it clipped; the kit's Tooltip (Tooltip.jsx) hides it,
+ * once Recharts redraws the chart at its new width, until the reader moves
+ * it, and the clip cuts it off on the frames before. A clip, unlike hidden,
+ * leaves the chart's vertical overflow visible and makes no scroll box, and
+ * nothing else in a chart draws past its sides at 320px or 1280px.
+ *
+ * After a resize the chart itself keeps its old width until
+ * ResponsiveContainer measures the new one and redraws it. The container
+ * takes the new width at once and holds nothing but the chart, which fills
+ * it, so clipping the container sideways cuts the old width and nothing else. */
+.recharts-responsive-container,
+.recharts-wrapper {
+  overflow-x: clip;
+}
+
+/* The clip would cut the sides off the focus ring index.css draws 2px
+ * outside a focused chart, so a chart draws its ring just inside its edge. */
+.recharts-wrapper > .recharts-surface:focus-visible {
+  outline-offset: -2px;
+}
+
+/* On a phone a tooltip's rows wrap at the box's narrow cap (kitTheme.js's
+ * fitTooltipProps), so a decomposition tooltip's five rows run to three or
+ * four lines each. Recharts draws the label as a p and each row as an li, and
+ * index.css gives every p and li a line height of 1.7 and every li an 8px
+ * bottom margin. Closer lines and no margin keep the tallest tooltips within
+ * their charts at 320px and up; the kit's 2px padding still parts the rows. */
+@media (max-width: 480px) {
+  .recharts-default-tooltip,
+  .recharts-default-tooltip .recharts-tooltip-label,
+  .recharts-default-tooltip .recharts-tooltip-item {
+    line-height: 1.3;
+  }
+
+  .recharts-default-tooltip .recharts-tooltip-item {
+    margin-bottom: 0;
+  }
+}
