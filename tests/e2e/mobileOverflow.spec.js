@@ -1,9 +1,11 @@
 import { test, expect } from "@playwright/test";
+import Papa from "papaparse";
 import { appUrl } from "./basePath";
 import { UK_PATH, serveUkStudyPath } from "./ukStudyRoute";
 
-// On a 375px phone the policy-analysis page, at its US and UK addresses, is
-// never wider than the screen. The test measures the page:
+// On a 375px phone the policy-analysis page, at its US and UK addresses, and
+// the research page's uprating explorer are never wider than the screen. The
+// policy-analysis test measures the page:
 // - on load, and with the benchmark tables open;
 // - in every combination of the income breakdown's concept and view;
 // - under each sweep measure, in every combination of the sweep's own options;
@@ -290,3 +292,127 @@ for (const version of VERSIONS) {
     expect(upstreamFailures).toEqual([]);
   });
 }
+
+// The research page's uprating explorer. An open card is a grid item, so its
+// track grows to the card's widest unbreakable line, and the results summary
+// repeats the search, so a long path or word in either widens the page. The
+// test opens the ACA benchmark premium card, which took the page to 430px
+// before its items' rows could wrap, then every card, then searches for the
+// rows with the table's longest path, longest description word and longest
+// uprating, opening each one's card, then for a long path that matches
+// nothing. It reads the rows from the CSV the page fetches. Each open card's
+// item list scrolls inside its own box, so the test also checks that every
+// list fits its box, which the page's width can't show.
+test("the research page's uprating explorer fits a 375px phone", async ({
+  page,
+}) => {
+  test.setTimeout(60 * 1000);
+  const table = await page.request.get(appUrl("/data/uprating_analysis.csv"));
+  expect(table.ok()).toBe(true);
+  const { data: rows, errors } = Papa.parse(await table.text(), {
+    header: true,
+    skipEmptyLines: true,
+  });
+  expect(errors).toEqual([]);
+  const longestWord = (text) =>
+    text.split(/\s+/).reduce((a, b) => (b.length > a.length ? b : a), "");
+  const longestBy = (length) =>
+    rows.reduce((a, b) => (length(b) > length(a) ? b : a));
+  const searches = [
+    ["longest path", longestBy((row) => row.path.length)],
+    [
+      "longest description word",
+      longestBy((row) => longestWord(row.description).length),
+    ],
+    ["longest uprating", longestBy((row) => longestWord(row.uprating).length)],
+  ];
+  const aca = rows.find(
+    (row) => row.uprating_category === "ACA benchmark premium",
+  );
+  expect(aca, "the table has an ACA benchmark premium row").toBeTruthy();
+
+  await page.goto(appUrl("/research"));
+  await page
+    .getByRole("button", { name: "Interactive uprating explorer" })
+    .click();
+  const explorer = page.locator("#uprating-viewer");
+  const cards = explorer.locator(".grid > .card");
+  const names = () => cards.locator("h3 > span:first-child").allTextContents();
+  await expect(cards).toHaveCount(
+    new Set(rows.map((row) => row.uprating_category)).size,
+  );
+  await expectFits(page, "Explorer open");
+
+  // The page fits the screen, and each open card's item list fits its box.
+  async function expectExplorerFits(state) {
+    await expectFits(page, state);
+    const lists = await explorer.evaluate((root) =>
+      [
+        ...new Set(
+          [...root.querySelectorAll("[data-uprating-item]")].map(
+            (item) => item.parentElement,
+          ),
+        ),
+      ].map((list) => ({
+        category: list.closest(".card")?.querySelector("h3 > span:first-child")
+          ?.textContent,
+        scrollWidth: list.scrollWidth,
+        clientWidth: list.clientWidth,
+      })),
+    );
+    for (const { category, scrollWidth, clientWidth } of lists) {
+      expect
+        .soft(
+          scrollWidth,
+          `${state}: the ${category} list is ${scrollWidth}px wide in a ${clientWidth}px box`,
+        )
+        .toBeLessThanOrEqual(clientWidth);
+    }
+  }
+
+  // Opens the card for this category, unless it is open, and waits for its
+  // items, or for this one.
+  async function open(category, path) {
+    const shown = await names();
+    expect(shown, `no ${category} card`).toContain(category);
+    const card = cards.nth(shown.indexOf(category));
+    if (!(await card.evaluate((node) => node.classList.contains("expanded")))) {
+      await card.locator("h3").click();
+    }
+    await expect(card).toHaveClass(/\bexpanded\b/);
+    await expect(
+      card
+        .locator(
+          path ? `[data-uprating-item="${path}"]` : "[data-uprating-item]",
+        )
+        .first(),
+    ).toBeVisible();
+  }
+
+  await open(aca.uprating_category, aca.path);
+  await expectExplorerFits(`Card open: ${aca.uprating_category}`);
+  for (const category of await names()) {
+    await open(category);
+    await expectExplorerFits(`Card open: ${category}`);
+  }
+
+  const search = explorer.getByPlaceholder(
+    "Search by parameter name, path, or description...",
+  );
+  const summary = explorer.locator("p").filter({ hasText: /^Showing \d/ });
+  for (const [what, row] of searches) {
+    await search.fill(row.path);
+    await expect(summary).toContainText(`matching "${row.path}"`);
+    await expectExplorerFits(`Search for the row with the ${what}`);
+    await open(row.uprating_category, row.path);
+    await expectExplorerFits(`Search for the row with the ${what}, card open`);
+  }
+
+  const nothing = `${searches[0][1].path}_none`;
+  await search.fill(nothing);
+  await expect(
+    explorer.getByText("No parameter file or variable matches your search."),
+  ).toBeVisible();
+  await expect(summary).toContainText(`matching "${nothing}"`);
+  await expectExplorerFits("Search that matches nothing");
+});
