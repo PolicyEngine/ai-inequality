@@ -40,14 +40,24 @@ function Chart(props) {
   );
 }
 
+const plotAreaFor = (width) => ({
+  x: 65,
+  y: 5,
+  width: width - 70,
+  height: 260,
+});
+const ON_PLOT = { clientX: 120, clientY: 150 };
+const OFF_PLOT_Y = { clientX: 20, clientY: 150 };
+const OFF_PLOT_X = { clientX: 200, clientY: 285 };
+
 // requestAnimationFrame runs nothing until a test calls nextFrame.
 let frames = [];
 beforeEach(() => {
   Object.assign(chart, {
     width: 812,
     active: true,
-    coordinate: { x: 700, y: 120 },
-    plotArea: { x: 65, y: 5, width: 305, height: 260 },
+    coordinate: { x: 120, y: 120 },
+    plotArea: plotAreaFor(812),
   });
   frames = [];
   let id = 0;
@@ -101,6 +111,7 @@ const still = () => {
 // Draws the chart, opens its tooltip, then changes its width.
 function turn(rerender, width = 375) {
   chart.width = width;
+  chart.plotArea = plotAreaFor(width);
   rerender(<Chart />);
 }
 
@@ -113,15 +124,11 @@ describe("the kit's Tooltip", () => {
   });
 
   for (const [name, fire] of [
-    ["mousemove", (el) => fireEvent.mouseMove(el)],
-    ["mouseenter", (el) => fireEvent.mouseEnter(el)],
-    [
-      "touchmove",
-      (el) =>
-        fireEvent.touchMove(el, { touches: [{ clientX: 120, clientY: 150 }] }),
-    ],
+    ["mousemove", (el) => fireEvent.mouseMove(el, ON_PLOT)],
+    ["mouseenter", (el) => fireEvent.mouseEnter(el, ON_PLOT)],
+    ["touchmove", (el) => fireEvent.touchMove(el, { touches: [ON_PLOT] })],
   ]) {
-    it(`lets it show two frames after a ${name} on the chart, at the same coordinate`, () => {
+    it(`lets it show two frames after an on-plot ${name}, at the same in-plot coordinate`, () => {
       const { rerender } = render(<Chart />);
       turn(rerender);
       fire(screen.getByTestId("wrapper"));
@@ -130,19 +137,34 @@ describe("the kit's Tooltip", () => {
       expect(held()).toBe(true);
       nextFrame();
       expect(held()).toBe(false);
+      expect(still()).toBe(true);
     });
   }
 
-  it("keeps it shut on a touchmove outside the plot or with no touches", () => {
+  for (const [name, fireOff] of [
+    ["mousemove", (el, point) => fireEvent.mouseMove(el, point)],
+    ["mouseenter", (el, point) => fireEvent.mouseEnter(el, point)],
+    ["touchmove", (el, point) => fireEvent.touchMove(el, { touches: [point] })],
+  ]) {
+    it(`keeps it shut on an off-plot ${name}`, () => {
+      const { rerender } = render(<Chart />);
+      turn(rerender);
+      const wrapper = screen.getByTestId("wrapper");
+      fireOff(wrapper, OFF_PLOT_Y);
+      fireOff(wrapper, OFF_PLOT_X);
+      expect(frames).toEqual([]);
+      expect(held()).toBe(true);
+    });
+  }
+
+  it("keeps it shut on a touchmove with no touches", () => {
     const { rerender } = render(<Chart />);
     turn(rerender);
     const wrapper = screen.getByTestId("wrapper");
     fireEvent.touchMove(wrapper, { touches: [] });
-    fireEvent.touchMove(wrapper, { touches: [{ clientX: 20, clientY: 150 }] });
-    fireEvent.touchMove(wrapper, { touches: [{ clientX: 200, clientY: 285 }] });
     expect(frames).toEqual([]);
     expect(held()).toBe(true);
-    fireEvent.touchMove(wrapper, { touches: [{ clientX: 120, clientY: 150 }] });
+    fireEvent.touchMove(wrapper, { touches: [ON_PLOT] });
     nextFrame();
     expect(held()).toBe(true);
     nextFrame();
@@ -150,7 +172,65 @@ describe("the kit's Tooltip", () => {
     expect(still()).toBe(true);
   });
 
-  it("lets it show on pointer input after a width that changed and changed back", () => {
+  it("cancels a pending touchmove release when an off-plot touchmove arrives before frame 1", () => {
+    const { rerender } = render(<Chart />);
+    turn(rerender);
+    const wrapper = screen.getByTestId("wrapper");
+    fireEvent.touchMove(wrapper, { touches: [ON_PLOT] });
+    expect(frames.length).toBe(1);
+    fireEvent.touchMove(wrapper, { touches: [OFF_PLOT_Y] });
+    expect(frames).toEqual([]);
+    nextFrame();
+    nextFrame();
+    expect(held()).toBe(true);
+  });
+
+  it("cancels a pending mousemove release when an off-plot mousemove arrives before frame 1", () => {
+    const { rerender } = render(<Chart />);
+    turn(rerender);
+    const wrapper = screen.getByTestId("wrapper");
+    fireEvent.mouseMove(wrapper, ON_PLOT);
+    expect(frames.length).toBe(1);
+    fireEvent.mouseMove(wrapper, OFF_PLOT_Y);
+    expect(frames).toEqual([]);
+    nextFrame();
+    nextFrame();
+    expect(held()).toBe(true);
+  });
+
+  it("keeps a pending touchmove release when an empty touchmove arrives before frame 1", () => {
+    const { rerender } = render(<Chart />);
+    turn(rerender);
+    const wrapper = screen.getByTestId("wrapper");
+    fireEvent.touchMove(wrapper, { touches: [ON_PLOT] });
+    fireEvent.touchMove(wrapper, { touches: [] });
+    expect(frames.length).toBe(1);
+    nextFrame();
+    expect(held()).toBe(true);
+    nextFrame();
+    expect(held()).toBe(false);
+    expect(still()).toBe(true);
+  });
+
+  it("keeps a coordinate-change release even if an off-plot pointer event arrives before frame 1", () => {
+    chart.coordinate = { x: 700, y: 120 };
+    const { rerender } = render(<Chart />);
+    turn(rerender);
+    chart.coordinate = { x: 300, y: 120 };
+    rerender(<Chart />);
+    const wrapper = screen.getByTestId("wrapper");
+    fireEvent.mouseMove(wrapper, OFF_PLOT_Y);
+    fireEvent.touchMove(wrapper, { touches: [OFF_PLOT_Y] });
+    expect(frames.length).toBe(1);
+    nextFrame();
+    expect(held()).toBe(true);
+    nextFrame();
+    expect(held()).toBe(false);
+    expect(still()).toBe(true);
+  });
+
+  it("lets it show on on-plot pointer input after a width that changed and changed back", () => {
+    chart.coordinate = { x: 700, y: 120 };
     const { rerender } = render(<Chart />);
     turn(rerender, 375);
     turn(rerender, 812);
@@ -158,13 +238,14 @@ describe("the kit's Tooltip", () => {
     nextFrame();
     nextFrame();
     expect(held()).toBe(true);
-    fireEvent.mouseMove(screen.getByTestId("wrapper"));
+    fireEvent.mouseMove(screen.getByTestId("wrapper"), ON_PLOT);
     nextFrame();
     nextFrame();
     expect(held()).toBe(false);
   });
 
   it("keeps it shut through a key that gives it no new coordinate", () => {
+    chart.coordinate = { x: 700, y: 120 };
     const { rerender } = render(<Chart />);
     turn(rerender);
     fireEvent.keyDown(screen.getByTestId("wrapper"), { key: "ArrowRight" });
@@ -172,7 +253,8 @@ describe("the kit's Tooltip", () => {
     expect(held()).toBe(true);
   });
 
-  it("lets it show two frames after it gets a new coordinate, and not before", () => {
+  it("lets it show two frames after it gets a new in-plot coordinate, and not before", () => {
+    chart.coordinate = { x: 700, y: 120 };
     const { rerender } = render(<Chart />);
     turn(rerender);
     chart.coordinate = { x: 300, y: 120 };
@@ -184,7 +266,20 @@ describe("the kit's Tooltip", () => {
     expect(held()).toBe(false);
   });
 
-  it("keeps the release it scheduled when the coordinate changes back", () => {
+  it("keeps the release it scheduled when the coordinate changes back to an in-plot place", () => {
+    const { rerender } = render(<Chart />);
+    turn(rerender);
+    chart.coordinate = { x: 300, y: 120 };
+    rerender(<Chart />);
+    chart.coordinate = { x: 120, y: 120 };
+    rerender(<Chart />);
+    nextFrame();
+    nextFrame();
+    expect(held()).toBe(false);
+  });
+
+  it("cancels a scheduled release and stays held when the coordinate falls back outside the plot", () => {
+    chart.coordinate = { x: 700, y: 120 };
     const { rerender } = render(<Chart />);
     turn(rerender);
     chart.coordinate = { x: 300, y: 120 };
@@ -193,19 +288,29 @@ describe("the kit's Tooltip", () => {
     rerender(<Chart />);
     nextFrame();
     nextFrame();
-    expect(held()).toBe(false);
+    expect(held()).toBe(true);
+  });
+
+  it("keeps a stale off-plot coordinate held even if an on-plot pointer release fires without moving it", () => {
+    chart.coordinate = { x: 700, y: 120 };
+    const { rerender } = render(<Chart />);
+    turn(rerender);
+    fireEvent.mouseMove(screen.getByTestId("wrapper"), ON_PLOT);
+    nextFrame();
+    nextFrame();
+    expect(held()).toBe(true);
   });
 
   it("keeps a new hold when the width changes again before a release lands", () => {
     const { rerender } = render(<Chart />);
     turn(rerender, 375);
-    fireEvent.mouseMove(screen.getByTestId("wrapper"));
+    fireEvent.mouseMove(screen.getByTestId("wrapper"), ON_PLOT);
     nextFrame();
     turn(rerender, 600);
     nextFrame();
     nextFrame();
     expect(held()).toBe(true);
-    fireEvent.mouseMove(screen.getByTestId("wrapper"));
+    fireEvent.mouseMove(screen.getByTestId("wrapper"), ON_PLOT);
     nextFrame();
     nextFrame();
     expect(held()).toBe(false);
@@ -236,7 +341,7 @@ describe("the kit's Tooltip", () => {
     expect(still()).toBe(false);
     turn(rerender);
     expect(still()).toBe(false);
-    fireEvent.mouseMove(screen.getByTestId("wrapper"));
+    fireEvent.mouseMove(screen.getByTestId("wrapper"), ON_PLOT);
     nextFrame();
     nextFrame();
     expect(held()).toBe(false);
@@ -252,7 +357,7 @@ describe("the kit's Tooltip", () => {
   it("turns the transition back on as the tooltip closes", () => {
     const { rerender } = render(<Chart />);
     turn(rerender);
-    fireEvent.mouseMove(screen.getByTestId("wrapper"));
+    fireEvent.mouseMove(screen.getByTestId("wrapper"), ON_PLOT);
     nextFrame();
     nextFrame();
     expect(still()).toBe(true);
@@ -268,7 +373,7 @@ describe("the kit's Tooltip", () => {
   it("holds it shut again if the width changes before it moves", () => {
     const { rerender } = render(<Chart />);
     turn(rerender);
-    fireEvent.mouseMove(screen.getByTestId("wrapper"));
+    fireEvent.mouseMove(screen.getByTestId("wrapper"), ON_PLOT);
     nextFrame();
     nextFrame();
     expect(still()).toBe(true);
@@ -281,6 +386,7 @@ describe("the kit's Tooltip", () => {
   // a coordinate-change release (`hold.moved === true`) would keep scheduling
   // new frames every two frames while the tooltip stays shown.
   it("schedules no further frames once the tooltip shows again", () => {
+    chart.coordinate = { x: 700, y: 120 };
     const { rerender } = render(<Chart />);
     turn(rerender);
     chart.coordinate = { x: 300, y: 120 };
@@ -290,7 +396,7 @@ describe("the kit's Tooltip", () => {
     expect(held()).toBe(false);
     expect(still()).toBe(true);
     expect(frames).toEqual([]);
-    fireEvent.mouseMove(screen.getByTestId("wrapper"));
+    fireEvent.mouseMove(screen.getByTestId("wrapper"), ON_PLOT);
     expect(frames).toEqual([]);
   });
 
@@ -306,7 +412,7 @@ describe("the kit's Tooltip", () => {
     turn(rerender);
     const wrapper = screen.getByTestId("wrapper");
     unmount();
-    fireEvent.mouseMove(wrapper);
+    fireEvent.mouseMove(wrapper, ON_PLOT);
     expect(frames).toEqual([]);
   });
 });

@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import { act, fireEvent, render } from "@testing-library/react";
 import { Line, LineChart, XAxis, YAxis } from "recharts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,12 +14,14 @@ const DATA = [0, 1, 2, 3, 4].map((x) => ({ x, y: x * x }));
 
 function Chart({ width }) {
   return (
-    <LineChart width={width} height={300} data={DATA}>
-      <XAxis dataKey="x" />
-      <YAxis />
-      <Line dataKey="y" isAnimationActive={false} />
-      <Tooltip />
-    </LineChart>
+    <StrictMode>
+      <LineChart width={width} height={300} data={DATA}>
+        <XAxis dataKey="x" />
+        <YAxis />
+        <Line dataKey="y" isAnimationActive={false} />
+        <Tooltip />
+      </LineChart>
+    </StrictMode>
   );
 }
 
@@ -72,10 +75,23 @@ const move = (container, [x, y]) =>
     clientX: x,
     clientY: y,
   });
+const enter = (container, [x, y]) =>
+  fireEvent.mouseEnter(container.querySelector(".recharts-wrapper"), {
+    clientX: x,
+    clientY: y,
+  });
 const touch = (container, [x, y]) =>
   fireEvent.touchMove(container.querySelector(".recharts-wrapper"), {
     touches: [{ clientX: x, clientY: y }],
   });
+const focusLastByKeyboard = (container) => {
+  const wrapper = container.querySelector(".recharts-wrapper");
+  fireEvent.focus(wrapper);
+  for (let i = 0; i < DATA.length; i += 1) {
+    fireEvent.keyDown(wrapper, { key: "ArrowRight" });
+  }
+  return wrapper;
+};
 
 describe("the kit's Tooltip in a Recharts chart", () => {
   it("shows Recharts' tooltip as before while the width holds", () => {
@@ -183,13 +199,86 @@ describe("the kit's Tooltip in a Recharts chart", () => {
     expect(frames).toEqual([]);
   });
 
+  // Rework round 1 P1 #2: an on-plot touchmove followed by an off-plot
+  // touchmove before frame 1 overwrites Recharts' pending sample without
+  // updating the coordinate, so the wrapper must cancel its pending release.
+  // An empty touchmove (touches: []) is ignored by Recharts without cancelling
+  // its pending sample, so it must leave an on-plot release intact.
+  it("keeps a held tooltip shut when a touch crosses off-plot before frame 1, but ignores an empty touchmove", () => {
+    const { container, rerender } = render(<Chart width={812} />);
+    move(container, [600, 150]);
+    frame(1);
+    rerender(<Chart width={375} />);
+    touch(container, [300, 150]);
+    touch(container, [20, 150]);
+    frame(4);
+    expect(shows(container)).toBe(false);
+    expect(hold(container)).toBe("held");
+    touch(container, [300, 150]);
+    fireEvent.touchMove(container.querySelector(".recharts-wrapper"), {
+      touches: [],
+    });
+    frame(2);
+    expect(shows(container)).toBe(false);
+    frame(1);
+    expect(shows(container)).toBe(true);
+    expect(slides(container)).toBe(false);
+    expect(hold(container)).toBe("shown");
+    frame(1);
+    expect(frames).toEqual([]);
+  });
+
+  // Rework round 1 P1 #1: off-plot mousemove/mouseenter clears only hover
+  // state while leaving a keyboard tooltip active at its stale wide-layout
+  // coordinate, so off-plot mouse events and same-frame on-plot -> off-plot
+  // mouse moves must keep the keyboard tooltip held rather than revealing it
+  // off the chart.
+  it("keeps a held keyboard tooltip shut on off-plot mouse events, and shows it without a slide on an on-plot mousemove", () => {
+    const { container, rerender } = render(<Chart width={812} />);
+    focusLastByKeyboard(container);
+    expect(shows(container)).toBe(true);
+    rerender(<Chart width={375} />);
+    expect(shows(container)).toBe(false);
+    expect(hold(container)).toBe("held");
+
+    // Isolated off-plot mousemove and mouseenter on y-axis and x-axis bands.
+    move(container, [20, 150]);
+    enter(container, [20, 150]);
+    move(container, [200, 285]);
+    frame(4);
+    expect(shows(container)).toBe(false);
+    expect(hold(container)).toBe("held");
+
+    // Same-frame on-plot -> off-plot mousemove (and mouseenter -> off-plot
+    // mousemove) before frame 1.
+    move(container, [300, 150]);
+    move(container, [20, 150]);
+    frame(4);
+    expect(shows(container)).toBe(false);
+    expect(hold(container)).toBe("held");
+
+    enter(container, [300, 150]);
+    move(container, [20, 150]);
+    frame(4);
+    expect(shows(container)).toBe(false);
+    expect(hold(container)).toBe("held");
+
+    // An on-plot mousemove updates the coordinate on frame 1 (which also
+    // clears keyboardInteraction in Recharts) and shows cleanly on frame 3.
+    move(container, [300, 150]);
+    frame(2);
+    expect(shows(container)).toBe(false);
+    frame(1);
+    expect(shows(container)).toBe(true);
+    expect(slides(container)).toBe(false);
+    expect(hold(container)).toBe("shown");
+    frame(1);
+    expect(frames).toEqual([]);
+  });
+
   it("shows a held keyboard tooltip again without a slide on an arrow key, and slides it on the next key", () => {
     const { container, rerender } = render(<Chart width={812} />);
-    const wrapper = container.querySelector(".recharts-wrapper");
-    fireEvent.focus(wrapper);
-    for (let i = 0; i < DATA.length; i += 1) {
-      fireEvent.keyDown(wrapper, { key: "ArrowRight" });
-    }
+    const wrapper = focusLastByKeyboard(container);
     expect(shows(container)).toBe(true);
     rerender(<Chart width={375} />);
     expect(shows(container)).toBe(false);

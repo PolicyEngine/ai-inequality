@@ -479,16 +479,16 @@ const ALLOWED_IMPORTS = [{ path: "src/ClientAppRouter.jsx", source: "./App" }];
 
 // The findings a running module may have, each listed in full. The kit's
 // Tooltip (src/charts/Tooltip.jsx) holds Recharts' tooltip shut after its
-// chart changes width, and lets it show again two frames after pointer input
-// on the chart (for touchmove, inside the plot) or after Recharts gives it a
-// new place. It passes Recharts `active={false}` while it holds the tooltip
-// shut, then `isAnimationActive={false}` until the tooltip next moves, which
+// chart changes width, and lets it show again two frames after unchanged-
+// coordinate on-plot pointer input or after Recharts gives it a new in-plot
+// place. It passes Recharts `active={false}` while it holds the tooltip shut,
+// then `isAnimationActive={false}` until the tooltip next moves, which
 // changes only whether Recharts slides the box, and the chart's own `active`
 // and `isAnimationActive` otherwise. So what shows then is what Recharts
 // shows a reader on that input without it, and Recharts shows its tooltips
 // only on pointer and keyboard input the sweep never gives. A module's
 // findings must match its entry exactly, line numbers aside, so a new way to
-// defer or a new listener there still fails.
+// defer, a new listener, or a stale allowance entry still fails.
 const ALLOWED_UNSWEPT = {
   "src/charts/Tooltip.jsx": [
     "defers rendering (requestAnimationFrame)",
@@ -2440,10 +2440,14 @@ describe("retired dataset names", () => {
       [...running].flatMap((path) => {
         const found = unsweptBehavior(path, read(path));
         const allowed = ALLOWED_UNSWEPT[path];
-        return allowed &&
-          JSON.stringify(kinds(found)) === JSON.stringify([...allowed].sort())
+        if (!allowed) return found;
+        const expected = [...allowed].sort();
+        const actual = kinds(found);
+        return JSON.stringify(actual) === JSON.stringify(expected)
           ? []
-          : found;
+          : [
+              `${path}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`,
+            ];
       }),
     ).toEqual([]);
   });

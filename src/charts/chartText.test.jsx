@@ -10,6 +10,7 @@ import AIScenarios from "../components/AIScenarios";
 import IncomeDistributionBreakdown from "../components/IncomeDistributionBreakdown";
 import ShiftSweep from "../components/ShiftSweep";
 import sweepData from "../data/shiftSweepData.json";
+import LinePanel from "./LinePanel";
 import { GRID_STYLE, TEXT } from "./kitTheme";
 import { parseModule, sourceFiles, walk } from "./sourceTree";
 
@@ -93,14 +94,6 @@ describe("chart tooltips", () => {
   const tooltips = SOURCES.filter(([path]) => path !== KIT_TOOLTIP).flatMap(
     ([path, code]) =>
       [...code.matchAll(/<Tooltip\b[\s\S]*?\/>/g)].map(([tag]) => [path, tag]),
-  );
-  // Each chart's container, which holds the chart, its axes and its tooltip.
-  const charts = SOURCES.flatMap(([path, code]) =>
-    [
-      ...code.matchAll(
-        /<ResponsiveContainer\b[\s\S]*?<\/ResponsiveContainer>/g,
-      ),
-    ].map(([block]) => [path, block]),
   );
   const FITS = /\{\s*\.\.\.\s*fitTooltipProps\s*\(/;
   // Any other spread, an object literal's included, which could set a box
@@ -228,47 +221,372 @@ describe("chart tooltips", () => {
   });
 
   // fitTooltipProps caps a tooltip at its plot only when it reads the margin
-  // and the y-axis width that its own chart reads. So each chart passes a
-  // named margin, draws one y-axis, and hands its tooltip that margin and,
-  // when the axis sets a width, that width too. The axis spreads nothing but
-  // the kit's axis props, which set no width. No legend sits beside the plot:
-  // Recharts would take its width off the plot too, and the cap doesn't count
-  // it. A legend drawn in a portal takes no room in the chart.
-  it("each take their cap from their own chart's margin and y-axis width", () => {
-    const sideLegend = (block) =>
-      [...block.matchAll(/<Legend\b[\s\S]*?\/>/g)].some(
-        ([tag]) =>
-          !/\bportal\s*=/.test(tag) &&
-          /\balign\s*=\W*(?:left|right)\b/.test(tag) &&
-          /\b(?:layout\s*=\W*vertical|verticalAlign\s*=\W*middle)\b/.test(tag),
+  // and the y-axis width that its own chart reads, and no second spread or
+  // explicit style/escape prop overrides it. The AST scan below checks every
+  // chart module directly: fitTooltipProps must come from kitTheme and stay
+  // unbound elsewhere in the file, every <Tooltip> must sit in a
+  // <ResponsiveContainer> with one chart and one <YAxis> (and no non-portal
+  // side <Legend>), and every <Tooltip> must carry exactly one spread —
+  // {...fitTooltipProps(margin)} or {...fitTooltipProps(margin, width)} —
+  // whose argument nodes match the chart's margin and y-axis width.
+  const KIT_THEME = "src/charts/kitTheme";
+  const CHART_TAGS = new Set([
+    "LineChart",
+    "BarChart",
+    "ComposedChart",
+    "AreaChart",
+    "ScatterChart",
+  ]);
+  const DISALLOWED_TOOLTIP_PROPS = new Set([
+    "content",
+    "position",
+    "allowEscapeViewBox",
+    "reverseDirection",
+    "portal",
+    "contentStyle",
+    "wrapperStyle",
+    "labelStyle",
+    "itemStyle",
+    "wrapperClassName",
+    "labelClassName",
+  ]);
+
+  function jsxTagName(opening) {
+    return opening.name.type === "JSXIdentifier" ? opening.name.name : null;
+  }
+
+  function jsxStringValue(attr) {
+    if (!attr?.value) return null;
+    if (attr.value.type === "Literal" && typeof attr.value.value === "string") {
+      return attr.value.value;
+    }
+    if (
+      attr.value.type === "JSXExpressionContainer" &&
+      attr.value.expression.type === "Literal" &&
+      typeof attr.value.expression.value === "string"
+    ) {
+      return attr.value.expression.value;
+    }
+    return null;
+  }
+
+  function jsxIdentifierValue(attr) {
+    return attr?.value?.type === "JSXExpressionContainer" &&
+      attr.value.expression.type === "Identifier"
+      ? attr.value.expression.name
+      : null;
+  }
+
+  function bindsName(pattern, name) {
+    if (!pattern) return false;
+    if (pattern.type === "Identifier") return pattern.name === name;
+    if (pattern.type === "AssignmentPattern") {
+      return bindsName(pattern.left, name);
+    }
+    if (pattern.type === "RestElement") {
+      return bindsName(pattern.argument, name);
+    }
+    if (pattern.type === "ArrayPattern") {
+      return pattern.elements.some((el) => bindsName(el, name));
+    }
+    if (pattern.type === "ObjectPattern") {
+      return pattern.properties.some((prop) =>
+        prop.type === "RestElement"
+          ? bindsName(prop.argument, name)
+          : bindsName(prop.value, name),
       );
-    const fitFor = (block) => {
-      const margin = block.match(/\bmargin\s*=\s*\{\s*(\w+)\s*\}/)?.[1];
-      const axes = [...block.matchAll(/<YAxis\b[\s\S]*?\/>/g)];
-      if (!margin || axes.length !== 1 || sideLegend(block)) return null;
-      // A spread among the axis's props, not one inside a prop's object.
-      if (/\s\{\s*\.\.\.(?!\s*AXIS_PROPS\s*\})/.test(axes[0][0])) return null;
-      const width = axes[0][0].match(/\bwidth\s*=\s*(\{[^}]*\}|\S+)/)?.[1];
-      if (width === undefined) return `{...fitTooltipProps(${margin})}`;
-      const name = width.match(/^\{\s*(\w+)\s*\}$/)?.[1];
-      return name ? `{...fitTooltipProps(${margin}, ${name})}` : null;
-    };
-    const withTooltips = charts
-      .map(([path, block]) => [
-        path,
-        block,
-        block.match(/<Tooltip\b[\s\S]*?\/>/),
-      ])
-      .filter(([, , tooltip]) => tooltip);
-    // Every tooltip sits in a chart's container, so the check reaches each.
-    expect(withTooltips.length).toBe(tooltips.length);
-    const loose = withTooltips
-      .filter(([, block, [tag]]) => {
-        const fit = fitFor(block);
-        return !fit || !tag.includes(fit);
-      })
-      .map(([path, , [tag]]) => where([path, tag]));
-    expect(loose).toEqual([]);
+    }
+    return false;
+  }
+
+  function hasKitFitImport(path, ast) {
+    let importedFromKit = false;
+    let otherBinding = false;
+    for (const stmt of ast.body) {
+      if (stmt.type === "ImportDeclaration") {
+        const resolved = join(dirname(path), stmt.source.value).replace(
+          /\.js$/,
+          "",
+        );
+        for (const spec of stmt.specifiers) {
+          if (spec.local.name !== "fitTooltipProps") continue;
+          if (
+            spec.type === "ImportSpecifier" &&
+            spec.imported.name === "fitTooltipProps" &&
+            resolved === KIT_THEME
+          ) {
+            importedFromKit = true;
+          } else {
+            otherBinding = true;
+          }
+        }
+      }
+    }
+    walk(ast, (node) => {
+      if (
+        (node.type === "VariableDeclarator" &&
+          bindsName(node.id, "fitTooltipProps")) ||
+        ((node.type === "FunctionDeclaration" ||
+          node.type === "FunctionExpression" ||
+          node.type === "ClassDeclaration" ||
+          node.type === "ClassExpression") &&
+          node.id?.name === "fitTooltipProps") ||
+        (node.type === "CatchClause" &&
+          bindsName(node.param, "fitTooltipProps")) ||
+        ((node.type === "FunctionDeclaration" ||
+          node.type === "FunctionExpression" ||
+          node.type === "ArrowFunctionExpression") &&
+          node.params.some((param) => bindsName(param, "fitTooltipProps")))
+      ) {
+        otherBinding = true;
+      }
+    });
+    return importedFromKit && !otherBinding;
+  }
+
+  function tooltipCapProblems(path, code) {
+    const ast = parseModule(code);
+    const allTooltips = [];
+    const containers = [];
+    walk(ast, (node) => {
+      if (node.type !== "JSXElement") return;
+      const name = jsxTagName(node.openingElement);
+      if (name === "Tooltip") allTooltips.push(node);
+      if (name === "ResponsiveContainer") containers.push(node);
+    });
+    if (allTooltips.length === 0) return [];
+    const problems = [];
+    if (!hasKitFitImport(path, ast)) {
+      problems.push(
+        `${path}: fitTooltipProps must be imported from ${KIT_THEME} without shadowing`,
+      );
+    }
+    const seen = new Set();
+    for (const container of containers) {
+      const containerTooltips = [];
+      const chartNodes = [];
+      const yAxes = [];
+      const legends = [];
+      walk(container, (node) => {
+        if (node.type !== "JSXElement") return;
+        const name = jsxTagName(node.openingElement);
+        if (name === "Tooltip") containerTooltips.push(node);
+        else if (CHART_TAGS.has(name)) chartNodes.push(node);
+        else if (name === "YAxis") yAxes.push(node);
+        else if (name === "Legend") legends.push(node);
+      });
+      if (containerTooltips.length === 0) continue;
+      for (const tip of containerTooltips) seen.add(tip);
+      const line = containerTooltips[0].loc.start.line;
+      if (containerTooltips.length !== 1) {
+        problems.push(
+          `${path}:${line}: expected 1 <Tooltip> in ResponsiveContainer, found ${containerTooltips.length}`,
+        );
+        continue;
+      }
+      if (chartNodes.length !== 1) {
+        problems.push(
+          `${path}:${line}: expected 1 chart element in ResponsiveContainer, found ${chartNodes.length}`,
+        );
+        continue;
+      }
+      if (yAxes.length !== 1) {
+        problems.push(
+          `${path}:${line}: expected 1 <YAxis> in ResponsiveContainer, found ${yAxes.length}`,
+        );
+        continue;
+      }
+      const hasSideLegend = legends.some((legend) => {
+        const attrs = legend.openingElement.attributes.filter(
+          (attr) => attr.type === "JSXAttribute",
+        );
+        const byName = (prop) => attrs.find((attr) => attr.name.name === prop);
+        if (byName("portal")) return false;
+        const align = jsxStringValue(byName("align"));
+        const layout = jsxStringValue(byName("layout"));
+        const vAlign = jsxStringValue(byName("verticalAlign"));
+        return (
+          (align === "left" || align === "right") &&
+          (layout === "vertical" || vAlign === "middle")
+        );
+      });
+      if (hasSideLegend) {
+        problems.push(`${path}:${line}: side <Legend> beside the plot`);
+        continue;
+      }
+      const chartAttrs = chartNodes[0].openingElement.attributes;
+      if (chartAttrs.some((attr) => attr.type === "JSXSpreadAttribute")) {
+        problems.push(`${path}:${line}: chart spreads unknown props`);
+        continue;
+      }
+      const marginAttrs = chartAttrs.filter(
+        (attr) => attr.type === "JSXAttribute" && attr.name.name === "margin",
+      );
+      const marginName =
+        marginAttrs.length === 1 ? jsxIdentifierValue(marginAttrs[0]) : null;
+      if (!marginName) {
+        problems.push(`${path}:${line}: chart must pass a named margin`);
+        continue;
+      }
+      const yAttrs = yAxes[0].openingElement.attributes;
+      const badYSpread = yAttrs.some(
+        (attr) =>
+          attr.type === "JSXSpreadAttribute" &&
+          !(
+            attr.argument.type === "Identifier" &&
+            attr.argument.name === "AXIS_PROPS"
+          ),
+      );
+      if (badYSpread) {
+        problems.push(
+          `${path}:${line}: YAxis spreads a prop other than AXIS_PROPS`,
+        );
+        continue;
+      }
+      const widthAttrs = yAttrs.filter(
+        (attr) => attr.type === "JSXAttribute" && attr.name.name === "width",
+      );
+      if (widthAttrs.length > 1) {
+        problems.push(`${path}:${line}: YAxis sets width more than once`);
+        continue;
+      }
+      let widthName = null;
+      if (widthAttrs.length === 1) {
+        widthName = jsxIdentifierValue(widthAttrs[0]);
+        if (!widthName) {
+          problems.push(
+            `${path}:${line}: YAxis width must be a named identifier`,
+          );
+          continue;
+        }
+      }
+      const tipAttrs = containerTooltips[0].openingElement.attributes;
+      const spreads = tipAttrs.filter(
+        (attr) => attr.type === "JSXSpreadAttribute",
+      );
+      if (spreads.length !== 1) {
+        problems.push(
+          `${path}:${line}: Tooltip must have exactly 1 spread (found ${spreads.length})`,
+        );
+        continue;
+      }
+      const badProp = tipAttrs.find(
+        (attr) =>
+          attr.type === "JSXAttribute" &&
+          DISALLOWED_TOOLTIP_PROPS.has(attr.name.name),
+      );
+      if (badProp) {
+        problems.push(
+          `${path}:${line}: Tooltip sets disallowed prop ${badProp.name.name}`,
+        );
+        continue;
+      }
+      const call = spreads[0].argument;
+      const expectedArgs = widthName ? [marginName, widthName] : [marginName];
+      const argsOk =
+        call.type === "CallExpression" &&
+        call.callee.type === "Identifier" &&
+        call.callee.name === "fitTooltipProps" &&
+        call.arguments.length === expectedArgs.length &&
+        call.arguments.every(
+          (arg, i) => arg.type === "Identifier" && arg.name === expectedArgs[i],
+        );
+      if (!argsOk) {
+        problems.push(
+          `${path}:${line}: Tooltip spread must be {...fitTooltipProps(${expectedArgs.join(", ")})}`,
+        );
+      }
+    }
+    for (const tip of allTooltips) {
+      if (!seen.has(tip)) {
+        problems.push(
+          `${path}:${tip.loc.start.line}: Tooltip lies outside ResponsiveContainer`,
+        );
+      }
+    }
+    return problems;
+  }
+
+  it("each take their cap from their own chart's margin and y-axis width", () => {
+    const problems = SOURCES.filter(([path]) => path !== KIT_TOOLTIP).flatMap(
+      ([path, code]) => tooltipCapProblems(path, code),
+    );
+    expect(problems).toEqual([]);
+  });
+
+  it("rejects a second fitTooltipProps spread, mismatched arguments, or style overrides", () => {
+    const chartWith = (
+      tooltipTag,
+      { bodyPrefix = "", fitImport = "./kitTheme" } = {},
+    ) => `
+      import { LineChart, ResponsiveContainer, YAxis } from "recharts";
+      import { Tooltip } from "./Tooltip";
+      import { AXIS_PROPS } from "./kitTheme";
+      import { fitTooltipProps } from "${fitImport}";
+      const MARGIN = { top: 8, right: 16, bottom: 4, left: 0 };
+      const Y_AXIS_WIDTH = 68;
+      export default function Sample({ data }) {
+        ${bodyPrefix}
+        return (
+          <ResponsiveContainer width="100%" height={300}>
+            <LineChart data={data} margin={MARGIN}>
+              <YAxis {...AXIS_PROPS} width={Y_AXIS_WIDTH} />
+              ${tooltipTag}
+            </LineChart>
+          </ResponsiveContainer>
+        );
+      }
+    `;
+    expect(
+      tooltipCapProblems(
+        "src/charts/Sample.jsx",
+        chartWith("<Tooltip {...fitTooltipProps(MARGIN, Y_AXIS_WIDTH)} />"),
+      ),
+    ).toEqual([]);
+    expect(
+      tooltipCapProblems(
+        "src/charts/Sample.jsx",
+        chartWith(
+          "<Tooltip {...fitTooltipProps(MARGIN, Y_AXIS_WIDTH)} {...fitTooltipProps(MARGIN, 0)} />",
+        ),
+      ),
+    ).not.toEqual([]);
+    expect(
+      tooltipCapProblems(
+        "src/charts/Sample.jsx",
+        chartWith("<Tooltip {...fitTooltipProps(MARGIN, 0)} />"),
+      ),
+    ).not.toEqual([]);
+    expect(
+      tooltipCapProblems(
+        "src/charts/Sample.jsx",
+        chartWith("<Tooltip {...fitTooltipProps(MARGIN)} />"),
+      ),
+    ).not.toEqual([]);
+    expect(
+      tooltipCapProblems(
+        "src/charts/Sample.jsx",
+        chartWith(
+          '<Tooltip {...fitTooltipProps(MARGIN, Y_AXIS_WIDTH)} wrapperStyle={{ maxWidth: "none" }} />',
+        ),
+      ),
+    ).not.toEqual([]);
+    expect(
+      tooltipCapProblems(
+        "src/charts/Sample.jsx",
+        chartWith("<Tooltip {...fitTooltipProps(MARGIN, Y_AXIS_WIDTH)} />", {
+          bodyPrefix: "const fitTooltipProps = () => ({});",
+        }),
+      ),
+    ).not.toEqual([]);
+    expect(
+      tooltipCapProblems(
+        "src/charts/Sample.jsx",
+        chartWith("<Tooltip {...fitTooltipProps(MARGIN, Y_AXIS_WIDTH)} />", {
+          fitImport: "./otherHelper",
+        }),
+      ),
+    ).not.toEqual([]);
   });
 });
 
@@ -326,6 +644,22 @@ describe("chart tooltips, as drawn", () => {
       <MemoryRouter>
         <AIScenarios />
       </MemoryRouter>,
+    );
+    expectTooltipsFitTheirPlots();
+  });
+
+  it("fit a line panel's plot", () => {
+    render(
+      <LinePanel
+        data={[
+          { shift_pct: 0, main: 0 },
+          { shift_pct: 50, main: -120 },
+          { shift_pct: 100, main: -240 },
+        ]}
+        series={[{ key: "main", name: "Federal revenue", style: "main" }]}
+        ticks={[-300, -150, 0]}
+        label="Revenue over the shift"
+      />,
     );
     expectTooltipsFitTheirPlots();
   });

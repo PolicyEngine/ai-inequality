@@ -922,10 +922,13 @@ async function touchSlide(cdp, x0, x1, y) {
 }
 
 // Slides a finger onto the chart's plot at (fx, fy), verifying via armTouch
-// that the final touchmove landed on the plot.
+// that the final touchmove landed on the plot. With `before`, calls that once
+// just before the first slide whose aim holds, so a retry never replaces a
+// watch started for delivered input.
 async function touchPlot(page, cdp, id, fx, fy, { before } = {}) {
   const misses = [];
   let point = null;
+  let armed = false;
   for (let attempt = 0; attempt < 3; attempt += 1) {
     point = await page.evaluate(plotPoint, { id, fx, fy });
     if (!point) return { point, landed: false, misses };
@@ -935,7 +938,10 @@ async function touchPlot(page, cdp, id, fx, fy, { before } = {}) {
     }
     const startX = Math.max(point.plotLeft + 4, point.x - 24);
     await page.evaluate(armTouch, id);
-    await before?.();
+    if (!armed) {
+      armed = true;
+      await before?.();
+    }
     await touchSlide(cdp, startX, point.x, point.y);
     const delivered = await page.evaluate(readTouch);
     if (delivered?.onPlot) {
@@ -979,11 +985,13 @@ async function touchMargin(page, cdp, id) {
 // missed the plot, up to three times in all. A miss that lands on a control,
 // such as a picker's option, may have changed what the page shows, so it aims
 // no more and names the control in `control`, for the caller to fail. With
-// `before`, it calls that just before each click, once the aim holds. Returns
-// the last point aimed at, whether a click landed on the plot, and each miss.
+// `before`, it calls that once, just before the first click whose aim holds,
+// so a retry never replaces a watch started for delivered input. Returns the
+// last point aimed at, whether a click landed on the plot, and each miss.
 async function clickPlot(page, id, fx, fy, { before } = {}) {
   const misses = [];
   let point = null;
+  let armed = false;
   for (let attempt = 0; attempt < 3; attempt += 1) {
     point = await page.evaluate(plotPoint, { id, fx, fy });
     if (!point) return { point, landed: false, misses };
@@ -992,7 +1000,10 @@ async function clickPlot(page, id, fx, fy, { before } = {}) {
       continue;
     }
     await page.evaluate(armClick, id);
-    await before?.();
+    if (!armed) {
+      armed = true;
+      await before?.();
+    }
     await page.mouse.click(point.x, point.y);
     const delivered = await page.evaluate(() => window.__delivered);
     if (delivered?.onPlot) {
@@ -2137,12 +2148,12 @@ test.describe("after a turn to portrait", () => {
   // the 309px chart, from 44px to 273px beyond its edge. The kit's Tooltip
   // hides it instead, once Recharts redraws the chart at its new width,
   // until the reader moves it. On an 812px-wide screen, each test below
-  // opens a chart's tooltip near the plot's right edge, by a tap or by the
-  // keyboard walking to the chart's last point, and requires it to show,
-  // then turns the screen to 375px (see expectTurnHides). The reader's next
-  // tap, or the arrow key back, must then show the tooltip inside the chart,
-  // with no frame between that shows any tooltip past its chart (see
-  // expectShows).
+  // opens a chart's tooltip near the plot's right edge, by a touch slide or
+  // by the keyboard walking to the chart's last point, and requires it to
+  // show, then turns the screen to 375px (see expectTurnHides). The reader's
+  // next on-plot touch slide, or the arrow key back, must then show the
+  // tooltip inside the chart, with no frame between that shows any tooltip
+  // past its chart (see expectShows).
   const charts = [
     ...version.charts,
     ...Object.values(version.measures)[0].charts,
@@ -2456,6 +2467,10 @@ async function expectShows(page, id, what, move) {
   const widest = await page.evaluate(() => window.__widest);
   softExpect(widest, `${id}: ${what} is read frame by frame`).not.toBe(null);
   if (widest) {
+    softExpect(
+      widest.firstShown,
+      `${id}: as ${what} shows the tooltip, it becomes visible within the sampled frames (${framesSeen(widest)})`,
+    ).not.toBe(null);
     softExpect(
       widest.tipPast,
       `${id}: as ${what} shows the tooltip, a tooltip shows ${Math.round(widest.tipPast)}px past its chart (${framesSeen(widest)})`,
