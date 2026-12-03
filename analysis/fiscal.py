@@ -56,7 +56,9 @@ from .constants import YEAR
 #: ``employer_payroll_tax``; the state charts add each state's
 #: ``household_state_tax_before_refundable_credits``. That leaves the
 #: Additional Medicare Tax and workers' state payroll taxes (both inside
-#: ``employee_payroll_tax``), the flat tax, and the city and county taxes.
+#: ``employee_payroll_tax``), the flat tax, and the local income, wage,
+#: earnings and occupational taxes outside the state-tax aggregate (NYC and
+#: Maryland county income taxes sit inside ``household_state_tax_before_refundable_credits``).
 OUTSIDE_CHART_TAXES = (
     "additional_medicare_tax",
     "employee_state_payroll_tax",

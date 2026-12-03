@@ -590,6 +590,35 @@ def test_merge_skips_a_row_another_runtime_wrote(merge_inputs, tmp_path, monkeyp
     assert not out.exists()
 
 
+def test_merge_refuses_stale_code_digest(merge_inputs, tmp_path, monkeypatch):
+    """merge() must refuse a checkpoint whose digest differs from current code."""
+    runner, _, _ = merge_inputs
+
+    def _stale_all(records):
+        return {k: {**v, "code_digest": "0" * 64} for k, v in records.items()}
+
+    _, out, merge = _merge(merge_inputs, tmp_path, monkeypatch, _stale_all)
+    with pytest.raises(SystemExit, match="differs from current code"):
+        merge()
+    assert not out.exists()
+
+
+def test_print_row_reports_health_inclusive_and_study_revenue(capsys):
+    runner = _runner()
+    runner._print_row(
+        {
+            "total_rev_change_b": 211.3,
+            "payroll_change_b": -16.2,
+            "spm_poverty_rate": 0.1224,
+            "net_gini": 0.4751,
+            "fiscal_delta_b": {"total_change_with_health_tanf": 212.0},
+        }
+    )
+    out = capsys.readouterr().out
+    assert "revenue +212.0B" in out
+    assert "(study +211.3B)" in out
+
+
 def test_gap_summary_fails_a_nan():
     summary = _runner()._gap_summary({"a": math.nan, "b": 0.0})
     assert not summary["within_tolerance"]
