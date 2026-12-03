@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  Tooltip as RechartsTooltip,
+  Tooltip,
   getRelativeCoordinate,
   useActiveTooltipCoordinate,
   useChartWidth,
@@ -74,7 +74,7 @@ const POINTER_INPUTS = ["mousemove", "mouseenter", "touchmove"];
 // nothing. Every chart draws its tooltip through this component, as a
 // Tooltip tag that spreads fitTooltipProps, and chartText.test.jsx checks
 // that no other file draws Recharts' own.
-export function Tooltip(props) {
+function KitTooltip(props) {
   const width = useChartWidth();
   const isActive = useIsTooltipActive();
   const coordinate = useActiveTooltipCoordinate();
@@ -163,7 +163,7 @@ export function Tooltip(props) {
 
   return (
     <>
-      <RechartsTooltip
+      <Tooltip
         {...props}
         active={holding ? false : props.active}
         isAnimationActive={
@@ -177,3 +177,5 @@ export function Tooltip(props) {
     </>
   );
 }
+
+export { KitTooltip as Tooltip };
