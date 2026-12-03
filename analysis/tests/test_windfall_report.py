@@ -37,9 +37,11 @@ from analysis.report_windfall_scenarios import (
     study_row,
     transfers,
 )
+from analysis.ai_scenarios import BASELINE_LABOR_SHARE
 from analysis.windfall_scenarios import (
     CAPITAL_SCOPES,
     STUDY_CAPITAL_SCOPE_RERUN,
+    WINDFALL_LATEST,
     WINDFALL_SCENARIOS,
     study_scenarios,
     windfall_cells,
@@ -94,8 +96,9 @@ def test_each_row_applied_its_labor_shock_method(data):
         else:
             assert row["method"] == "sweep"
             sweep_sets.add(tuple(row["labor_stored_inputs_set"]))
-    assert len(sweep_sets) == 1
-    assert sweep_sets.pop()
+    assert sweep_sets == {
+        ("employment_income_before_lsr", "self_employment_income_before_lsr")
+    }
 
 
 def test_rows_come_from_one_code_version(data):
@@ -473,7 +476,10 @@ def test_which_scenarios_change_sign_across_their_cells(data, prose):
 
 def test_which_sensitivities_reverse_which_directions(data, prose):
     assert "Two assumptions can reverse a centre's direction." in prose
-    assert "but reverses no direction" in prose
+    assert (
+        "reverses none of the four headline directions (revenue, poverty, the "
+        "net Gini and the net Gini with health coverage)" in prose
+    )
     found = {
         label: {name: set(measures) for name, measures in entries}
         for label, entries in reversals(data).items()
@@ -589,9 +595,10 @@ def test_slow_uptake_can_fall_below_cbo_and_cuts_the_share_more(data, prose):
 def test_unemployment_rises_most_in_few_winners(data, prose):
     assert "Windfall's higher unemployment, 8–10% in 2030 under Few Winners" in prose
     assert (
-        "unemployment rises at the centre of all three scenarios, most in Few Winners"
-        in prose
+        "Windfall's unemployment rate exceeds its October 2026 level of 4.1% "
+        "at the centre of all three scenarios, most in Few Winners" in prose
     )
+    assert "leaves both the direction and amount" in prose
     windfall = data["metadata"]["windfall"]
     centres = {
         name: sum(inputs["unemployment_rate"]) / 2
@@ -600,6 +607,7 @@ def test_unemployment_rises_most_in_few_winners(data, prose):
     assert min(centres.values()) > windfall["latest"]["unemployment_rate"]
     assert max(centres, key=centres.get) == "Few Winners"
     assert windfall["scenarios"]["Few Winners"]["unemployment_rate"] == [0.08, 0.10]
+    assert windfall["latest"]["unemployment_rate"] == pytest.approx(0.041)
 
 
 def test_pay_directions_in_the_relative_line_inference(data, prose):
@@ -640,8 +648,34 @@ def test_top_1_share_baseline_figure(data, prose):
 
 
 def test_city_taxes_and_the_flat_tax_never_change(data, prose):
-    assert "In these runs the city taxes and the flat tax never change" in prose
+    assert "In these runs the city taxes and the flat tax show zero aggregate change" in prose
     for row in data["rows"]:
         delta = row["fiscal_delta_b"]
         assert delta["flat_tax_change"] == 0
         assert delta["local_income_tax_before_refundable_credits_change"] == 0
+
+
+def test_prose_labor_share_and_employment_reference_figures(prose):
+    """Guard the prose figures not emitted by the generated tables."""
+    windfall_2025_labor_share = 0.546
+    latest_share = WINDFALL_LATEST["labor_share"]
+    gap_pp = round((windfall_2025_labor_share - latest_share) * 100, 1)
+    assert gap_pp == 1.6
+    assert (
+        f"Windfall's own series averaged {windfall_2025_labor_share * 100:.1f}% "
+        f"over 2025 and fell to {latest_share * 100:.1f}%" in prose
+    )
+    assert f"by {gap_pp:.1f} points more, which we infer from the sampled grid" in prose
+    assert f"add about {gap_pp:.1f} points to every fall" in prose
+
+    relative_pct = round((BASELINE_LABOR_SHARE / latest_share - 1) * 100)
+    assert relative_pct == 5
+    assert (
+        f"({BASELINE_LABOR_SHARE * 100:.1f} / {latest_share * 100:.1f}) would "
+        f"make each fall about {relative_pct}% larger" in prose
+    )
+
+    assert (
+        "share of adults aged 25–54 with a job falls from 80.7% to 75–77% in "
+        "Few Winners" in prose
+    )

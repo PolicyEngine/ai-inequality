@@ -73,6 +73,7 @@ import hashlib
 import json
 import math
 import os
+import tempfile
 
 import numpy as np
 from microdf import MicroSeries
@@ -411,22 +412,40 @@ def _outside_repo(path):
 def save_households(path, base):
     """Write the baseline household arrays a later unit process needs.
 
+    Writes through a mode 0600 temporary file and atomically replaces the
+    destination so record-level arrays are never created world-readable.
     Returns the file's SHA-256, which the baseline checkpoint record keeps.
     """
     path = _outside_repo(path)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    np.savez(
-        path,
-        household_id=np.asarray(base["household_id"], dtype=np.int64),
-        net=np.asarray(base["net"], dtype=float),
-        net_weights=np.asarray(base["net"].weights, dtype=float),
-        net_with_health=np.asarray(base["net_with_health"], dtype=float),
-        decile=np.asarray(base["decile"]),
-        labor_earners=np.float64(base["labor_earners"]),
-        unemployment_compensation=np.float64(base["unemployment_compensation"]),
-        person_id=np.asarray(base["person_id"], dtype=np.int64),
-        medicaid_denominator=np.asarray(base["medicaid_denominator"], dtype=float),
+    directory = os.path.dirname(path)
+    os.makedirs(directory, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(
+        prefix=".households-", suffix=".npz.tmp", dir=directory
     )
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "wb") as handle:
+            np.savez(
+                handle,
+                household_id=np.asarray(base["household_id"], dtype=np.int64),
+                net=np.asarray(base["net"], dtype=float),
+                net_weights=np.asarray(base["net"].weights, dtype=float),
+                net_with_health=np.asarray(base["net_with_health"], dtype=float),
+                decile=np.asarray(base["decile"]),
+                labor_earners=np.float64(base["labor_earners"]),
+                unemployment_compensation=np.float64(base["unemployment_compensation"]),
+                person_id=np.asarray(base["person_id"], dtype=np.int64),
+                medicaid_denominator=np.asarray(
+                    base["medicaid_denominator"], dtype=float
+                ),
+            )
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_path, path)
+    except BaseException:
+        if os.path.exists(tmp_path):
+            os.unlink(tmp_path)
+        raise
     return file_sha256(path)
 
 
@@ -759,35 +778,98 @@ def baseline_check(baseline_row, committed):
 
 
 #: Largest gap merge accepts between the sweep's chart lines plus the taxes
-#: outside them and its health-inclusive total, in $B ($10 million).
+#: outside them and its health-inclusive total, in $B ($500k).
 #: policyengine-us builds each aggregate from float32 values, so the lines
 #: miss the total by rounding: the site's sweep on the same runtime and data
-#: recorded up to 1.1e-5 $B (`src/data/shiftSweepData.json`). This allows about
-#: a thousand times that, still far below any program or tax the lines could
-#: leave out; `compare_shift_sweeps` allows 0.1 $B.
-CHART_IDENTITY_TOLERANCE_B = 0.01
+#: recorded up to 1.1e-5 $B (`src/data/shiftSweepData.json`), and this run's
+#: 45 rows stay within 9.2e-6 $B. Allowing 5e-4 $B (~45x that float32 rounding
+#: ceiling) stays well below program-level omissions such as SNAP ($7M in the
+#: smallest Few Winners cell).
+CHART_IDENTITY_TOLERANCE_B = 5e-4
+
+#: Exact stored labor inputs every "sweep" unit must set on the pinned
+#: policyengine-us 1.764.6 runtime (`LABOR_INCOME_VARS`).
+EXPECTED_SWEEP_STORED_INPUTS = (
+    "employment_income_before_lsr",
+    "self_employment_income_before_lsr",
+)
+
+#: Tolerance for agreement between the serialized `_chart_identity_residual`
+#: and the residual recomputed from the serialized `fiscal_delta_b` lines, $B.
+CHART_RESIDUAL_CONSISTENCY_B = 1e-6
+
+
+def _recomputed_chart_residual(delta):
+    """Recompute `total_change_with_health_tanf - (federal + state + other)`."""
+    try:
+        federal = (
+            delta["fed_income_tax_before_refundable_credits_change"]
+            - (
+                delta["household_refundable_tax_credits_change"]
+                - delta["state_refundable_credits_change"]
+            )
+            + delta["employee_social_security_tax_change"]
+            + delta["employee_medicare_tax_change"]
+            + delta["self_employment_tax_change"]
+            + delta["employer_payroll_tax_change"]
+            - (
+                delta["household_benefits_change"]
+                - delta["state_benefits_change"]
+                - delta["tanf_change"]
+            )
+            - delta["federal_health_change"]
+        )
+        state = (
+            delta["state_tax_before_refundable_credits_change"]
+            - delta["state_refundable_credits_change"]
+            - delta["state_benefits_change"]
+            - delta["tanf_charge_change"]
+            - delta["state_health_change"]
+        )
+        other = delta["taxes_outside_charts_change"]
+        total = delta["total_change_with_health_tanf"]
+    except (KeyError, TypeError):
+        return math.nan
+    try:
+        return float(total - (federal + state + other))
+    except TypeError:
+        return math.nan
 
 
 def chart_identity_problems(records, units):
     """Units whose chart lines miss the health-inclusive total, or an empty list.
 
-    Checked unit by unit, so a NaN residual fails wherever it sits.
+    Recomputes the identity from the serialized `fiscal_delta_b` components
+    rather than trusting `_chart_identity_residual` alone, and checks every
+    unit individually so a NaN or missing field fails wherever it sits.
     """
-    return [
-        unit["key"]
-        for unit in units
-        if not abs(records[unit["key"]]["fiscal_delta_b"]["_chart_identity_residual"])
-        <= CHART_IDENTITY_TOLERANCE_B
-    ]
+    problems = []
+    for unit in units:
+        delta = records[unit["key"]].get("fiscal_delta_b")
+        if not isinstance(delta, dict):
+            problems.append(unit["key"])
+            continue
+        saved = delta.get("_chart_identity_residual", math.nan)
+        recomputed = _recomputed_chart_residual(delta)
+        if not (
+            isinstance(saved, (int, float))
+            and not isinstance(saved, bool)
+            and abs(saved) <= CHART_IDENTITY_TOLERANCE_B
+            and abs(recomputed) <= CHART_IDENTITY_TOLERANCE_B
+            and abs(recomputed - saved) <= CHART_RESIDUAL_CONSISTENCY_B
+        ):
+            problems.append(unit["key"])
+    return problems
 
 
 def method_check(records, units):
     """Problems with how each row applied the labor shock, or an empty list.
 
-    "study" rows set no stored input. "sweep" rows must all set the same,
-    non-empty list: an empty one would mean the method changed nothing.
+    "study" rows set no stored input. "sweep" rows must all set both stored
+    labor inputs expected on the pinned runtime (`EXPECTED_SWEEP_STORED_INPUTS`).
     """
     problems = []
+    expected = set(EXPECTED_SWEEP_STORED_INPUTS)
     sweep_sets = set()
     for unit in units:
         stored = tuple(records[unit["key"]].get("labor_stored_inputs_set", ()))
@@ -795,7 +877,11 @@ def method_check(records, units):
             problems.append(f"{unit['key']} set {stored}")
         if unit["method"] == "sweep":
             sweep_sets.add(stored)
-    if len(sweep_sets) != 1 or () in sweep_sets:
+            if set(stored) != expected or len(stored) != len(expected):
+                problems.append(
+                    f"{unit['key']} set {stored}; expected {EXPECTED_SWEEP_STORED_INPUTS}"
+                )
+    if len(sweep_sets) != 1:
         problems.append(f"sweep rows set {sorted(sweep_sets)}")
     return problems
 

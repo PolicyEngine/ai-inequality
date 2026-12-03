@@ -57,15 +57,19 @@ Competition, the compressive spread turns the rise in the net Gini into a fall,
 and the expansive spread turns the fall in poverty into a rise.
 Putting Windfall's growth rate straight into the study's formula moves Few
 Winners' and Open Competition's revenue further than either assumption, but
-reverses no direction. One mapping choice did not run: measuring Windfall's
-labor-share change from its 2025 average rather than its latest quarter would
-lower every labor share by 1.6 points more, which, by the grid's pattern, would
-mean less revenue.
+reverses none of the four headline directions (revenue, poverty, the net Gini
+and the net Gini with health coverage). One mapping choice did not run:
+measuring Windfall's labor-share change from its 2025 average rather than its
+latest quarter would lower every labor share by 1.6 points more, which we infer
+from the sampled grid would mean less revenue.
 
 None of these figures includes job loss. The model holds hours and employment
-fixed, so Windfall's higher unemployment, 8–10% in 2030 under Few Winners,
-never reaches it, and unemployment compensation stays at its baseline. For
-unemployment insurance alone, the transfer figures are therefore a lower bound.
+fixed, so Windfall's higher unemployment, 8–10% in 2030 under Few Winners
+(compared with 4.1% in October 2026), never reaches it, and unemployment
+compensation stays at its 2030 baseline. Unemployment compensation could rise if
+payable claims increase, though higher unemployment from longer first-job
+searches need not add eligible claims, and this note leaves the direction and
+amount of any UI change relative to the 2030 baseline unestimated.
 How job loss would move SNAP, Medicaid and other means-tested programs, and
 poverty, depends on who loses work, which this note does not model. The figures
 also carry the study's own limits ("What the study already leaves out", below):
@@ -182,7 +186,7 @@ apply the labor shock" below).
 ## Results
 
 <!-- windfall:BEGIN baseline -->
-Baseline 2030: SPM poverty 12.13%, net Gini 0.4678, top 1% share of household market income 11.95%, 189.1 million people with earnings, health coverage worth $978B. Run on policyengine-us 1.764.6, policyengine.py 5.0.1 and Microcosm's US 2024 build p (commit `cae8640`).
+Baseline 2030: SPM poverty 12.13%, net Gini 0.4678, top 1% share of household market income 11.95%, 189.1 million people with positive wages or ordinary self-employment income, health coverage worth $978B. Run on policyengine-us 1.764.6, policyengine.py 5.0.1 and Microcosm's US 2024 build p (commit `cae8640`).
 <!-- windfall:END baseline -->
 
 Changes against the 2030 current-law baseline, $B unless noted. The study's
@@ -206,10 +210,14 @@ City and Maryland county income taxes included, less state refundable credits
 spending. Other taxes are those no chart line holds: the Additional Medicare
 Tax, workers' state payroll taxes, the local income, wage and earnings taxes of
 Philadelphia, Kansas City, St. Louis, Yonkers and Wilmington, local occupational
-taxes, and the flat tax. In these runs the city taxes and the flat tax never
-change: the city taxes read taxable-earnings inputs and residence flags that no
-scenario sets, so Other moves with the Additional Medicare Tax, workers' state
-payroll taxes and local occupational taxes. Federal income tax is before
+taxes, and the flat tax. In these runs the city taxes and the flat tax show zero
+aggregate change, so Other moves with the Additional Medicare Tax, workers'
+state payroll taxes and local occupational taxes. In policyengine-us 1.764.6,
+Philadelphia, Kansas City and St. Louis read fixed taxable-earnings inputs, as
+do the nonresident formulas for Wilmington and Yonkers; Wilmington's resident
+formula reads shocked wages and self-employment income and Yonkers's resident
+surcharge reads New York net income tax, so a dataset with those resident flags
+set could move them, though neither changes in aggregate on this dataset. Federal income tax is before
 refundable credits. Social
 Security and Medicare is the tax on wages, worker and employer shares, plus
 self-employment tax; it leaves out the federal unemployment tax and employer
@@ -297,8 +305,9 @@ sets those computed totals, `employment_income` and `self_employment_income`.
 Among the formulas that feed these results, a few read the stored `_before_lsr`
 inputs instead and so never see the shock: the default TANF earned-income list,
 Massachusetts's cash-assistance list (TAFDC and EAEDC), Montana's and South
-Carolina's TANF lists, the self-employment income SNAP counts
-(`snap_self_employment_income_after_expense_deduction`), and Massachusetts's
+Carolina's TANF lists, SNAP's self-employment income and expense-deduction
+formulas (`snap_self_employment_income_after_expense_deduction` and
+`snap_self_employment_expense_deduction`), and Massachusetts's
 child care assistance. The website's income-shift sweep also sets the stored
 inputs (`analysis/labor_inputs.py`), so those formulas see the shocked pay.
 Every Windfall cell runs that way. The table gives the study's revenue three
@@ -339,13 +348,16 @@ above. It gives TANF and SNAP the first two ways.
 ## Where the model can't follow Windfall
 
 **In the model, no one loses a job.** `apply_ai_scenario` moves labor income by
-rescaling each person's positive wages and self-employment income; it leaves
-zero earnings at zero and never sets positive earnings to zero. Under the
-proportional variant every earner's pay moves by the same factor, `1 + g_L`
-(other than self-employment income from specified service trades or businesses,
-SSTBs; see below). So the model turns Windfall's shift away from labor into a
-change in every earner's pay: pay grows more slowly than output in every
-Windfall cell, since every range lowers the labor share, and falls against the
+rescaling each person's positive wages and positive ordinary self-employment
+income; it leaves zero earnings, self-employment losses and income from
+specified service trades or businesses (SSTBs; see below) fixed, and never sets
+positive earnings to zero. Under the proportional variant each person's positive
+wages and positive ordinary self-employment income move by the same factor,
+`1 + g_L`; an earner with positive wages and a fixed self-employment loss
+therefore has a different percentage change in combined earnings. So the model turns Windfall's shift away from labor into a
+change in positive modeled wages and ordinary self-employment income: those
+earnings grow more slowly than output in every
+Windfall cell, since every range lowers the labor share, and fall against the
 baseline wherever `g_L` is negative. Windfall instead puts part of the shift on
 people who lose work. Its unemployment rate reaches 8–10% by 2030 in Few
 Winners, 5.5–7.5% in Open Competition and 4–5% in Slow Uptake, against 4.1% in
@@ -353,15 +365,20 @@ October 2026, and the share of adults aged 25–54 with a job falls from 80.7% t
 75–77% in Few Winners. Windfall measures pay per hour so that fewer hours don't
 pull it down (its footnote h). The model also leaves hours unchanged, so no fall
 in hours appears here. The table below shows that the weighted number of people
-with earnings does not change at the centres; the checks table confirms it for
+with positive wages or ordinary self-employment income (which excludes SSTB-only
+earners) does not change at the centres; the checks table confirms it for
 every run.
 
 **The model holds unemployment compensation at its baseline.** Unemployment
 compensation is a stored input in policyengine-us 1.764.6, with no formula, so
 no scenario changes it; the checks table confirms a zero change in every run.
-Windfall's unemployment rises at the centre of all three scenarios, most in Few
-Winners, so for unemployment insurance alone the transfer figures here are a
-lower bound: that rise would pay more, by an amount this note does not estimate.
+Windfall's unemployment rate exceeds its October 2026 level of 4.1% at the
+centre of all three scenarios, most in Few Winners, whereas the model holds
+unemployment compensation at its 2030 baseline. Unemployment compensation could
+rise if higher unemployment produces more payable claims, though longer
+first-job searches (as in Windfall's Slow Uptake) can add unemployed people
+without adding payable claims; this note leaves both the direction and amount of
+any unemployment-compensation change unestimated.
 SNAP, Medicaid and other means-tested programs respond only to the income
 changes the model produces (pay, and the capital income that grows at `g_K`),
 and a worker who loses a job in Windfall's Few Winners, and claims SNAP and
@@ -390,9 +407,10 @@ two need not move together.
 
 **Windfall and the model measure pay and the top 1% differently.** Windfall's
 typical-pay range is the change in the median real hourly wage from 2026 to 2030
-(its footnote h). The model's figure is the change in each earner's annual
-earnings in 2030 against the same person's earnings in the 2030 baseline, a path
-that already grows from 2026. Neither the sign nor the size of one says what the
+(its footnote h). The model's figure is `g_L`, the proportional factor applied
+to positive wages and positive ordinary self-employment income in 2030 against
+the 2030 baseline, a path that already grows from 2026 (while self-employment
+losses and SSTB income stay fixed). Neither the sign nor the size of one says what the
 other would be without a baseline path for wages, which this note does not
 build. Windfall's top 1% share is of pre-tax national income among adults (World
 Inequality Database, 20.7% in 2024); the model's is of household market income
@@ -401,7 +419,7 @@ rather than from 2024. The table sets the figures side by side for reference,
 not as a test of one against the other.
 
 <!-- windfall:BEGIN jobs -->
-| Scenario | Windfall unemployment, 2030 | Windfall median real hourly wage, change 2026–2030 | Model: each earner's pay vs 2030 baseline | People with earnings, change (millions) | Unemployment compensation, $B | SNAP, $B | Health coverage value (outside net income), $B | Windfall top 1% share of pre-tax national income, 2030 | Model top 1% share of household market income, pp vs 2030 baseline |
+| Scenario | Windfall unemployment, 2030 | Windfall median real hourly wage, change 2026–2030 | Model: positive wages and ordinary self-employment vs 2030 baseline (g_L) | People with positive wages or ordinary self-employment income, change (millions) | Unemployment compensation, $B | SNAP, $B | Health coverage value (outside net income), $B | Windfall top 1% share of pre-tax national income, 2030 | Model top 1% share of household market income, pp vs 2030 baseline |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Slow Uptake | 4–5% (latest 4.1%) | +1% to +3% | −2.8% | 0.00 | 0 | +3 | +21 | 21–23% (latest 20.7%) | +0.13 |
 | Few Winners | 8–10% (latest 4.1%) | −3% to +1% | −5.2% | 0.00 | 0 | +4 | +34 | 25–27% (latest 20.7%) | +0.81 |
@@ -409,22 +427,27 @@ not as a test of one against the other.
 <!-- windfall:END jobs -->
 
 **What the study already leaves out.** The model has no corporate income tax, so
-a scenario that shifts income toward capital raises corporate profits whose tax
-this note does not count. It holds behavior fixed: no labor-supply, avoidance or
+any corporate profit and corporate income tax channel lies outside this note's
+scope (within the household simulation, scaling capital income includes items
+such as pension and IRA distributions that can rise without higher corporate
+profits). It holds behavior fixed: no labor-supply, avoidance or
 realization response. The model routes all new capital income into the
 individual tax base (the study's realization rate of 1.0), so the realized share
 of capital income stays at its baseline level: `g_K` scales the capital income
 the microdata records. The study says this assumption carries weight in its
 revenue estimate, and Few Winners' capital growth gives it more. New capital
 income goes to households in proportion to their existing positive capital
-income. The SPM poverty line is anchored: it does not move with incomes inside
-the simulation. A relative line, set from the spending of typical families with
-children, would follow their incomes, not output. So, by inference rather than a
-model result: where pay rises, as in Open Competition, such a line would rise
-and poverty would be higher than reported here; in Slow Uptake, where pay falls
-and capital income grows little, such a line would likely fall, so poverty would
-rise by less than reported; in Few Winners, where pay falls while capital income
-grows, the direction is unclear. `AI_SCENARIOS.md` discusses each of these.
+income. The SPM poverty line is anchored: it does not move with incomes or
+spending inside the simulation. BLS sets a relative SPM threshold from the
+qualifying expenditures (food, clothing, shelter, utilities, and telephone and
+internet) of families with children, and higher pay can go into savings or
+non-qualifying spending without moving those expenditures. Conditional on
+qualifying expenditures moving in the same direction as household incomes, by
+inference rather than a model result: where pay rises, as in Open Competition,
+such a line could rise and poverty would be higher than reported here; in Slow
+Uptake, where pay falls and capital income grows little, such a line could fall,
+so poverty would rise by less than reported; in Few Winners, where pay falls
+while capital income grows, the direction is unclear. `AI_SCENARIOS.md` discusses each of these.
 
 **Some components stay at baseline.** The capital shock stops at the computed
 capital income totals. It sets those totals, but some formulas read the
@@ -500,7 +523,7 @@ Windfall's layoffs would bring, lie outside this model.
 | Largest federal + state + other taxes minus revenue, $B | 9.2e-06 |
 | Largest gap between the states' own rows added up and State, $B | 2.3e-13 |
 | Largest labor-growth miss | 3.1e-16 |
-| Largest change in people with earnings, any run | 0 |
+| Largest change in people with positive wages or ordinary self-employment income, any run | 0 |
 | Largest change in unemployment compensation, any run, $B | 0.0e+00 |
 | Stored labor inputs the sweep runs set | employment_income_before_lsr, self_employment_income_before_lsr |
 | Runs | 45 |

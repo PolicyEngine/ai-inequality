@@ -10,9 +10,11 @@ import importlib
 import json
 import math
 import os
+import stat
 import sys
 import types
 
+import numpy as np
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
@@ -235,13 +237,39 @@ def _runner():
     return pytest.importorskip("analysis.compute_windfall_scenarios")
 
 
-def _records(runner, residuals=None, stored=("employment_income_before_lsr",)):
+def _zero_fiscal_delta(residual=0.0):
+    return {
+        "fed_income_tax_before_refundable_credits_change": 0.0,
+        "household_refundable_tax_credits_change": 0.0,
+        "state_refundable_credits_change": 0.0,
+        "employee_social_security_tax_change": 0.0,
+        "employee_medicare_tax_change": 0.0,
+        "self_employment_tax_change": 0.0,
+        "employer_payroll_tax_change": 0.0,
+        "household_benefits_change": 0.0,
+        "state_benefits_change": 0.0,
+        "tanf_change": 0.0,
+        "federal_health_change": 0.0,
+        "state_tax_before_refundable_credits_change": 0.0,
+        "tanf_charge_change": 0.0,
+        "state_health_change": 0.0,
+        "taxes_outside_charts_change": 0.0,
+        "total_change_with_health_tanf": residual,
+        "_chart_identity_residual": residual,
+    }
+
+
+def _records(
+    runner,
+    residuals=None,
+    stored=("employment_income_before_lsr", "self_employment_income_before_lsr"),
+):
     units = runner.run_units()
     records = {}
     for index, unit in enumerate(units):
         residual = 0.0 if residuals is None else residuals.get(index, 0.0)
         records[unit["key"]] = {
-            "fiscal_delta_b": {"_chart_identity_residual": residual},
+            "fiscal_delta_b": _zero_fiscal_delta(residual),
             "labor_stored_inputs_set": list(stored)
             if unit["method"] == "sweep"
             else [],
@@ -259,19 +287,30 @@ def test_chart_identity_check_allows_float32_noise():
 @pytest.mark.parametrize("position", [0, 1, 44])
 def test_chart_identity_check_refuses_a_nan_or_a_real_gap(position):
     runner = _runner()
-    for bad in (math.nan, 0.02, -0.02):
+    for bad in (math.nan, 0.007, -0.007, 0.02, -0.02):
         units, records = _records(runner, {position: bad, 3: 2e-7})
         assert runner.chart_identity_problems(records, units) == [
             units[position]["key"]
         ]
 
 
-def test_method_check_wants_one_nonempty_set_on_sweep_rows_only():
+def test_chart_identity_check_recomputes_from_serialized_components():
+    """Mutating a chart component while leaving _chart_identity_residual intact fails."""
+    runner = _runner()
+    units, records = _records(runner)
+    target_key = units[10]["key"]
+    records[target_key]["fiscal_delta_b"]["federal_health_change"] += 50.0
+    assert runner.chart_identity_problems(records, units) == [target_key]
+
+
+def test_method_check_wants_both_stored_inputs_on_sweep_rows_only():
     runner = _runner()
     units, records = _records(runner)
     assert runner.method_check(records, units) == []
     _, empty = _records(runner, stored=())
     assert runner.method_check(empty, units)
+    _, omitted_se = _records(runner, stored=("employment_income_before_lsr",))
+    assert runner.method_check(omitted_se, units)
     study = next(u["key"] for u in units if u["method"] == "study")
     records[study]["labor_stored_inputs_set"] = ["employment_income_before_lsr"]
     assert runner.method_check(records, units)
@@ -512,6 +551,21 @@ MERGE_REFUSALS = {
         _set(CELL, "fiscal_delta_b", "_chart_identity_residual", value=0.02),
         "miss the health-inclusive total",
     ),
+    "mutated chart component with intact residual": (
+        _set(CELL, "fiscal_delta_b", "federal_health_change", value=lambda v: v + 50.0),
+        "miss the health-inclusive total",
+    ),
+    "uniformly omitted stored self-employment input": (
+        lambda records: {
+            k: (
+                {**v, "labor_stored_inputs_set": ["employment_income_before_lsr"]}
+                if k != "baseline" and v.get("method") == "sweep"
+                else v
+            )
+            for k, v in records.items()
+        },
+        "method check",
+    ),
 }
 
 
@@ -594,3 +648,114 @@ def test_load_households_checks_the_checksum_before_reading(outside):
     path.write_bytes(b"not an npz")
     with pytest.raises(SystemExit, match="checksum"):
         runner.load_households(str(path), "0" * 64)
+
+
+def test_save_households_writes_mode_0600_atomically(outside):
+    """Record-level household archives must be mode 0600 even under umask 022."""
+    runner, tmp_path = outside
+    path = tmp_path / "sub" / "households.npz"
+
+    class _WeightedArray:
+        def __init__(self, values, weights):
+            self._values = np.asarray(values, dtype=float)
+            self.weights = np.asarray(weights, dtype=float)
+
+        def __array__(self, dtype=None, copy=None):
+            return np.asarray(self._values, dtype=dtype)
+
+    base = {
+        "household_id": np.array([1, 2], dtype=np.int64),
+        "net": _WeightedArray([100.0, 200.0], [10.0, 20.0]),
+        "net_with_health": np.array([120.0, 210.0]),
+        "decile": np.array([1, 10]),
+        "labor_earners": 30.0,
+        "unemployment_compensation": 0.0,
+        "person_id": np.array([11, 22], dtype=np.int64),
+        "medicaid_denominator": np.array([1.0, 2.0]),
+    }
+
+    old_umask = os.umask(0o022)
+    try:
+        digest = runner.save_households(str(path), base)
+        assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+        assert digest == runner.file_sha256(str(path))
+        assert [p.name for p in path.parent.iterdir()] == ["households.npz"]
+
+        # Atomic replacement of an existing archive preserves mode 0600.
+        base["labor_earners"] = 45.0
+        digest2 = runner.save_households(str(path), base)
+        assert digest2 != digest
+        assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+        assert [p.name for p in path.parent.iterdir()] == ["households.npz"]
+        with np.load(path, allow_pickle=False) as loaded:
+            assert float(loaded["labor_earners"]) == 45.0
+    finally:
+        os.umask(old_umask)
+
+
+@pytest.mark.parametrize("inequality", ["proportional", "compressive", "expansive"])
+@pytest.mark.parametrize("scenario_name", ["Slow Uptake", "Few Winners", "Open Competition"])
+def test_labor_shock_preserves_positive_earnings_mask_person_by_person(
+    inequality, scenario_name
+):
+    """Positive wages/ordinary SE stay positive; zeros and SE losses stay fixed."""
+    from analysis.ai_scenarios import apply_ai_scenario
+
+    cell = WindfallCell(scenario_name, inequality=inequality)
+    scenario = cell.ai_scenario()
+
+    emp = np.array([50_000.0, 0.0, 40_000.0, 0.0, 0.0, 120_000.0])
+    se = np.array([0.0, 30_000.0, -10_000.0, -5_000.0, 0.0, 25_000.0])
+    weights = np.array([10.0, 10.0, 10.0, 10.0, 10.0, 10.0])
+
+    class _Series:
+        def __init__(self, vals):
+            self._vals = np.asarray(vals, dtype=float)
+            self.weights = weights
+
+        def __array__(self, dtype=None, copy=None):
+            return np.asarray(self._vals, dtype=dtype)
+
+    class _FakeBranch:
+        def __init__(self):
+            self.inputs = {}
+
+        def set_input(self, var, year, values):
+            self.inputs[var] = np.asarray(values, dtype=float)
+
+    class _FakeBaseline:
+        def __init__(self):
+            self.branch = _FakeBranch()
+            self.data = {
+                "employment_income": emp,
+                "self_employment_income": se,
+            }
+
+        def get_branch(self, name):
+            return self.branch
+
+        def calculate(self, var, period=None):
+            return _Series(self.data.get(var, np.zeros_like(emp)))
+
+    baseline = _FakeBaseline()
+    branch, _ = apply_ai_scenario(
+        baseline, "test", scenario, year=2030, capital_income_vars=()
+    )
+    new_emp = branch.inputs["employment_income"]
+    new_se = branch.inputs["self_employment_income"]
+
+    before_mask = (np.clip(emp, 0, None) + np.clip(se, 0, None)) > 0
+    after_mask = (np.clip(new_emp, 0, None) + np.clip(new_se, 0, None)) > 0
+    assert np.array_equal(before_mask, after_mask)
+
+    # Zero components stay zero; negative self-employment losses stay untouched.
+    assert np.array_equal(new_emp[emp <= 0], emp[emp <= 0])
+    assert np.array_equal(new_se[se <= 0], se[se <= 0])
+    # Under proportional scaling, an earner with positive wages and a fixed SE
+    # loss does not see combined net earnings move by exactly g_L.
+    if inequality == "proportional":
+        combined_before = emp[2] + se[2]
+        combined_after = new_emp[2] + new_se[2]
+        assert not math.isclose(
+            combined_after / combined_before - 1, scenario.labor_growth, rel_tol=1e-3
+        )

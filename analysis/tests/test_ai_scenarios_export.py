@@ -183,3 +183,52 @@ class TestCheckpointRoundTrip:
         append_checkpoint(path, "grid:Rapid / proportional", {"revenue": 1.0})
         append_checkpoint(path, "grid:Rapid / proportional", {"revenue": 2.0})
         assert load_checkpoint(path)["grid:Rapid / proportional"] == {"revenue": 2.0}
+
+    def test_append_repairs_complete_line_missing_trailing_newline(self, tmp_path):
+        """A complete JSON record missing '\\n' must survive a later append."""
+        from analysis.compute_ai_scenarios import append_checkpoint, load_checkpoint
+
+        path = tmp_path / "checkpoint.jsonl"
+        path.write_text(
+            '{"key": "unit1", "payload": {"revenue": 1.0}, "fingerprint": "fp"}'
+        )
+        assert load_checkpoint(str(path), "fp") == {"unit1": {"revenue": 1.0}}
+
+        append_checkpoint(str(path), "unit2", {"revenue": 2.0}, "fp")
+        assert load_checkpoint(str(path), "fp") == {
+            "unit1": {"revenue": 1.0},
+            "unit2": {"revenue": 2.0},
+        }
+
+    def test_append_repairs_torn_partial_record_before_appending(self, tmp_path):
+        """A torn trailing record must not swallow the next appended unit."""
+        from analysis.compute_ai_scenarios import append_checkpoint, load_checkpoint
+
+        path = tmp_path / "checkpoint.jsonl"
+        append_checkpoint(str(path), "unit1", {"revenue": 1.0}, "fp")
+        with open(path, "ab") as handle:
+            handle.write(b'{"key": "unit_torn", "payload": {"rev')
+
+        assert load_checkpoint(str(path), "fp") == {"unit1": {"revenue": 1.0}}
+
+        append_checkpoint(str(path), "unit2", {"revenue": 2.0}, "fp")
+        assert load_checkpoint(str(path), "fp") == {
+            "unit1": {"revenue": 1.0},
+            "unit2": {"revenue": 2.0},
+        }
+
+    def test_append_and_load_survive_torn_utf8_tail(self, tmp_path):
+        """A crash mid-UTF-8 character must not break load or the next append."""
+        from analysis.compute_ai_scenarios import append_checkpoint, load_checkpoint
+
+        path = tmp_path / "checkpoint.jsonl"
+        append_checkpoint(str(path), "unit1", {"revenue": 1.0}, "fp")
+        with open(path, "ab") as handle:
+            handle.write(b'{"key": "torn", "payload": "\xe2\x80')
+
+        assert load_checkpoint(str(path), "fp") == {"unit1": {"revenue": 1.0}}
+        append_checkpoint(str(path), "unit2", {"revenue": 2.0}, "fp")
+        assert load_checkpoint(str(path), "fp") == {
+            "unit1": {"revenue": 1.0},
+            "unit2": {"revenue": 2.0},
+        }

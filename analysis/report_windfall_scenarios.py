@@ -31,7 +31,7 @@ STUDY_ORDER = ("Slow", "Moderate", "Rapid")
 #: Largest chart identity residual `--merge` accepts, in $B. It repeats
 #: `compute_windfall_scenarios.CHART_IDENTITY_TOLERANCE_B` so the report and
 #: its tests need no PolicyEngine; a test keeps the two equal.
-CHART_IDENTITY_TOLERANCE_B = 0.01
+CHART_IDENTITY_TOLERANCE_B = 5e-4
 
 #: A certified Microcosm build id: dataset key, year, build letter, commit.
 BUILD_ID = re.compile(
@@ -579,8 +579,8 @@ def jobs_table(data):
         "Scenario",
         "Windfall unemployment, 2030",
         "Windfall median real hourly wage, change 2026–2030",
-        "Model: each earner's pay vs 2030 baseline",
-        "People with earnings, change (millions)",
+        "Model: positive wages and ordinary self-employment vs 2030 baseline (g_L)",
+        "People with positive wages or ordinary self-employment income, change (millions)",
         "Unemployment compensation, $B",
         "SNAP, $B",
         "Health coverage value (outside net income), $B",
@@ -704,7 +704,7 @@ def checks_table(data):
             "{:.1e}",
         ),
         (
-            "Largest change in people with earnings, any run",
+            "Largest change in people with positive wages or ordinary self-employment income, any run",
             lambda r: abs(r["household"]["labor_earners_change"]),
             "{:,.0f}",
         ),
@@ -751,7 +751,7 @@ def baseline_line(data):
         f"net Gini {baseline['net_gini']:.4f}, top 1% share of household market "
         f"income {pct(baseline['market_top_1_share'], 2)}, "
         f"{baseline['household']['labor_earners'] / 1e6:.1f} million people with "
-        f"earnings, health coverage worth "
+        f"positive wages or ordinary self-employment income, health coverage worth "
         f"${baseline['health_b']['healthcare_benefit_value_total']:,.0f}B. Run on "
         f"{metadata['country_model_package']} {metadata['country_model_version']}, "
         f"policyengine.py {metadata['policyengine_version']} and "
