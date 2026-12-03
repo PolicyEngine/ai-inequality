@@ -252,3 +252,45 @@ class TestCheckpointRoundTrip:
         assert len(loaded) == total
         for i in range(total):
             assert loaded[f"unit:{i}"]["value"] == i
+
+    def test_failed_write_does_not_overwrite_concurrent_writer_on_close(
+        self, tmp_path, monkeypatch
+    ):
+        """A one-time write error must not flush stale bytes over a later writer."""
+        import errno
+        import threading
+
+        import analysis.compute_ai_scenarios as mod
+
+        path = str(tmp_path / "checkpoint.jsonl")
+        mod.append_checkpoint(path, "unit0", {"value": 0}, "fp")
+
+        second_done = threading.Event()
+        real_write_all = mod._write_all
+        failed_once = {"done": False}
+
+        def _fail_first_write(handle, data):
+            if not failed_once["done"]:
+                failed_once["done"] = True
+                # Simulate a partial write followed by ENOSPC while a second
+                # writer is already waiting on the same checkpoint file.
+                handle.write(data[:10])
+                t.start()
+                raise OSError(errno.ENOSPC, "No space left on device")
+            return real_write_all(handle, data)
+
+        monkeypatch.setattr(mod, "_write_all", _fail_first_write)
+
+        def _second_writer():
+            mod.append_checkpoint(path, "unit2", {"value": 2}, "fp")
+            second_done.set()
+
+        t = threading.Thread(target=_second_writer)
+        with pytest.raises(OSError) as exc_info:
+            mod.append_checkpoint(path, "unit1", {"value": 1}, "fp")
+        assert exc_info.value.errno == errno.ENOSPC
+        t.join(timeout=5)
+        assert second_done.is_set()
+
+        loaded = mod.load_checkpoint(path, "fp")
+        assert loaded == {"unit0": {"value": 0}, "unit2": {"value": 2}}

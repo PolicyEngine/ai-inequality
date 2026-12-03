@@ -320,6 +320,28 @@ def _is_complete_checkpoint_line(raw_line):
     return isinstance(record, dict) and "key" in record and "payload" in record
 
 
+def _read_exact(handle, count):
+    chunks = []
+    remaining = count
+    while remaining > 0:
+        chunk = handle.read(remaining)
+        if not chunk:
+            break
+        chunks.append(chunk)
+        remaining -= len(chunk)
+    return b"".join(chunks)
+
+
+def _write_all(handle, data):
+    view = memoryview(data)
+    written = 0
+    while written < len(view):
+        n = handle.write(view[written:])
+        if not n:
+            raise OSError("short write to checkpoint")
+        written += n
+
+
 def _last_line_start(handle, size):
     """Byte offset immediately after the last newline before ``size`` (or 0)."""
     chunk_size = 65536
@@ -328,7 +350,7 @@ def _last_line_start(handle, size):
         read_size = min(chunk_size, pos)
         pos -= read_size
         handle.seek(pos)
-        idx = handle.read(read_size).rfind(b"\n")
+        idx = _read_exact(handle, read_size).rfind(b"\n")
         if idx != -1:
             return pos + idx + 1
     return 0
@@ -346,33 +368,44 @@ def append_checkpoint(path, key, payload, fingerprint=None):
         record["fingerprint"] = fingerprint
     encoded = (json.dumps(record, default=float) + "\n").encode("utf-8")
     fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o666)
-    with os.fdopen(fd, "r+b") as handle:
+    try:
+        handle = os.fdopen(fd, "r+b", buffering=0)
+    except BaseException:
+        os.close(fd)
+        raise
+    with handle:
+        # Hold LOCK_EX until descriptor close releases it; buffering=0 ensures
+        # close() cannot retry buffered writes after a failed write or fsync.
         if fcntl is not None:
             fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-        try:
-            handle.seek(0, os.SEEK_END)
-            size = handle.tell()
-            prefix = b""
-            if size > 0:
-                handle.seek(size - 1)
-                if handle.read(1) != b"\n":
-                    line_start = _last_line_start(handle, size)
-                    handle.seek(line_start)
-                    tail = handle.read(size - line_start)
-                    if _is_complete_checkpoint_line(tail):
-                        prefix = b"\n"
-                        handle.seek(size)
-                    else:
-                        handle.seek(line_start)
-                        handle.truncate(line_start)
-                else:
+        handle.seek(0, os.SEEK_END)
+        size = handle.tell()
+        repair_end = size
+        prefix = b""
+        if size > 0:
+            handle.seek(size - 1)
+            if _read_exact(handle, 1) != b"\n":
+                line_start = _last_line_start(handle, size)
+                handle.seek(line_start)
+                tail = _read_exact(handle, size - line_start)
+                if _is_complete_checkpoint_line(tail):
+                    prefix = b"\n"
                     handle.seek(size)
-            handle.write(prefix + encoded)
-            handle.flush()
+                else:
+                    handle.seek(line_start)
+                    handle.truncate(line_start)
+                    repair_end = line_start
+            else:
+                handle.seek(size)
+        try:
+            _write_all(handle, prefix + encoded)
             os.fsync(handle.fileno())
-        finally:
-            if fcntl is not None:
-                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        except BaseException:
+            try:
+                handle.truncate(repair_end)
+            except OSError:
+                pass
+            raise
 
 
 def _run_one(
