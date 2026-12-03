@@ -31,6 +31,11 @@ import os
 import warnings
 from importlib.metadata import PackageNotFoundError, version
 
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - non-POSIX fallback
+    fcntl = None
+
 from .ai_scenarios import (
     CAPITAL_INCOME_VARS,
     CAPITAL_INCOME_VARS_EXCL_RETIREMENT,
@@ -342,26 +347,32 @@ def append_checkpoint(path, key, payload, fingerprint=None):
     encoded = (json.dumps(record, default=float) + "\n").encode("utf-8")
     fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o666)
     with os.fdopen(fd, "r+b") as handle:
-        handle.seek(0, os.SEEK_END)
-        size = handle.tell()
-        prefix = b""
-        if size > 0:
-            handle.seek(size - 1)
-            if handle.read(1) != b"\n":
-                line_start = _last_line_start(handle, size)
-                handle.seek(line_start)
-                tail = handle.read(size - line_start)
-                if _is_complete_checkpoint_line(tail):
-                    prefix = b"\n"
-                    handle.seek(size)
-                else:
+        if fcntl is not None:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        try:
+            handle.seek(0, os.SEEK_END)
+            size = handle.tell()
+            prefix = b""
+            if size > 0:
+                handle.seek(size - 1)
+                if handle.read(1) != b"\n":
+                    line_start = _last_line_start(handle, size)
                     handle.seek(line_start)
-                    handle.truncate(line_start)
-            else:
-                handle.seek(size)
-        handle.write(prefix + encoded)
-        handle.flush()
-        os.fsync(handle.fileno())
+                    tail = handle.read(size - line_start)
+                    if _is_complete_checkpoint_line(tail):
+                        prefix = b"\n"
+                        handle.seek(size)
+                    else:
+                        handle.seek(line_start)
+                        handle.truncate(line_start)
+                else:
+                    handle.seek(size)
+            handle.write(prefix + encoded)
+            handle.flush()
+            os.fsync(handle.fileno())
+        finally:
+            if fcntl is not None:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
 def _run_one(

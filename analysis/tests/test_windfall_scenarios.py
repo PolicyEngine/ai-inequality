@@ -693,6 +693,49 @@ def test_save_households_writes_mode_0600_atomically(outside):
         os.umask(old_umask)
 
 
+def test_load_households_hashes_and_loads_from_the_same_handle(outside, monkeypatch):
+    """Swapping the path after checksum verification must not swap loaded arrays."""
+    runner, tmp_path = outside
+    path = tmp_path / "households.npz"
+
+    class _WeightedArray:
+        def __init__(self, values, weights):
+            self._values = np.asarray(values, dtype=float)
+            self.weights = np.asarray(weights, dtype=float)
+
+        def __array__(self, dtype=None, copy=None):
+            return np.asarray(self._values, dtype=dtype)
+
+    def _make_base(earners):
+        return {
+            "household_id": np.array([1, 2], dtype=np.int64),
+            "net": _WeightedArray([100.0, 200.0], [10.0, 20.0]),
+            "net_with_health": np.array([120.0, 210.0]),
+            "decile": np.array([1, 10]),
+            "labor_earners": earners,
+            "unemployment_compensation": 0.0,
+            "person_id": np.array([11, 22], dtype=np.int64),
+            "medicaid_denominator": np.array([1.0, 2.0]),
+        }
+
+    digest = runner.save_households(str(path), _make_base(30.0))
+    replacement = tmp_path / "replacement.npz"
+    runner.save_households(str(replacement), _make_base(999.0))
+
+    real_stream_sha256 = runner._stream_sha256
+
+    def _swap_after_hash(handle):
+        hashed = real_stream_sha256(handle)
+        os.replace(replacement, path)
+        return hashed
+
+    monkeypatch.setattr(runner, "_stream_sha256", _swap_after_hash)
+    monkeypatch.setattr(runner, "MicroSeries", _WeightedArray)
+
+    loaded = runner.load_households(str(path), digest)
+    assert loaded["labor_earners"] == 30.0
+
+
 @pytest.mark.parametrize("inequality", ["proportional", "compressive", "expansive"])
 @pytest.mark.parametrize("scenario_name", ["Slow Uptake", "Few Winners", "Open Competition"])
 def test_labor_shock_preserves_positive_earnings_mask_person_by_person(

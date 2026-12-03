@@ -372,12 +372,18 @@ def household_outcomes(branch, base, year):
 REPO_ROOT = os.path.dirname(os.path.abspath(HERE))
 
 
-def file_sha256(path):
+def _stream_sha256(handle):
+    handle.seek(0)
     digest = hashlib.sha256()
-    with open(path, "rb") as handle:
-        for block in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(block)
+    for block in iter(lambda: handle.read(1 << 20), b""):
+        digest.update(block)
+    handle.seek(0)
     return digest.hexdigest()
+
+
+def file_sha256(path):
+    with open(path, "rb") as handle:
+        return _stream_sha256(handle)
 
 
 def _inside_a_git_tree(real):
@@ -424,7 +430,7 @@ def save_households(path, base):
     )
     try:
         os.fchmod(fd, 0o600)
-        with os.fdopen(fd, "wb") as handle:
+        with os.fdopen(fd, "w+b") as handle:
             np.savez(
                 handle,
                 household_id=np.asarray(base["household_id"], dtype=np.int64),
@@ -441,34 +447,38 @@ def save_households(path, base):
             )
             handle.flush()
             os.fsync(handle.fileno())
+            digest = _stream_sha256(handle)
         os.replace(tmp_path, path)
     except BaseException:
         if os.path.exists(tmp_path):
             os.unlink(tmp_path)
         raise
-    return file_sha256(path)
+    return digest
 
 
 def load_households(path, expected_sha256):
-    """Read the arrays `save_households` wrote, after checking their checksum."""
+    """Read the arrays `save_households` wrote, verifying checksum on one handle."""
     path = _outside_repo(path)
-    found = file_sha256(path)
-    if found != expected_sha256:
-        raise SystemExit(
-            f"{path} has checksum {found}; the baseline checkpoint recorded "
-            f"{expected_sha256}. Rerun --stage baseline."
-        )
-    with np.load(path, allow_pickle=False) as data:
-        return {
-            "household_id": data["household_id"].copy(),
-            "net": MicroSeries(data["net"].copy(), weights=data["net_weights"].copy()),
-            "net_with_health": data["net_with_health"].copy(),
-            "decile": data["decile"].copy(),
-            "labor_earners": float(data["labor_earners"]),
-            "unemployment_compensation": float(data["unemployment_compensation"]),
-            "person_id": data["person_id"].copy(),
-            "medicaid_denominator": data["medicaid_denominator"].copy(),
-        }
+    with open(path, "rb") as handle:
+        found = _stream_sha256(handle)
+        if found != expected_sha256:
+            raise SystemExit(
+                f"{path} has checksum {found}; the baseline checkpoint recorded "
+                f"{expected_sha256}. Rerun --stage baseline."
+            )
+        with np.load(handle, allow_pickle=False) as data:
+            return {
+                "household_id": data["household_id"].copy(),
+                "net": MicroSeries(
+                    data["net"].copy(), weights=data["net_weights"].copy()
+                ),
+                "net_with_health": data["net_with_health"].copy(),
+                "decile": data["decile"].copy(),
+                "labor_earners": float(data["labor_earners"]),
+                "unemployment_compensation": float(data["unemployment_compensation"]),
+                "person_id": data["person_id"].copy(),
+                "medicaid_denominator": data["medicaid_denominator"].copy(),
+            }
 
 
 def _household_summary(base):

@@ -232,3 +232,23 @@ class TestCheckpointRoundTrip:
             "unit1": {"revenue": 1.0},
             "unit2": {"revenue": 2.0},
         }
+
+    def test_concurrent_appends_retain_every_unit(self, tmp_path):
+        """Concurrent checkpoint writers must serialize without overwriting."""
+        import concurrent.futures
+
+        from analysis.compute_ai_scenarios import append_checkpoint, load_checkpoint
+
+        path = str(tmp_path / "checkpoint.jsonl")
+        total = 24
+
+        def _write(i):
+            append_checkpoint(path, f"unit:{i}", {"value": i, "pad": "x" * 200}, "fp")
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+            list(pool.map(_write, range(total)))
+
+        loaded = load_checkpoint(path, "fp")
+        assert len(loaded) == total
+        for i in range(total):
+            assert loaded[f"unit:{i}"]["value"] == i

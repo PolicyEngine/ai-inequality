@@ -217,7 +217,8 @@ Philadelphia, Kansas City and St. Louis read fixed taxable-earnings inputs, as
 do the nonresident formulas for Wilmington and Yonkers; Wilmington's resident
 formula reads shocked wages and self-employment income and Yonkers's resident
 surcharge reads New York net income tax, so a dataset with those resident flags
-set could move them, though neither changes in aggregate on this dataset. Federal income tax is before
+set could move them, though the combined five-city local-income-tax aggregate
+shows zero change on this dataset. Federal income tax is before
 refundable credits. Social
 Security and Medicare is the tax on wages, worker and employer shares, plus
 self-employment tax; it leaves out the federal unemployment tax and employer
@@ -462,17 +463,18 @@ Social Security and market income.
 
 **Windfall's figures are illustrative.** Its authors chose them to fit each
 scenario's story rather than taking them from a model, so these runs show what
-the study's machinery does with Windfall's numbers, not a forecast. Windfall
-also describes public finances in words: in Slow Uptake, slower hiring and wage
-growth weaken tax revenues; in Few Winners, wage-based tax revenue shrinks
-while social spending rises and governments lean more on corporate profits and
-capital gains; in Open Competition, a broader tax base supports revenue but
+the study's machinery does with Windfall's numbers, not a forecast. Windfall also describes US public finances in words relative to 2026: in Slow
+Uptake, slower hiring and wage growth weaken tax revenues; in Few Winners,
+payroll-tax revenue growth stalls as total wages barely increase while spending
+needs rise, and taxes on corporate profits, top earners and capital gains fill
+much of the gap; in Open Competition, a broader tax base supports revenue but
 benefit costs strain budgets. With employment held fixed, the model's household
-sector compares this way at the centres: revenue falls under Slow Uptake; under
-Few Winners, Social Security and Medicare tax falls while transfers and health
-coverage spending rise; under Open Competition, transfers and health coverage
-spending fall rather than rise. The corporate side, and the benefit costs that
-Windfall's layoffs would bring, lie outside this model.
+sector compares against the 2030 current-law baseline (rather than 2026) this
+way at the centres: revenue falls under Slow Uptake; under Few Winners, Social
+Security and Medicare tax falls while transfers and health coverage spending
+rise; under Open Competition, transfers and health coverage spending fall rather
+than rise. The corporate side, and the benefit costs that Windfall's layoffs
+would bring, lie outside this model.
 
 ## Every cell
 
@@ -542,6 +544,7 @@ the repository: the baseline stage writes record-level household arrays there,
 and the runner refuses a path inside it.
 
 ```bash
+set -euo pipefail
 export HF_HUB_OFFLINE=1 HOUSEHOLDS=~/windfall/baseline_households.npz
 python -m analysis.compute_windfall_scenarios --stage baseline --households "$HOUSEHOLDS"
 for unit in $(python -m analysis.compute_windfall_scenarios --list-units); do
