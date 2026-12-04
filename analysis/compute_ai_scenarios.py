@@ -374,38 +374,46 @@ def append_checkpoint(path, key, payload, fingerprint=None):
         os.close(fd)
         raise
     with handle:
-        # Hold LOCK_EX until descriptor close releases it; buffering=0 ensures
-        # close() cannot retry buffered writes after a failed write or fsync.
+        # Hold LOCK_EX across tail inspection, repair, unbuffered write, and
+        # fsync. buffering=0 ensures close() cannot retry buffered writes, and
+        # unlocking explicitly in finally avoids a forked child keeping the lock.
+        locked = False
         if fcntl is not None:
             fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-        handle.seek(0, os.SEEK_END)
-        size = handle.tell()
-        repair_end = size
-        prefix = b""
-        if size > 0:
-            handle.seek(size - 1)
-            if _read_exact(handle, 1) != b"\n":
-                line_start = _last_line_start(handle, size)
-                handle.seek(line_start)
-                tail = _read_exact(handle, size - line_start)
-                if _is_complete_checkpoint_line(tail):
-                    prefix = b"\n"
-                    handle.seek(size)
-                else:
-                    handle.seek(line_start)
-                    handle.truncate(line_start)
-                    repair_end = line_start
-            else:
-                handle.seek(size)
+            locked = True
         try:
-            _write_all(handle, prefix + encoded)
-            os.fsync(handle.fileno())
-        except BaseException:
+            handle.seek(0, os.SEEK_END)
+            size = handle.tell()
+            repair_end = size
+            prefix = b""
+            if size > 0:
+                handle.seek(size - 1)
+                if _read_exact(handle, 1) != b"\n":
+                    line_start = _last_line_start(handle, size)
+                    handle.seek(line_start)
+                    tail = _read_exact(handle, size - line_start)
+                    if _is_complete_checkpoint_line(tail):
+                        prefix = b"\n"
+                        handle.seek(size)
+                    else:
+                        handle.seek(line_start)
+                        handle.truncate(line_start)
+                        repair_end = line_start
+                else:
+                    handle.seek(size)
             try:
-                handle.truncate(repair_end)
-            except OSError:
-                pass
-            raise
+                _write_all(handle, prefix + encoded)
+                os.fsync(handle.fileno())
+            except BaseException:
+                if locked:
+                    try:
+                        handle.truncate(repair_end)
+                    except OSError:
+                        pass
+                raise
+        finally:
+            if locked:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
 def _run_one(

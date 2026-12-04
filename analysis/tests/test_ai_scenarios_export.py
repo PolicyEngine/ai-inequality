@@ -294,3 +294,69 @@ class TestCheckpointRoundTrip:
 
         loaded = mod.load_checkpoint(path, "fp")
         assert loaded == {"unit0": {"value": 0}, "unit2": {"value": 2}}
+
+    def test_no_fcntl_fallback_does_not_truncate_concurrent_append_on_fsync_error(
+        self, tmp_path, monkeypatch
+    ):
+        """Without fcntl locking, a failed fsync must not truncate another writer's row."""
+        import errno
+
+        import analysis.compute_ai_scenarios as mod
+
+        path = str(tmp_path / "checkpoint.jsonl")
+        mod.append_checkpoint(path, "unit0", {"value": 0}, "fp")
+
+        monkeypatch.setattr(mod, "fcntl", None)
+        real_write_all = mod._write_all
+        injected = {"done": False}
+
+        def _write_then_concurrent(handle, data):
+            real_write_all(handle, data)
+            if not injected["done"]:
+                injected["done"] = True
+                # Another writer completes before fsync fails.
+                with open(path, "ab") as other:
+                    other.write(
+                        b'{"key": "unit_b", "payload": {"value": 99}, "fingerprint": "fp"}\n'
+                    )
+
+        def _fail_fsync(fd):
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+        monkeypatch.setattr(mod, "_write_all", _write_then_concurrent)
+        monkeypatch.setattr(mod.os, "fsync", _fail_fsync)
+
+        with pytest.raises(OSError):
+            mod.append_checkpoint(path, "unit_a", {"value": 1}, "fp")
+
+        loaded = mod.load_checkpoint(path, "fp")
+        assert loaded["unit0"] == {"value": 0}
+        assert loaded["unit_b"] == {"value": 99}
+
+    def test_explicit_unlock_releases_lock_even_if_fd_duplicated(
+        self, tmp_path, monkeypatch
+    ):
+        """Explicit LOCK_UN prevents an inherited/duplicated fd from holding LOCK_EX."""
+        import fcntl
+        import os
+
+        import analysis.compute_ai_scenarios as mod
+
+        path = str(tmp_path / "checkpoint.jsonl")
+        dup_fds = []
+        real_fsync = mod.os.fsync
+
+        def _dup_during_fsync(fd):
+            dup_fds.append(os.dup(fd))
+            return real_fsync(fd)
+
+        monkeypatch.setattr(mod.os, "fsync", _dup_during_fsync)
+        try:
+            mod.append_checkpoint(path, "unit0", {"value": 0}, "fp")
+            assert len(dup_fds) == 1
+            with open(path, "r+b") as fresh:
+                fcntl.flock(fresh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fcntl.flock(fresh.fileno(), fcntl.LOCK_UN)
+        finally:
+            for fd in dup_fds:
+                os.close(fd)
