@@ -16,6 +16,8 @@ Its colours are the UI kit's light-mode tokens, read from the installed kit's
 tokens.css (bun install first), as the site's charts draw them through
 src/charts/kitTheme.js: the line in --chart-1, the zero line in --foreground
 at 1.5, text in --foreground and --muted-foreground, the grid in --border.
+The card credits PolicyEngine with the kit's own teal wordmark image, never
+the name set in type.
 """
 
 import json
@@ -26,6 +28,7 @@ from pathlib import Path
 import matplotlib
 
 matplotlib.use("Agg")
+import matplotlib.image as mpimg  # noqa: E402
 import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib.ticker import FuncFormatter  # noqa: E402
 
@@ -34,6 +37,17 @@ DATA = ROOT / "src" / "data" / "shiftSweepData.json"
 OUT = ROOT / "public" / "images" / "og" / "policy-analysis.png"
 TOKENS = (
     ROOT / "node_modules" / "@policyengine" / "ui-kit" / "src" / "theme" / "tokens.css"
+)
+WORDMARK = (
+    ROOT
+    / "node_modules"
+    / "@policyengine"
+    / "ui-kit"
+    / "src"
+    / "assets"
+    / "logos"
+    / "policyengine"
+    / "teal.png"
 )
 MINUS = "−"
 
@@ -149,8 +163,13 @@ def main():
         "coverage and corporate taxes"
     )
     fig.text(0.04, 0.82, scope, fontsize=16, color=text_secondary)
-    fig.text(0.04, 0.04, "PolicyEngine prototype analysis",
-             fontsize=14, color=text_secondary)
+    # The kit's wordmark, 30px tall, its baseline level with the address's.
+    logo = mpimg.imread(WORDMARK)
+    logo_height = 30 / 630
+    logo_width = logo_height * (logo.shape[1] / logo.shape[0]) * 630 / 1200
+    logo_ax = fig.add_axes([0.04, 0.03, logo_width, logo_height])
+    logo_ax.imshow(logo, interpolation="lanczos")
+    logo_ax.axis("off")
     fig.text(0.96, 0.04, "policyengine.org/us/ai-inequality", fontsize=14,
              color=text_secondary, ha="right")
 
