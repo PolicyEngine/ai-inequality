@@ -1,10 +1,21 @@
 import React from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import Research from "../components/Research";
 import StochasticForecasting from "../components/StochasticForecasting";
 import TechnicalRequirements from "../components/TechnicalRequirements";
+import {
+  countryFromSearchParams,
+  countrySearchParams,
+  localSpelling,
+} from "../utils/countryConfig";
 
 function ResearchPage() {
+  const [searchParams] = useSearchParams();
+  const countryKey = countryFromSearchParams(searchParams);
+  const countrySearch = new URLSearchParams(
+    countrySearchParams(countryKey),
+  ).toString();
+  const homePath = { pathname: "/", search: countrySearch };
   return (
     <>
       <div
@@ -12,7 +23,7 @@ function ResearchPage() {
         style={{ paddingTop: "2rem", paddingBottom: "0" }}
       >
         <Link
-          to="/"
+          to={homePath}
           style={{
             color: "var(--primary)",
             fontSize: "0.95rem",
@@ -48,19 +59,28 @@ function ResearchPage() {
             lineHeight: 1.7,
           }}
         >
-          Academic research on AI economics, labor markets, and probabilistic
-          forecasting for microsimulation
+          {localSpelling(
+            "Research on AI economics, labor markets, and probabilistic forecasting for microsimulation",
+            countryKey,
+          )}
         </p>
       </div>
-      <Research />
-      <StochasticForecasting />
-      <TechnicalRequirements />
+      <Research countryKey={countryKey} countrySearch={countrySearch} />
+      {/* Both sections describe PolicyEngine US: its uprating parameters, US
+          forecast sources and US microdata. UK visitors never had a link to
+          them, so they stay US-only. */}
+      {countryKey === "us" && (
+        <>
+          <StochasticForecasting />
+          <TechnicalRequirements />
+        </>
+      )}
       <div
         className="section"
         style={{ textAlign: "center", padding: "3rem 2rem" }}
       >
         <Link
-          to="/"
+          to={homePath}
           style={{
             color: "var(--primary)",
             fontSize: "1.05rem",
