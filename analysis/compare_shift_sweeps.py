@@ -334,21 +334,28 @@ def decompose_state(new, old, code):
 
 
 def chart_totals(row):
-    """The federal chart, the state charts and the taxes outside them, in $B.
+    """The federal chart, the state charts, the taxes outside them and local transfers, in $B.
 
     The state charts add up each state's ``state_net_change_b``; the federal
-    chart is what the total leaves after them, the taxes outside the charts and
-    the chart identity residual. ``src/utils/sweepRevenue.test.js`` checks the
-    federal chart's bands against the same total.
+    chart is what the total leaves after them, the taxes outside the charts,
+    the local refundable credits and benefits outside them too (which lower
+    the total; zero in rows from before policyengine-us 2.x) and the chart
+    identity residual. ``src/utils/sweepRevenue.test.js`` checks the federal
+    chart's bands against the same total.
     """
     states = sum(
         d["state_net_change_b"] for d in (row.get("state_deltas") or {}).values()
     )
     outside = row["taxes_outside_charts_change_b"]
+    local = row.get("local_transfers_change_b", 0.0)
     federal = (
-        row["total_rev_change_b"] - states - outside - row["chart_identity_residual_b"]
+        row["total_rev_change_b"]
+        - states
+        - outside
+        + local
+        - row["chart_identity_residual_b"]
     )
-    return {"federal": federal, "states": states, "outside": outside}
+    return {"federal": federal, "states": states, "outside": outside, "local_transfers": local}
 
 
 #: Metadata entries that hold results or nested records rather than run facts.
@@ -470,14 +477,16 @@ def report(new, old, state="CA"):
     ]
     lines.append(
         "| Shift | Total | Federal chart | State charts | Taxes outside the charts "
-        "| Federal health | State health | TANF | Without health | Earlier definition |"
+        "| Local credits and benefits | Federal health | State health | TANF "
+        "| Without health | Earlier definition |"
     )
-    lines.append("|" + "---:|" * 10)
+    lines.append("|" + "---:|" * 11)
     for row in new["scenarios"]:
         charts = chart_totals(row)
         lines.append(
             f"| {row['shift_pct']}% | {_b(row['total_rev_change_b'])} "
             f"| {_b(charts['federal'])} | {_b(charts['states'])} | {_b(charts['outside'])} "
+            f"| {_b(-charts['local_transfers'])} "
             f"| {_b(-row['federal_health_change_b'])} | {_b(-row['state_health_change_b'])} "
             f"| {_b(-row['tanf_change_b'])} | {_b(row['total_rev_change_excluding_health_b'])} "
             f"| {_b(row['total_rev_change_published_definition_b'])} |"

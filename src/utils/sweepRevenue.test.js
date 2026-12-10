@@ -203,12 +203,28 @@ function randomScenario(random) {
     state_health_change_b: sumStates("state_health_change_b"),
     state_deltas: states,
   };
-  s.refundable_credits_change_b = s.state_refundable_credits_change_b + draw(5);
-  s.benefits_change_b = s.state_benefits_change_b + s.tanf_change_b + draw(5);
+  // policyengine-us 2.x fields: dependents' federal income tax, and local
+  // refundable credits and benefits, which the household credits and
+  // benefits hold but no government's chart does.
+  s.dependent_income_tax_change_b = draw(1);
+  s.local_refundable_credits_change_b = draw(0.5);
+  s.local_benefits_change_b = draw(0.5);
+  s.local_transfers_change_b =
+    s.local_refundable_credits_change_b + s.local_benefits_change_b;
+  s.refundable_credits_change_b =
+    s.state_refundable_credits_change_b +
+    s.local_refundable_credits_change_b +
+    draw(5);
+  s.benefits_change_b =
+    s.state_benefits_change_b +
+    s.tanf_change_b +
+    s.local_benefits_change_b +
+    draw(5);
   // household_tax_before_refundable_credits: every chart tax plus the taxes
   // outside the charts.
   s.household_tax_change_b =
     s.fed_income_tax_before_refundable_credits_change_b +
+    s.dependent_income_tax_change_b +
     s.employee_ss_tax_change_b +
     s.employee_medicare_tax_change_b +
     s.self_employment_tax_change_b +
@@ -233,10 +249,13 @@ function chartsTotal(scenario, withHealthTanf) {
     (sum, code) => sum + stateRow(scenario, code, withHealthTanf).revenue,
     0,
   );
+  // Local refundable credits and benefits lower the total but sit in no
+  // chart; rows from runs before policyengine-us 2.x carry none.
   return (
     federalRow(scenario, withHealthTanf).revenue +
     states +
-    scenario.taxes_outside_charts_change_b
+    scenario.taxes_outside_charts_change_b -
+    (scenario.local_transfers_change_b ?? 0)
   );
 }
 

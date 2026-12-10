@@ -19,12 +19,14 @@ Invariants:
 
 import copy
 import json
+import math
 import os
 import subprocess
 import sys
 
 import pytest
 
+from analysis import fiscal
 from analysis import revenue_lines as rl
 
 SWEEP_PATH = os.path.join(rl.ROOT, rl.SWEEP)
@@ -120,7 +122,11 @@ def test_the_baseline_row_is_all_zero():
 @pytest.mark.parametrize("shift", rl.SHIFT_GRID)
 def test_the_lines_add_up_to_all_governments(shift):
     line = at(shift)
-    outside = line["taxes_outside_charts_change_b"]
+    # Local refundable credits and benefits lower the total and sit in no
+    # chart; files from runs before policyengine-us 2.x carry none.
+    outside = line["taxes_outside_charts_change_b"] - line.get(
+        "local_transfers_change_b", 0.0
+    )
     counting = (
         line["federal_counting_health_change_b"]
         + line["states_counting_health_change_b"]
@@ -163,14 +169,15 @@ def test_the_states_combined_add_up_the_state_rows(shift):
 
 
 @pytest.mark.parametrize("shift", rl.SHIFT_GRID)
-def test_the_taxes_outside_both_lines_are_their_three_parts(shift):
+def test_the_taxes_outside_both_lines_are_their_parts(shift):
     line = at(shift)
-    parts = (
-        line["additional_medicare_tax_change_b"]
-        + line["employee_state_payroll_tax_change_b"]
-        + line["local_occupational_tax_change_b"]
-    )
-    assert parts == pytest.approx(line["taxes_outside_charts_change_b"], abs=2e-6)
+    row = next(r for r in sweep()["scenarios"] if r["shift_pct"] == shift)
+    parts = math.fsum(row[f"{tax}_change_b"] for tax in fiscal.OUTSIDE_CHART_TAXES)
+    assert len(fiscal.OUTSIDE_CHART_TAXES) == 5
+    assert parts == pytest.approx(row["taxes_outside_charts_change_b"], abs=1e-9)
+    assert line["taxes_outside_charts_change_b"] == pytest.approx(parts, abs=2e-6)
+    for tax in ("additional_medicare_tax", "employee_state_payroll_tax", "local_occupational_tax"):
+        assert line[f"{tax}_change_b"] == pytest.approx(row[f"{tax}_change_b"], abs=1e-6)
 
 
 def test_the_ten_percent_values_the_page_quotes():

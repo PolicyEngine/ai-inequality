@@ -1069,21 +1069,45 @@ def test_two_level_sweep_rows_add_up():
     )
     baseline, half = result["scenarios"]
     assert baseline["total_rev_change_b"] == 0.0
-    assert result["metadata"]["branch_arrays"]["shared_until_first_read"]
-    assert result["metadata"]["branch_arrays"]["sources_frozen"]
+    branch_metadata = result["metadata"]["branch_arrays"]
+    assert branch_metadata["shared_until_first_read"]
+    # Only the port freezes sources; a native policyengine-core records its version.
+    if "port_of" in branch_metadata:
+        assert branch_metadata["sources_frozen"]
+    else:
+        assert "policyengine_core_version" in branch_metadata
     states = half["state_deltas"]
+    # sweepRevenue.js federalRow: dependents' tax counts, and local credits
+    # and benefits come out of the credit and benefit lines (zero before 2.x).
+    local_credits = half.get("local_refundable_credits_change_b", 0.0)
+    local_benefits = half.get("local_benefits_change_b", 0.0)
     federal_chart = (
         half["fed_income_tax_before_refundable_credits_change_b"]
-        - (half["refundable_credits_change_b"] - half["state_refundable_credits_change_b"])
+        + half.get("dependent_income_tax_change_b", 0.0)
+        - (
+            half["refundable_credits_change_b"]
+            - half["state_refundable_credits_change_b"]
+            - local_credits
+        )
         + half["employer_payroll_change_b"]
         + half["employee_ss_tax_change_b"]
         + half["employee_medicare_tax_change_b"]
         + half["self_employment_tax_change_b"]
-        - (half["benefits_change_b"] - half["state_benefits_change_b"] - half["tanf_change_b"])
+        - (
+            half["benefits_change_b"]
+            - half["state_benefits_change_b"]
+            - local_benefits
+            - half["tanf_change_b"]
+        )
         - half["federal_health_change_b"]
     )
     all_states = sum(row["state_net_change_b"] for row in states.values())
-    rows_total = federal_chart + all_states + half["taxes_outside_charts_change_b"]
+    rows_total = (
+        federal_chart
+        + all_states
+        + half["taxes_outside_charts_change_b"]
+        - half.get("local_transfers_change_b", 0.0)
+    )
     # The rows the site reads leave the residual the sweep reports, to the
     # dollar (in $B, so 1e-9 is a dollar): the per-state rows hold the
     # national state lines.

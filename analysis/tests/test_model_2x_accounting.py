@@ -267,27 +267,54 @@ def test_the_new_state_programs_are_classified_as_state_paid():
     assert state == new
 
 
-def test_federal_match_violations_find_only_barred_shares():
-    status = np.array(["CITIZEN", "UNDOCUMENTED", "DACA", "UNDOCUMENTED", "LEGAL_PERMANENT_RESIDENT"])
-    medicaid_federal = np.array([True, False, False, False, True])
-    chip_federal = np.array([True, False, False, False, True])
-    fcep = np.array([False, False, False, True, False])
+def test_federal_match_violations_report_each_route():
+    status_ok = np.array([True, False, False, False, False, False, True])
+    # A citizen; a barred child in the child category; a barred pregnant woman
+    # in the standard category (a lawfully residing or postpartum route); a
+    # barred woman covered through the unborn-child option; a barred
+    # Medicare enrollee; a child California's CCHIP covers; and a permanent
+    # resident who passes the Medicaid test.
+    category = np.array(
+        ["NONE", "CHILD", "PREGNANT_STANDARD", "PREGNANT_FCEP", "NONE", "CHILD_CCHIP", "NONE"]
+    )
     clean = health_tanf.federal_match_violations(
-        np.array([100.0, 0, 0, 0, 50]),
-        np.array([0, 0, 0, 30.0, 0]),  # FCEP coverage keeps its match
-        np.array([10.0, 0, 0, 0, 0]),
-        medicaid_federal, chip_federal, fcep, status,
+        np.array([100.0, 0, 0, 0, 0, 0, 50]),
+        np.array([0, 0, 0, 30.0, 0, 0, 0]),  # FCEP coverage keeps its match
+        np.array([10.0, 0, 0, 0, 0, 0, 5.0]),
+        status_ok, status_ok, category,
     )
     assert all(not values.any() for values in clean.values())
     found = health_tanf.federal_match_violations(
-        np.array([0, 40.0, 0, 0, 0]),
-        np.array([0, 0, 20.0, 0, 0]),
-        np.array([0, 0, 5.0, 0, 0]),
-        medicaid_federal, chip_federal, fcep, status,
+        np.array([0, 40.0, 0, 0, 0, 0, 0]),
+        np.array([0, 20.0, 15.0, 30.0, 0, 7.0, 0]),
+        np.array([0, 0, 0, 0, 5.0, 0, 0]),
+        status_ok, status_ok, category,
     )
-    assert found["medicaid"].tolist() == [0, 40.0, 0, 0, 0]
-    assert found["chip"].tolist() == [0, 0, 20.0, 0, 0]
-    assert found["msp"].tolist() == [0, 0, 5.0, 0, 0]
+    assert found["medicaid"].tolist() == [0, 40.0, 0, 0, 0, 0, 0]
+    assert found["chip_child"].tolist() == [0, 20.0, 0, 0, 0, 7.0, 0]
+    assert found["chip_pregnant_standard"].tolist() == [0, 0, 15.0, 0, 0, 0, 0]
+    assert found["msp"].tolist() == [0, 0, 0, 0, 5.0, 0, 0]
+
+
+def test_federal_match_violations_follow_the_category_not_unborn_child_eligibility():
+    # A pregnant teen eligible for both the unborn-child option and the
+    # state-funded child category: chip_category picks CHILD, so a federal
+    # share there contradicts the model's own rule.
+    found = health_tanf.federal_match_violations(
+        np.zeros(1), np.array([25.0]), np.zeros(1),
+        np.array([False]), np.array([False]), np.array(["CHILD"]),
+    )
+    assert found["chip_child"].tolist() == [25.0]
+
+
+def test_msp_follows_the_medicaid_test_not_the_status_label():
+    # A permanent resident in the five-year bar fails the federal Medicaid
+    # test QMB, SLMB and QI require; a state share counts as well.
+    found = health_tanf.federal_match_violations(
+        np.zeros(2), np.zeros(2), np.array([8.0, 3.0]),
+        np.array([False, True]), np.array([True, True]), np.array(["NONE", "NONE"]),
+    )
+    assert found["msp"].tolist() == [8.0, 0.0]
 
 
 def _person_sim(values, defined=()):
@@ -312,23 +339,39 @@ MODEL_TESTS = (
 )
 
 
-def test_state_only_accounting_defers_to_a_model_that_applies_the_test():
+def _match_values(**changes):
     values = {
         "medicaid_federal_cost": [100.0, 0.0],
         "chip_federal_cost": [0.0, 0.0],
         "msp_federal_cost": [0.0, 0.0],
+        "msp_state_cost": [0.0, 0.0],
         health_tanf.MODEL_FEDERAL_MEDICAID_TEST: [True, False],
         health_tanf.MODEL_FEDERAL_CHIP_TEST: [True, False],
-        health_tanf.FCEP_ELIGIBLE: [False, False],
-        health_tanf.CHIP_ENROLLED: [False, False],
+        health_tanf.CHIP_CATEGORY: ["NONE", "NONE"],
         "immigration_status": ["CITIZEN", "UNDOCUMENTED"],
     }
-    out = health_tanf.state_only_accounting(_person_sim(values, MODEL_TESTS), 2026)
-    assert set(out) == {"state_only_coverage", "unfunded_federal", "unfunded_state"}
-    assert all(not v.any() for v in out.values())
-    barred = dict(values, medicaid_federal_cost=[100.0, 60.0])
-    with pytest.raises(ValueError, match="immigration tests bar"):
-        health_tanf.state_only_accounting(_person_sim(barred, MODEL_TESTS), 2026)
+    values.update(changes)
+    return values
+
+
+def test_state_only_accounting_defers_to_a_model_that_applies_the_test():
+    for values in (_match_values(), _match_values(medicaid_federal_cost=[100.0, 60.0])):
+        out = health_tanf.state_only_accounting(_person_sim(values, MODEL_TESTS), 2026)
+        assert set(out) == {"state_only_coverage", "unfunded_federal", "unfunded_state"}
+        assert all(not v.any() for v in out.values())
+
+
+def test_the_match_check_reports_weighted_totals_without_refusing():
+    clean = health_tanf.model_federal_match_check(_person_sim(_match_values(), MODEL_TESTS), 2026)
+    assert clean == {"medicaid": 0.0, "chip_child": 0.0, "chip_pregnant_standard": 0.0, "msp": 0.0}
+    barred = _match_values(
+        medicaid_federal_cost=[100.0, 60.0],
+        chip_federal_cost=[0.0, 9.0],
+        msp_state_cost=[0.0, 2.0],
+        **{health_tanf.CHIP_CATEGORY: ["NONE", "PREGNANT_STANDARD"]},
+    )
+    found = health_tanf.model_federal_match_check(_person_sim(barred, MODEL_TESTS), 2026)
+    assert found == {"medicaid": 60.0, "chip_child": 0.0, "chip_pregnant_standard": 9.0, "msp": 2.0}
 
 
 class _Holder:
@@ -369,11 +412,47 @@ def test_medicaid_pricing_is_the_model_s_own_from_2_180_1():
         ("3.32.12", True, False),
         ("3.47.0", True, False),
         ("4.0.0rc1", True, False),
+        ("3.32.11rc2", False, False),
+        ("3.32.12rc1", False, False),
+        ("3.32.12.post1", True, False),
+        ("not-a-version", False, False),
     ],
 )
 def test_branch_sharing_follows_the_core_version(version, native, port):
     assert branch_arrays.core_shares_natively(version) is native
     assert branch_arrays.port_applies(version) is port
+
+
+@pytest.mark.parametrize(
+    "setting, native, port_supported, installs",
+    [
+        ("auto", True, False, False),
+        ("auto", False, True, True),
+        (True, True, False, False),
+        (True, False, True, True),
+        (False, True, False, False),
+        (False, False, True, False),
+    ],
+)
+def test_the_sharing_setting_controls_only_the_port(
+    monkeypatch, setting, native, port_supported, installs
+):
+    import contextlib
+
+    sweep = _import_sweep()
+    entered = []
+
+    @contextlib.contextmanager
+    def port(freeze_sources=True):
+        entered.append(freeze_sources)
+        yield
+
+    monkeypatch.setattr(branch_arrays, "core_shares_natively", lambda version=None: native)
+    monkeypatch.setattr(branch_arrays, "port_applies", lambda version=None: port_supported)
+    monkeypatch.setattr(branch_arrays, "shared_branch_arrays", port)
+    monkeypatch.setattr(sweep, "_shift_sweep", lambda *args: {"scenarios": []})
+    sweep.run_shift_sweep(shift_levels=[0.0], share_branch_arrays=setting)
+    assert entered == ([True] if installs else [])
 
 
 def _federal_row(**extra):
@@ -439,7 +518,7 @@ def test_local_lines_refuse_a_local_aggregate_outside_the_household_one():
             "household_refundable_state_tax_credits",
         ]
     )
-    with pytest.raises(ValueError, match="doesn't add household_refundable_local_tax_credits"):
+    with pytest.raises(ValueError, match="doesn't add household_refundable_local_tax_credits's programs"):
         check_local_lines(sim, 2026)
 
 
@@ -477,8 +556,66 @@ def test_local_lines_read_household_benefits_through_its_parameter_list():
     check_local_lines(sim, 2026)
     parameters["gov.household.household_benefits"] = ["snap"]
     sim = SimpleNamespace(tax_benefit_system=_stub_system(variables, parameters))
-    with pytest.raises(ValueError, match="household_benefits doesn't add household_local_benefits"):
+    with pytest.raises(ValueError, match="household_benefits doesn't add household_local_benefits's programs"):
         check_local_lines(sim, 2026)
+
+
+def _benefits_sim(household_benefits, credits=None):
+    variables = dict(MODEL_2X_CREDITS)
+    variables.update(
+        household_benefits=None,
+        household_local_benefits="gov.household.household_local_benefits",
+        household_state_benefits="gov.household.household_state_benefits",
+    )
+    if credits is not None:
+        variables["household_refundable_tax_credits"] = credits
+    parameters = dict(
+        PARAMETERS_2X,
+        **{
+            "gov.household.household_benefits": household_benefits,
+            "gov.household.household_local_benefits": ["co_denver_property_tax_relief"],
+            "gov.household.household_state_benefits": ["ca_capi"],
+        },
+    )
+    return SimpleNamespace(tax_benefit_system=_stub_system(variables, parameters))
+
+
+def test_local_lines_count_a_program_reached_twice():
+    from analysis.fiscal import check_local_lines
+
+    # Denver's relief listed directly and through household_local_benefits
+    # counts twice in household_benefits; the federal lines subtract it once.
+    sim = _benefits_sim(["snap", "household_local_benefits", "co_denver_property_tax_relief"])
+    with pytest.raises(ValueError, match="doesn't add household_local_benefits's programs"):
+        check_local_lines(sim, 2026)
+    # Listed directly once, without the wrapper, it counts once: that passes.
+    check_local_lines(_benefits_sim(["snap", "co_denver_property_tax_relief"]), 2026)
+
+
+def test_the_premium_tax_credit_counts_once_and_only_in_the_credit_lines():
+    from analysis.fiscal import check_local_lines
+
+    check_local_lines(_benefits_sim(["snap", "household_local_benefits"]), 2026)
+    in_benefits = _benefits_sim(
+        ["snap", "household_local_benefits", "premium_tax_credit_in_force"]
+    )
+    with pytest.raises(ValueError, match="household_benefits adds premium_tax_credit_in_force"):
+        check_local_lines(in_benefits, 2026)
+    twice = _benefits_sim(
+        ["snap", "household_local_benefits"],
+        credits=MODEL_2X_CREDITS["household_refundable_tax_credits"]
+        + ["premium_tax_credit_in_force"],
+    )
+    with pytest.raises(ValueError, match="adds premium_tax_credit_in_force 2 times"):
+        check_local_lines(twice, 2026)
+
+
+def test_leaf_counts_count_every_path():
+    sim = SimpleNamespace(
+        tax_benefit_system=_stub_system({"a": ["b", "c"], "b": ["c"], "c": None})
+    )
+    assert health_tanf.leaf_counts(sim, "a", 2026) == {"c": 2}
+    assert health_tanf.added_names(sim, "a", 2026) == {"b", "c"}
 
 
 def test_deep_stack_runs_past_the_default_limit_and_restores_it():
@@ -499,3 +636,172 @@ def test_deep_stack_runs_past_the_default_limit_and_restores_it():
     with pytest.raises(KeyError):
         run_with_deep_stack(fails)
     assert sys.getrecursionlimit() == limit
+
+
+def test_deep_stack_runs_a_nested_call_on_its_own_thread():
+    import threading
+
+    from analysis.policyengine_runtime import run_with_deep_stack
+
+    def outer():
+        thread = threading.current_thread()
+        return thread, run_with_deep_stack(threading.current_thread)
+
+    outer_thread, inner_thread = run_with_deep_stack(outer)
+    assert outer_thread.name == "deep-stack"
+    assert inner_thread is outer_thread
+
+
+def test_overlapping_deep_stack_calls_keep_the_limit_until_the_last_ends():
+    import sys
+    import threading
+
+    from analysis.policyengine_runtime import DEEP_RECURSION_LIMIT, run_with_deep_stack
+
+    limit = sys.getrecursionlimit()
+    started, release = threading.Event(), threading.Event()
+
+    def held():
+        started.set()
+        release.wait(10)
+
+    first = threading.Thread(target=run_with_deep_stack, args=(held,))
+    first.start()
+    assert started.wait(10)
+    assert run_with_deep_stack(sys.getrecursionlimit) >= DEEP_RECURSION_LIMIT
+    # The second call has ended and the first hasn't, so the limit stays raised.
+    assert sys.getrecursionlimit() >= DEEP_RECURSION_LIMIT
+    release.set()
+    first.join(10)
+    assert sys.getrecursionlimit() == limit
+
+
+def test_the_sweep_runs_on_a_deep_stack_however_it_is_called(monkeypatch):
+    import threading
+
+    sweep = _import_sweep()
+    seen = {}
+
+    def fake(*args):
+        seen["thread"] = threading.current_thread().name
+        return {"scenarios": []}
+
+    monkeypatch.setattr(sweep, "_run_shift_sweep", fake)
+    assert sweep.run_shift_sweep(shift_levels=[0.0]) == {"scenarios": []}
+    assert seen["thread"] == "deep-stack"
+
+
+def _import_sweep():
+    """``compute_shift_sweep``, with stand-ins for PolicyEngine where it isn't installed."""
+    import importlib
+    import sys
+    import types
+
+    stubs = {
+        "policyengine_us": {"Microsimulation": object},
+        "policyengine_core": {},
+        "policyengine_core.reforms": {"Reform": object},
+    }
+    added = []
+    for name, attrs in stubs.items():
+        try:
+            importlib.import_module(name)
+        except ImportError:
+            module = types.ModuleType(name)
+            module.__dict__.update(attrs)
+            sys.modules[name] = module
+            added.append(name)
+    try:
+        return importlib.import_module("analysis.compute_shift_sweep")
+    finally:
+        for name in added:
+            sys.modules.pop(name, None)
+
+
+class _Weighted(np.ndarray):
+    """A weighted array: ``sum`` weights, like PolicyEngine's MicroSeries."""
+
+    def __new__(cls, values, weights):
+        obj = np.asarray(values, dtype=float).view(cls)
+        obj.weights = np.asarray(weights, dtype=float)
+        return obj
+
+    def __array_finalize__(self, obj):
+        self.weights = getattr(obj, "weights", None)
+
+    def sum(self, *args, **kwargs):
+        return float((np.asarray(self) * self.weights).sum())
+
+
+def _one_household(values):
+    """One California household on the 2.x credit model; ``values`` by variable, else zero."""
+    variables = dict(MODEL_2X_CREDITS)
+    for name in MODEL_TESTS:
+        variables[name] = None
+    parameters = dict(PARAMETERS_2X, **{"gov.household.household_state_benefits": []})
+
+    def calculate(variable, period=None, map_to=None, decode_enums=False):
+        if variable == "state_code_str":
+            return np.array(["CA"])
+        if variable == "household_weight":
+            return _Weighted([1.0], [1.0])
+        return _Weighted([values.get(variable, 0.0)], [1.0])
+
+    return SimpleNamespace(
+        calculate=calculate, tax_benefit_system=_stub_system(variables, parameters)
+    )
+
+
+def test_the_credit_in_force_flows_from_the_model_to_the_row(monkeypatch):
+    """Assigned and in-force credits differ; the row nets and counts the one in force."""
+    from analysis import fiscal
+
+    sweep = _import_sweep()
+    monkeypatch.setattr(
+        health_tanf, "health_programs", lambda sim, year: ((), (health_tanf.PTC_VALUE,), (), ())
+    )
+    monkeypatch.setattr(health_tanf, "state_tanf_variables", lambda sim: [])
+    monkeypatch.setattr(health_tanf, "tanf_programs_in_state_benefits", lambda *args: [])
+
+    def sim(credits, in_force, assigned):
+        return _one_household(
+            {
+                "household_refundable_tax_credits": credits,
+                health_tanf.PTC_IN_FORCE: in_force,
+                health_tanf.PTC_VALUE: assigned,
+                health_tanf.HEALTH_VALUE_VARIABLE: assigned,
+            }
+        )
+
+    base, shifted = sim(10.0, 3.0, 5.0), sim(14.0, 6.0, 9.0)
+    frames = {name: health_tanf.household_frame(s, 2026) for name, s in (("base", base), ("shifted", shifted))}
+    assert frames["base"]["premium_tax_credit"].tolist() == [3.0]
+    assert frames["base"]["ptc_value_not_in_force"].tolist() == [2.0]
+    components = {
+        name: fiscal.revenue_components(s, 2026, health_frame=frames[name])
+        for name, s in (("base", base), ("shifted", shifted))
+    }
+    assert components["base"]["household_refundable_tax_credits"] == 7.0
+    assert components["base"]["household_refundable_tax_credits_model"] == 10.0
+    row = sweep._fiscal_row(fiscal.net_fiscal_impact(components["shifted"], components["base"]))
+    # (14 - 6) - (10 - 3): the credit lines move by the other credits only.
+    assert row["refundable_credits_change_b"] * 1e9 == pytest.approx(1.0)
+    assert row["premium_tax_credit_change_b"] * 1e9 == pytest.approx(3.0)
+    assert row["federal_health_change_b"] * 1e9 == pytest.approx(3.0)
+    # (9 - 6) - (5 - 3): the assigned credit's value beyond the credit in force.
+    assert row["ptc_value_not_in_force_change_b"] * 1e9 == pytest.approx(1.0)
+
+
+def test_relative_index_drift_reads_both_simulations():
+    def sim(index, defined=True):
+        return SimpleNamespace(
+            calculate=lambda variable, period=None: np.asarray(index, dtype=float),
+            tax_benefit_system=SimpleNamespace(
+                variables={health_tanf.MEDICAID_RELATIVE_INDEX: None} if defined else {}
+            ),
+        )
+
+    root = sim([1.0, 0.8, 1.3])
+    assert health_tanf.relative_index_drift(root, sim([1.0, 0.8, 1.3]), 2026) == 0.0
+    assert health_tanf.relative_index_drift(root, sim([1.0, 0.9, 1.3]), 2026) == pytest.approx(0.1)
+    assert health_tanf.relative_index_drift(root, sim([1.0], defined=False), 2026) is None

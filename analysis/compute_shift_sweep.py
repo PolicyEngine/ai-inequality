@@ -150,6 +150,19 @@ _LEGACY_ALIASES = {
 }
 
 
+def _match_flags(sim):
+    """``health_tanf.model_federal_match_check`` of ``sim``, in $B, by route.
+
+    Each scenario row's ``federal_match_flags``: the federal shares the model
+    books for people its own immigration tests bar. The totals count them as
+    the model books them.
+    """
+    return {
+        name: value / 1e9
+        for name, value in health_tanf.model_federal_match_check(sim, YEAR).items()
+    }
+
+
 def _fiscal_row(delta):
     missing = [key for _, key in _FISCAL_FIELDS if key not in delta]
     if missing:
@@ -527,13 +540,43 @@ def run_shift_sweep(
     passes a 39 GB footprint on the full microdata. ``"auto"`` (the default)
     installs the port on the policyengine-core it ports to, and otherwise
     relies on policyengine-core 3.32.12 or later, which shares branch arrays
-    itself (``branch_arrays.core_shares_natively``).
+    itself (``branch_arrays.core_shares_natively``). ``True`` installs the port
+    except on such a core, and ``False`` skips it; neither turns a native
+    core's sharing off.
+
+    Runs on a deep stack (``run_with_deep_stack``): a shifted branch's first
+    Medicaid read evaluates the fresh baseline's whole Medicaid chain, deeper
+    than Python's default recursion limit.
     """
+    return run_with_deep_stack(
+        _run_shift_sweep,
+        shift_levels,
+        microsim_factory,
+        verbose,
+        microdata_output_dir,
+        include_mtrs,
+        share_branch_arrays,
+    )
+
+
+def _run_shift_sweep(
+    shift_levels,
+    microsim_factory,
+    verbose,
+    microdata_output_dir,
+    include_mtrs,
+    share_branch_arrays,
+):
+    # The setting controls the port. policyengine-core 3.32.12 and later share
+    # branch arrays themselves whatever it says, and branch_arrays.metadata
+    # records that.
     if share_branch_arrays == "auto":
-        share_branch_arrays = branch_arrays.port_applies()
+        install_port = branch_arrays.port_applies()
+    else:
+        install_port = bool(share_branch_arrays) and not branch_arrays.core_shares_natively()
     sharing = (
         branch_arrays.shared_branch_arrays(freeze_sources=True)
-        if share_branch_arrays
+        if install_port
         else contextlib.nullcontext()
     )
     with sharing:
@@ -566,6 +609,10 @@ def _shift_sweep(
     # None where the model prices each branch at the baseline itself.
     medicaid_denominator = health_tanf.medicaid_denominator(baseline, YEAR)
     del base_frame
+    # Where the model applies the federal immigration tests itself, each row
+    # reports the federal shares it books for people those tests bar.
+    report_match_flags = health_tanf.model_applies_federal_test(baseline)
+    base_match_flags = _match_flags(baseline) if report_match_flags else None
     metadata = _metadata(baseline)
     microdata_files = []
     if microdata_output_dir:
@@ -603,6 +650,8 @@ def _shift_sweep(
         "federal_mtrs": baseline_mtrs,
     }
     baseline_scenario.update(_zero_fiscal_row())
+    if base_match_flags is not None:
+        baseline_scenario["federal_match_flags"] = base_match_flags
     scenarios.append(baseline_scenario)
 
     for pct in shift_levels:
@@ -626,6 +675,9 @@ def _shift_sweep(
         )
         metrics = _extract_results(branch, label)
         frame = health_tanf.household_frame(branch, YEAR)
+        match_flags = _match_flags(branch) if report_match_flags else None
+        # Zero where the model prices the branch's Medicaid at the baseline.
+        index_drift = health_tanf.relative_index_drift(sim, branch, YEAR)
         rev = revenue_components(branch, health_frame=frame)
         delta = net_fiscal_impact(rev, base_rev)
         scenario_states = state_revenue_components(branch, health_frame=frame)
@@ -663,6 +715,10 @@ def _shift_sweep(
             "federal_mtrs": scenario_mtrs,
         }
         row.update(_fiscal_row(delta))
+        if match_flags is not None:
+            row["federal_match_flags"] = match_flags
+        if index_drift is not None:
+            row["medicaid_relative_index_max_abs_diff"] = index_drift
         scenarios.append(row)
 
         if verbose:
@@ -677,6 +733,8 @@ def _shift_sweep(
                 f"  Identity residuals: net income ${delta['_identity_residual']/1e9:+.2f}B, "
                 f"charts ${delta['_chart_identity_residual']/1e9:+.3f}B"
             )
+            if match_flags is not None:
+                print(f"  Federal shares for people the model's tests bar ($B): {match_flags}")
 
         del branch
         del sim
@@ -738,9 +796,7 @@ def main(argv=None):
         if args.levels
         else None
     )
-    # A branch's first Medicaid read can run deeper than Python's default stack.
-    result = run_with_deep_stack(
-        run_shift_sweep,
+    result = run_shift_sweep(
         shift_levels=levels,
         microsim_factory=factory,
         verbose=True,

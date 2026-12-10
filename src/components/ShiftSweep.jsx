@@ -99,7 +99,7 @@ const FEDERAL_BUCKETS_US_HEALTH_TANF = [
 // than taking the all-government total less the states, so some taxes that
 // the total counts sit in no chart's bands.
 const OUTSIDE_CHART_TAXES_NOTE =
-  "We count some taxes, credits and benefits only in the net government revenue total: workers' state payroll taxes such as California's SDI, the Additional Medicare Tax, local taxes on income and occupations, among them New York City's and Maryland's county income taxes, and local refundable credits and benefits.";
+  "We count some taxes, credits and benefits only in the net government revenue total: workers' state payroll taxes such as California's SDI, the Additional Medicare Tax, local taxes on income and occupations, among them New York City's and Maryland's county income taxes, local refundable credits, and Denver's property tax relief.";
 
 const FEDERAL_LINE_NOTE_US = `The payroll band includes employers' state unemployment insurance and other state and local payroll taxes, and the benefits band includes TANF. ${OUTSIDE_CHART_TAXES_NOTE}`;
 
@@ -296,7 +296,7 @@ const CORPORATION_TAX_NOTE_UK =
   "These estimates count Income Tax, Capital Gains Tax, National Insurance and household benefits, so they leave out any change in Corporation Tax revenue.";
 
 const REVENUE_DESCRIPTION_US_HEALTH_TANF_REST =
-  "PolicyEngine-US prices each Medicaid enrollee from MACPAC's spending per enrollee in their state and cost group, such as children or adults under 65 who aren't disabled, scaled by their ACA benchmark premium against others in the group, so each new enrollee adds cost. The federal and state charts add up to the total, apart from some taxes, credits and benefits. We count workers' state payroll taxes such as California's SDI, the Additional Medicare Tax, local taxes on income and occupations, among them New York City's and Maryland's county income taxes, and local refundable credits and benefits only in the total.";
+  "PolicyEngine-US prices each Medicaid enrollee from MACPAC's spending per enrollee in their state and cost group, such as children or adults under 65 who aren't disabled. It prices enrollees whose Medicare or employer coverage pays first at less, and scales most enrollees' price by their ACA benchmark premium against others in their state and group, so each new enrollee adds cost. The federal and state charts add up to the total, apart from some taxes, credits and benefits. We count workers' state payroll taxes such as California's SDI, the Additional Medicare Tax, local taxes on income and occupations, among them New York City's and Maryland's county income taxes, local refundable credits, and Denver's property tax relief only in the total.";
 
 // The revenue description once health coverage and TANF count, naming the
 // state health programs the run's metadata.health_tanf_programs counts and

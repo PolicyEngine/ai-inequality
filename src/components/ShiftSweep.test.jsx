@@ -148,7 +148,7 @@ test("switches the single sweep chart between inequality and revenue outcomes", 
   );
   expect(document.body).toHaveTextContent(/the additional medicare tax/i);
   expect(document.body).toHaveTextContent(
-    /local taxes on income and occupations, among them new york city's and maryland's county income taxes, and local refundable credits and benefits/i,
+    /local taxes on income and occupations, among them new york city's and maryland's county income taxes, local refundable credits, and denver's property tax relief/i,
   );
   expect(document.body).toHaveTextContent(
     /no state's figures include local income taxes or refundable credits, such as new york city's income tax, maryland's county income taxes and montgomery county's earned income credit\. teal gains, gray loses\./i,
@@ -229,7 +229,7 @@ test("a run that counts health coverage and TANF gets their bands and copy", () 
   // The description names the taxes outside the charts, since a state's view
   // shows no list of them.
   expect(document.body).toHaveTextContent(
-    /the federal and state charts add up to the total, apart from some taxes, credits and benefits\. we count workers' state payroll taxes such as california's sdi, the additional medicare tax, local taxes on income and occupations, among them new york city's and maryland's county income taxes, and local refundable credits and benefits only in the total\./i,
+    /the federal and state charts add up to the total, apart from some taxes, credits and benefits\. we count workers' state payroll taxes such as california's sdi, the additional medicare tax, local taxes on income and occupations, among them new york city's and maryland's county income taxes, local refundable credits, and denver's property tax relief only in the total\./i,
   );
   expect(document.body).toHaveTextContent(/the additional medicare tax/i);
   // The federal note leaves that list to the description above the chart.
@@ -396,7 +396,7 @@ test("the revenue description names the state programs the run counts and leaves
     sweepData.metadata.health_tanf_programs,
   );
   expect(published).toMatch(
-    /We count what governments spend on Medicaid, CHIP, the Medicare Savings Programs, ACA premium tax credits, the Basic Health Program and Oregon's Healthier Oregon program\. We don't yet model Colorado's OmniSalud program for the people it covers, so we leave it out\. PolicyEngine-US prices each Medicaid enrollee from MACPAC's spending per enrollee/,
+    /We count what governments spend on Medicaid, CHIP, the Medicare Savings Programs, ACA premium tax credits, the Basic Health Program and Oregon's Healthier Oregon program\. We don't yet model Colorado's OmniSalud program for the people it covers, so we leave it out\. PolicyEngine-US prices each Medicaid enrollee from MACPAC's spending per enrollee in their state and cost group, such as children or adults under 65 who aren't disabled\. It prices enrollees whose Medicare or employer coverage pays first at less, and scales most enrollees' price by their ACA benchmark premium against others in their state and group/,
   );
   expect(published).not.toMatch(/state programs such as/);
   // A later release's premium subsidies have no display name yet.

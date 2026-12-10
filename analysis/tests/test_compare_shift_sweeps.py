@@ -393,12 +393,17 @@ def test_chart_totals_split_a_row_into_its_charts():
     }
     # The federal chart is what the total leaves: -10 - 1.5 - 0.25 - 0.01.
     assert cmp.chart_totals(row) == pytest.approx(
-        {"federal": -11.76, "states": 1.5, "outside": 0.25}
+        {"federal": -11.76, "states": 1.5, "outside": 0.25, "local_transfers": 0.0}
     )
+    # Local credits and benefits lower the total outside every chart, so the
+    # federal chart is that much higher than the total alone leaves it.
+    row["local_transfers_change_b"] = 0.4
+    assert cmp.chart_totals(row)["federal"] == pytest.approx(-11.36)
+    del row["local_transfers_change_b"]
     # The 0% row has no state rows.
     row["state_deltas"] = {}
     assert cmp.chart_totals(row) == pytest.approx(
-        {"federal": -10.26, "states": 0.0, "outside": 0.25}
+        {"federal": -10.26, "states": 0.0, "outside": 0.25, "local_transfers": 0.0}
     )
     for row in synthetic_sweep(4)["scenarios"]:
         charts = cmp.chart_totals(row)

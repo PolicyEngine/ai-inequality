@@ -317,6 +317,16 @@ def test_shift_sweep_uses_fresh_simulation_for_each_shift_level(monkeypatch):
             assert sim.kind == "baseline"
             return {"state": ["co_omnisalud"]}
 
+        # A 1.764.6-style model: no federal immigration tests of its own and
+        # no Medicaid relative cost index, so the rows carry neither record.
+        @staticmethod
+        def model_applies_federal_test(sim):
+            return False
+
+        @staticmethod
+        def relative_index_drift(root, branch, year):
+            return None
+
     monkeypatch.setattr(sweep, "_apply_shift", fake_apply_shift)
     monkeypatch.setattr(sweep, "_extract_results", fake_extract_results)
     monkeypatch.setattr(sweep, "revenue_components", fake_revenue_components)

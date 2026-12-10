@@ -115,26 +115,63 @@ LOCAL_LINES = (
 )
 
 
+#: Aggregates that must not add the premium tax credit in force: the federal
+#: health line counts it, and only the credit lines net it out.
+PTC_FREE_AGGREGATES = (
+    "household_benefits",
+    "household_state_benefits",
+    "household_tax_before_refundable_credits",
+)
+
+
 def check_local_lines(sim, year):
     """Refuse a model whose local lines the federal and state lines would miscount.
 
-    For each of ``LOCAL_LINES`` the model defines: the household aggregate
-    must add the local one, and the local and state aggregates must add no
-    program in common. A stand-in without a model passes.
+    For each of ``LOCAL_LINES`` the model defines, counting every path
+    (``health_tanf.leaf_counts``): the household aggregate must add each of
+    the local aggregate's programs exactly as many times as the local one
+    does, and the state aggregate none of them. Where the credit lines add the
+    premium tax credit in force, ``household_refundable_tax_credits`` must add
+    it once and ``PTC_FREE_AGGREGATES`` not at all. A stand-in without a model
+    passes.
     """
     variables = health_tanf._variables(sim)
     for local, household, state in LOCAL_LINES:
         if local not in variables:
             continue
-        if local not in health_tanf.added_names(sim, household, year):
-            raise ValueError(f"{household} doesn't add {local}, which the federal lines subtract")
-        shared = health_tanf.added_names(sim, local, year) & health_tanf.added_names(
-            sim, state, year
-        )
+        local_leaves = health_tanf.leaf_counts(sim, local, year)
+        household_leaves = health_tanf.leaf_counts(sim, household, year)
+        state_leaves = health_tanf.leaf_counts(sim, state, year)
+        shared = sorted(name for name in local_leaves if state_leaves.get(name, 0))
         if shared:
             raise ValueError(
-                f"{local} and {state} both add {sorted(shared)}, which the lines would count twice"
+                f"{local} and {state} both add {shared}, which the lines would count twice"
             )
+        miscounted = {
+            name: (household_leaves.get(name, 0), count)
+            for name, count in local_leaves.items()
+            if household_leaves.get(name, 0) != count
+        }
+        if miscounted:
+            raise ValueError(
+                f"{household} doesn't add {local}'s programs as {local} does "
+                f"(times {household} adds each, times {local} does): {miscounted}; "
+                f"the federal lines subtract {local}"
+            )
+    ptc = health_tanf.PTC_IN_FORCE
+    if ptc in variables and health_tanf.ptc_in_credit_lines(sim, year):
+        stop = (ptc,)
+        credits = health_tanf.leaf_counts(sim, "household_refundable_tax_credits", year, stop)
+        if credits.get(ptc, 0) != 1:
+            raise ValueError(
+                f"household_refundable_tax_credits adds {ptc} {credits.get(ptc, 0)} times, "
+                "and the credit lines net it out once"
+            )
+        for aggregate in PTC_FREE_AGGREGATES:
+            if aggregate in variables and health_tanf.leaf_counts(sim, aggregate, year, stop).get(ptc):
+                raise ValueError(
+                    f"{aggregate} adds {ptc}, which the federal health line already counts"
+                )
 
 
 def _refundable_credits(sim, year):

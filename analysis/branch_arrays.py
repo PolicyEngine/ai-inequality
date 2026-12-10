@@ -449,14 +449,18 @@ def shared_branch_arrays(freeze_sources: bool = True):
 NATIVE_SHARING_CORE = (3, 32, 12)
 
 
-def _version_tuple(version: str) -> tuple[int, ...]:
-    parts = []
-    for part in version.split("."):
-        digits = "".join(ch for ch in part if ch.isdigit())
-        if not digits:
-            break
-        parts.append(int(digits))
-    return tuple(parts)
+def _at_least(version: str, minimum: tuple[int, ...]) -> bool:
+    """Whether ``version`` is a release at or after ``minimum``, by PEP 440.
+
+    A pre-release of ``minimum`` (``3.32.12rc1``) comes before it, and an
+    unparseable version counts as earlier.
+    """
+    from packaging.version import InvalidVersion, Version
+
+    try:
+        return Version(version) >= Version(".".join(map(str, minimum)))
+    except InvalidVersion:
+        return False
 
 
 def _installed_core() -> str | None:
@@ -474,7 +478,7 @@ def core_shares_natively(version: str | None = None) -> bool:
     """
     if version is None:
         version = _installed_core()
-    return version is not None and _version_tuple(version) >= NATIVE_SHARING_CORE
+    return version is not None and _at_least(version, NATIVE_SHARING_CORE)
 
 
 def port_applies(version: str | None = None) -> bool:

@@ -496,7 +496,7 @@ def _other_tax_components_b(base, scen):
     }
 
 
-def _health_tanf_accounting(base, scen, state_net, all_government):
+def _health_tanf_accounting(base, scen, state_net, all_government, local_transfers=0.0):
     """Each government's change once health spending and TANF count, $B.
 
     ``state_net`` ($B by state) and ``all_government`` ($B) follow the sweep:
@@ -509,7 +509,9 @@ def _health_tanf_accounting(base, scen, state_net, all_government):
     line holds, the all-government total pays every health dollar and counts
     TANF once, as ``tanf`` pays it, and federal net revenue is
     what the states and localities leave, so TANF moves from the federal line to
-    the states'.
+    the states'. Local refundable credits and benefits (``local_transfers``,
+    $B) lower the all-government total, and localities pay them, so the
+    federal residual adds them back.
     """
     assert np.array_equal(base["state"], scen["state"]), "household order changed"
     w = base["weight"]
@@ -549,7 +551,8 @@ def _health_tanf_accounting(base, scen, state_net, all_government):
         "federal_net_with_health_tanf_change_b": all_government_with_health
         - all_states
         - outside["state_payroll_tax_change_b"]
-        - outside["local_tax_change_b"],
+        - outside["local_tax_change_b"]
+        + local_transfers,
         "other_states_net_with_health_tanf_change_b": all_states - states.get(STATE, 0.0),
         "states_losing_with_health_tanf_count": sum(1 for v in states.values() if v < -0.005),
         "state_net_with_health_tanf_change_b": dict(sorted(states.items())),
@@ -572,8 +575,13 @@ def _level_row(branch, freed, pct, base, base_rev, base_states, allocation):
     )
     losers = [c for c, v in state_net.items() if v < -0.005]
     all_government = delta["total_change"] / 1e9
+    # Local refundable credits and benefits: localities pay them (zero before
+    # policyengine-us 2.x).
+    local_transfers = delta.get("local_transfers_change", 0.0) / 1e9
     outside = _outside_state_measure(base, scen)
-    health_tanf = _health_tanf_accounting(base, scen, state_net, all_government)
+    health_tanf = _health_tanf_accounting(
+        base, scen, state_net, all_government, local_transfers
+    )
     components = {k: v / 1e9 for k, v in sorted(delta.items()) if isinstance(v, (int, float))}
     components.update(_other_tax_components_b(base, scen))
     return health_tanf | outside | {
@@ -585,7 +593,9 @@ def _level_row(branch, freed, pct, base, base_rev, base_states, allocation):
         "federal_net_change_b": all_government
         - all_states
         - outside["state_payroll_tax_change_b"]
-        - outside["local_tax_change_b"],
+        - outside["local_tax_change_b"]
+        + local_transfers,
+        "local_transfers_change_b": local_transfers,
         # All governments less the states, the split california_summary
         # applies to the published sweep.
         "federal_net_published_definition_change_b": all_government - all_states,

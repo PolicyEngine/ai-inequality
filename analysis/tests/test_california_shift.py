@@ -1025,6 +1025,18 @@ def test_tanf_moves_from_the_federal_line_to_the_state():
     assert out["tanf_change_b"] == pytest.approx(1.0)
 
 
+def test_local_credits_and_benefits_leave_the_federal_line_alone():
+    # Montgomery County's earned income credit rises $0.25B and nothing else
+    # changes. The all-government total falls $0.25B; the county pays it, so
+    # the federal residual does not move.
+    base = _frame([STATE, "NY"], [1e9, 1e9])
+    scen = _frame([STATE, "NY"], [1e9, 1e9])
+    out = _health_tanf_accounting(base, scen, {STATE: 0.0, "NY": 0.0}, -0.25, 0.25)
+    assert out["federal_net_with_health_tanf_change_b"] == pytest.approx(0.0)
+    without = _health_tanf_accounting(base, scen, {STATE: 0.0, "NY": 0.0}, -0.25)
+    assert without["federal_net_with_health_tanf_change_b"] == pytest.approx(-0.25)
+
+
 def test_tanf_a_state_line_already_holds_is_charged_once():
     # Massachusetts's TAFDC rises $1B. Its state benefits hold TAFDC, so the
     # sweep's Massachusetts line already falls $1B, and the all-government total

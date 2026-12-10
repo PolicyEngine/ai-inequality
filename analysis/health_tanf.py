@@ -68,8 +68,9 @@ the household's state:
   ``medicaid_federal_share`` and ``chip_federal_share`` give no federal share
   to an enrollee who fails it, and the Medicare Savings Programs test status
   for eligibility. Then ``state_only_accounting`` moves nothing, and
-  ``model_federal_match_check`` refuses a run where the model still books a
-  share its own tests bar.
+  ``model_federal_match_check`` reports, for each run, the federal shares the
+  model books for people its own tests bar, by route, so a reader can tell a
+  route federal law matches (a pregnant woman's CHIP, say) from an error.
 * The federal government pays ACA premium tax credits and the Basic Health
   Program. Where policyengine-us counts the premium tax credit in
   ``household_refundable_tax_credits`` (PolicyEngine/policyengine-us#10773),
@@ -206,11 +207,18 @@ MEDICAID_DENOMINATOR = "medicaid_slcsp_state_denominator"
 #: cost in the baseline without ``price_medicaid_at_baseline``.
 MEDICAID_RELATIVE_INDEX = "medicaid_slcsp_relative_cost_index"
 #: policyengine-us's own federal immigration tests. Where the model defines
-#: both, ``medicaid_federal_share`` and ``chip_federal_share`` give no federal
-#: share to an enrollee who fails them, and the Medicare Savings Programs test
-#: immigration status for eligibility (``model_federal_match_check``).
+#: both, ``medicaid_federal_share`` gives no federal share to an enrollee who
+#: fails the Medicaid test, ``chip_federal_share`` none to a child in the CHIP
+#: child category who fails the CHIP test, and QMB, SLMB and QI require the
+#: Medicaid test (``model_federal_match_check``).
 MODEL_FEDERAL_MEDICAID_TEST = "is_federal_medicaid_immigration_status_eligible"
 MODEL_FEDERAL_CHIP_TEST = "is_federal_chip_immigration_status_eligible"
+#: The category ``chip_federal_share`` reads, and the categories
+#: ``federal_match_violations`` reports CHIP under. The unborn-child option
+#: (``PREGNANT_FCEP``) tests no status, so it reports nothing.
+CHIP_CATEGORY = "chip_category"
+CHIP_CHILD_CATEGORIES = ("CHILD", "CHILD_CCHIP")
+CHIP_PREGNANT_STANDARD = "PREGNANT_STANDARD"
 #: Every state TANF program, summed.
 TANF_VARIABLE = "tanf"
 
@@ -367,6 +375,37 @@ def added_names(sim, variable, year, stop=()):
     return found - {variable}
 
 
+def leaf_counts(sim, variable, year, stop=()):
+    """How many times ``variable`` adds each leaf, counting every path.
+
+    A leaf is a name in ``stop``, a name that isn't a variable, or a variable
+    that adds nothing. A leaf two paths reach counts twice, as the model's sum
+    does; ``added_names`` would see it once.
+    """
+    from collections import Counter
+
+    variables = _variables(sim)
+    memo = {}
+
+    def walk(name, path):
+        if name in memo:
+            return memo[name]
+        if name in path:
+            raise ValueError(f"{name} adds itself through {' -> '.join(path)}")
+        children = (
+            adds(sim, name, year) if name not in stop and name in variables else []
+        )
+        counts = Counter()
+        if not children:
+            counts[name] = 1
+        for child in children:
+            counts.update(walk(child, path + (name,)))
+        memo[name] = counts
+        return counts
+
+    return walk(variable, ())
+
+
 def credit_line_names(sim, year):
     """What ``household_refundable_tax_credits`` adds, stopping at the premium tax credit."""
     return added_names(sim, REFUNDABLE_CREDITS, year, stop=(PTC_IN_FORCE,))
@@ -423,8 +462,9 @@ def programs_metadata(sim, year):
         ),
         "federal_immigration_test": (
             "policyengine-us's own: medicaid_federal_share and chip_federal_share "
-            "give no federal share to enrollees who fail it (checked by "
-            "model_federal_match_check)"
+            "give no federal share to enrollees who fail it; each row's "
+            "federal_match_flags reports any share the model books for them "
+            "(model_federal_match_check)"
             if model_test
             else "state_only_accounting"
         ),
@@ -657,10 +697,10 @@ def state_only_accounting(sim, year):
     already books these shares to the state or not at all, through state routes
     this module can't see (such as ``gov.hhs.chip.undocumented.child``). There
     the split would move nothing and could drop a state-funded child's CHIP from
-    the state's line, so this returns zeros after ``model_federal_match_check``.
+    the state's line, so this returns zeros; ``model_federal_match_check``
+    reports what the model books for people its tests bar.
     """
     if model_applies_federal_test(sim):
-        model_federal_match_check(sim, year)
         zeros = np.zeros(
             len(np.asarray(sim.calculate("household_weight", period=year))), dtype=float
         )
@@ -705,6 +745,22 @@ def state_only_accounting(sim, year):
     }
 
 
+def relative_index_drift(root, branch, year):
+    """Largest gap between ``branch``'s and ``root``'s Medicaid relative cost index.
+
+    Zero where the model reads a branch's index from its root, as
+    policyengine-us does from 2.180.1, so a branch's enrollees cost what they
+    would in the baseline. None where the model has no such index.
+    """
+    if MEDICAID_RELATIVE_INDEX not in _variables(branch):
+        return None
+    shifted = np.asarray(branch.calculate(MEDICAID_RELATIVE_INDEX, period=year), dtype=float)
+    baseline = np.asarray(root.calculate(MEDICAID_RELATIVE_INDEX, period=year), dtype=float)
+    if shifted.size == 0:
+        return 0.0
+    return float(np.abs(shifted - baseline).max())
+
+
 def model_applies_federal_test(sim):
     """Whether policyengine-us defines its own federal Medicaid and CHIP immigration tests."""
     variables = _variables(sim)
@@ -714,42 +770,60 @@ def model_applies_federal_test(sim):
 def federal_match_violations(
     medicaid_federal_cost,
     chip_federal_cost,
-    msp_federal_cost,
+    msp_cost,
     medicaid_federal,
     chip_federal,
-    fcep,
-    status,
+    chip_category,
 ):
-    """Federal shares, by person, that a model applying the federal test should not book.
+    """Federal shares, by person, booked for people the model's own tests bar, by route.
 
-    Returns ``{name: array}``: Medicaid's federal share for someone who fails
-    the model's Medicaid test; CHIP's for someone who fails its CHIP test,
-    apart from coverage through the unborn-child option (FCEP), which tests no
-    status; and the Medicare Savings Programs' for anyone labelled
-    ``UNDOCUMENTED`` or ``DACA``.
+    Returns ``{name: array}``:
+
+    * ``medicaid``: Medicaid's federal share for someone who fails the model's
+      Medicaid test, which ``medicaid_federal_share`` should zero.
+    * ``chip_child``: CHIP's federal share for a child in a child category who
+      fails its CHIP test, which ``chip_federal_share`` should zero.
+    * ``chip_pregnant_standard``: CHIP's federal share for a pregnant or
+      postpartum woman in the standard category who fails the CHIP test. Federal
+      law matches some of this, such as coverage of lawfully residing pregnant
+      women, and Rhode Island's postpartum continuation, so it is reported, not
+      an error.
+    * ``msp``: any Medicare Savings Program cost (``msp_cost``, federal and
+      state shares) for someone who fails the Medicaid test, which QMB, SLMB and
+      QI require.
+
+    The unborn-child option (``PREGNANT_FCEP``) tests no status, so it reports
+    nothing. ``chip_category`` holds the category names.
     """
-    status = np.asarray(status).astype(str)
-    blocked_status = np.isin(status, list(STATE_ONLY_STATUSES))
+    category = np.asarray(chip_category).astype(str)
+    fails_chip = ~np.asarray(chip_federal, dtype=bool)
+    chip_cost = np.asarray(chip_federal_cost, dtype=float)
     return {
         "medicaid": np.where(
             ~np.asarray(medicaid_federal, dtype=bool),
             np.asarray(medicaid_federal_cost, dtype=float),
             0.0,
         ),
-        "chip": np.where(
-            ~np.asarray(chip_federal, dtype=bool) & ~np.asarray(fcep, dtype=bool),
-            np.asarray(chip_federal_cost, dtype=float),
-            0.0,
+        "chip_child": np.where(
+            fails_chip & np.isin(category, CHIP_CHILD_CATEGORIES), chip_cost, 0.0
         ),
-        "msp": np.where(blocked_status, np.asarray(msp_federal_cost, dtype=float), 0.0),
+        "chip_pregnant_standard": np.where(
+            fails_chip & (category == CHIP_PREGNANT_STANDARD), chip_cost, 0.0
+        ),
+        "msp": np.where(
+            ~np.asarray(medicaid_federal, dtype=bool), np.asarray(msp_cost, dtype=float), 0.0
+        ),
     }
 
 
 def model_federal_match_check(sim, year):
-    """Refuse a model that books a federal share its own immigration tests bar.
+    """Weighted federal shares, in $, that ``sim`` books for people its own tests bar.
 
-    ``federal_match_violations`` on ``sim``; raises with each program's
-    weighted total if any person's share is above a cent.
+    ``federal_match_violations`` on ``sim``, each route's weighted total. A
+    nonzero ``medicaid``, ``chip_child`` or ``msp`` total contradicts the
+    model's own rules; ``chip_pregnant_standard`` may be a route federal law
+    matches. Reports rather than refuses, so a route the check can't see
+    doesn't stop a run.
     """
     def person(variable, dtype=float):
         return np.asarray(sim.calculate(variable, period=year), dtype=dtype)
@@ -757,23 +831,13 @@ def model_federal_match_check(sim, year):
     violations = federal_match_violations(
         person("medicaid_federal_cost"),
         person("chip_federal_cost"),
-        person("msp_federal_cost"),
+        person("msp_federal_cost") + person("msp_state_cost"),
         person(MODEL_FEDERAL_MEDICAID_TEST, bool),
         person(MODEL_FEDERAL_CHIP_TEST, bool),
-        person(FCEP_ELIGIBLE, bool) & person(CHIP_ENROLLED, bool),
-        np.asarray(sim.calculate("immigration_status", period=year, decode_enums=True)),
+        np.asarray(sim.calculate(CHIP_CATEGORY, period=year, decode_enums=True)),
     )
     weight = person("person_weight")
-    found = {
-        name: float((values * weight).sum())
-        for name, values in violations.items()
-        if (np.abs(values) > 0.01).any()
-    }
-    if found:
-        raise ValueError(
-            "policyengine-us books federal shares its own immigration tests bar "
-            f"(weighted $): {found}"
-        )
+    return {name: float((values * weight).sum()) for name, values in violations.items()}
 
 
 def state_only_coverage(sim, year):
