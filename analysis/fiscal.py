@@ -138,8 +138,10 @@ def check_local_lines(sim, year):
     path through plain sums only (``health_tanf.leaf_counts``): the household
     aggregate must add each of the local aggregate's parts exactly as many
     times as the local one does, and where the credit lines add the premium
-    tax credit, ``household_refundable_tax_credits`` must add it once. A
-    stand-in without a model passes.
+    tax credit, ``household_refundable_tax_credits`` must add it once. Neither
+    may also reach those programs, or the credit, inside an aggregate the
+    counts can't open (``health_tanf.hidden_routes``), whose amount the lines
+    would leave in place. A stand-in without a model passes.
     """
     variables = health_tanf._variables(sim)
     for local, household, state in LOCAL_LINES:
@@ -164,6 +166,12 @@ def check_local_lines(sim, year):
                 f"(times {household} adds each, times {local} does): {miscounted}; "
                 f"the federal lines subtract {local}"
             )
+        hidden = health_tanf.hidden_routes(sim, household, year, reached)
+        if hidden:
+            raise ValueError(
+                f"{household} also reaches {local}'s programs inside aggregates the "
+                f"lines can't split: {hidden}; the federal lines subtract {local} once"
+            )
     ptc = health_tanf.PTC_IN_FORCE
     if ptc not in variables:
         return
@@ -179,6 +187,14 @@ def check_local_lines(sim, year):
             raise ValueError(
                 f"household_refundable_tax_credits adds {ptc} {credits.get(ptc, 0)} times, "
                 "and the credit lines net it out once"
+            )
+        hidden = health_tanf.hidden_routes(
+            sim, "household_refundable_tax_credits", year, {ptc}, stop
+        )
+        if hidden:
+            raise ValueError(
+                f"household_refundable_tax_credits also reaches {ptc} inside aggregates "
+                f"the lines can't split: {hidden}; the credit lines net it out once"
             )
 
 

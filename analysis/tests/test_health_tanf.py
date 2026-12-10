@@ -871,17 +871,36 @@ def test_labor_income_leaves_an_unused_stored_input_alone():
 # --- Against policyengine-us ------------------------------------------------------
 
 
+#: A county for each state the fixtures use, outside every county with a local
+#: program in policyengine-us (Los Angeles, New York City, Harris and the
+#: rest). From policyengine-us 2.x, SPM thresholds need a county: without one,
+#: a dataset's poverty measures raise. Earlier models get none, so their
+#: fixtures keep the inputs their tests were written for.
+FIXTURE_COUNTIES = {6: "06019", 25: "25025", 36: "36001", 48: "48029"}
+
+
+def _model_needs_county():
+    from importlib.metadata import PackageNotFoundError, version
+
+    try:
+        return int(version("policyengine-us").split(".")[0]) >= 2
+    except (PackageNotFoundError, ValueError):
+        return False
+
+
 def _people_dataset(people):
     """A flat dataset, one row per person, as a DataFrame.
 
     ``people`` holds (household, state FIPS, age, columns) for each person; each
     household is one tax unit, SPM unit, family and marital unit, and its first
-    person heads the tax unit.
+    person heads the tax unit. On policyengine-us 2.x each household gets its
+    state's ``FIXTURE_COUNTIES`` county.
     """
     import pandas as pd
 
     rows = []
     heads = set()
+    with_county = _model_needs_county()
     for i, (household, fips, age, columns) in enumerate(people):
         row = {
             "person_id__2026": i,
@@ -896,6 +915,8 @@ def _people_dataset(people):
             "is_tax_unit_head__2026": household not in heads,
             "is_tax_unit_dependent__2026": household in heads and age < 18,
         }
+        if with_county:
+            row["county_fips__2026"] = FIXTURE_COUNTIES[fips]
         heads.add(household)
         row.update({f"{k}__2026": v for k, v in columns.items()})
         rows.append(row)

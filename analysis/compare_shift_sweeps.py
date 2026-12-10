@@ -35,6 +35,7 @@ import argparse
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 
@@ -253,6 +254,18 @@ def _check_row(row):
 #: Largest gap between a branch's Medicaid relative cost index and the
 #: baseline's that check_sweep accepts: the branch reads it from its root.
 INDEX_DRIFT_LIMIT = 1e-9
+#: The first policyengine-us whose branches read Medicaid's relative cost
+#: index from their root; a run on it or later must declare that it does.
+INDEX_FROM_ROOT_MODEL = (2, 180, 1)
+
+
+def _model_version(metadata):
+    """The run's policyengine-us version as (major, minor, patch), or None."""
+    text = metadata.get("policyengine_us_version") or (
+        metadata.get("policyengine_bundle") or {}
+    ).get("model_version")
+    parts = re.findall(r"\d+", str(text or ""))[:3]
+    return tuple(int(part) for part in parts) if len(parts) == 3 else None
 
 
 def _check_index_drift(row, required):
@@ -261,15 +274,17 @@ def _check_index_drift(row, required):
     ``required`` where the run's model prices Medicaid from its root's
     relative cost index (``metadata.health_tanf_programs
     .medicaid_priced_from_root_index``): then every row, the baseline's
-    included, must carry it. Wherever it appears it must be finite, in
-    [0, INDEX_DRIFT_LIMIT].
+    included, must carry it. Wherever it appears it must be a finite number
+    (not a boolean or null) in [0, INDEX_DRIFT_LIMIT].
     """
     label = f"{row.get('shift_pct')}%"
     field = "medicaid_relative_index_max_abs_diff"
-    drift = row.get(field)
-    if drift is None:
+    if field not in row:
         return [f"{label}: no {field}"] if required else []
-    if not isinstance(drift, (int, float)) or not math.isfinite(drift):
+    drift = row[field]
+    if drift is None:
+        return [f"{label}: {field} is null"]
+    if isinstance(drift, bool) or not isinstance(drift, (int, float)) or not math.isfinite(drift):
         return [f"{label}: {field} {drift!r} isn't a finite number"]
     if not 0.0 <= drift <= INDEX_DRIFT_LIMIT:
         return [
@@ -290,9 +305,19 @@ def check_sweep(payload, expect_commit=None):
     priced_from_root = (metadata.get("health_tanf_programs") or {}).get(
         "medicaid_priced_from_root_index"
     )
+    model = _model_version(metadata)
+    from_root_model = model is not None and model >= INDEX_FROM_ROOT_MODEL
+    if from_root_model and priced_from_root is not True:
+        problems.append(
+            "metadata.health_tanf_programs.medicaid_priced_from_root_index is "
+            f"{priced_from_root!r} for policyengine-us {'.'.join(map(str, model))}, "
+            "whose branches read Medicaid's index from their root"
+        )
     for row in rows:
         problems.extend(_check_row(row))
-        problems.extend(_check_index_drift(row, required=priced_from_root is True))
+        problems.extend(
+            _check_index_drift(row, required=priced_from_root is True or from_root_model)
+        )
     bundle = metadata.get("policyengine_bundle") or {}
     if "net_income_excluded_benefits" not in bundle:
         problems.append(

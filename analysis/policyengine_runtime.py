@@ -126,6 +126,11 @@ def run_with_deep_stack(fn, *args, **kwargs):
             threading.stack_size(previous_size)
     thread.join()
     if "error" in outcome:
+        if "cleanup_error" in outcome:
+            outcome["error"].add_note(
+                "The deep-stack worker also couldn't restore the recursion limit: "
+                f"{outcome['cleanup_error']!r}"
+            )
         raise outcome["error"]
     if "cleanup_error" in outcome:
         raise RuntimeError(

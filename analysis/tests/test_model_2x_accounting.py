@@ -730,6 +730,109 @@ def test_household_benefits_counts_as_a_sum_only_with_its_own_formula():
         check_local_lines(sim, 2026)
 
 
+def _formula_from(path):
+    """A formula policyengine-core would have compiled from ``path``."""
+
+    def formula(household, period, parameters):
+        return 0
+
+    formula.__code__ = formula.__code__.replace(co_filename=path)
+    formula.__module__ = "4405_-1234_household_benefits"
+    return formula
+
+
+OWN_BENEFITS_FORMULA = "/venv/lib/python3.12/site-packages/" + "/".join(
+    health_tanf.FORMULA_FILES["household_benefits"]
+)
+
+
+def test_a_masked_credit_wrapper_may_not_hide_a_second_premium_tax_credit():
+    from analysis.fiscal import check_local_lines
+
+    # The credit once directly, and again inside a masked New York wrapper the
+    # counts can't open: the lines would net it out once and keep the other.
+    credits = list(MODEL_2X_CREDITS["household_refundable_tax_credits"]) + ["ny_health_credits"]
+    sim = _benefits_sim(["snap", "household_local_benefits"], credits=credits)
+    variables = sim.tax_benefit_system.variables
+    variables["ny_health_credits"] = type(variables["used_aca_ptc"])(
+        adds=["premium_tax_credit_in_force"], defined_for="in_ny"
+    )
+    with pytest.raises(ValueError, match="also reaches premium_tax_credit_in_force inside"):
+        check_local_lines(sim, 2026)
+    # The wrapper without the credit is fine.
+    variables["ny_health_credits"].adds = ["ny_eitc"]
+    check_local_lines(sim, 2026)
+
+
+def test_a_masked_benefit_wrapper_may_not_hide_a_local_program():
+    from analysis.fiscal import check_local_lines
+
+    sim = _benefits_sim(["snap", "household_local_benefits", "co_masked_relief"])
+    variables = sim.tax_benefit_system.variables
+    variables["co_masked_relief"] = type(variables["used_aca_ptc"])(
+        adds=["co_denver_property_tax_relief"], defined_for="in_co"
+    )
+    with pytest.raises(ValueError, match="also reaches household_local_benefits's programs inside"):
+        check_local_lines(sim, 2026)
+    variables["co_masked_relief"].adds = ["co_state_relief"]
+    check_local_lines(sim, 2026)
+
+
+def test_a_masked_household_benefits_is_no_plain_sum_even_with_its_own_formula():
+    from analysis.fiscal import check_local_lines
+
+    sim = _benefits_sim(["snap", "household_local_benefits"])
+    benefits = sim.tax_benefit_system.variables["household_benefits"]
+    benefits.formulas = {"2026-01-01": _formula_from(OWN_BENEFITS_FORMULA)}
+    check_local_lines(sim, 2026)
+    benefits.defined_for = "in_ny"
+    with pytest.raises(ValueError, match="doesn't add household_local_benefits's programs"):
+        check_local_lines(sim, 2026)
+
+
+def test_household_benefits_own_formula_reads_its_parameter_list_not_declared_adds():
+    from analysis.fiscal import check_local_lines
+
+    # Core runs the formula, which sums the parameter list, whatever adds says.
+    sim = _benefits_sim(["snap"])
+    benefits = sim.tax_benefit_system.variables["household_benefits"]
+    benefits.formulas = {"2026-01-01": _formula_from(OWN_BENEFITS_FORMULA)}
+    benefits.adds = ["snap", "household_local_benefits"]
+    assert adds_of(sim, "household_benefits") == ["snap"]
+    with pytest.raises(ValueError, match="doesn't add household_local_benefits's programs"):
+        check_local_lines(sim, 2026)
+    sim = _benefits_sim(["snap", "household_local_benefits"])
+    benefits = sim.tax_benefit_system.variables["household_benefits"]
+    benefits.formulas = {"2026-01-01": _formula_from(OWN_BENEFITS_FORMULA)}
+    benefits.adds = ["snap"]
+    check_local_lines(sim, 2026)
+
+
+def test_a_failed_restore_after_a_failing_payload_keeps_both_errors(monkeypatch):
+    import sys
+
+    from analysis import policyengine_runtime as runtime
+
+    limit = sys.getrecursionlimit()
+    real = runtime._set_recursion_limit
+
+    def refuse_restore(value):
+        if value == limit:
+            raise RecursionError("cannot set the recursion limit at this depth")
+        real(value)
+
+    def payload():
+        raise ValueError("the payload failed")
+
+    monkeypatch.setattr(runtime, "_set_recursion_limit", refuse_restore)
+    try:
+        with pytest.raises(ValueError, match="the payload failed") as caught:
+            runtime.run_with_deep_stack(payload)
+        assert any("couldn't restore the recursion limit" in note for note in caught.value.__notes__)
+    finally:
+        sys.setrecursionlimit(limit)
+
+
 def adds_of(sim, name):
     return health_tanf.adds(sim, name, 2026)
 

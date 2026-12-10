@@ -276,14 +276,24 @@ def _formula_file_parts(formula):
     return tuple(filename.replace("\\", "/").split("/"))
 
 
+def _runs_own_formula(sim, name):
+    """Whether every formula ``name`` carries is policyengine-us's own (``FORMULA_FILES``)."""
+    formulas = getattr(_variables(sim).get(name), "formulas", None)
+    return bool(formulas) and all(
+        _formula_file_parts(formula)[-len(FORMULA_FILES[name]):] == FORMULA_FILES[name]
+        for formula in formulas.values()
+    )
+
+
 def adds(sim, variable, year):
     """The variables ``variable`` adds, from its list or the parameter it names.
 
-    For an aggregate in ``FORMULA_LISTS``, which declares no ``adds``, the
-    parameter list its formula sums.
+    For an aggregate in ``FORMULA_LISTS``, the parameter list its formula sums:
+    always while it runs policyengine-us's own formula, which core runs in
+    place of any ``adds`` it declares, and otherwise where it declares none.
     """
     names = sim.tax_benefit_system.variables[variable].adds
-    if not names and variable in FORMULA_LISTS:
+    if variable in FORMULA_LISTS and (not names or _runs_own_formula(sim, variable)):
         names = FORMULA_LISTS[variable]
     if isinstance(names, str):
         node = _parameters(sim, year)
@@ -398,28 +408,20 @@ def added_names(sim, variable, year, stop=()):
 def sums_its_adds(sim, name):
     """Whether policyengine-core computes ``name`` as the plain sum of its ``adds``.
 
-    True for an aggregate in ``FORMULA_LISTS`` while its formula is
-    policyengine-us's own (``FORMULA_FILES``), which sums a parameter list
-    unconditionally under current law, and for a variable with ``adds``
-    and no formula of its own (which core would run instead), no
-    ``subtracts`` and no ``defined_for`` mask.
+    True for a variable with no ``subtracts`` and no ``defined_for`` mask
+    that either adds its list with no formula of its own (which core would
+    run instead) or, in ``FORMULA_LISTS``, runs policyengine-us's own formula
+    (``FORMULA_FILES``), which sums a parameter list unconditionally under
+    current law.
     """
     variable = _variables(sim).get(name)
-    if name in FORMULA_LISTS:
-        formulas = getattr(variable, "formulas", None)
-        if not formulas:
-            return True  # a stand-in, or a model that declares the list as adds
-        return all(
-            _formula_file_parts(formula)[-len(FORMULA_FILES[name]):] == FORMULA_FILES[name]
-            for formula in formulas.values()
-        )
     if variable is None:
+        return name in FORMULA_LISTS  # a stand-in without a model
+    if getattr(variable, "subtracts", None) or getattr(variable, "defined_for", None) is not None:
         return False
-    return (
-        not getattr(variable, "formulas", None)
-        and not getattr(variable, "subtracts", None)
-        and getattr(variable, "defined_for", None) is None
-    )
+    if not getattr(variable, "formulas", None):
+        return True  # a plain list, or a stand-in that declares the formula's list as adds
+    return name in FORMULA_LISTS and _runs_own_formula(sim, name)
 
 
 def leaf_counts(sim, variable, year, stop=()):
@@ -457,6 +459,30 @@ def leaf_counts(sim, variable, year, stop=()):
         return counts
 
     return walk(variable, ())
+
+
+def hidden_routes(sim, variable, year, targets, stop=()):
+    """Where ``variable`` reaches ``targets`` inside an aggregate ``leaf_counts`` can't open.
+
+    ``leaf_counts`` stops at an aggregate core doesn't compute as a plain sum
+    (a mask, a subtraction, a formula of its own), so a target reached inside
+    one is invisible to its counts, while the model's total may still hold it.
+    Returns {aggregate: sorted targets it reaches}, empty when every route to a
+    target is a plain sum. A target that is itself such a leaf is a route of
+    its own, not a hidden one.
+    """
+    variables = _variables(sim)
+    targets = set(targets)
+    routes = {}
+    for leaf in leaf_counts(sim, variable, year, stop):
+        if leaf in stop or leaf in targets or leaf not in variables:
+            continue
+        if not adds(sim, leaf, year):
+            continue  # a program, not an aggregate
+        reached = added_names(sim, leaf, year, stop) & targets
+        if reached:
+            routes[leaf] = sorted(reached)
+    return routes
 
 
 def credit_line_names(sim, year):

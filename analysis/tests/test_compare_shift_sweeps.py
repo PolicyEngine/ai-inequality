@@ -539,6 +539,9 @@ def test_a_model_priced_from_its_root_index_records_zero_drift_on_every_row():
     assert cmp.check_sweep(_priced_from_root(synthetic_sweep(4))) == []
 
 
+MISSING = object()
+
+
 @pytest.mark.parametrize(
     "pct, value, expected",
     [
@@ -546,16 +549,50 @@ def test_a_model_priced_from_its_root_index_records_zero_drift_on_every_row():
         (50, -1e-6, "outside [0"),
         (50, float("nan"), "isn't a finite number"),
         (50, float("inf"), "isn't a finite number"),
-        (50, None, "50%: no medicaid_relative_index_max_abs_diff"),
-        (0, None, "0%: no medicaid_relative_index_max_abs_diff"),
+        (0, False, "isn't a finite number"),
+        (50, True, "isn't a finite number"),
+        (50, None, "50%: medicaid_relative_index_max_abs_diff is null"),
+        (50, MISSING, "50%: no medicaid_relative_index_max_abs_diff"),
+        (0, MISSING, "0%: no medicaid_relative_index_max_abs_diff"),
         (0, 0.5, "0%: the branch's Medicaid relative cost index"),
     ],
 )
 def test_a_missing_or_bad_index_drift_fails(pct, value, expected):
     sweep = _priced_from_root(synthetic_sweep(4))
-    _row(sweep, pct)["medicaid_relative_index_max_abs_diff"] = value
+    if value is MISSING:
+        del _row(sweep, pct)["medicaid_relative_index_max_abs_diff"]
+    else:
+        _row(sweep, pct)["medicaid_relative_index_max_abs_diff"] = value
     problems = cmp.check_sweep(sweep)
     assert any(expected in p for p in problems), problems
+
+
+def test_an_explicit_null_drift_fails_even_where_none_is_required():
+    sweep = synthetic_sweep(4)
+    _row(sweep, 50)["medicaid_relative_index_max_abs_diff"] = None
+    problems = cmp.check_sweep(sweep)
+    assert any("is null" in p for p in problems), problems
+
+
+@pytest.mark.parametrize(
+    "where", ["policyengine_bundle.model_version", "policyengine_us_version"]
+)
+def test_a_root_pricing_model_must_declare_it_and_record_drift(where):
+    # A 2.201.4 run that dropped the capability flag and every drift reading.
+    sweep = synthetic_sweep(4)
+    if where == "policyengine_us_version":
+        sweep["metadata"]["policyengine_us_version"] = "2.201.4"
+    else:
+        sweep["metadata"]["policyengine_bundle"]["model_version"] = "2.201.4"
+    problems = cmp.check_sweep(sweep)
+    assert any("medicaid_priced_from_root_index is None for policyengine-us 2.201.4" in p for p in problems), problems
+    assert any("0%: no medicaid_relative_index_max_abs_diff" in p for p in problems), problems
+    # Declared and recorded, it passes.
+    assert cmp.check_sweep(_priced_from_root(sweep)) == []
+    # A model before 2.180.1 needs neither.
+    sweep = synthetic_sweep(4)
+    sweep["metadata"]["policyengine_us_version"] = "2.180.0"
+    assert cmp.check_sweep(sweep) == []
 
 
 def test_an_earlier_model_needs_no_index_drift_but_a_recorded_one_must_hold():
