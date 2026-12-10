@@ -396,19 +396,19 @@ test("the revenue description names the state programs the run counts and leaves
     sweepData.metadata.health_tanf_programs,
   );
   expect(published).toMatch(
-    /We count what governments spend on Medicaid, CHIP, the Medicare Savings Programs, ACA premium tax credits, the Basic Health Program and Oregon's Healthier Oregon program\. We don't yet model Colorado's OmniSalud program for the people it covers, so we leave it out\. We price each new Medicaid enrollee/,
+    /We count what governments spend on Medicaid, CHIP, the Medicare Savings Programs, ACA premium tax credits, the Basic Health Program and Oregon's Healthier Oregon program\. We don't yet model Colorado's OmniSalud program for the people it covers, so we leave it out\. PolicyEngine-US prices each Medicaid enrollee from MACPAC's spending per enrollee/,
   );
   expect(published).not.toMatch(/state programs such as/);
   // A later release's premium subsidies have no display name yet.
   expect(
     revenueDescriptionUsHealthTanf({ state: STATE_HEALTH, excluded: [] }),
   ).toMatch(
-    /the Basic Health Program, Oregon's Healthier Oregon program and other health programs that states run on their own\. We price/,
+    /the Basic Health Program, Oregon's Healthier Oregon program and other health programs that states run on their own\. PolicyEngine-US prices/,
   );
   expect(
     revenueDescriptionUsHealthTanf({ state: [], excluded: ["xx_program"] }),
   ).toMatch(
-    /ACA premium tax credits and the Basic Health Program\. We leave out state health programs that we don't yet model\. We price/,
+    /ACA premium tax credits and the Basic Health Program\. We leave out state health programs that we don't yet model\. PolicyEngine-US prices/,
   );
   // "other" follows only a program the description has already named.
   expect(
@@ -417,10 +417,10 @@ test("the revenue description names the state programs the run counts and leaves
       excluded: ["co_omnisalud", "xx_program"],
     }),
   ).toMatch(
-    /so we leave it out\. We leave out other state health programs that we don't yet model\. We price/,
+    /so we leave it out\. We leave out other state health programs that we don't yet model\. PolicyEngine-US prices/,
   );
   expect(revenueDescriptionUsHealthTanf(undefined)).toMatch(
-    /ACA premium tax credits and the Basic Health Program\. We price/,
+    /ACA premium tax credits and the Basic Health Program\. PolicyEngine-US prices/,
   );
 });
 

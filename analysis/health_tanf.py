@@ -242,9 +242,21 @@ def _parameters(sim, year):
     return sim.tax_benefit_system.parameters(f"{year}-01-01")
 
 
+#: Aggregates whose formula sums a parameter's list instead of declaring
+#: ``adds``. ``household_benefits`` drops ``housing_assistance`` from its list
+#: under HUD abolition, so the list is what it can add.
+FORMULA_LISTS = {"household_benefits": "gov.household.household_benefits"}
+
+
 def adds(sim, variable, year):
-    """The variables ``variable`` adds, from its list or the parameter it names."""
+    """The variables ``variable`` adds, from its list or the parameter it names.
+
+    For an aggregate in ``FORMULA_LISTS``, which declares no ``adds``, the
+    parameter list its formula sums.
+    """
     names = sim.tax_benefit_system.variables[variable].adds
+    if not names and variable in FORMULA_LISTS:
+        names = FORMULA_LISTS[variable]
     if isinstance(names, str):
         node = _parameters(sim, year)
         for part in names.split("."):

@@ -45,7 +45,11 @@ from .microdata_export import (
     write_microdata_manifest,
     write_scenario_household_microdata,
 )
-from .policyengine_runtime import managed_us_microsimulation, policyengine_bundle
+from .policyengine_runtime import (
+    managed_us_microsimulation,
+    policyengine_bundle,
+    run_with_deep_stack,
+)
 
 SHIFT_LEVELS = [pct / 100 for pct in range(0, 101, 10)]
 
@@ -734,7 +738,9 @@ def main(argv=None):
         if args.levels
         else None
     )
-    result = run_shift_sweep(
+    # A branch's first Medicaid read can run deeper than Python's default stack.
+    result = run_with_deep_stack(
+        run_shift_sweep,
         shift_levels=levels,
         microsim_factory=factory,
         verbose=True,

@@ -452,3 +452,50 @@ def test_branch_metadata_without_an_installed_core(monkeypatch):
     assert not branch_arrays.port_applies()
     if not branch_arrays.installed():
         assert branch_arrays.metadata() == {"shared_until_first_read": False}
+
+
+def test_local_lines_read_household_benefits_through_its_parameter_list():
+    """household_benefits sums gov.household.household_benefits in a formula."""
+    from analysis.fiscal import check_local_lines
+
+    variables = dict(MODEL_2X_CREDITS)
+    variables.update(
+        household_refundable_local_tax_credits=["nyc_refundable_credits"],
+        household_benefits=None,
+        household_local_benefits="gov.household.household_local_benefits",
+        household_state_benefits="gov.household.household_state_benefits",
+    )
+    parameters = dict(
+        PARAMETERS_2X,
+        **{
+            "gov.household.household_benefits": ["snap", "household_local_benefits"],
+            "gov.household.household_local_benefits": ["co_denver_property_tax_relief"],
+            "gov.household.household_state_benefits": ["ca_capi"],
+        },
+    )
+    sim = SimpleNamespace(tax_benefit_system=_stub_system(variables, parameters))
+    check_local_lines(sim, 2026)
+    parameters["gov.household.household_benefits"] = ["snap"]
+    sim = SimpleNamespace(tax_benefit_system=_stub_system(variables, parameters))
+    with pytest.raises(ValueError, match="household_benefits doesn't add household_local_benefits"):
+        check_local_lines(sim, 2026)
+
+
+def test_deep_stack_runs_past_the_default_limit_and_restores_it():
+    import sys
+
+    from analysis.policyengine_runtime import run_with_deep_stack
+
+    def depth(n):
+        return 0 if n == 0 else 1 + depth(n - 1)
+
+    limit = sys.getrecursionlimit()
+    assert run_with_deep_stack(depth, 5_000) == 5_000
+    assert sys.getrecursionlimit() == limit
+
+    def fails():
+        raise KeyError("x")
+
+    with pytest.raises(KeyError):
+        run_with_deep_stack(fails)
+    assert sys.getrecursionlimit() == limit

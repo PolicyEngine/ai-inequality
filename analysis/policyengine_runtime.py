@@ -43,6 +43,46 @@ NET_INCOME_EXCLUDED_BENEFITS = ("head_start", "early_head_start")
 RUNTIME_REVISION = 3
 
 
+#: How deep a run's stack may go. On policyengine-us 2.x a shifted branch's
+#: first Medicaid read evaluates the cold baseline's Medicaid chain (through
+#: TANF, SSI and more) inside the branch's own stack, past Python's default
+#: limit of 1,000 frames.
+DEEP_RECURSION_LIMIT = 20_000
+DEEP_STACK_BYTES = 512 * 2**20
+
+
+def run_with_deep_stack(fn, *args, **kwargs):
+    """``fn(*args, **kwargs)`` on a thread with a deep stack and recursion limit.
+
+    Restores the recursion limit and thread stack size afterwards, and raises
+    whatever ``fn`` raises.
+    """
+    import sys
+    import threading
+
+    outcome = {}
+
+    def target():
+        try:
+            outcome["value"] = fn(*args, **kwargs)
+        except BaseException as error:  # re-raised on the calling thread
+            outcome["error"] = error
+
+    previous_limit = sys.getrecursionlimit()
+    previous_size = threading.stack_size(DEEP_STACK_BYTES)
+    sys.setrecursionlimit(max(previous_limit, DEEP_RECURSION_LIMIT))
+    try:
+        thread = threading.Thread(target=target, name="deep-stack")
+        thread.start()
+        thread.join()
+    finally:
+        threading.stack_size(previous_size)
+        sys.setrecursionlimit(previous_limit)
+    if "error" in outcome:
+        raise outcome["error"]
+    return outcome["value"]
+
+
 def drop_excluded_benefits(parameters, removed: set[str]):
     """Drop ``NET_INCOME_EXCLUDED_BENEFITS`` from every dated benefits list.
 
