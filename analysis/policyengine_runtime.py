@@ -245,8 +245,11 @@ def managed_us_microsimulation(
             "(simulation.baseline is set); scenario branches would read the "
             "unshocked baseline's Medicaid denominator."
         )
-    applied = apply_legacy_input_renames(sim)
     bundle = getattr(sim, "policyengine_bundle", None)
+    # policyengine 6.x maps the same renames itself and records them in the
+    # bundle; map them here only where it didn't.
+    recorded = bundle.get("legacy_input_renames") if isinstance(bundle, dict) else None
+    applied = dict(recorded) if recorded else apply_legacy_input_renames(sim)
     if isinstance(bundle, dict):
         bundle["legacy_input_renames"] = applied
         bundle["net_income_excluded_benefits"] = sorted(removed)

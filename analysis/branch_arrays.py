@@ -445,9 +445,44 @@ def shared_branch_arrays(freeze_sources: bool = True):
             uninstall()
 
 
+#: The first policyengine-core release that ships #556 itself.
+NATIVE_SHARING_CORE = (3, 32, 12)
+
+
+def _version_tuple(version: str) -> tuple[int, ...]:
+    parts = []
+    for part in version.split("."):
+        digits = "".join(ch for ch in part if ch.isdigit())
+        if not digits:
+            break
+        parts.append(int(digits))
+    return tuple(parts)
+
+
+def core_shares_natively(version: str | None = None) -> bool:
+    """Whether policyengine-core ``version`` (default: installed) ships #556 itself."""
+    if version is None:
+        version = importlib.metadata.version("policyengine-core")
+    return _version_tuple(version) >= NATIVE_SHARING_CORE
+
+
+def port_applies(version: str | None = None) -> bool:
+    """Whether ``install`` supports policyengine-core ``version`` (default: installed)."""
+    if version is None:
+        version = importlib.metadata.version("policyengine-core")
+    return version == CORE_VERSION
+
+
 def metadata() -> dict:
     """What a run's output records about how its branches held arrays."""
     if not installed():
+        version = importlib.metadata.version("policyengine-core")
+        if core_shares_natively(version):
+            return {
+                "shared_until_first_read": True,
+                "by": f"policyengine-core {version}, which ships {UPSTREAM}",
+                "policyengine_core_version": version,
+            }
         return {"shared_until_first_read": False}
     return {
         "shared_until_first_read": True,

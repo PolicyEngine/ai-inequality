@@ -21,8 +21,8 @@ records:
   employers' state and local payroll taxes, and it leaves out workers' state
   payroll taxes, the Additional Medicare Tax,
   ``local_income_tax_before_refundable_credits`` and ``local_occupational_tax``.
-  New York City's and Maryland's local income taxes sit in those states'
-  income tax.
+  In policyengine-us 2.201.4 the local income tax holds New York City's and
+  Maryland's county income taxes, so no state's line holds them.
 * A within-state variant of the shift. The sweep scales every positive
   capital-income dollar in the country by one factor, so a state whose share of
   national capital income exceeds its share of labor income gains market
@@ -49,8 +49,11 @@ records:
   charge the state its TANF change beyond the copy its line holds. Where a
   state rule covers people whose immigration status rules out federal
   matching, we also charge the state the federal share policyengine-us books
-  for them (``health_tanf.state_only_accounting``). Federal funds still match
-  their emergency care, so we likely overstate the state's cost. We add every
+  for them (``health_tanf.state_only_accounting``). A model that applies the
+  federal immigration tests itself (policyengine-us 2.x) books those shares to
+  the state already, and ``state_only_accounting`` moves nothing after checking
+  it. Federal funds still match their emergency care, so we likely overstate
+  the state's cost. We add every
   program in ``healthcare_benefit_value`` to the all-government total, apart
   from the coverage ``health_tanf`` leaves out, and count TANF once, as
   ``tanf`` pays it. We again book what the states and localities leave as
@@ -60,7 +63,10 @@ records:
   (``medicaid_slcsp_state_denominator``), so on its own a shifted branch that
   adds enrollees cuts every enrollee's cost and keeps the state's total. Each
   branch here takes the baseline's denominator, as policyengine-us's reform
-  branches do, so a new enrollee adds cost.
+  branches do, so a new enrollee adds cost. From policyengine-us 2.180.1 the
+  model prices each enrollee from fixed per-enrollee amounts that a branch
+  reads at the baseline itself, and ``health_tanf.price_medicaid_at_baseline``
+  does nothing.
 
 Both shifts set each labor variable's stored ``*_before_lsr`` input along with
 the variable (``labor_inputs.set_labor_income``), so the formulas that read the
@@ -147,7 +153,8 @@ RUN_DESCRIPTION = (
     "federal_net_published_definition_change_b keeps them (all governments "
     "less the states). Each shifted branch prices Medicaid enrollees at "
     "the baseline's cost per enrollee (the baseline's "
-    "medicaid_slcsp_state_denominator), so state Medicaid totals move with "
+    "medicaid_slcsp_state_denominator, or from policyengine-us 2.180.1 the "
+    "model's own per-enrollee amounts), so state Medicaid totals move with "
     "enrollment. In the *_with_health_tanf fields, we also charge each "
     "state its share of Medicaid, CHIP and Medicare Savings Program costs "
     "under the matching shares policyengine-us builds "

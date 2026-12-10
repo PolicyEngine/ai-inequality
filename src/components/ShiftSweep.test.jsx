@@ -148,7 +148,7 @@ test("switches the single sweep chart between inequality and revenue outcomes", 
   );
   expect(document.body).toHaveTextContent(/the additional medicare tax/i);
   expect(document.body).toHaveTextContent(
-    /we put new york city's and maryland's local income taxes in those states' charts instead/i,
+    /local taxes on income and occupations, among them new york city's and maryland's county income taxes, and local refundable credits and benefits/i,
   );
   expect(document.body).toHaveTextContent(
     /montgomery county's earned income credit\. california's include san francisco's working families tax credit\. teal gains, gray loses\./i,
@@ -229,12 +229,12 @@ test("a run that counts health coverage and TANF gets their bands and copy", () 
   // The description names the taxes outside the charts, since a state's view
   // shows no list of them.
   expect(document.body).toHaveTextContent(
-    /the federal and state charts add up to the total, apart from three groups of taxes\. we count workers' state payroll taxes such as california's sdi, the additional medicare tax, and local taxes on income and occupations only in the total\. we put new york city's and maryland's local income taxes in those states' charts instead\./i,
+    /the federal and state charts add up to the total, apart from some taxes, credits and benefits\. we count workers' state payroll taxes such as california's sdi, the additional medicare tax, local taxes on income and occupations, among them new york city's and maryland's county income taxes, and local refundable credits and benefits only in the total\./i,
   );
   expect(document.body).toHaveTextContent(/the additional medicare tax/i);
   // The federal note leaves that list to the description above the chart.
   expect(document.body).not.toHaveTextContent(
-    /we count three groups of taxes only in the net government revenue total/i,
+    /we count some taxes, credits and benefits only in the net government revenue total/i,
   );
   expect(document.body).not.toHaveTextContent(
     /the benefits band includes tanf/i,
@@ -254,7 +254,7 @@ test("a run that counts health coverage and TANF gets their bands and copy", () 
   expect(document.body).not.toHaveTextContent(/capital-gains tax and niit/i);
   // The state ranking charges each state the federal share it moves.
   expect(document.body).toHaveTextContent(
-    /where a state covers people whose immigration status bars federal matching, we charge it the federal share as well\. the federal government still matches their emergency care, so we likely overstate the state's cost\. in states that cover unborn children through chip, the federal government also matches a pregnant woman's prenatal care whatever her immigration status, so we leave her federal share in place\./i,
+    /where a state covers people whose immigration status bars federal matching, policyengine-us charges it the federal share as well\. the federal government still matches their emergency care, so we likely overstate the state's cost\. in states that cover unborn children through chip, the federal government also matches a pregnant woman's prenatal care whatever her immigration status, so policyengine-us keeps that federal share\./i,
   );
   expect(document.body).toHaveTextContent(
     /for children a state covers through medicaid with chip funds, the federal government pays chip's higher rate, and we use medicaid's regular rate\. that overstates the state's share of their cost, and the error in the state's change can run either way\./i,
@@ -280,7 +280,7 @@ test("a run that counts health coverage and TANF gets their bands and copy", () 
     screen.getByRole("heading", { name: /ca state revenue decomposition/i }),
   ).toBeInTheDocument();
   expect(document.body).toHaveTextContent(
-    /the health band includes what the state spends on its matching share of medicaid, chip and the medicare savings programs\. where the state covers people whose immigration status bars federal matching, we charge it the federal share as well\. congress sets each state's tanf block grant/i,
+    /the health band includes what the state spends on its matching share of medicaid, chip and the medicare savings programs\. where the state covers people whose immigration status bars federal matching, policyengine-us charges it the federal share as well\. congress sets each state's tanf block grant/i,
   );
   // The ranking below carries the caveats, so a state view shows each once.
   for (const caveat of [

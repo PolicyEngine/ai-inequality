@@ -13,8 +13,12 @@ nets its share of health spending and its TANF. The rows keep the totals
 without them (``total_rev_change_excluding_health_b``,
 ``total_rev_change_published_definition_b`` and each state's
 ``state_net_excluding_health_tanf_change_b``). Every shifted branch prices
-Medicaid enrollees at the baseline's cost per enrollee
-(``health_tanf.price_medicaid_at_baseline``).
+Medicaid enrollees at the baseline's cost per enrollee: from policyengine-us
+2.180.1 the model does this itself, and before it
+``health_tanf.price_medicaid_at_baseline`` does.
+
+Run it with ``python -m analysis.compute_shift_sweep``; ``--help`` lists the
+options for an explicit local dataset.
 """
 
 import contextlib
@@ -28,6 +32,8 @@ import numpy as np
 from . import branch_arrays, health_tanf
 from .constants import CAPITAL_INCOME_VARS, YEAR
 from .fiscal import (
+    LOCAL_BENEFITS,
+    LOCAL_REFUNDABLE_CREDITS,
     OUTSIDE_CHART_TAXES,
     net_fiscal_impact,
     revenue_components,
@@ -58,7 +64,11 @@ _FISCAL_FIELDS = [
     ("total_rev_change_published_definition_b", "total_change"),
     # Non-overlapping top-line aggregates.
     ("household_tax_change_b", "household_tax_before_refundable_credits_change"),
+    # Refundable credits the totals net: the model's, less the premium tax
+    # credit where the model adds it there (the health lines count it).
     ("refundable_credits_change_b", "household_refundable_tax_credits_change"),
+    ("refundable_credits_model_change_b", "household_refundable_tax_credits_model_change"),
+    ("premium_tax_credit_in_force_change_b", "premium_tax_credit_in_force_change"),
     ("benefits_change_b", "household_benefits_change"),
     ("employer_payroll_change_b", "employer_payroll_tax_change"),
     # Federal income-tax attribution (already inside household_tax_before...).
@@ -70,6 +80,9 @@ _FISCAL_FIELDS = [
     ("fed_niit_change_b", "fed_net_investment_income_tax_change"),
     ("fed_nonrefundable_credits_change_b", "fed_nonrefundable_credits_change"),
     ("fed_other_income_tax_items_change_b", "fed_other_income_tax_items_change"),
+    # Dependents' federal income tax (policyengine-us 2.x), which the federal
+    # chart's income tax band adds.
+    ("dependent_income_tax_change_b", "dependent_income_tax_change"),
     # Payroll / self-employment (already inside household_tax_before...).
     ("employee_ss_tax_change_b", "employee_social_security_tax_change"),
     ("employee_medicare_tax_change_b", "employee_medicare_tax_change"),
@@ -94,6 +107,11 @@ _FISCAL_FIELDS = [
     ("federal_health_change_b", "federal_health_change"),
     ("state_health_change_b", "state_health_change"),
     ("health_value_change_b", "health_value_change"),
+    # The premium tax credit inside federal_health_change_b, and what
+    # healthcare_benefit_value prices beyond it (its assigned credit less the
+    # credit in force).
+    ("premium_tax_credit_change_b", "premium_tax_credit_change"),
+    ("ptc_value_not_in_force_change_b", "ptc_value_not_in_force_change"),
     ("healthier_oregon_overlap_change_b", "healthier_oregon_overlap_change"),
     ("state_only_coverage_change_b", "state_only_coverage_change"),
     # Coverage policyengine-us prices that no government pays for, and the
@@ -108,6 +126,10 @@ _FISCAL_FIELDS = [
     # Taxes the totals count that no chart band holds.
     ("taxes_outside_charts_change_b", "taxes_outside_charts_change"),
     *((f"{variable}_change_b", f"{variable}_change") for variable in OUTSIDE_CHART_TAXES),
+    # Local refundable credits and benefits, which no chart band holds either.
+    ("local_refundable_credits_change_b", f"{LOCAL_REFUNDABLE_CREDITS}_change"),
+    ("local_benefits_change_b", f"{LOCAL_BENEFITS}_change"),
+    ("local_transfers_change_b", "local_transfers_change"),
     # Identity diagnostics.
     ("market_income_change_b", "household_market_income_change"),
     ("net_income_change_b", "household_net_income_change"),
@@ -151,6 +173,8 @@ _STATE_HEALTH_TANF_FIELDS = (
     ("unfunded_federal_coverage_change_b", "unfunded_federal"),
     ("unfunded_state_coverage_change_b", "unfunded_state"),
     ("excluded_health_programs_change_b", "excluded_health_programs"),
+    ("premium_tax_credit_change_b", "premium_tax_credit"),
+    ("ptc_value_not_in_force_change_b", "ptc_value_not_in_force"),
     ("tanf_change_b", "tanf"),
     ("tanf_state_charge_change_b", "tanf_charge"),
     ("tanf_in_state_benefits_change_b", "tanf_in_state_benefits"),
@@ -435,6 +459,14 @@ def _baseline_facts(sim):
 
 def _metadata(baseline):
     bundle = policyengine_bundle(baseline)
+    recorded = (bundle or {}).get("model_version")
+    if recorded and POLICYENGINE_US_VERSION != "unknown" and recorded != POLICYENGINE_US_VERSION:
+        # A managed bundle names the release's pinned model, not the one that ran.
+        raise RuntimeError(
+            f"the run's bundle records policyengine-us {recorded}, but "
+            f"{POLICYENGINE_US_VERSION} is installed; run with the bundle's model "
+            "or pass an explicit local dataset with --allow-unmanaged"
+        )
     return {
         "year": YEAR,
         "description": SHIFT_SWEEP_DESCRIPTION,
@@ -473,22 +505,28 @@ def run_shift_sweep(
     verbose=False,
     microdata_output_dir=MICRODATA_OUTPUT_DIR,
     include_mtrs=False,
-    share_branch_arrays=True,
+    share_branch_arrays="auto",
 ):
     """Run the labor→capital shift sweep and return website/export-ready rows.
 
     Each shift level is simulated from a fresh baseline microsimulation. This
     avoids retaining many live PolicyEngine branches in memory at once, which
-    becomes expensive when sweeping the full 0–100% grid. Each shifted branch
-    takes the baseline's Medicaid denominator before it calculates anything,
-    so its Medicaid enrollees cost what they cost in the baseline.
+    becomes expensive when sweeping the full 0–100% grid. Each shifted branch's
+    Medicaid enrollees cost what they cost in the baseline: the model prices
+    them so from policyengine-us 2.180.1, and before it the branch takes the
+    baseline's Medicaid denominator before it calculates anything.
 
     With ``share_branch_arrays``, the branches policyengine-us makes inside its
     formulas share the simulation's cached arrays until they read them, and an
     in-place write into a shared array raises (``analysis.branch_arrays``).
     Without it, every branch copies the whole cache, and the baseline stage
-    passes a 39 GB footprint on the full microdata.
+    passes a 39 GB footprint on the full microdata. ``"auto"`` (the default)
+    installs the port on the policyengine-core it ports to, and otherwise
+    relies on policyengine-core 3.32.12 or later, which shares branch arrays
+    itself (``branch_arrays.core_shares_natively``).
     """
+    if share_branch_arrays == "auto":
+        share_branch_arrays = branch_arrays.port_applies()
     sharing = (
         branch_arrays.shared_branch_arrays(freeze_sources=True)
         if share_branch_arrays
@@ -521,6 +559,7 @@ def _shift_sweep(
     base_frame = health_tanf.household_frame(baseline, YEAR)
     base_rev = revenue_components(baseline, health_frame=base_frame)
     base_states = state_revenue_components(baseline, health_frame=base_frame)
+    # None where the model prices each branch at the baseline itself.
     medicaid_denominator = health_tanf.medicaid_denominator(baseline, YEAR)
     del base_frame
     metadata = _metadata(baseline)
@@ -571,7 +610,8 @@ def _shift_sweep(
 
         sim = microsim_factory()
         branch, _ = _apply_shift(sim, f"sweep_{int(pct * 100)}", pct)
-        # Before anything reads Medicaid costs, so new enrollees add cost.
+        # Before anything reads Medicaid costs, so new enrollees add cost. A
+        # no-op where the model prices the branch at the baseline itself.
         health_tanf.price_medicaid_at_baseline(branch, medicaid_denominator, YEAR)
         # Compute MTRs on a freshly-shifted branch before any downstream
         # metrics populate PE's memoization cache.
@@ -648,17 +688,63 @@ def _shift_sweep(
     return {"year": YEAR, "metadata": metadata, "scenarios": scenarios}
 
 
-def main():
+def _parse_args(argv=None):
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(
+        "--dataset",
+        help="an explicit local .h5 to run on (needs --allow-unmanaged); "
+        "default: the policyengine release's certified dataset",
+    )
+    parser.add_argument(
+        "--allow-unmanaged",
+        action="store_true",
+        help="let policyengine run a dataset or model outside its release bundle; "
+        "the output's policyengine_bundle records the pairing as unverified",
+    )
+    parser.add_argument(
+        "--levels",
+        help="comma-separated shift percentages, e.g. 0,10 (default 0 to 100 by 10)",
+    )
+    parser.add_argument("--output", default=OUTPUT_PATH)
+    parser.add_argument(
+        "--microdata-output-dir",
+        default=MICRODATA_OUTPUT_DIR,
+        help="where to write household microdata; '' writes none",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv=None):
+    import functools
+
+    args = _parse_args(argv)
     print("=" * 60)
     print("LABOR→CAPITAL SHIFT SWEEP")
     print("=" * 60)
 
-    result = run_shift_sweep(verbose=True)
+    factory = functools.partial(
+        managed_us_microsimulation,
+        dataset=args.dataset,
+        allow_unmanaged=args.allow_unmanaged,
+    )
+    levels = (
+        [int(level) / 100 for level in args.levels.split(",")]
+        if args.levels
+        else None
+    )
+    result = run_shift_sweep(
+        shift_levels=levels,
+        microsim_factory=factory,
+        verbose=True,
+        microdata_output_dir=args.microdata_output_dir or None,
+    )
 
-    os.makedirs(os.path.dirname(OUTPUT_PATH), exist_ok=True)
-    with open(OUTPUT_PATH, "w") as f:
+    os.makedirs(os.path.dirname(os.path.abspath(args.output)), exist_ok=True)
+    with open(args.output, "w") as f:
         json.dump(result, f, indent=2)
-    print(f"\nSaved to {OUTPUT_PATH}")
+    print(f"\nSaved to {args.output}")
 
     # Print summary table
     print("\n" + "=" * 75)

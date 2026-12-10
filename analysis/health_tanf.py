@@ -64,8 +64,18 @@ the household's state:
   change in the state's cost when their enrollment grows and understate it
   when their enrollment shrinks, and a state's revenue line errs by as much
   the other way. We haven't measured the size of either error.
+* From policyengine-us 2.x, the model applies the federal test itself:
+  ``medicaid_federal_share`` and ``chip_federal_share`` give no federal share
+  to an enrollee who fails it, and the Medicare Savings Programs test status
+  for eligibility. Then ``state_only_accounting`` moves nothing, and
+  ``model_federal_match_check`` refuses a run where the model still books a
+  share its own tests bar.
 * The federal government pays ACA premium tax credits and the Basic Health
-  Program.
+  Program. Where policyengine-us counts the premium tax credit in
+  ``household_refundable_tax_credits`` (PolicyEngine/policyengine-us#10773),
+  the federal line counts the credit in force (``PTC_IN_FORCE``), the credit
+  the tax unit uses, and the refundable credit lines net it out, so it counts
+  once.
 * The state pays its own health programs: Healthier Oregon at policyengine-us
   1.764.6, and the state premium subsidies that later releases model. We leave
   Healthier Oregon out for people policyengine-us also prices in Medicaid or
@@ -86,7 +96,11 @@ enrollees in each simulation (``medicaid_slcsp_state_denominator``). Left to
 itself, a branch that adds enrollees cuts every enrollee's cost and keeps the
 state's total. ``price_medicaid_at_baseline`` gives a branch the baseline's
 denominator, as policyengine-us's reform branches do, so each new enrollee adds
-the baseline's cost per enrollee.
+the baseline's cost per enrollee. From policyengine-us 2.180.1, the model
+prices each enrollee from fixed per-enrollee amounts by state and cost group,
+and a branch reads the cost index that spreads them from its root simulation
+(``prices_medicaid_at_baseline_itself``), so a new enrollee already adds the
+baseline's cost and the sweep skips ``price_medicaid_at_baseline``.
 
 The helpers take a simulation and a year and import nothing from
 policyengine-us, so they load without the model.
@@ -121,6 +135,13 @@ STATE_HEALTH = (
     "nj_njhps",
     "vt_premium_assistance",
     "wa_cascade_care_savings",
+    # policyengine-us 2.x: Connecticut's Temporary Premium Assistance, New
+    # Mexico's Puente Health premium assistance and Rhode Island's Marketplace
+    # Affordability Program, each paid by the state to the insurer of an
+    # enrollee who takes it up.
+    "assigned_ct_temporary_premium_assistance",
+    "assigned_nm_puente_health_premium_assistance",
+    "assigned_ri_rimap",
 )
 #: Programs ``healthcare_benefit_value`` adds that we leave out, because
 #: policyengine-us prices them for people the program doesn't cover.
@@ -134,10 +155,23 @@ EXCLUDED_HEALTH = ("co_omnisalud",)
 #: ``medicaid`` adds ``medicaid_cost`` and ``premium_tax_credit`` adds
 #: ``assigned_aca_ptc``.
 HEALTH_LIST_ALIASES = {"medicaid": "medicaid_cost", "premium_tax_credit": "assigned_aca_ptc"}
-#: The premium tax credit's other variable: ``assigned_aca_ptc`` multiplies
-#: ``aca_ptc`` by take-up, so a benefit or credit list that names ``aca_ptc``
+#: The premium tax credit's other variables: ``assigned_aca_ptc`` multiplies
+#: ``aca_ptc`` by take-up, and ``used_aca_ptc`` caps it at the premiums of the
+#: plan the tax unit enrolls in, so a benefit or credit list that names either
 #: would count the credit twice too.
-OTHER_HEALTH_NAMES = ("aca_ptc",)
+OTHER_HEALTH_NAMES = ("aca_ptc", "used_aca_ptc")
+#: The premium tax credit as ``healthcare_benefit_value`` prices it.
+PTC_VALUE = "assigned_aca_ptc"
+#: The premium tax credit as household net income counts it. From
+#: PolicyEngine/policyengine-us#10773, ``household_refundable_tax_credits``
+#: adds it: the credit the tax unit uses (``used_aca_ptc``), which 26 USC
+#: 36B(b)(2) limits to the premiums of the plan it enrolls in and which is zero
+#: for a tax unit that doesn't enroll. That is what the Treasury pays, so where
+#: the model counts it there, the federal health line counts this amount and
+#: the refundable credit lines net it out (``fiscal.revenue_components``).
+PTC_IN_FORCE = "premium_tax_credit_in_force"
+#: The refundable credit aggregate household net income adds.
+REFUNDABLE_CREDITS = "household_refundable_tax_credits"
 #: The members of ``gov.household.federal_benefit_cost`` and
 #: ``gov.household.state_benefit_cost`` this accounting expects.
 FEDERAL_SHARE_COSTS = ("medicaid_federal_cost", "chip_federal_cost", "msp_federal_cost")
@@ -165,6 +199,18 @@ CHIP_ENROLLED = "chip_enrolled"
 STATE_ONLY_STATUSES = ("UNDOCUMENTED", "DACA")
 #: Spreads each state's Medicaid spending over that state's enrollees.
 MEDICAID_DENOMINATOR = "medicaid_slcsp_state_denominator"
+#: From policyengine-us 2.180.1 (PolicyEngine/policyengine-us#11843),
+#: ``medicaid_cost_if_enrolled`` prices each enrollee from fixed per-enrollee
+#: amounts by state and cost group, times this index, which a branch reads
+#: from its root simulation. A shifted branch's enrollees then cost what they
+#: cost in the baseline without ``price_medicaid_at_baseline``.
+MEDICAID_RELATIVE_INDEX = "medicaid_slcsp_relative_cost_index"
+#: policyengine-us's own federal immigration tests. Where the model defines
+#: both, ``medicaid_federal_share`` and ``chip_federal_share`` give no federal
+#: share to an enrollee who fails them, and the Medicare Savings Programs test
+#: immigration status for eligibility (``model_federal_match_check``).
+MODEL_FEDERAL_MEDICAID_TEST = "is_federal_medicaid_immigration_status_eligible"
+MODEL_FEDERAL_CHIP_TEST = "is_federal_chip_immigration_status_eligible"
 #: Every state TANF program, summed.
 TANF_VARIABLE = "tanf"
 
@@ -187,6 +233,8 @@ TOTAL_KEYS = (
     "tanf",
     "tanf_in_state_benefits",
     "tanf_charge",
+    "premium_tax_credit",
+    "ptc_value_not_in_force",
 )
 
 
@@ -282,8 +330,50 @@ def classify_health_programs(
     )
 
 
+def _variables(sim):
+    """The variables ``sim``'s model defines; empty for a stand-in without a system."""
+    return getattr(getattr(sim, "tax_benefit_system", None), "variables", None) or {}
+
+
+def added_names(sim, variable, year, stop=()):
+    """Every name ``variable`` adds, at any depth, through lists or the parameters they name.
+
+    Doesn't descend into a name in ``stop``, or into a name that isn't a
+    variable (a parameter list's entries are names, read as variables).
+    """
+    variables = _variables(sim)
+    found = set()
+    pending = [variable]
+    while pending:
+        name = pending.pop()
+        if name in found:
+            continue
+        found.add(name)
+        if name in stop or name not in variables:
+            continue
+        pending.extend(adds(sim, name, year))
+    return found - {variable}
+
+
+def credit_line_names(sim, year):
+    """What ``household_refundable_tax_credits`` adds, stopping at the premium tax credit."""
+    return added_names(sim, REFUNDABLE_CREDITS, year, stop=(PTC_IN_FORCE,))
+
+
+def ptc_in_credit_lines(sim, year):
+    """Whether ``household_refundable_tax_credits`` adds the premium tax credit (#10773)."""
+    return PTC_IN_FORCE in credit_line_names(sim, year)
+
+
 def health_programs(sim, year):
-    """``classify_health_programs`` for the model ``sim`` runs."""
+    """``classify_health_programs`` for the model ``sim`` runs.
+
+    The lists the revenue lines net are ``gov.household.household_benefits``,
+    ``gov.household.household_state_benefits`` and everything
+    ``household_refundable_tax_credits`` adds. Its premium tax credit
+    (``PTC_IN_FORCE``) passes: ``fiscal.revenue_components`` nets it out of the
+    credit lines, and the federal health line counts it.
+    """
     gov = _parameters(sim, year).gov
     return classify_health_programs(
         adds(sim, HEALTH_VALUE_VARIABLE, year),
@@ -292,7 +382,8 @@ def health_programs(sim, year):
         list(gov.household.state_benefit_cost),
         list(gov.household.household_benefits)
         + list(gov.household.household_state_benefits)
-        + list(gov.irs.credits.refundable),
+        + list(gov.irs.credits.refundable)
+        + sorted(credit_line_names(sim, year)),
         bool(gov.simulation.include_health_benefits_in_net_income),
     )
 
@@ -305,12 +396,35 @@ def programs_metadata(sim, year):
     both governments' lines.
     """
     fmap_split, federal, state, excluded = health_programs(sim, year)
+    model_test = model_applies_federal_test(sim)
+    ptc_in_credits = ptc_in_credit_lines(sim, year)
     return {
         "split_by_federal_matching": list(fmap_split),
         "federal": list(federal),
         "state": list(state),
         "excluded": list(excluded),
-        "unfunded": (
+        "premium_tax_credit": (
+            f"{PTC_IN_FORCE}, which household_refundable_tax_credits adds; the "
+            "credit lines net it out and the federal health line counts it"
+            if ptc_in_credits
+            else PTC_VALUE
+        ),
+        "federal_immigration_test": (
+            "policyengine-us's own: medicaid_federal_share and chip_federal_share "
+            "give no federal share to enrollees who fail it (checked by "
+            "model_federal_match_check)"
+            if model_test
+            else "state_only_accounting"
+        ),
+        "medicaid_pricing": (
+            f"policyengine-us's per-enrollee amounts by state and cost group; each "
+            f"branch reads {MEDICAID_RELATIVE_INDEX} from its root simulation"
+            if prices_medicaid_at_baseline_itself(sim)
+            else f"baseline {MEDICAID_DENOMINATOR} (price_medicaid_at_baseline)"
+        ),
+        "unfunded": "none: policyengine-us applies the federal test itself"
+        if model_test
+        else (
             "CHIP policyengine-us books for people whose immigration status fails "
             "the federal test, outside states whose undocumented_immigrant rule "
             "is on and outside California's own rule, apart from the "
@@ -526,7 +640,23 @@ def state_only_accounting(sim, year):
     ``check_moved_statuses`` raises if the split reaches a label other than
     ``UNDOCUMENTED`` or ``DACA``, such as a later build's TPS label or a
     permanent resident in the five-year bar.
+
+    A model that applies the federal test itself (``model_applies_federal_test``)
+    already books these shares to the state or not at all, through state routes
+    this module can't see (such as ``gov.hhs.chip.undocumented.child``). There
+    the split would move nothing and could drop a state-funded child's CHIP from
+    the state's line, so this returns zeros after ``model_federal_match_check``.
     """
+    if model_applies_federal_test(sim):
+        model_federal_match_check(sim, year)
+        zeros = np.zeros(
+            len(np.asarray(sim.calculate("household_weight", period=year))), dtype=float
+        )
+        return {
+            "state_only_coverage": zeros,
+            "unfunded_federal": zeros.copy(),
+            "unfunded_state": zeros.copy(),
+        }
     parameters = _parameters(sim, year)
     p = parameters.gov.hhs.medicaid.eligibility
     status = np.asarray(sim.calculate("immigration_status", period=year, decode_enums=True))
@@ -561,6 +691,77 @@ def state_only_accounting(sim, year):
         "unfunded_federal": household(unfunded_federal),
         "unfunded_state": household(unfunded_state),
     }
+
+
+def model_applies_federal_test(sim):
+    """Whether policyengine-us defines its own federal Medicaid and CHIP immigration tests."""
+    variables = _variables(sim)
+    return MODEL_FEDERAL_MEDICAID_TEST in variables and MODEL_FEDERAL_CHIP_TEST in variables
+
+
+def federal_match_violations(
+    medicaid_federal_cost,
+    chip_federal_cost,
+    msp_federal_cost,
+    medicaid_federal,
+    chip_federal,
+    fcep,
+    status,
+):
+    """Federal shares, by person, that a model applying the federal test should not book.
+
+    Returns ``{name: array}``: Medicaid's federal share for someone who fails
+    the model's Medicaid test; CHIP's for someone who fails its CHIP test,
+    apart from coverage through the unborn-child option (FCEP), which tests no
+    status; and the Medicare Savings Programs' for anyone labelled
+    ``UNDOCUMENTED`` or ``DACA``.
+    """
+    status = np.asarray(status).astype(str)
+    blocked_status = np.isin(status, list(STATE_ONLY_STATUSES))
+    return {
+        "medicaid": np.where(
+            ~np.asarray(medicaid_federal, dtype=bool),
+            np.asarray(medicaid_federal_cost, dtype=float),
+            0.0,
+        ),
+        "chip": np.where(
+            ~np.asarray(chip_federal, dtype=bool) & ~np.asarray(fcep, dtype=bool),
+            np.asarray(chip_federal_cost, dtype=float),
+            0.0,
+        ),
+        "msp": np.where(blocked_status, np.asarray(msp_federal_cost, dtype=float), 0.0),
+    }
+
+
+def model_federal_match_check(sim, year):
+    """Refuse a model that books a federal share its own immigration tests bar.
+
+    ``federal_match_violations`` on ``sim``; raises with each program's
+    weighted total if any person's share is above a cent.
+    """
+    def person(variable, dtype=float):
+        return np.asarray(sim.calculate(variable, period=year), dtype=dtype)
+
+    violations = federal_match_violations(
+        person("medicaid_federal_cost"),
+        person("chip_federal_cost"),
+        person("msp_federal_cost"),
+        person(MODEL_FEDERAL_MEDICAID_TEST, bool),
+        person(MODEL_FEDERAL_CHIP_TEST, bool),
+        person(FCEP_ELIGIBLE, bool) & person(CHIP_ENROLLED, bool),
+        np.asarray(sim.calculate("immigration_status", period=year, decode_enums=True)),
+    )
+    weight = person("person_weight")
+    found = {
+        name: float((values * weight).sum())
+        for name, values in violations.items()
+        if (np.abs(values) > 0.01).any()
+    }
+    if found:
+        raise ValueError(
+            "policyengine-us books federal shares its own immigration tests bar "
+            f"(weighted $): {found}"
+        )
 
 
 def state_only_coverage(sim, year):
@@ -601,7 +802,13 @@ def with_derived(frame):
     for a listed program that doesn't take TANF up.
     """
     zeros = np.zeros_like(np.asarray(frame["state_health_split"], dtype=float))
-    for key in ("unfunded_federal", "unfunded_state", "excluded_health_programs"):
+    for key in (
+        "unfunded_federal",
+        "unfunded_state",
+        "excluded_health_programs",
+        "premium_tax_credit",
+        "ptc_value_not_in_force",
+    ):
         if key not in frame:
             frame[key] = zeros.copy()
     frame["state_health"] = (
@@ -702,6 +909,7 @@ def check_frame(frame):
         + frame.get("excluded_health_programs", zeros)
         + frame.get("unfunded_federal", zeros)
         + frame.get("unfunded_state", zeros)
+        + frame.get("ptc_value_not_in_force", zeros)
     )
     _refuse_gap(
         f"the federal and state health parts differ from {HEALTH_VALUE_VARIABLE}",
@@ -740,13 +948,25 @@ def household_frame(sim, year):
             state_tanf_variables(sim), parameters.gov.household.household_state_benefits
         )
     )
+    # The premium tax credit the federal line counts: the credit in force where
+    # household_refundable_tax_credits adds it (the credit lines net it out),
+    # else healthcare_benefit_value's assigned credit. The gap between the two
+    # leaves healthcare_benefit_value, like the excluded programs.
+    ptc_value = hh(PTC_VALUE) if PTC_VALUE in federal else np.zeros_like(weight)
+    if ptc_in_credit_lines(sim, year):
+        premium_tax_credit = hh(PTC_IN_FORCE)
+    else:
+        premium_tax_credit = ptc_value
     frame = {
         "state": state,
         "weight": weight,
         "federal_health_split": hh("federal_benefit_cost"),
         "state_health_split": hh("state_benefit_cost"),
         "fmap_split_cost": total(fmap_split),
-        "federal_health_other": total(federal),
+        "federal_health_other": total(p for p in federal if p != PTC_VALUE)
+        + premium_tax_credit,
+        "premium_tax_credit": premium_tax_credit,
+        "ptc_value_not_in_force": ptc_value - premium_tax_credit,
         "state_health_programs": total(state_programs) - overlap,
         "healthier_oregon_overlap": overlap,
         "excluded_health_programs": total(excluded),
@@ -779,8 +999,25 @@ def state_totals(frame):
     return out
 
 
+def prices_medicaid_at_baseline_itself(sim):
+    """Whether the model prices a branch's Medicaid enrollees at the baseline itself.
+
+    True from policyengine-us 2.180.1, which defines
+    ``MEDICAID_RELATIVE_INDEX``. ``medicaid_cost_if_enrolled`` no longer reads
+    ``MEDICAID_DENOMINATOR`` there, so ``price_medicaid_at_baseline`` would
+    change nothing.
+    """
+    return MEDICAID_RELATIVE_INDEX in _variables(sim)
+
+
 def medicaid_denominator(sim, year):
-    """Each person's ``medicaid_slcsp_state_denominator`` in ``sim``."""
+    """Each person's ``medicaid_slcsp_state_denominator`` in ``sim``.
+
+    None where the model prices a branch at the baseline itself
+    (``prices_medicaid_at_baseline_itself``): nothing reads it there.
+    """
+    if prices_medicaid_at_baseline_itself(sim):
+        return None
     return np.asarray(sim.calculate(MEDICAID_DENOMINATOR, period=year), dtype=float)
 
 
@@ -792,7 +1029,18 @@ def price_medicaid_at_baseline(branch, denominator, year):
     the cost indices of the state's enrollees in the same simulation. With the
     baseline's denominator, each enrollee costs what an enrollee with that cost
     index costs in the baseline, so the state's total moves with enrollment.
+
+    Does nothing where the model prices a branch at the baseline itself
+    (``prices_medicaid_at_baseline_itself``), and refuses a missing
+    ``denominator`` anywhere else.
     """
+    if prices_medicaid_at_baseline_itself(branch):
+        return
+    if denominator is None:
+        raise ValueError(
+            "this model prices Medicaid from the simulation's own enrollees; pass "
+            "the baseline's medicaid_denominator"
+        )
     if branch.get_holder(MEDICAID_DENOMINATOR).get_known_periods():
         raise RuntimeError(
             f"{MEDICAID_DENOMINATOR} is already calculated in this branch; set the "

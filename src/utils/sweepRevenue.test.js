@@ -62,6 +62,41 @@ test("federal row: hand example with and without health coverage and TANF", () =
   });
 });
 
+test("federal row: dependents' tax counts and local credits and benefits don't", () => {
+  // policyengine-us 2.x rows: household_tax_before_refundable_credits holds
+  // dependents' income tax, and the household credits and benefits hold local
+  // ones, which belong to no government's chart.
+  const scenario = {
+    fed_income_tax_before_refundable_credits_change_b: 10,
+    dependent_income_tax_change_b: 0.5,
+    refundable_credits_change_b: 4,
+    state_refundable_credits_change_b: 1,
+    local_refundable_credits_change_b: 0.25,
+    employer_payroll_change_b: -3,
+    employee_ss_tax_change_b: -2,
+    employee_medicare_tax_change_b: -1,
+    self_employment_tax_change_b: 0.5,
+    benefits_change_b: 6,
+    state_benefits_change_b: 1,
+    local_benefits_change_b: 0.5,
+    tanf_change_b: 0.5,
+    federal_health_change_b: 2,
+  };
+  expect(federalRow(scenario)).toEqual({
+    rev_fed_income_tax_net: 7.75,
+    rev_payroll_all: -5.5,
+    rev_fed_benefits: -4.5,
+    revenue: -2.25,
+  });
+  expect(federalRow(scenario, true)).toEqual({
+    rev_fed_income_tax_net: 7.75,
+    rev_payroll_all: -5.5,
+    rev_fed_benefits: -4,
+    rev_fed_health: -2,
+    revenue: -3.75,
+  });
+});
+
 test("state row: hand example where the state's benefits hold part of its TANF", () => {
   const delta = {
     state_tax_before_refundable_credits_change_b: 3,
