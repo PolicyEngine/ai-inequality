@@ -406,7 +406,7 @@ def test_federal_and_state_parts_add_up_to_the_total(scenario, baseline):
     split = federal_split(delta)
     assert split["federal_net"] + split["states_net_national"] + split["state_payroll"] + split[
         "local"
-    ] == pytest.approx(delta["total_change"], rel=1e-9, abs=1e-3)
+    ] - split["local_transfers"] == pytest.approx(delta["total_change"], rel=1e-9, abs=1e-3)
     assert split["payroll"] == pytest.approx(
         split["employee_payroll"] + split["employer_payroll"], rel=1e-12, abs=1e-9
     )
@@ -416,6 +416,7 @@ def test_federal_and_state_parts_add_up_to_the_total(scenario, baseline):
 #: builds them (``test_federal_split_parts_match_policyengine`` checks this).
 HOUSEHOLD_TAX_PARTS = (
     "fed_income_tax_before_refundable_credits",
+    "dependent_income_tax",
     "employee_social_security_tax",
     "employee_medicare_tax",
     "additional_medicare_tax",
@@ -438,7 +439,7 @@ EMPLOYER_TAX_PARTS = (
 @given(
     st.lists(FLOATS, min_size=len(HOUSEHOLD_TAX_PARTS + EMPLOYER_TAX_PARTS),
              max_size=len(HOUSEHOLD_TAX_PARTS + EMPLOYER_TAX_PARTS)),
-    st.lists(FLOATS, min_size=4, max_size=4),
+    st.lists(FLOATS, min_size=6, max_size=6),
 )
 def test_federal_split_leaves_no_residual(parts, transfers):
     # When household tax and employer payroll tax hold only their parts, the
@@ -451,12 +452,14 @@ def test_federal_split_leaves_no_residual(parts, transfers):
         c[f"{k}_change"] for k in HOUSEHOLD_TAX_PARTS
     )
     c["employer_payroll_tax_change"] = sum(c[f"{k}_change"] for k in EMPLOYER_TAX_PARTS)
-    credits, state_credits, benefits, state_benefits = transfers
+    credits, state_credits, benefits, state_benefits, local_credits, local_benefits = transfers
     c.update(
         household_refundable_tax_credits_change=credits,
         state_refundable_credits_change=state_credits,
         household_benefits_change=benefits,
         state_benefits_change=state_benefits,
+        household_refundable_local_tax_credits_change=local_credits,
+        household_local_benefits_change=local_benefits,
     )
     total = (
         c["household_tax_before_refundable_credits_change"]
@@ -467,8 +470,20 @@ def test_federal_split_leaves_no_residual(parts, transfers):
     split = federal_split(c)
     scale = 1e-9 * (sum(abs(v) for v in parts) + sum(abs(v) for v in transfers)) + 1e-6
     assert abs(split["residual"]) <= scale and abs(split["employer_residual"]) <= scale
-    federal = total - split["states_net_national"] - split["state_payroll"] - split["local"]
+    federal = (
+        total
+        - split["states_net_national"]
+        - split["state_payroll"]
+        - split["local"]
+        + local_credits
+        + local_benefits
+    )
     assert split["federal_net"] == pytest.approx(federal, rel=1e-9, abs=scale)
+    assert split["income_tax"] == pytest.approx(
+        c["fed_income_tax_before_refundable_credits_change"] + c["dependent_income_tax_change"],
+        rel=1e-12,
+        abs=1e-9,
+    )
 
 
 def test_federal_split_parts_match_policyengine():
@@ -485,7 +500,9 @@ def test_federal_split_parts_match_policyengine():
         household_tax_before_refundable_credits,
     )
 
-    assert set(household_tax_before_refundable_credits.adds) == {
+    # policyengine-us 2.x adds dependents' federal income tax, which the
+    # split counts as income tax.
+    assert set(household_tax_before_refundable_credits.adds) - {"dependent_income_tax"} == {
         "employee_payroll_tax",
         "self_employment_tax",
         "income_tax_before_refundable_credits",
@@ -1035,6 +1052,23 @@ def test_local_credits_and_benefits_leave_the_federal_line_alone():
     assert out["federal_net_with_health_tanf_change_b"] == pytest.approx(0.0)
     without = _health_tanf_accounting(base, scen, {STATE: 0.0, "NY": 0.0}, -0.25)
     assert without["federal_net_with_health_tanf_change_b"] == pytest.approx(-0.25)
+
+
+def test_the_summary_split_leaves_local_transfers_to_localities():
+    # The same $0.25B rise in Montgomery County's credit, through the summary's
+    # split of the runner's components: the federal line doesn't move.
+    from analysis.california_summary import federal_split
+
+    split = federal_split(
+        {
+            "household_refundable_tax_credits_change": 0.25,
+            "household_refundable_local_tax_credits_change": 0.25,
+            "total_change": -0.25,
+        }
+    )
+    assert split["federal_net"] == pytest.approx(0.0)
+    assert split["refundable_credits"] == pytest.approx(0.0)
+    assert split["local_transfers"] == pytest.approx(0.25)
 
 
 def test_tanf_a_state_line_already_holds_is_charged_once():

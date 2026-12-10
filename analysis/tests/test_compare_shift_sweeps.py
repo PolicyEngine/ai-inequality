@@ -489,3 +489,49 @@ def test_the_site_sweep_passes_once_it_counts_health_and_tanf():
     ):
         pytest.skip("the site's sweep predates health coverage and TANF")
     assert cmp.check_sweep(copy.deepcopy(payload)) == []
+
+
+def _with_ptc_gap(sweep, gap):
+    """Give the 50% row an assigned-credit value ``gap`` beyond the credit in
+    force, which healthcare_benefit_value holds and the spending lines don't,
+    split across its states."""
+    row = _row(sweep, 50)
+    row["health_value_change_b"] += gap
+    row["ptc_value_not_in_force_change_b"] = gap
+    row["premium_tax_credit_change_b"] = 0.0
+    states = list(row["state_deltas"].values())
+    for d in states:
+        d["ptc_value_not_in_force_change_b"] = gap / len(states)
+        d["premium_tax_credit_change_b"] = 0.0
+    return row
+
+
+@pytest.mark.parametrize("gap", [0.25, -0.25, 3.0])
+def test_the_credit_value_beyond_the_credit_in_force_leaves_health_spending(gap):
+    sweep = synthetic_sweep(4)
+    _with_ptc_gap(sweep, gap)
+    assert cmp.check_sweep(sweep) == []
+
+
+def test_the_credit_gap_must_match_its_states_and_the_health_value():
+    sweep = synthetic_sweep(4)
+    _with_ptc_gap(sweep, 0.25)["ptc_value_not_in_force_change_b"] += 0.01
+    problems = cmp.check_sweep(sweep)
+    assert any(
+        "differs from the states' ptc_value_not_in_force_change_b added up" in p
+        for p in problems
+    ), problems
+    # A gap healthcare_benefit_value doesn't hold leaves spending short of it.
+    sweep = synthetic_sweep(4)
+    _with_ptc_gap(sweep, 3.0)["health_value_change_b"] -= 3.0
+    problems = cmp.check_sweep(sweep)
+    assert any("differs from healthcare_benefit_value" in p for p in problems), problems
+
+
+def test_a_branch_priced_off_the_baseline_index_fails():
+    sweep = synthetic_sweep(4)
+    _row(sweep, 50)["medicaid_relative_index_max_abs_diff"] = 0.0
+    assert cmp.check_sweep(sweep) == []
+    _row(sweep, 50)["medicaid_relative_index_max_abs_diff"] = 0.02
+    problems = cmp.check_sweep(sweep)
+    assert any("Medicaid relative cost index" in p for p in problems), problems

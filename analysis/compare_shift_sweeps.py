@@ -102,6 +102,14 @@ STATE_SUMS = (
     "excluded_health_programs_change_b",
 )
 
+#: State fields the national row must equal the sum of where it has them:
+#: from policyengine-us 2.x, the premium tax credit in force and the assigned
+#: credit's value beyond it.
+OPTIONAL_STATE_SUMS = (
+    "premium_tax_credit_change_b",
+    "ptc_value_not_in_force_change_b",
+)
+
 #: Largest chart identity residual check_sweep accepts, in $B. policyengine-us
 #: adds float32 values, so the identity holds to about a millionth of the
 #: aggregates (analysis/tests/test_health_tanf.py's _float32_slack): tens of
@@ -198,18 +206,28 @@ def _check_row(row):
             )
     # policyengine-us adds healthcare_benefit_value in float32, so this one
     # holds to float32 rounding of the aggregates, as the chart identity does.
+    # The assigned premium tax credit's value beyond the credit in force
+    # (health_tanf.household_frame) leaves it too; zero before policyengine-us 2.x.
     priced = (
         row["health_value_change_b"]
         - row["healthier_oregon_overlap_change_b"]
         - row["excluded_health_programs_change_b"]
         - row["unfunded_federal_coverage_change_b"]
         - row["unfunded_state_coverage_change_b"]
+        - row.get("ptc_value_not_in_force_change_b", 0.0)
     )
     if abs(row["health_change_b"] - priced) >= CHART_RESIDUAL_LIMIT_B:
         problems.append(
             f"{label}: health_change_b {row['health_change_b']:.6f} differs from "
             "healthcare_benefit_value less the Healthier Oregon overlap, the excluded "
-            f"programs and the unfunded coverage, {priced:.6f}"
+            "programs, the unfunded coverage and the premium tax credit's value "
+            f"beyond the credit in force, {priced:.6f}"
+        )
+    drift = row.get("medicaid_relative_index_max_abs_diff")
+    if drift is not None and drift > 1e-9:
+        problems.append(
+            f"{label}: the branch's Medicaid relative cost index differs from the "
+            f"baseline's by up to {drift:.3g}"
         )
     residual = row["chart_identity_residual_b"]
     if abs(residual) >= CHART_RESIDUAL_LIMIT_B:
@@ -222,7 +240,8 @@ def _check_row(row):
         return problems + [f"{label}: no state rows"]
     for code, d in states.items():
         problems.extend(_check_state(label, code, d))
-    for field in STATE_SUMS:
+    optional = tuple(field for field in OPTIONAL_STATE_SUMS if field in row)
+    for field in STATE_SUMS + optional:
         value = row.get(field)
         if value is None:
             problems.append(f"{label}: no {field}")

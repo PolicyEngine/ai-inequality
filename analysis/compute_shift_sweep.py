@@ -153,9 +153,12 @@ _LEGACY_ALIASES = {
 def _match_flags(sim):
     """``health_tanf.model_federal_match_check`` of ``sim``, in $B, by route.
 
-    Each scenario row's ``federal_match_flags``: the federal shares the model
-    books for people its own immigration tests bar. The totals count them as
-    the model books them.
+    Each scenario row's ``federal_match_flags``: weighted costs the model books
+    for people its own immigration tests bar, flagged for review. ``medicaid``,
+    ``chip_child`` and ``chip_pregnant_standard`` are federal shares, and the
+    standard pregnancy route can keep a federal match; ``msp`` counts federal
+    and state costs. The revenue totals count all of them as the model books
+    them.
     """
     return {
         name: value / 1e9

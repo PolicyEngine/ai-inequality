@@ -96,7 +96,12 @@ def federal_split(components):
     payroll = employee_payroll + employer_payroll
     household_state_local = sum(get(k) for k in HOUSEHOLD_STATE_LOCAL_KEYS)
     employer_state_local = sum(get(k) for k in EMPLOYER_STATE_LOCAL_KEYS)
-    income_tax = get("fed_income_tax_before_refundable_credits_change")
+    # From policyengine-us 2.x household tax also adds the federal income tax
+    # of dependents who file their own returns; the federal chart counts it
+    # as income tax too.
+    income_tax = get("fed_income_tax_before_refundable_credits_change") + get(
+        "dependent_income_tax_change"
+    )
     state_tax = get("state_tax_before_refundable_credits_change")
     residual = (
         get("household_tax_before_refundable_credits_change")
@@ -108,8 +113,16 @@ def federal_split(components):
     employer_residual = (
         get("employer_payroll_tax_change") - employer_payroll - employer_state_local
     )
-    credits = get("household_refundable_tax_credits_change") - get("state_refundable_credits_change")
-    benefits = get("household_benefits_change") - get("state_benefits_change")
+    # Localities pay their refundable credits and benefits (zero before
+    # policyengine-us 2.x), so neither the federal nor a state line holds them.
+    local_credits = get("household_refundable_local_tax_credits_change")
+    local_benefits = get("household_local_benefits_change")
+    credits = (
+        get("household_refundable_tax_credits_change")
+        - get("state_refundable_credits_change")
+        - local_credits
+    )
+    benefits = get("household_benefits_change") - get("state_benefits_change") - local_benefits
     states_net = state_tax - get("state_refundable_credits_change") - get("state_benefits_change")
     federal = income_tax + payroll + residual + employer_residual - credits - benefits
     return {
@@ -127,6 +140,7 @@ def federal_split(components):
         + get("local_occupational_tax_change")
         + get("employer_local_payroll_tax_change"),
         "refundable_credits": credits,
+        "local_transfers": local_credits + local_benefits,
         "federal_refundable_credits_reported": c.get(
             "income_tax_refundable_credits_change", float("nan")
         ),
@@ -236,7 +250,8 @@ def summarize(run, published=None):
             f"{split['residual'] + split['employer_residual']:+.2f}B "
             f"- refundable credits {split['refundable_credits']:+.1f}B - benefits {split['benefits']:+.1f}B "
             f"(sum {split['federal_net']:+.1f}B; reported federal refundable credits "
-            f"{split['federal_refundable_credits_reported']:+.1f}B)"
+            f"{split['federal_refundable_credits_reported']:+.1f}B; local refundable credits and "
+            f"benefits, which localities pay, {split['local_transfers']:+.2f}B)"
         )
         lines.append(
             f"  Federal payroll: employee and self-employment {split['employee_payroll']:+.1f}B, employer "

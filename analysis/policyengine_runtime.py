@@ -67,21 +67,15 @@ def run_with_deep_stack(fn, *args, **kwargs):
     1,000 frames. Returns what ``fn`` returns and raises what it raises.
     Called from inside such a thread, it runs ``fn`` there. The recursion
     limit is process-wide, so overlapping calls share it: the first raises it
-    and the last to finish restores it. The stack size applies only to the
-    thread started while it is set, under the same lock.
+    and the last worker to finish restores it, even when the caller stops
+    waiting first. The stack size applies only to the thread started while it
+    is set, under the same lock. A setup that fails reserves nothing.
     """
     global _deep_stack_users, _deep_stack_previous_limit
     if getattr(_deep_stack, "active", False):
         return fn(*args, **kwargs)
 
     outcome = {}
-
-    def target():
-        _deep_stack.active = True
-        try:
-            outcome["value"] = fn(*args, **kwargs)
-        except BaseException as error:  # re-raised on the calling thread
-            outcome["error"] = error
 
     def release():
         global _deep_stack_users
@@ -90,26 +84,34 @@ def run_with_deep_stack(fn, *args, **kwargs):
             if _deep_stack_users == 0:
                 sys.setrecursionlimit(_deep_stack_previous_limit)
 
+    def target():
+        _deep_stack.active = True
+        try:
+            outcome["value"] = fn(*args, **kwargs)
+        except BaseException as error:  # re-raised on the calling thread
+            outcome["error"] = error
+        finally:
+            # The worker holds the raised limit for as long as it runs.
+            release()
+
     with _deep_stack_lock:
-        if _deep_stack_users == 0:
-            _deep_stack_previous_limit = sys.getrecursionlimit()
-            sys.setrecursionlimit(max(_deep_stack_previous_limit, DEEP_RECURSION_LIMIT))
-        _deep_stack_users += 1
         previous_size = threading.stack_size(DEEP_STACK_BYTES)
         try:
-            thread = threading.Thread(target=target, name="deep-stack")
-            thread.start()
-        except BaseException:
-            threading.stack_size(previous_size)
-            _deep_stack_users -= 1
             if _deep_stack_users == 0:
-                sys.setrecursionlimit(_deep_stack_previous_limit)
-            raise
-        threading.stack_size(previous_size)
-    try:
-        thread.join()
-    finally:
-        release()
+                _deep_stack_previous_limit = sys.getrecursionlimit()
+                sys.setrecursionlimit(max(_deep_stack_previous_limit, DEEP_RECURSION_LIMIT))
+            _deep_stack_users += 1
+            try:
+                thread = threading.Thread(target=target, name="deep-stack")
+                thread.start()
+            except BaseException:
+                _deep_stack_users -= 1
+                if _deep_stack_users == 0:
+                    sys.setrecursionlimit(_deep_stack_previous_limit)
+                raise
+        finally:
+            threading.stack_size(previous_size)
+    thread.join()
     if "error" in outcome:
         raise outcome["error"]
     return outcome["value"]

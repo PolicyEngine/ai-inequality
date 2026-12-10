@@ -610,6 +610,67 @@ def test_the_premium_tax_credit_counts_once_and_only_in_the_credit_lines():
         check_local_lines(twice, 2026)
 
 
+@pytest.mark.parametrize(
+    "attribute, value",
+    [
+        ("subtracts", ["co_denver_offset"]),
+        ("defined_for", "in_denver"),
+        ("formulas", {"2026-01-01": object()}),
+    ],
+)
+def test_a_local_line_core_doesnt_sum_must_be_added_whole(attribute, value):
+    from analysis.fiscal import check_local_lines
+
+    # household_local_benefits nets an offset, is masked, or runs a formula:
+    # adding Denver's relief directly leaves out what core does to it.
+    flattened = _benefits_sim(["snap", "co_denver_property_tax_relief"])
+    setattr(flattened.tax_benefit_system.variables["household_local_benefits"], attribute, value)
+    with pytest.raises(ValueError, match="doesn't add household_local_benefits's programs"):
+        check_local_lines(flattened, 2026)
+    # Added whole, through the wrapper, it counts as core computes it.
+    whole = _benefits_sim(["snap", "household_local_benefits"])
+    setattr(whole.tax_benefit_system.variables["household_local_benefits"], attribute, value)
+    check_local_lines(whole, 2026)
+
+
+def test_the_premium_tax_credit_stays_out_of_state_and_local_credits():
+    from analysis.fiscal import check_local_lines
+
+    # Moved from the household list into the state credits, the household
+    # still reaches it once, but the state line would pay for it.
+    credits = [
+        name
+        for name in MODEL_2X_CREDITS["household_refundable_tax_credits"]
+        if name != "premium_tax_credit_in_force"
+    ]
+    for wrapper in ("household_refundable_state_tax_credits", "household_refundable_local_tax_credits"):
+        sim = _benefits_sim(["snap", "household_local_benefits"], credits=credits)
+        variables = sim.tax_benefit_system.variables
+        variables[wrapper].adds = list(adds_of(sim, wrapper)) + ["premium_tax_credit_in_force"]
+        with pytest.raises(ValueError, match=f"{wrapper} adds premium_tax_credit_in_force"):
+            check_local_lines(sim, 2026)
+
+
+def test_the_premium_tax_credit_moved_to_benefits_is_refused():
+    from analysis.fiscal import check_local_lines
+
+    # Out of the credit lines altogether and into benefits.
+    credits = [
+        name
+        for name in MODEL_2X_CREDITS["household_refundable_tax_credits"]
+        if name != "premium_tax_credit_in_force"
+    ]
+    sim = _benefits_sim(
+        ["snap", "household_local_benefits", "premium_tax_credit_in_force"], credits=credits
+    )
+    with pytest.raises(ValueError, match="household_benefits adds premium_tax_credit_in_force"):
+        check_local_lines(sim, 2026)
+
+
+def adds_of(sim, name):
+    return health_tanf.adds(sim, name, 2026)
+
+
 def test_leaf_counts_count_every_path():
     sim = SimpleNamespace(
         tax_benefit_system=_stub_system({"a": ["b", "c"], "b": ["c"], "c": None})
@@ -636,6 +697,69 @@ def test_deep_stack_runs_past_the_default_limit_and_restores_it():
     with pytest.raises(KeyError):
         run_with_deep_stack(fails)
     assert sys.getrecursionlimit() == limit
+
+
+def test_a_deep_stack_setup_that_fails_reserves_nothing(monkeypatch):
+    import sys
+    import threading
+
+    from analysis import policyengine_runtime as runtime
+
+    limit, size = sys.getrecursionlimit(), threading.stack_size()
+
+    def refuse(*args):
+        raise ValueError("size not valid")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(threading, "stack_size", refuse)
+        with pytest.raises(ValueError):
+            runtime.run_with_deep_stack(lambda: 1)
+    assert (sys.getrecursionlimit(), runtime._deep_stack_users) == (limit, 0)
+
+    def no_thread(self):
+        raise RuntimeError("can't start new thread")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(threading.Thread, "start", no_thread)
+        with pytest.raises(RuntimeError):
+            runtime.run_with_deep_stack(lambda: 1)
+    assert (sys.getrecursionlimit(), runtime._deep_stack_users) == (limit, 0)
+    assert threading.stack_size() == size
+
+
+def test_the_deep_stack_limit_lasts_as_long_as_its_worker(monkeypatch):
+    import sys
+    import threading
+
+    from analysis import policyengine_runtime as runtime
+
+    limit = sys.getrecursionlimit()
+    started, finish = threading.Event(), threading.Event()
+
+    def work():
+        started.set()
+        finish.wait(30)
+        return 1
+
+    join = threading.Thread.join
+
+    def interrupted(self, timeout=None):
+        if self.name == "deep-stack" and not getattr(self, "_interrupted", False):
+            self._interrupted = True
+            started.wait(30)
+            raise KeyboardInterrupt
+        return join(self, timeout)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(threading.Thread, "join", interrupted)
+        with pytest.raises(KeyboardInterrupt):
+            runtime.run_with_deep_stack(work)
+    # The caller stopped waiting; the worker still runs on the raised limit.
+    worker = next(t for t in threading.enumerate() if t.name == "deep-stack")
+    assert sys.getrecursionlimit() >= runtime.DEEP_RECURSION_LIMIT
+    finish.set()
+    join(worker, 30)
+    assert (sys.getrecursionlimit(), runtime._deep_stack_users) == (limit, 0)
 
 
 def test_deep_stack_runs_a_nested_call_on_its_own_thread():

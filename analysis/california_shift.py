@@ -12,9 +12,10 @@ records:
 * California's change split by within-state market-income group, with the
   labor income each group gives up and the capital income it receives.
 * Federal net revenue: the all-government total less every state's net
-  change and less the state payroll taxes (``STATE_PAYROLL_TAXES``) and local
-  taxes (``LOCAL_TAXES``) that the all-government total counts but no state's
-  line holds. ``federal_net_published_definition_change_b`` keeps those
+  change, less the state payroll taxes (``STATE_PAYROLL_TAXES``) and local
+  taxes (``LOCAL_TAXES``), and plus the local refundable credits and benefits
+  (``local_transfers_change_b``), that the all-government total counts but no
+  state's line holds. ``federal_net_published_definition_change_b`` keeps those
   taxes: it is the all-government total less every state's net change, the
   split ``california_summary`` applies to the published sweep. The site's
   federal chart instead adds up its own bands, so its payroll band holds
@@ -147,9 +148,10 @@ RUN_DESCRIPTION = (
     "child care subsidies, CVRP, CARE, FERA and three Los Angeles "
     "programs; no Medi-Cal or CalWORKs); California's employee SDI "
     "contribution is reported separately. Federal net revenue is the "
-    "all-government change less every state's net change and less state "
-    "payroll taxes (employee and employer) and local taxes, which the "
-    "all-government total counts but no state's line holds; "
+    "all-government change less every state's net change, less state "
+    "payroll taxes (employee and employer) and local taxes, and plus local "
+    "refundable credits and benefits, which the all-government total counts "
+    "but no state's line holds; "
     "federal_net_published_definition_change_b keeps them (all governments "
     "less the states). Each shifted branch prices Medicaid enrollees at "
     "the baseline's cost per enrollee (the baseline's "

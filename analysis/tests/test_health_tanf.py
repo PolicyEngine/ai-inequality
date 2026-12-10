@@ -985,6 +985,32 @@ def test_classification_matches_the_installed_engine():
     assert set(record["tanf_states_in_state_benefits"]) <= {"MA"}
 
 
+def test_a_new_medicaid_enrollee_costs_their_baseline_price():
+    # From policyengine-us 2.180.1 a branch reads Medicaid's relative cost
+    # index from its root. Someone a branch's lower earnings make eligible
+    # costs what the baseline prices them at if enrolled, never zero.
+    pytest.importorskip("policyengine_us")
+    from policyengine_us import Simulation
+
+    sim = Simulation(
+        situation={
+            "people": {"p": {"age": {2026: 30}, "employment_income": {2026: 80_000}}},
+            "households": {"h": {"members": ["p"], "state_code": {2026: "CA"}}},
+        }
+    )
+    if health_tanf.MEDICAID_RELATIVE_INDEX not in sim.tax_benefit_system.variables:
+        pytest.skip("this model prices Medicaid from a baseline denominator instead")
+    assert not sim.calculate("medicaid_enrolled", 2026)[0]
+    price = float(sim.calculate("medicaid_cost_if_enrolled", 2026)[0])
+    assert price > 0
+    branch = sim.get_branch("lower_earnings")
+    set_labor_income(sim, branch, "employment_income", 2026, [5_000.0])
+    assert branch.calculate("medicaid_enrolled", 2026)[0]
+    assert float(branch.calculate("medicaid_cost", 2026)[0]) == pytest.approx(price)
+    assert float(branch.calculate("medicaid_federal_cost", 2026)[0]) > 0
+    assert health_tanf.relative_index_drift(sim, branch, 2026) == 0.0
+
+
 def test_chart_identity_and_labor_inputs_on_policyengine():
     from analysis.labor_capital_shift import _apply_shift
 

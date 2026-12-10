@@ -116,11 +116,14 @@ LOCAL_LINES = (
 
 
 #: Aggregates that must not add the premium tax credit in force: the federal
-#: health line counts it, and only the credit lines net it out.
+#: health line counts it, and only the federal part of the credit lines nets
+#: it out. In a state's or locality's credits it would land in their lines.
 PTC_FREE_AGGREGATES = (
     "household_benefits",
     "household_state_benefits",
     "household_tax_before_refundable_credits",
+    "household_refundable_state_tax_credits",
+    LOCAL_REFUNDABLE_CREDITS,
 )
 
 
@@ -130,10 +133,10 @@ def check_local_lines(sim, year):
     For each of ``LOCAL_LINES`` the model defines, counting every path
     (``health_tanf.leaf_counts``): the household aggregate must add each of
     the local aggregate's programs exactly as many times as the local one
-    does, and the state aggregate none of them. Where the credit lines add the
-    premium tax credit in force, ``household_refundable_tax_credits`` must add
-    it once and ``PTC_FREE_AGGREGATES`` not at all. A stand-in without a model
-    passes.
+    does, and the state aggregate none of them. ``PTC_FREE_AGGREGATES`` must
+    not add the premium tax credit in force, and where the credit lines add it,
+    ``household_refundable_tax_credits`` must add it once. A stand-in without a
+    model passes.
     """
     variables = health_tanf._variables(sim)
     for local, household, state in LOCAL_LINES:
@@ -159,19 +162,21 @@ def check_local_lines(sim, year):
                 f"the federal lines subtract {local}"
             )
     ptc = health_tanf.PTC_IN_FORCE
-    if ptc in variables and health_tanf.ptc_in_credit_lines(sim, year):
-        stop = (ptc,)
+    if ptc not in variables:
+        return
+    stop = (ptc,)
+    for aggregate in PTC_FREE_AGGREGATES:
+        if aggregate in variables and health_tanf.leaf_counts(sim, aggregate, year, stop).get(ptc):
+            raise ValueError(
+                f"{aggregate} adds {ptc}, which the federal health line already counts"
+            )
+    if health_tanf.ptc_in_credit_lines(sim, year):
         credits = health_tanf.leaf_counts(sim, "household_refundable_tax_credits", year, stop)
         if credits.get(ptc, 0) != 1:
             raise ValueError(
                 f"household_refundable_tax_credits adds {ptc} {credits.get(ptc, 0)} times, "
                 "and the credit lines net it out once"
             )
-        for aggregate in PTC_FREE_AGGREGATES:
-            if aggregate in variables and health_tanf.leaf_counts(sim, aggregate, year, stop).get(ptc):
-                raise ValueError(
-                    f"{aggregate} adds {ptc}, which the federal health line already counts"
-                )
 
 
 def _refundable_credits(sim, year):

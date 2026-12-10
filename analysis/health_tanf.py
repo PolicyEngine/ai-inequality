@@ -375,12 +375,36 @@ def added_names(sim, variable, year, stop=()):
     return found - {variable}
 
 
+def sums_its_adds(sim, name):
+    """Whether policyengine-core computes ``name`` as the plain sum of its ``adds``.
+
+    True for an aggregate in ``FORMULA_LISTS``, whose formula sums a parameter
+    list unconditionally under current law, and for a variable with ``adds``
+    and no formula of its own (which core would run instead), no
+    ``subtracts`` and no ``defined_for`` mask.
+    """
+    if name in FORMULA_LISTS:
+        return True
+    variable = _variables(sim).get(name)
+    if variable is None:
+        return False
+    return (
+        not getattr(variable, "formulas", None)
+        and not getattr(variable, "subtracts", None)
+        and getattr(variable, "defined_for", None) is None
+    )
+
+
 def leaf_counts(sim, variable, year, stop=()):
     """How many times ``variable`` adds each leaf, counting every path.
 
-    A leaf is a name in ``stop``, a name that isn't a variable, or a variable
-    that adds nothing. A leaf two paths reach counts twice, as the model's sum
-    does; ``added_names`` would see it once.
+    Expands only plain sums (``sums_its_adds``); anything else is a leaf: a
+    name in ``stop``, a name that isn't a variable, a variable that adds
+    nothing, and an aggregate core computes some other way (with a formula, a
+    subtraction or a ``defined_for`` mask), whose amount its parts needn't
+    add up to. A leaf two paths reach counts twice, as the model's sum does;
+    ``added_names`` would see it once. ``household_benefits``' formula drops
+    ``housing_assistance`` under a HUD-abolition reform, which this ignores.
     """
     from collections import Counter
 
@@ -393,7 +417,9 @@ def leaf_counts(sim, variable, year, stop=()):
         if name in path:
             raise ValueError(f"{name} adds itself through {' -> '.join(path)}")
         children = (
-            adds(sim, name, year) if name not in stop and name in variables else []
+            adds(sim, name, year)
+            if name not in stop and name in variables and sums_its_adds(sim, name)
+            else []
         )
         counts = Counter()
         if not children:
@@ -461,10 +487,13 @@ def programs_metadata(sim, year):
             else PTC_VALUE
         ),
         "federal_immigration_test": (
-            "policyengine-us's own: medicaid_federal_share and chip_federal_share "
-            "give no federal share to enrollees who fail it; each row's "
-            "federal_match_flags reports any share the model books for them "
-            "(model_federal_match_check)"
+            "policyengine-us's own: medicaid_federal_share gives no federal share "
+            "to enrollees who fail the Medicaid test, and chip_federal_share none "
+            "to children in the CHIP child category who fail the CHIP test; "
+            "pregnancy coverage can keep a federal match. Each row's "
+            "federal_match_flags holds weighted costs, in $B, flagged for review "
+            "by route (model_federal_match_check); the msp route counts federal "
+            "and state costs"
             if model_test
             else "state_only_accounting"
         ),
@@ -775,14 +804,17 @@ def federal_match_violations(
     chip_federal,
     chip_category,
 ):
-    """Federal shares, by person, booked for people the model's own tests bar, by route.
+    """Costs, by person, the model books for people its own tests bar, by route.
 
-    Returns ``{name: array}``:
+    Returns ``{name: array}`` of costs flagged for review, not all violations:
 
     * ``medicaid``: Medicaid's federal share for someone who fails the model's
       Medicaid test, which ``medicaid_federal_share`` should zero.
     * ``chip_child``: CHIP's federal share for a child in a child category who
-      fails its CHIP test, which ``chip_federal_share`` should zero.
+      fails its CHIP test. ``chip_federal_share`` zeroes the ``CHILD`` category;
+      a ``CHILD_CCHIP`` child here fails the CHIP test that California's CCHIP
+      eligibility itself requires, so it points to an eligibility
+      inconsistency rather than to the share formula.
     * ``chip_pregnant_standard``: CHIP's federal share for a pregnant or
       postpartum woman in the standard category who fails the CHIP test. Federal
       law matches some of this, such as coverage of lawfully residing pregnant
@@ -817,12 +849,12 @@ def federal_match_violations(
 
 
 def model_federal_match_check(sim, year):
-    """Weighted federal shares, in $, that ``sim`` books for people its own tests bar.
+    """Weighted costs, in $, that ``sim`` books for people its own tests bar, by route.
 
-    ``federal_match_violations`` on ``sim``, each route's weighted total. A
-    nonzero ``medicaid``, ``chip_child`` or ``msp`` total contradicts the
-    model's own rules; ``chip_pregnant_standard`` may be a route federal law
-    matches. Reports rather than refuses, so a route the check can't see
+    ``federal_match_violations`` on ``sim``, each route's weighted total,
+    flagged for review. A nonzero ``medicaid``, ``chip_child`` or ``msp``
+    total contradicts the model's own rules (``msp`` counts federal and state
+    costs); ``chip_pregnant_standard`` may be a route federal law matches. Reports rather than refuses, so a route the check can't see
     doesn't stop a run.
     """
     def person(variable, dtype=float):
