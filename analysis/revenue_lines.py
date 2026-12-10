@@ -104,7 +104,8 @@ OPTIONAL_FEDERAL_FIELDS = (
     "local_benefits_change_b",
 )
 
-#: Row fields copied as they are where present, and as zero where not.
+#: Row fields copied as they are where the sweep has them, and left out where
+#: not, so an earlier run's lines regenerate byte for byte.
 OPTIONAL_COPIED_FIELDS = ("local_transfers_change_b",)
 
 
@@ -211,7 +212,8 @@ def baseline_line(row):
     for key in OPTIONAL_FEDERAL_FIELDS + OPTIONAL_COPIED_FIELDS:
         if optional_field(row, key, where) != 0.0:
             raise SweepError(f"{where}: {key} is {row[key]!r}, expected 0.0")
-    line = {key: 0.0 for key in COPIED_FIELDS + OPTIONAL_COPIED_FIELDS}
+    line = {key: 0.0 for key in COPIED_FIELDS}
+    line.update({key: 0.0 for key in OPTIONAL_COPIED_FIELDS if key in row})
     line.update(
         {
             "california_income_and_use_tax_change_b": 0.0,
@@ -244,7 +246,7 @@ def shift_line(row):
         states_health += field(delta, "state_health_change_b", f"{where} {code}")
     california = deltas[CALIFORNIA]
     line = {key: field(row, key, where) for key in COPIED_FIELDS}
-    line.update({key: optional_field(row, key, where) for key in OPTIONAL_COPIED_FIELDS})
+    line.update({key: field(row, key, where) for key in OPTIONAL_COPIED_FIELDS if key in row})
     line.update(
         {
             "california_income_and_use_tax_change_b": state_income_tax(

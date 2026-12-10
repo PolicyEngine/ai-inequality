@@ -100,13 +100,52 @@ def _hh_sum_if_defined(sim, var, year=YEAR):
     return _hh_sum(sim, var, year)
 
 
+#: Each local aggregate, the household aggregate that must hold it, and the
+#: state aggregate that must not. The federal lines subtract the local amount
+#: from the household one, so a local amount outside the household aggregate,
+#: or also inside a state's, would be counted wrongly.
+LOCAL_LINES = (
+    (LOCAL_REFUNDABLE_CREDITS, "household_refundable_tax_credits", "household_refundable_state_tax_credits"),
+    (LOCAL_BENEFITS, "household_benefits", "household_state_benefits"),
+    (
+        "local_income_tax_before_refundable_credits",
+        "household_tax_before_refundable_credits",
+        "household_state_tax_before_refundable_credits",
+    ),
+)
+
+
+def check_local_lines(sim, year):
+    """Refuse a model whose local lines the federal and state lines would miscount.
+
+    For each of ``LOCAL_LINES`` the model defines: the household aggregate
+    must add the local one, and the local and state aggregates must add no
+    program in common. A stand-in without a model passes.
+    """
+    variables = health_tanf._variables(sim)
+    for local, household, state in LOCAL_LINES:
+        if local not in variables:
+            continue
+        if local not in health_tanf.added_names(sim, household, year):
+            raise ValueError(f"{household} doesn't add {local}, which the federal lines subtract")
+        shared = health_tanf.added_names(sim, local, year) & health_tanf.added_names(
+            sim, state, year
+        )
+        if shared:
+            raise ValueError(
+                f"{local} and {state} both add {sorted(shared)}, which the lines would count twice"
+            )
+
+
 def _refundable_credits(sim, year):
     """The model's refundable credits, and the premium tax credit among them.
 
     Returns ``(model_total, premium_tax_credit)``. The premium tax credit is
     zero unless ``household_refundable_tax_credits`` adds it
-    (``health_tanf.ptc_in_credit_lines``).
+    (``health_tanf.ptc_in_credit_lines``). Checks the local lines first
+    (``check_local_lines``).
     """
+    check_local_lines(sim, year)
     total = _hh_sum(sim, "household_refundable_tax_credits", year)
     if not health_tanf.ptc_in_credit_lines(sim, year):
         return total, 0.0

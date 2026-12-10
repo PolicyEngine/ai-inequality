@@ -459,25 +459,36 @@ def _version_tuple(version: str) -> tuple[int, ...]:
     return tuple(parts)
 
 
+def _installed_core() -> str | None:
+    """The installed policyengine-core's version, or None where it isn't installed."""
+    try:
+        return importlib.metadata.version("policyengine-core")
+    except importlib.metadata.PackageNotFoundError:
+        return None
+
+
 def core_shares_natively(version: str | None = None) -> bool:
-    """Whether policyengine-core ``version`` (default: installed) ships #556 itself."""
+    """Whether policyengine-core ``version`` (default: installed) ships #556 itself.
+
+    False where no policyengine-core is installed.
+    """
     if version is None:
-        version = importlib.metadata.version("policyengine-core")
-    return _version_tuple(version) >= NATIVE_SHARING_CORE
+        version = _installed_core()
+    return version is not None and _version_tuple(version) >= NATIVE_SHARING_CORE
 
 
 def port_applies(version: str | None = None) -> bool:
     """Whether ``install`` supports policyengine-core ``version`` (default: installed)."""
     if version is None:
-        version = importlib.metadata.version("policyengine-core")
+        version = _installed_core()
     return version == CORE_VERSION
 
 
 def metadata() -> dict:
     """What a run's output records about how its branches held arrays."""
     if not installed():
-        version = importlib.metadata.version("policyengine-core")
-        if core_shares_natively(version):
+        version = _installed_core()
+        if version is not None and core_shares_natively(version):
             return {
                 "shared_until_first_read": True,
                 "by": f"policyengine-core {version}, which ships {UPSTREAM}",

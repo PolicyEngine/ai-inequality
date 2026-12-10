@@ -296,7 +296,7 @@ const CORPORATION_TAX_NOTE_UK =
   "These estimates count Income Tax, Capital Gains Tax, National Insurance and household benefits, so they leave out any change in Corporation Tax revenue.";
 
 const REVENUE_DESCRIPTION_US_HEALTH_TANF_REST =
-  "We price each new Medicaid enrollee at the baseline cost of an enrollee in their state in the same cost group, such as children or adults under 65 who aren't disabled, adjusted for their ACA benchmark premium. The federal and state charts add up to the total, apart from some taxes, credits and benefits. We count workers' state payroll taxes such as California's SDI, the Additional Medicare Tax, local taxes on income and occupations, among them New York City's and Maryland's county income taxes, and local refundable credits and benefits only in the total.";
+  "PolicyEngine-US prices each Medicaid enrollee from MACPAC's spending per enrollee in their state and cost group, such as children or adults under 65 who aren't disabled, scaled by their ACA benchmark premium against others in the group, so each new enrollee adds cost. The federal and state charts add up to the total, apart from some taxes, credits and benefits. We count workers' state payroll taxes such as California's SDI, the Additional Medicare Tax, local taxes on income and occupations, among them New York City's and Maryland's county income taxes, and local refundable credits and benefits only in the total.";
 
 // The revenue description once health coverage and TANF count, naming the
 // state health programs the run's metadata.health_tanf_programs counts and
@@ -1208,11 +1208,10 @@ function StateExposureChart({ sweepData, currencySymbol, unit = "dollars" }) {
             TAFDC.
           </>
         )}{" "}
-        New York&apos;s and Maryland&apos;s figures include New York City&apos;s
-        income tax and refundable credits, Maryland&apos;s county income taxes
-        and Montgomery County&apos;s earned income credit. California&apos;s
-        include San Francisco&apos;s Working Families Tax Credit. Teal gains,
-        gray loses.
+        No state&apos;s figures include local income taxes or refundable
+        credits, such as New York City&apos;s income tax, Maryland&apos;s county
+        income taxes and Montgomery County&apos;s earned income credit. Teal
+        gains, gray loses.
         {unit === "share"
           ? " In share mode, we divide each state's change by its own baseline net state revenue and leave out states whose baseline doesn't exceed zero."
           : ""}

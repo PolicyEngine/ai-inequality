@@ -151,7 +151,7 @@ test("switches the single sweep chart between inequality and revenue outcomes", 
     /local taxes on income and occupations, among them new york city's and maryland's county income taxes, and local refundable credits and benefits/i,
   );
   expect(document.body).toHaveTextContent(
-    /montgomery county's earned income credit\. california's include san francisco's working families tax credit\. teal gains, gray loses\./i,
+    /no state's figures include local income taxes or refundable credits, such as new york city's income tax, maryland's county income taxes and montgomery county's earned income credit\. teal gains, gray loses\./i,
   );
   expect(document.body).toHaveTextContent(
     "We sort households into deciles by weighted baseline market income and keep each household in its baseline decile in every scenario. Bars show the total change in each decile's net income ($B).",

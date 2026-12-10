@@ -399,3 +399,56 @@ def test_revenue_lines_read_the_2x_fields_and_default_them_to_zero():
         revenue_lines.federal_counting(
             _federal_row(dependent_income_tax_change_b=None), "10%"
         )
+
+
+def _local_sim(**overrides):
+    variables = dict(MODEL_2X_CREDITS)
+    variables["household_refundable_local_tax_credits"] = [
+        "nyc_refundable_credits",
+        "md_montgomery_eitc",
+    ]
+    variables.update(overrides)
+    return SimpleNamespace(tax_benefit_system=_stub_system(variables, PARAMETERS_2X))
+
+
+def test_local_lines_pass_when_disjoint_from_the_states():
+    from analysis.fiscal import check_local_lines
+
+    check_local_lines(_local_sim(), 2026)
+    # A stand-in without a model passes.
+    check_local_lines(SimpleNamespace(), 2026)
+
+
+def test_local_lines_refuse_a_credit_in_both_local_and_state_lists():
+    from analysis.fiscal import check_local_lines
+
+    sim = _local_sim(
+        household_refundable_local_tax_credits=["nyc_refundable_credits", "ca_eitc"]
+    )
+    with pytest.raises(ValueError, match="count twice"):
+        check_local_lines(sim, 2026)
+
+
+def test_local_lines_refuse_a_local_aggregate_outside_the_household_one():
+    from analysis.fiscal import check_local_lines
+
+    sim = _local_sim(
+        household_refundable_tax_credits=[
+            "income_tax_refundable_credits_in_force",
+            "premium_tax_credit_in_force",
+            "household_refundable_state_tax_credits",
+        ]
+    )
+    with pytest.raises(ValueError, match="doesn't add household_refundable_local_tax_credits"):
+        check_local_lines(sim, 2026)
+
+
+def test_branch_metadata_without_an_installed_core(monkeypatch):
+    def missing(name):
+        raise branch_arrays.importlib.metadata.PackageNotFoundError(name)
+
+    monkeypatch.setattr(branch_arrays.importlib.metadata, "version", missing)
+    assert not branch_arrays.core_shares_natively()
+    assert not branch_arrays.port_applies()
+    if not branch_arrays.installed():
+        assert branch_arrays.metadata() == {"shared_until_first_read": False}
