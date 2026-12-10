@@ -75,14 +75,18 @@ BEFORE_LSR_NOTE = (
 def federal_split(components):
     """Split the federal net change ($B) into its parts.
 
-    Federal net = all-government net less the states' net and less the state
-    payroll and local taxes no state's line holds, so each federal part is the
-    national aggregate less its state and local portions. ``payroll`` holds
+    Federal net = all-government net less the states' net, less the state
+    payroll and local taxes no state's line holds, and plus the local
+    refundable credits and benefits, so each federal part is the national
+    aggregate less its state and local portions. Federal income tax includes
+    dependents' (policyengine-us 2.x). ``payroll`` holds
     federal payroll taxes only. ``residual`` holds household tax outside
     federal income tax, federal payroll, state tax, state payroll and local
     taxes (the flat tax), and ``employer_residual`` employer payroll tax outside
     its federal, state and local parts; both are zero when the decomposition is
-    complete. A run that predates the state payroll and local lines reports
+    complete. Local refundable credits and benefits, which localities pay,
+    leave the federal credit and benefit lines (``local_transfers``). A run
+    that predates the state payroll and local lines reports
     none of them, so its residuals hold those taxes and its federal line is all
     governments less the states.
     """

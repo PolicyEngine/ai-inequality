@@ -667,6 +667,69 @@ def test_the_premium_tax_credit_moved_to_benefits_is_refused():
         check_local_lines(sim, 2026)
 
 
+def _with_masked_ny_credits(sim, adds):
+    """Put a masked ny_refundable_credits, adding ``adds``, in the state credits."""
+    variables = sim.tax_benefit_system.variables
+    variables["ny_refundable_credits"] = type(variables["used_aca_ptc"])(adds=adds, defined_for="in_ny")
+    state = "household_refundable_state_tax_credits"
+    variables[state].adds = list(adds_of(sim, state)) + ["ny_refundable_credits"]
+    return sim
+
+
+def test_a_masked_state_aggregate_still_may_not_reach_a_local_program():
+    from analysis.fiscal import check_local_lines
+
+    sim = _with_masked_ny_credits(
+        _benefits_sim(["snap", "household_local_benefits"]), ["ny_eitc", "nyc_refundable_credits"]
+    )
+    with pytest.raises(ValueError, match="both add .*nyc_refundable_credits"):
+        check_local_lines(sim, 2026)
+    # Without the local credit, the masked wrapper is fine.
+    check_local_lines(
+        _with_masked_ny_credits(_benefits_sim(["snap", "household_local_benefits"]), ["ny_eitc"]),
+        2026,
+    )
+
+
+def test_a_masked_state_aggregate_still_may_not_reach_the_premium_tax_credit():
+    from analysis.fiscal import check_local_lines
+
+    # The household also adds the credit directly, once, through plain sums.
+    sim = _with_masked_ny_credits(
+        _benefits_sim(["snap", "household_local_benefits"]), ["ny_eitc", "premium_tax_credit_in_force"]
+    )
+    with pytest.raises(
+        ValueError, match="household_refundable_state_tax_credits adds premium_tax_credit_in_force"
+    ):
+        check_local_lines(sim, 2026)
+
+
+def test_household_benefits_counts_as_a_sum_only_with_its_own_formula():
+    from analysis.fiscal import check_local_lines
+
+    def formula_from(path):
+        def formula(household, period, parameters):
+            return 0
+
+        # Where policyengine-core compiles it from; its __module__ is generated.
+        formula.__code__ = formula.__code__.replace(co_filename=path)
+        formula.__module__ = "4405_-1234_household_benefits"
+        return formula
+
+    own = "/venv/lib/python3.12/site-packages/" + "/".join(health_tanf.FORMULA_FILES["household_benefits"])
+    sim = _benefits_sim(["snap", "household_local_benefits"])
+    benefits = sim.tax_benefit_system.variables["household_benefits"]
+    benefits.formulas = {"2026-01-01": formula_from(own)}
+    check_local_lines(sim, 2026)
+    # A reform's formula may leave the local benefits out of what it sums.
+    benefits.formulas = {
+        "2026-01-01": formula_from(own),
+        "2027-01-01": formula_from("/work/reforms/household_benefits.py"),
+    }
+    with pytest.raises(ValueError, match="doesn't add household_local_benefits's programs"):
+        check_local_lines(sim, 2026)
+
+
 def adds_of(sim, name):
     return health_tanf.adds(sim, name, 2026)
 
@@ -760,6 +823,57 @@ def test_the_deep_stack_limit_lasts_as_long_as_its_worker(monkeypatch):
     finish.set()
     join(worker, 30)
     assert (sys.getrecursionlimit(), runtime._deep_stack_users) == (limit, 0)
+
+
+def test_an_interrupted_thread_start_leaves_the_worker_its_reservation(monkeypatch):
+    import sys
+    import threading
+
+    from analysis import policyengine_runtime as runtime
+
+    limit = sys.getrecursionlimit()
+    finish = threading.Event()
+    start = threading.Thread.start
+    workers = []
+
+    def interrupted(self):
+        start(self)
+        workers.append(self)
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(threading.Thread, "start", interrupted)
+        with pytest.raises(KeyboardInterrupt):
+            runtime.run_with_deep_stack(lambda: finish.wait(30))
+    # The worker launched before the interrupt and holds its own reservation.
+    worker = workers[0]
+    finish.set()
+    worker.join(30)
+    assert (sys.getrecursionlimit(), runtime._deep_stack_users) == (limit, 0)
+    assert runtime.run_with_deep_stack(lambda: sys.getrecursionlimit()) >= runtime.DEEP_RECURSION_LIMIT
+    assert sys.getrecursionlimit() == limit
+
+
+def test_a_failed_limit_restore_reaches_the_caller(monkeypatch):
+    import sys
+
+    from analysis import policyengine_runtime as runtime
+
+    limit = sys.getrecursionlimit()
+    real = runtime._set_recursion_limit
+
+    def refuse_restore(value):
+        if value == limit:
+            raise RecursionError("cannot set the recursion limit at this depth")
+        real(value)
+
+    monkeypatch.setattr(runtime, "_set_recursion_limit", refuse_restore)
+    try:
+        with pytest.raises(RuntimeError, match="couldn't restore the recursion limit"):
+            runtime.run_with_deep_stack(lambda: 1)
+        assert runtime._deep_stack_users == 0
+    finally:
+        sys.setrecursionlimit(limit)
 
 
 def test_deep_stack_runs_a_nested_call_on_its_own_thread():

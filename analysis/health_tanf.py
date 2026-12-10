@@ -65,11 +65,13 @@ the household's state:
   when their enrollment shrinks, and a state's revenue line errs by as much
   the other way. We haven't measured the size of either error.
 * From policyengine-us 2.x, the model applies the federal test itself:
-  ``medicaid_federal_share`` and ``chip_federal_share`` give no federal share
-  to an enrollee who fails it, and the Medicare Savings Programs test status
-  for eligibility. Then ``state_only_accounting`` moves nothing, and
-  ``model_federal_match_check`` reports, for each run, the federal shares the
-  model books for people its own tests bar, by route, so a reader can tell a
+  ``medicaid_federal_share`` gives no federal share to an enrollee who fails
+  the Medicaid test, ``chip_federal_share`` none to a child in the CHIP
+  ``CHILD`` category who fails the CHIP test (pregnancy coverage can keep a
+  match), and the Medicare Savings Programs test status for eligibility. Then
+  ``state_only_accounting`` moves nothing, and ``model_federal_match_check``
+  reports, for each run, the weighted costs the model books for people its
+  own tests bar, by route and flagged for review, so a reader can tell a
   route federal law matches (a pregnant woman's CHIP, say) from an error.
 * The federal government pays ACA premium tax credits and the Basic Health
   Program. Where policyengine-us counts the premium tax credit in
@@ -254,6 +256,24 @@ def _parameters(sim, year):
 #: ``adds``. ``household_benefits`` drops ``housing_assistance`` from its list
 #: under HUD abolition, so the list is what it can add.
 FORMULA_LISTS = {"household_benefits": "gov.household.household_benefits"}
+#: The source file each ``FORMULA_LISTS`` formula comes from, as its last
+#: path parts. policyengine-core loads variable files under generated module
+#: names, so the file, not ``__module__``, identifies the formula. A reform
+#: that replaces the formula may sum something else, so ``sums_its_adds`` then
+#: treats the aggregate as opaque.
+FORMULA_FILES = {
+    "household_benefits": (
+        "policyengine_us", "variables", "household", "income", "household", "household_benefits.py",
+    )
+}
+
+
+def _formula_file_parts(formula):
+    """The path parts of the file ``formula`` was compiled from, or ()."""
+    filename = getattr(getattr(formula, "__code__", None), "co_filename", None)
+    if not filename:
+        return ()
+    return tuple(filename.replace("\\", "/").split("/"))
 
 
 def adds(sim, variable, year):
@@ -378,14 +398,21 @@ def added_names(sim, variable, year, stop=()):
 def sums_its_adds(sim, name):
     """Whether policyengine-core computes ``name`` as the plain sum of its ``adds``.
 
-    True for an aggregate in ``FORMULA_LISTS``, whose formula sums a parameter
-    list unconditionally under current law, and for a variable with ``adds``
+    True for an aggregate in ``FORMULA_LISTS`` while its formula is
+    policyengine-us's own (``FORMULA_FILES``), which sums a parameter list
+    unconditionally under current law, and for a variable with ``adds``
     and no formula of its own (which core would run instead), no
     ``subtracts`` and no ``defined_for`` mask.
     """
-    if name in FORMULA_LISTS:
-        return True
     variable = _variables(sim).get(name)
+    if name in FORMULA_LISTS:
+        formulas = getattr(variable, "formulas", None)
+        if not formulas:
+            return True  # a stand-in, or a model that declares the list as adds
+        return all(
+            _formula_file_parts(formula)[-len(FORMULA_FILES[name]):] == FORMULA_FILES[name]
+            for formula in formulas.values()
+        )
     if variable is None:
         return False
     return (
@@ -497,6 +524,8 @@ def programs_metadata(sim, year):
             if model_test
             else "state_only_accounting"
         ),
+        # check_sweep requires a zero index drift on every row where True.
+        "medicaid_priced_from_root_index": prices_medicaid_at_baseline_itself(sim),
         "medicaid_pricing": (
             f"policyengine-us's per-enrollee amounts by state and cost group; each "
             f"branch reads {MEDICAID_RELATIVE_INDEX} from its root simulation"

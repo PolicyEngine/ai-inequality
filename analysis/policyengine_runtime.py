@@ -59,6 +59,29 @@ _deep_stack_users = 0
 _deep_stack_previous_limit = None
 
 
+def _set_recursion_limit(limit):
+    sys.setrecursionlimit(limit)
+
+
+def _reserve_deep_limit():
+    """Raise the process's recursion limit for one more worker."""
+    global _deep_stack_users, _deep_stack_previous_limit
+    with _deep_stack_lock:
+        if _deep_stack_users == 0:
+            _deep_stack_previous_limit = sys.getrecursionlimit()
+            _set_recursion_limit(max(_deep_stack_previous_limit, DEEP_RECURSION_LIMIT))
+        _deep_stack_users += 1
+
+
+def _release_deep_limit():
+    """Drop one worker's reservation; the last restores the earlier limit."""
+    global _deep_stack_users
+    with _deep_stack_lock:
+        _deep_stack_users -= 1
+        if _deep_stack_users == 0:
+            _set_recursion_limit(_deep_stack_previous_limit)
+
+
 def run_with_deep_stack(fn, *args, **kwargs):
     """``fn(*args, **kwargs)`` on a thread with a deep stack and recursion limit.
 
@@ -66,54 +89,48 @@ def run_with_deep_stack(fn, *args, **kwargs):
     Medicaid read on a fresh simulation, deeper than Python's default limit of
     1,000 frames. Returns what ``fn`` returns and raises what it raises.
     Called from inside such a thread, it runs ``fn`` there. The recursion
-    limit is process-wide, so overlapping calls share it: the first raises it
-    and the last worker to finish restores it, even when the caller stops
-    waiting first. The stack size applies only to the thread started while it
-    is set, under the same lock. A setup that fails reserves nothing.
+    limit is process-wide, so overlapping calls share it. Each worker raises
+    it on starting and releases it on finishing, so only a running worker
+    holds it, however its caller stops waiting; the last to finish restores
+    the earlier limit, and a restore that fails reaches the caller. The stack
+    size applies only to the thread started while it is set, under the lock.
     """
-    global _deep_stack_users, _deep_stack_previous_limit
     if getattr(_deep_stack, "active", False):
         return fn(*args, **kwargs)
 
     outcome = {}
 
-    def release():
-        global _deep_stack_users
-        with _deep_stack_lock:
-            _deep_stack_users -= 1
-            if _deep_stack_users == 0:
-                sys.setrecursionlimit(_deep_stack_previous_limit)
-
     def target():
         _deep_stack.active = True
         try:
-            outcome["value"] = fn(*args, **kwargs)
+            _reserve_deep_limit()
         except BaseException as error:  # re-raised on the calling thread
             outcome["error"] = error
+            return
+        try:
+            outcome["value"] = fn(*args, **kwargs)
+        except BaseException as error:
+            outcome["error"] = error
         finally:
-            # The worker holds the raised limit for as long as it runs.
-            release()
+            try:
+                _release_deep_limit()
+            except BaseException as error:
+                outcome["cleanup_error"] = error
 
     with _deep_stack_lock:
         previous_size = threading.stack_size(DEEP_STACK_BYTES)
         try:
-            if _deep_stack_users == 0:
-                _deep_stack_previous_limit = sys.getrecursionlimit()
-                sys.setrecursionlimit(max(_deep_stack_previous_limit, DEEP_RECURSION_LIMIT))
-            _deep_stack_users += 1
-            try:
-                thread = threading.Thread(target=target, name="deep-stack")
-                thread.start()
-            except BaseException:
-                _deep_stack_users -= 1
-                if _deep_stack_users == 0:
-                    sys.setrecursionlimit(_deep_stack_previous_limit)
-                raise
+            thread = threading.Thread(target=target, name="deep-stack")
+            thread.start()
         finally:
             threading.stack_size(previous_size)
     thread.join()
     if "error" in outcome:
         raise outcome["error"]
+    if "cleanup_error" in outcome:
+        raise RuntimeError(
+            "the deep-stack worker couldn't restore the recursion limit"
+        ) from outcome["cleanup_error"]
     return outcome["value"]
 
 

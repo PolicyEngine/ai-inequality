@@ -616,6 +616,8 @@ def _shift_sweep(
     # reports the federal shares it books for people those tests bar.
     report_match_flags = health_tanf.model_applies_federal_test(baseline)
     base_match_flags = _match_flags(baseline) if report_match_flags else None
+    # Zero, or None where the model has no Medicaid relative cost index.
+    base_drift = health_tanf.relative_index_drift(baseline, baseline, YEAR)
     metadata = _metadata(baseline)
     microdata_files = []
     if microdata_output_dir:
@@ -655,6 +657,8 @@ def _shift_sweep(
     baseline_scenario.update(_zero_fiscal_row())
     if base_match_flags is not None:
         baseline_scenario["federal_match_flags"] = base_match_flags
+    if base_drift is not None:
+        baseline_scenario["medicaid_relative_index_max_abs_diff"] = base_drift
     scenarios.append(baseline_scenario)
 
     for pct in shift_levels:
@@ -737,7 +741,10 @@ def _shift_sweep(
                 f"charts ${delta['_chart_identity_residual']/1e9:+.3f}B"
             )
             if match_flags is not None:
-                print(f"  Federal shares for people the model's tests bar ($B): {match_flags}")
+                print(
+                    "  Costs flagged for review, for people the model's tests bar "
+                    f"($B; msp counts both payers): {match_flags}"
+                )
 
         del branch
         del sim

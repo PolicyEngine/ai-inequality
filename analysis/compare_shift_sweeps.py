@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import subprocess
 import sys
@@ -223,12 +224,6 @@ def _check_row(row):
             "programs, the unfunded coverage and the premium tax credit's value "
             f"beyond the credit in force, {priced:.6f}"
         )
-    drift = row.get("medicaid_relative_index_max_abs_diff")
-    if drift is not None and drift > 1e-9:
-        problems.append(
-            f"{label}: the branch's Medicaid relative cost index differs from the "
-            f"baseline's by up to {drift:.3g}"
-        )
     residual = row["chart_identity_residual_b"]
     if abs(residual) >= CHART_RESIDUAL_LIMIT_B:
         problems.append(
@@ -255,6 +250,35 @@ def _check_row(row):
     return problems
 
 
+#: Largest gap between a branch's Medicaid relative cost index and the
+#: baseline's that check_sweep accepts: the branch reads it from its root.
+INDEX_DRIFT_LIMIT = 1e-9
+
+
+def _check_index_drift(row, required):
+    """A row's ``medicaid_relative_index_max_abs_diff`` problems.
+
+    ``required`` where the run's model prices Medicaid from its root's
+    relative cost index (``metadata.health_tanf_programs
+    .medicaid_priced_from_root_index``): then every row, the baseline's
+    included, must carry it. Wherever it appears it must be finite, in
+    [0, INDEX_DRIFT_LIMIT].
+    """
+    label = f"{row.get('shift_pct')}%"
+    field = "medicaid_relative_index_max_abs_diff"
+    drift = row.get(field)
+    if drift is None:
+        return [f"{label}: no {field}"] if required else []
+    if not isinstance(drift, (int, float)) or not math.isfinite(drift):
+        return [f"{label}: {field} {drift!r} isn't a finite number"]
+    if not 0.0 <= drift <= INDEX_DRIFT_LIMIT:
+        return [
+            f"{label}: the branch's Medicaid relative cost index differs from the "
+            f"baseline's by {drift:.3g}, outside [0, {INDEX_DRIFT_LIMIT:g}]"
+        ]
+    return []
+
+
 def check_sweep(payload, expect_commit=None):
     """Every identity ``payload`` breaks, as messages; an empty list if none."""
     problems = []
@@ -262,9 +286,13 @@ def check_sweep(payload, expect_commit=None):
     shifts = [row.get("shift_pct") for row in rows]
     if shifts != SHIFT_GRID:
         problems.append(f"shift grid {shifts}, expected {SHIFT_GRID}")
+    metadata = payload.get("metadata") or {}
+    priced_from_root = (metadata.get("health_tanf_programs") or {}).get(
+        "medicaid_priced_from_root_index"
+    )
     for row in rows:
         problems.extend(_check_row(row))
-    metadata = payload.get("metadata") or {}
+        problems.extend(_check_index_drift(row, required=priced_from_root is True))
     bundle = metadata.get("policyengine_bundle") or {}
     if "net_income_excluded_benefits" not in bundle:
         problems.append(

@@ -528,9 +528,39 @@ def test_the_credit_gap_must_match_its_states_and_the_health_value():
     assert any("differs from healthcare_benefit_value" in p for p in problems), problems
 
 
-def test_a_branch_priced_off_the_baseline_index_fails():
+def _priced_from_root(sweep):
+    sweep["metadata"]["health_tanf_programs"]["medicaid_priced_from_root_index"] = True
+    for row in sweep["scenarios"]:
+        row["medicaid_relative_index_max_abs_diff"] = 0.0
+    return sweep
+
+
+def test_a_model_priced_from_its_root_index_records_zero_drift_on_every_row():
+    assert cmp.check_sweep(_priced_from_root(synthetic_sweep(4))) == []
+
+
+@pytest.mark.parametrize(
+    "pct, value, expected",
+    [
+        (50, 0.02, "differs from the baseline's by 0.02"),
+        (50, -1e-6, "outside [0"),
+        (50, float("nan"), "isn't a finite number"),
+        (50, float("inf"), "isn't a finite number"),
+        (50, None, "50%: no medicaid_relative_index_max_abs_diff"),
+        (0, None, "0%: no medicaid_relative_index_max_abs_diff"),
+        (0, 0.5, "0%: the branch's Medicaid relative cost index"),
+    ],
+)
+def test_a_missing_or_bad_index_drift_fails(pct, value, expected):
+    sweep = _priced_from_root(synthetic_sweep(4))
+    _row(sweep, pct)["medicaid_relative_index_max_abs_diff"] = value
+    problems = cmp.check_sweep(sweep)
+    assert any(expected in p for p in problems), problems
+
+
+def test_an_earlier_model_needs_no_index_drift_but_a_recorded_one_must_hold():
     sweep = synthetic_sweep(4)
-    _row(sweep, 50)["medicaid_relative_index_max_abs_diff"] = 0.0
+    assert "medicaid_relative_index_max_abs_diff" not in _row(sweep, 50)
     assert cmp.check_sweep(sweep) == []
     _row(sweep, 50)["medicaid_relative_index_max_abs_diff"] = 0.02
     problems = cmp.check_sweep(sweep)

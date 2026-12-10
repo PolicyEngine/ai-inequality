@@ -1011,6 +1011,44 @@ def test_a_new_medicaid_enrollee_costs_their_baseline_price():
     assert health_tanf.relative_index_drift(sim, branch, 2026) == 0.0
 
 
+def test_a_dataset_branch_reads_the_medicaid_index_from_its_root():
+    # Dataset mode, where the index is relative to the cell's enrollees. A
+    # 30-year-old enrolls in the baseline; the branch cuts a 60-year-old's
+    # earnings so they enroll too. Computed afresh, the cell's mean index would
+    # rise with the older enrollee and the 30-year-old's relative index fall;
+    # read from the root, nobody's changes.
+    pytest.importorskip("policyengine_us")
+    from policyengine_us import Microsimulation
+
+    def people(older_earnings):
+        return [
+            (0, 6, 30, {"employment_income_before_lsr": 9_000.0, **TAKE_UP}),
+            (1, 6, 60, {"employment_income_before_lsr": older_earnings, **TAKE_UP}),
+        ]
+
+    base = Microsimulation(dataset=_people_dataset(people(200_000.0)))
+    index = health_tanf.MEDICAID_RELATIVE_INDEX
+    if index not in base.tax_benefit_system.variables:
+        pytest.skip("this model prices Medicaid from a baseline denominator instead")
+
+    def person(sim, variable):
+        return np.asarray(sim.calculate(variable, 2026).values)
+
+    assert person(base, "medicaid_enrolled").tolist() == [True, False]
+    branch = base.get_branch("lower_earnings")
+    set_labor_income(base, branch, "employment_income", 2026, [9_000.0, 5_000.0])
+    assert person(branch, "medicaid_enrolled").tolist() == [True, True]
+    assert health_tanf.relative_index_drift(base, branch, 2026) == 0.0
+    # The fixture is sensitive: the same people as their own baseline.
+    own = Microsimulation(dataset=_people_dataset(people(5_000.0)))
+    assert person(own, "medicaid_enrolled").tolist() == [True, True]
+    assert abs(person(own, index)[0] - person(base, index)[0]) > 1e-3
+    # The new enrollee costs their baseline price.
+    price = person(base, "medicaid_cost_if_enrolled")[1]
+    assert price > 0
+    assert person(branch, "medicaid_cost")[1] == pytest.approx(price)
+
+
 def test_chart_identity_and_labor_inputs_on_policyengine():
     from analysis.labor_capital_shift import _apply_shift
 
