@@ -61,6 +61,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .labor_inputs import set_labor_income
+
 # ---------------------------------------------------------------------------
 # Calibration
 # ---------------------------------------------------------------------------
@@ -181,6 +183,10 @@ class AIScenario:
             )
         if not 0 <= self.realization_rate <= 2:
             raise ValueError(f"realization_rate {self.realization_rate} outside [0, 2]")
+        if not 0 <= self.target_labor_share <= 1:
+            raise ValueError(
+                f"target_labor_share {self.target_labor_share} outside [0, 1]"
+            )
 
     @property
     def gdp_growth(self) -> float:
@@ -304,6 +310,29 @@ def _weighted(series):
     )
 
 
+def _labor_log_normalization(values, weights, lam):
+    """Log of the ratio of the weighted income and powered income totals."""
+    values = np.asarray(values, dtype=float)
+    weights = np.asarray(weights, dtype=float)
+    weighted = (values > 0) & (weights > 0)
+    if not weighted.any():
+        return None
+
+    log_income = np.log(values[weighted])
+    log_baseline = np.log(weights[weighted]) + log_income
+    log_power_ratio = (lam - 1) * log_income
+    if np.abs(log_power_ratio).max() < 0.5:
+        # Preserve small departures from proportionality without subtracting
+        # nearly equal log totals.
+        baseline = np.exp(log_baseline - log_baseline.max())
+        relative_change = np.dot(baseline, np.expm1(log_power_ratio)) / baseline.sum()
+        return -np.log1p(relative_change)
+
+    return np.logaddexp.reduce(log_baseline) - np.logaddexp.reduce(
+        log_baseline + log_power_ratio
+    )
+
+
 def rescale_labor_income(values, weights, growth, lam):
     """Return labor income after an aggregate shock and a spread change.
 
@@ -314,67 +343,70 @@ def rescale_labor_income(values, weights, growth, lam):
 
     Zero and negative values pass through unchanged: a spread transform on
     log income is undefined for them, and they are not income AI reallocates.
+    Weights are nonnegative. If all positive incomes have zero weight, apply
+    the aggregate growth rate proportionally.
     """
     values = np.asarray(values, dtype=float)
-    weights = np.asarray(weights, dtype=float)
     out = values.copy()
 
     positive = values > 0
     if not positive.any():
         return out
 
-    base_total = float((values[positive] * weights[positive]).sum())
-    target_total = base_total * (1 + growth)
-
-    if lam == 1.0:
-        out[positive] = values[positive] * (1 + growth)
+    factor = 1 + growth
+    normalization = (
+        _labor_log_normalization(values, weights, lam)
+        if lam != 1.0 and factor != 0
+        else None
+    )
+    if normalization is None:
+        out[positive] = values[positive] * factor
         return out
 
-    powered = values[positive] ** lam
-    denominator = float((powered * weights[positive]).sum())
-    if denominator <= 0:
-        out[positive] = values[positive] * (1 + growth)
-        return out
-
-    out[positive] = powered * (target_total / denominator)
+    log_income = np.log(values[positive])
+    out[positive] = np.copysign(
+        np.exp(np.log(abs(factor)) + normalization + lam * log_income), factor
+    )
     return out
 
 
 def labor_transform_constant(values, weights, growth, lam):
-    """Return C in Y1 = C * Y0 ** lambda, or None when lambda is 1.
+    """Return C in Y1 = C * Y0 ** lambda for the positive incomes.
 
-    Exposed because C fixes the income at which the spread transform is
-    neutral: below it workers lose, above it they gain. That crossover is the
-    most legible summary of what an inequality variant actually does to people,
-    and it is not something the aggregate growth rate reveals.
+    When a positive crossover exists, workers below it lose and those above
+    it gain for lambda > 1. The directions reverse for lambda < 1. Returns
+    None for lambda = 1 or when positive incomes carry no weight.
     """
     if lam == 1.0:
         return None
 
-    values = np.asarray(values, dtype=float)
-    weights = np.asarray(weights, dtype=float)
-    positive = values > 0
-    if not positive.any():
+    normalization = _labor_log_normalization(values, weights, lam)
+    if normalization is None:
         return None
 
-    base_total = float((values[positive] * weights[positive]).sum())
-    denominator = float((values[positive] ** lam * weights[positive]).sum())
-    if denominator <= 0:
-        return None
-    return base_total * (1 + growth) / denominator
+    factor = 1 + growth
+    if factor == 0:
+        return 0.0
+    return float(
+        np.copysign(np.exp(np.log(abs(factor)) + normalization), factor)
+    )
 
 
 def labor_crossover_income(values, weights, growth, lam):
     """Income at which the labor transform leaves a worker unchanged.
 
-    Solves C * Y ** lambda = Y, i.e. Y = C ** (1 / (1 - lambda)). Returns None
-    for the proportional case, where every worker moves by the same percentage
-    and no crossover exists.
+    Solves C * Y ** lambda = Y, i.e. Y = C ** (1 / (1 - lambda)). Returns
+    None when there is no unique positive crossover representable as a float.
     """
-    constant = labor_transform_constant(values, weights, growth, lam)
-    if constant is None or constant <= 0:
+    if lam == 1.0 or growth <= -1:
         return None
-    return float(constant ** (1 / (1 - lam)))
+    normalization = _labor_log_normalization(values, weights, lam)
+    if normalization is None:
+        return None
+
+    with np.errstate(over="ignore", under="ignore"):
+        crossover = np.exp((np.log1p(growth) + normalization) / (1 - lam))
+    return float(crossover) if 0 < crossover < np.inf else None
 
 
 def _labor_totals(sim, year):
@@ -434,7 +466,8 @@ def apply_ai_scenario(
     with np.errstate(divide="ignore", invalid="ignore"):
         scale = np.where(combined_labor > 0, shocked_labor / combined_labor, 1.0)
     for var, (values, _) in components.items():
-        branch.set_input(var, year, np.where(values > 0, values * scale, values))
+        shifted = np.where(values > 0, values * scale, values)
+        set_labor_income(baseline, branch, var, year, shifted)
 
     capital_growth = scenario.effective_capital_growth
     baseline_capital_total = 0.0
