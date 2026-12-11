@@ -8,9 +8,11 @@ stores, for each shift from 0% to 100% in 10-point steps:
 * all governments, counting (``total_rev_change_b``) and not counting
   (``total_rev_change_excluding_health_b``) health coverage. The paper's
   total without health coverage is the sweep's
-  ``total_rev_change_published_definition_b`` instead: -129.19 at 10%,
-  against -129.01 here. The gap is TANF in state benefits, which
-  ``fiscal.net_fiscal_impact`` adds back so this total counts TANF once;
+  ``total_rev_change_published_definition_b`` instead. The two differ by
+  TANF in state benefits, which ``fiscal.net_fiscal_impact`` adds back so
+  this total counts TANF once (-129.19 against -129.01 at 10% on
+  policyengine-us 1.764.6, where Massachusetts's TAFDC sat in state
+  benefits; equal on 2.201.4, where no state's benefits list TANF);
 * the taxes outside both lines (``taxes_outside_charts_change_b``) and its
   parts: the Additional Medicare Tax, workers' state payroll taxes and local
   taxes on occupations; and the local refundable credits and benefits outside

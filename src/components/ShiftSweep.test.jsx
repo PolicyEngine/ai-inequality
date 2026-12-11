@@ -65,11 +65,11 @@ function renderSweep(data) {
 }
 
 test("switches the single sweep chart between inequality and revenue outcomes", () => {
-  const shift10 = sweepData.scenarios.find(
-    (scenario) => scenario.shift_pct === 10,
-  );
   const shift50 = sweepData.scenarios.find(
     (scenario) => scenario.shift_pct === 50,
+  );
+  const shift90 = sweepData.scenarios.find(
+    (scenario) => scenario.shift_pct === 90,
   );
   const shift100 = sweepData.scenarios.find(
     (scenario) => scenario.shift_pct === 100,
@@ -127,10 +127,11 @@ test("switches the single sweep chart between inequality and revenue outcomes", 
   expect(
     screen.queryByRole("radiogroup", { name: /income concept/i }),
   ).not.toBeInTheDocument();
-  // The site's sweep falls at every step, so the summary names the 10%, 50%
-  // and 100% shifts and no low point before the end.
+  // The site's sweep reaches its low point at a 90% shift, so the summary
+  // names the 50% shift and the low point, then the 100% shift, where the
+  // fall narrows.
   expect(document.body).toHaveTextContent(
-    `We estimate net government revenue falls by ${proseBillions(shift10.revenue_change_b)} at a 10% shift, by ${proseBillions(shift50.revenue_change_b)} at a 50% shift and by ${proseBillions(shift100.revenue_change_b)} at a 100% shift.`,
+    `We estimate net government revenue falls by ${proseBillions(shift50.revenue_change_b)} at a 50% shift and by ${proseBillions(shift90.revenue_change_b)} at a 90% shift, its low point. At a 100% shift, the fall narrows to ${proseBillions(shift100.revenue_change_b)}.`,
   );
   // Every US run closes on the corporate-tax scope.
   expect(document.body).toHaveTextContent(
@@ -389,14 +390,35 @@ test("a state's health note names only the programs that state runs", () => {
   );
 });
 
+test("the data comes from the model the method copy describes", () => {
+  // The method copy describes policyengine-us 2.x: Medicaid priced from
+  // MACPAC's per-enrollee amounts, read from the baseline in each branch; the
+  // model's own federal immigration tests; local income taxes, credits and
+  // benefits outside every government's chart. A sweep from another model
+  // needs copy of its own.
+  const { metadata, scenarios } = sweepData;
+  const version = metadata.country_model_version;
+  expect(Number(version.split(".")[0])).toBeGreaterThanOrEqual(2);
+  expect(metadata.policyengine_us_version).toBe(version);
+  const programs = metadata.health_tanf_programs;
+  expect(programs.medicaid_priced_from_root_index).toBe(true);
+  expect(programs.federal_immigration_test).toMatch(/^policyengine-us's own/);
+  for (const row of scenarios) {
+    expect(Number.isFinite(row.local_transfers_change_b)).toBe(true);
+    expect(Number.isFinite(row.medicaid_relative_index_max_abs_diff)).toBe(
+      true,
+    );
+  }
+});
+
 test("the revenue description names the state programs the run counts and leaves out", () => {
-  // At policyengine-us 1.764.6, the sweep counts Healthier Oregon, the only
-  // state program it counts, and leaves out OmniSalud.
+  // At policyengine-us 2.201.4, the sweep counts Healthier Oregon and state
+  // premium programs that have no display name yet, and leaves out OmniSalud.
   const published = revenueDescriptionUsHealthTanf(
     sweepData.metadata.health_tanf_programs,
   );
   expect(published).toMatch(
-    /We count what governments spend on Medicaid, CHIP, the Medicare Savings Programs, ACA premium tax credits, the Basic Health Program and Oregon's Healthier Oregon program\. We don't yet model Colorado's OmniSalud program for the people it covers, so we leave it out\. PolicyEngine-US prices each Medicaid enrollee from MACPAC's spending per enrollee in their state and cost group, such as children or adults under 65 who aren't disabled\. It prices enrollees whose Medicare or employer coverage pays first at less, and scales most enrollees' price by their ACA benchmark premium against others in their state and group/,
+    /We count what governments spend on Medicaid, CHIP, the Medicare Savings Programs, ACA premium tax credits, the Basic Health Program, Oregon's Healthier Oregon program and other health programs that states run on their own\. We don't yet model Colorado's OmniSalud program for the people it covers, so we leave it out\. PolicyEngine-US prices each Medicaid enrollee from MACPAC's spending per enrollee in their state and cost group, such as children or adults under 65 who aren't disabled\. It prices enrollees whose Medicare or employer coverage pays first at less, and scales most enrollees' price by their ACA benchmark premium against others in their state and group/,
   );
   expect(published).not.toMatch(/state programs such as/);
   // A later release's premium subsidies have no display name yet.
@@ -586,19 +608,25 @@ test("the old copy survives on a run without health coverage and TANF", () => {
   }
 });
 
-test("the site's revenue summary names the 10% shift and leaves out corporate tax", () => {
-  const at = (pct) =>
-    sweepData.scenarios.find((scenario) => scenario.shift_pct === pct)
-      .revenue_change_b;
+test("the site's revenue summary names its low point and the health spending at the end, and leaves out corporate tax", () => {
+  const row = (pct) =>
+    sweepData.scenarios.find((scenario) => scenario.shift_pct === pct);
+  const at = (pct) => row(pct).revenue_change_b;
   const billions = (value) =>
     `$${Math.abs(value).toLocaleString("en-US", { maximumFractionDigits: 0 })}B`;
   renderSweep(sweepData);
   fireEvent.click(
     screen.getByRole("radio", { name: /net government revenue change/i }),
   );
-  // The site's run counts health coverage and falls at every step.
+  // The site's run counts health coverage, and its fall is deepest at a 90%
+  // shift; the sentence on the last shift adds what each level of government
+  // spends on health coverage there.
+  const lowest = sweepData.scenarios.reduce((low, scenario) =>
+    scenario.revenue_change_b <= low.revenue_change_b ? scenario : low,
+  );
+  expect(lowest.shift_pct).toBe(90);
   expect(document.body).toHaveTextContent(
-    `We estimate net government revenue falls by ${billions(at(10))} at a 10% shift, by ${billions(at(50))} at a 50% shift and by ${billions(at(100))} at a 100% shift.`,
+    `We estimate net government revenue falls by ${billions(at(50))} at a 50% shift and by ${billions(at(90))} at a 90% shift, its low point. At a 100% shift, the fall narrows to ${billions(at(100))}, and the federal government spends ${billions(row(100).federal_health_change_b)} more on health coverage and the states ${billions(row(100).state_health_change_b)} more.`,
   );
   expect(document.body).toHaveTextContent(
     "PolicyEngine-US doesn't model corporate income tax, so these estimates leave out any change in corporate tax revenue.",
