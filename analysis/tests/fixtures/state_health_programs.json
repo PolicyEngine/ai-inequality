@@ -10,6 +10,9 @@
     { "variable": "ma_connector_care", "state": "MA" },
     { "variable": "nj_njhps", "state": "NJ" },
     { "variable": "vt_premium_assistance", "state": "VT" },
-    { "variable": "wa_cascade_care_savings", "state": "WA" }
+    { "variable": "wa_cascade_care_savings", "state": "WA" },
+    { "variable": "assigned_ct_temporary_premium_assistance", "state": "CT" },
+    { "variable": "assigned_nm_puente_health_premium_assistance", "state": "NM" },
+    { "variable": "assigned_ri_rimap", "state": "RI" }
   ]
 }

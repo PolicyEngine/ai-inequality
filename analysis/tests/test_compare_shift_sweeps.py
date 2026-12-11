@@ -393,12 +393,17 @@ def test_chart_totals_split_a_row_into_its_charts():
     }
     # The federal chart is what the total leaves: -10 - 1.5 - 0.25 - 0.01.
     assert cmp.chart_totals(row) == pytest.approx(
-        {"federal": -11.76, "states": 1.5, "outside": 0.25}
+        {"federal": -11.76, "states": 1.5, "outside": 0.25, "local_transfers": 0.0}
     )
+    # Local credits and benefits lower the total outside every chart, so the
+    # federal chart is that much higher than the total alone leaves it.
+    row["local_transfers_change_b"] = 0.4
+    assert cmp.chart_totals(row)["federal"] == pytest.approx(-11.36)
+    del row["local_transfers_change_b"]
     # The 0% row has no state rows.
     row["state_deltas"] = {}
     assert cmp.chart_totals(row) == pytest.approx(
-        {"federal": -10.26, "states": 0.0, "outside": 0.25}
+        {"federal": -10.26, "states": 0.0, "outside": 0.25, "local_transfers": 0.0}
     )
     for row in synthetic_sweep(4)["scenarios"]:
         charts = cmp.chart_totals(row)
@@ -484,3 +489,116 @@ def test_the_site_sweep_passes_once_it_counts_health_and_tanf():
     ):
         pytest.skip("the site's sweep predates health coverage and TANF")
     assert cmp.check_sweep(copy.deepcopy(payload)) == []
+
+
+def _with_ptc_gap(sweep, gap):
+    """Give the 50% row an assigned-credit value ``gap`` beyond the credit in
+    force, which healthcare_benefit_value holds and the spending lines don't,
+    split across its states."""
+    row = _row(sweep, 50)
+    row["health_value_change_b"] += gap
+    row["ptc_value_not_in_force_change_b"] = gap
+    row["premium_tax_credit_change_b"] = 0.0
+    states = list(row["state_deltas"].values())
+    for d in states:
+        d["ptc_value_not_in_force_change_b"] = gap / len(states)
+        d["premium_tax_credit_change_b"] = 0.0
+    return row
+
+
+@pytest.mark.parametrize("gap", [0.25, -0.25, 3.0])
+def test_the_credit_value_beyond_the_credit_in_force_leaves_health_spending(gap):
+    sweep = synthetic_sweep(4)
+    _with_ptc_gap(sweep, gap)
+    assert cmp.check_sweep(sweep) == []
+
+
+def test_the_credit_gap_must_match_its_states_and_the_health_value():
+    sweep = synthetic_sweep(4)
+    _with_ptc_gap(sweep, 0.25)["ptc_value_not_in_force_change_b"] += 0.01
+    problems = cmp.check_sweep(sweep)
+    assert any(
+        "differs from the states' ptc_value_not_in_force_change_b added up" in p
+        for p in problems
+    ), problems
+    # A gap healthcare_benefit_value doesn't hold leaves spending short of it.
+    sweep = synthetic_sweep(4)
+    _with_ptc_gap(sweep, 3.0)["health_value_change_b"] -= 3.0
+    problems = cmp.check_sweep(sweep)
+    assert any("differs from healthcare_benefit_value" in p for p in problems), problems
+
+
+def _priced_from_root(sweep):
+    sweep["metadata"]["health_tanf_programs"]["medicaid_priced_from_root_index"] = True
+    for row in sweep["scenarios"]:
+        row["medicaid_relative_index_max_abs_diff"] = 0.0
+    return sweep
+
+
+def test_a_model_priced_from_its_root_index_records_zero_drift_on_every_row():
+    assert cmp.check_sweep(_priced_from_root(synthetic_sweep(4))) == []
+
+
+MISSING = object()
+
+
+@pytest.mark.parametrize(
+    "pct, value, expected",
+    [
+        (50, 0.02, "differs from the baseline's by 0.02"),
+        (50, -1e-6, "outside [0"),
+        (50, float("nan"), "isn't a finite number"),
+        (50, float("inf"), "isn't a finite number"),
+        (0, False, "isn't a finite number"),
+        (50, True, "isn't a finite number"),
+        (50, None, "50%: medicaid_relative_index_max_abs_diff is null"),
+        (50, MISSING, "50%: no medicaid_relative_index_max_abs_diff"),
+        (0, MISSING, "0%: no medicaid_relative_index_max_abs_diff"),
+        (0, 0.5, "0%: the branch's Medicaid relative cost index"),
+    ],
+)
+def test_a_missing_or_bad_index_drift_fails(pct, value, expected):
+    sweep = _priced_from_root(synthetic_sweep(4))
+    if value is MISSING:
+        del _row(sweep, pct)["medicaid_relative_index_max_abs_diff"]
+    else:
+        _row(sweep, pct)["medicaid_relative_index_max_abs_diff"] = value
+    problems = cmp.check_sweep(sweep)
+    assert any(expected in p for p in problems), problems
+
+
+def test_an_explicit_null_drift_fails_even_where_none_is_required():
+    sweep = synthetic_sweep(4)
+    _row(sweep, 50)["medicaid_relative_index_max_abs_diff"] = None
+    problems = cmp.check_sweep(sweep)
+    assert any("is null" in p for p in problems), problems
+
+
+@pytest.mark.parametrize(
+    "where", ["policyengine_bundle.model_version", "policyengine_us_version"]
+)
+def test_a_root_pricing_model_must_declare_it_and_record_drift(where):
+    # A 2.201.4 run that dropped the capability flag and every drift reading.
+    sweep = synthetic_sweep(4)
+    if where == "policyengine_us_version":
+        sweep["metadata"]["policyengine_us_version"] = "2.201.4"
+    else:
+        sweep["metadata"]["policyengine_bundle"]["model_version"] = "2.201.4"
+    problems = cmp.check_sweep(sweep)
+    assert any("medicaid_priced_from_root_index is None for policyengine-us 2.201.4" in p for p in problems), problems
+    assert any("0%: no medicaid_relative_index_max_abs_diff" in p for p in problems), problems
+    # Declared and recorded, it passes.
+    assert cmp.check_sweep(_priced_from_root(sweep)) == []
+    # A model before 2.180.1 needs neither.
+    sweep = synthetic_sweep(4)
+    sweep["metadata"]["policyengine_us_version"] = "2.180.0"
+    assert cmp.check_sweep(sweep) == []
+
+
+def test_an_earlier_model_needs_no_index_drift_but_a_recorded_one_must_hold():
+    sweep = synthetic_sweep(4)
+    assert "medicaid_relative_index_max_abs_diff" not in _row(sweep, 50)
+    assert cmp.check_sweep(sweep) == []
+    _row(sweep, 50)["medicaid_relative_index_max_abs_diff"] = 0.02
+    problems = cmp.check_sweep(sweep)
+    assert any("Medicaid relative cost index" in p for p in problems), problems

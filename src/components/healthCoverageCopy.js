@@ -25,6 +25,23 @@ export function statesAboutEven(line) {
 }
 
 const word = (value) => billions(value, { unit: "billion" });
+
+// The revenue figure's footnote: what neither line counts, so that the two
+// lines and the taxes it names add up to the total it closes on. Local income
+// taxes, such as New York City's, get a sentence of their own where the run
+// models them (policyengine-us 2.x) and they change by LOCAL_INCOME_MIN_B or
+// more.
+export const LOCAL_INCOME_MIN_B = 0.05;
+function revenueFootnote(at) {
+  const amt = `the Additional Medicare Tax, which falls ${word(at.additional_medicare_tax_change_b)} at a ${QUOTED_SHIFT}% shift`;
+  const payroll = `workers' state payroll taxes, such as California's State Disability Insurance, and local taxes on occupations, which fall ${word(at.employee_state_payroll_tax_change_b + at.local_occupational_tax_change_b)}`;
+  const local = at.local_income_tax_before_refundable_credits_change_b;
+  const localIncome =
+    Number.isFinite(local) && Math.abs(local) >= LOCAL_INCOME_MIN_B
+      ? ` Both also leave out local income taxes, such as New York City's, which ${local > 0 ? "rise" : "fall"} ${word(local)}.`
+      : "";
+  return `The federal line includes employers' state and local payroll taxes. Neither line counts ${amt}, or ${payroll}.${localIncome} With those taxes, all governments' net revenue falls ${word(at.total_rev_change_b)}.`;
+}
 const signed = (value) => billions(value, { sign: true });
 
 // The states' line not counting health coverage at one shift, as the caption
@@ -66,11 +83,11 @@ export function healthCoverageCopy(revenueLines) {
         federal: `${shift}: ${signed(at.federal_counting_health_change_b)} counting health coverage, ${signed(at.federal_not_counting_health_change_b)} not counting it`,
         states: `${shift}: ${signed(at.states_counting_health_change_b)} counting health coverage, ${statesNotCounting(at)} not counting it`,
       },
-      footnote: `The federal line includes employers' state and local payroll taxes. Neither line counts the Additional Medicare Tax, which falls ${word(at.additional_medicare_tax_change_b)} at a ${QUOTED_SHIFT}% shift, or workers' state payroll taxes, such as California's State Disability Insurance, and local taxes on occupations, which fall ${word(at.employee_state_payroll_tax_change_b + at.local_occupational_tax_change_b)}. Counting those, all governments' net revenue falls ${word(at.total_rev_change_b)}.`,
+      footnote: revenueFootnote(at),
     },
     california: {
       title: `${shift}, California's income and use tax after refundable credits rises ${word(californiaTax)}, and added health and benefit spending takes ${word(californiaSpending)} of it`,
-      subtitle: `Change in California's income and use tax in ${year}, alone and net of the state's added health and benefit spending, by share of labor income shifted to capital income`,
+      subtitle: `Change in California's income and use tax in ${year}, before and after subtracting the state's added health and benefit spending, by share of labor income shifted to capital income`,
       series: {
         incomeTax: "Income and use tax, after refundable credits",
         net: "Less added health and benefit spending",

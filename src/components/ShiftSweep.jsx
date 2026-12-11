@@ -99,7 +99,7 @@ const FEDERAL_BUCKETS_US_HEALTH_TANF = [
 // than taking the all-government total less the states, so some taxes that
 // the total counts sit in no chart's bands.
 const OUTSIDE_CHART_TAXES_NOTE =
-  "We count three groups of taxes only in the net government revenue total: workers' state payroll taxes such as California's SDI, the Additional Medicare Tax, and local taxes on income and occupations. We put New York City's and Maryland's local income taxes in those states' charts instead.";
+  "We count some taxes, credits and benefits only in the net government revenue total: workers' state payroll taxes such as California's SDI, the Additional Medicare Tax, local taxes on income and occupations, among them New York City's and Maryland's county income taxes, local refundable credits, and Denver's property tax relief.";
 
 const FEDERAL_LINE_NOTE_US = `The payroll band includes employers' state unemployment insurance and other state and local payroll taxes, and the benefits band includes TANF. ${OUTSIDE_CHART_TAXES_NOTE}`;
 
@@ -153,7 +153,7 @@ export function stateLineNoteHealthTanf(stateCode, statePrograms = []) {
   } else if (own.length > 0) {
     ownClause = ", and on health programs it runs on its own";
   }
-  return `The health band includes what the state spends on its matching share of Medicaid, CHIP and the Medicare Savings Programs${ownClause}. Where the state covers people whose immigration status bars federal matching, we charge it the federal share as well. Congress sets each state's TANF block grant at a fixed amount, so we charge the state every change in its TANF benefits.`;
+  return `The health band includes what the state spends on its matching share of Medicaid, CHIP and the Medicare Savings Programs${ownClause}. Where the state covers people whose immigration status bars federal matching, PolicyEngine-US charges it the federal share as well. Congress sets each state's TANF block grant at a fixed amount, so we charge the state every change in its TANF benefits.`;
 }
 
 function federalBuckets(countryId, withHealthTanf = false) {
@@ -296,7 +296,7 @@ const CORPORATION_TAX_NOTE_UK =
   "These estimates count Income Tax, Capital Gains Tax, National Insurance and household benefits, so they leave out any change in Corporation Tax revenue.";
 
 const REVENUE_DESCRIPTION_US_HEALTH_TANF_REST =
-  "We price each new Medicaid enrollee at the baseline cost of an enrollee in their state with the same ACA benchmark premium. The federal and state charts add up to the total, apart from three groups of taxes. We count workers' state payroll taxes such as California's SDI, the Additional Medicare Tax, and local taxes on income and occupations only in the total. We put New York City's and Maryland's local income taxes in those states' charts instead.";
+  "PolicyEngine-US prices each Medicaid enrollee from MACPAC's spending per enrollee in their state and cost group, such as children or adults under 65 who aren't disabled. It prices enrollees whose Medicare or employer coverage pays first at less, and scales most enrollees' price by their ACA benchmark premium against others in their state and group, so each new enrollee adds cost. The federal and state charts add up to the total, apart from some taxes, credits and benefits. We count workers' state payroll taxes such as California's SDI, the Additional Medicare Tax, local taxes on income and occupations, among them New York City's and Maryland's county income taxes, local refundable credits, and Denver's property tax relief only in the total.";
 
 // The revenue description once health coverage and TANF count, naming the
 // state health programs the run's metadata.health_tanf_programs counts and
@@ -1185,12 +1185,13 @@ function StateExposureChart({ sweepData, currencySymbol, unit = "dollars" }) {
             relief, as state-paid. For health coverage, we count the programs
             the state runs on its own and its matching share of Medicaid, CHIP
             and the Medicare Savings Programs. Where a state covers people whose
-            immigration status bars federal matching, we charge it the federal
-            share as well. The federal government still matches their emergency
-            care, so we likely overstate the state&apos;s cost. In states that
-            cover unborn children through CHIP, the federal government also
-            matches a pregnant woman&apos;s prenatal care whatever her
-            immigration status, so we leave her federal share in place. For
+            immigration status bars federal matching, PolicyEngine-US charges it
+            the federal share as well. The federal government still matches
+            their emergency care, so we likely overstate the state&apos;s cost.
+            In states that cover unborn children through CHIP, the federal
+            government also matches a pregnant woman&apos;s prenatal care
+            whatever her immigration status, so PolicyEngine-US keeps that
+            federal share. For
             children a state covers through Medicaid with CHIP funds, the
             federal government pays CHIP&apos;s higher rate, and we use
             Medicaid&apos;s regular rate. That overstates the state&apos;s share
@@ -1207,11 +1208,10 @@ function StateExposureChart({ sweepData, currencySymbol, unit = "dollars" }) {
             TAFDC.
           </>
         )}{" "}
-        New York&apos;s and Maryland&apos;s figures include New York City&apos;s
-        income tax and refundable credits, Maryland&apos;s county income taxes
-        and Montgomery County&apos;s earned income credit. California&apos;s
-        include San Francisco&apos;s Working Families Tax Credit. Teal gains,
-        gray loses.
+        No state&apos;s figures include local income taxes or refundable
+        credits, such as New York City&apos;s income tax, Maryland&apos;s county
+        income taxes and Montgomery County&apos;s earned income credit. Teal
+        gains, gray loses.
         {unit === "share"
           ? " In share mode, we divide each state's change by its own baseline net state revenue and leave out states whose baseline doesn't exceed zero."
           : ""}

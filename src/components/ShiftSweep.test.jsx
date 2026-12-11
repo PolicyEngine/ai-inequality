@@ -65,11 +65,11 @@ function renderSweep(data) {
 }
 
 test("switches the single sweep chart between inequality and revenue outcomes", () => {
-  const shift10 = sweepData.scenarios.find(
-    (scenario) => scenario.shift_pct === 10,
-  );
   const shift50 = sweepData.scenarios.find(
     (scenario) => scenario.shift_pct === 50,
+  );
+  const shift90 = sweepData.scenarios.find(
+    (scenario) => scenario.shift_pct === 90,
   );
   const shift100 = sweepData.scenarios.find(
     (scenario) => scenario.shift_pct === 100,
@@ -127,10 +127,11 @@ test("switches the single sweep chart between inequality and revenue outcomes", 
   expect(
     screen.queryByRole("radiogroup", { name: /income concept/i }),
   ).not.toBeInTheDocument();
-  // The site's sweep falls at every step, so the summary names the 10%, 50%
-  // and 100% shifts and no low point before the end.
+  // The site's sweep reaches its low point at a 90% shift, so the summary
+  // names the 50% shift and the low point, then the 100% shift, where the
+  // fall narrows.
   expect(document.body).toHaveTextContent(
-    `We estimate net government revenue falls by ${proseBillions(shift10.revenue_change_b)} at a 10% shift, by ${proseBillions(shift50.revenue_change_b)} at a 50% shift and by ${proseBillions(shift100.revenue_change_b)} at a 100% shift.`,
+    `We estimate net government revenue falls by ${proseBillions(shift50.revenue_change_b)} at a 50% shift and by ${proseBillions(shift90.revenue_change_b)} at a 90% shift, its low point. At a 100% shift, the fall narrows to ${proseBillions(shift100.revenue_change_b)}.`,
   );
   // Every US run closes on the corporate-tax scope.
   expect(document.body).toHaveTextContent(
@@ -148,10 +149,10 @@ test("switches the single sweep chart between inequality and revenue outcomes", 
   );
   expect(document.body).toHaveTextContent(/the additional medicare tax/i);
   expect(document.body).toHaveTextContent(
-    /we put new york city's and maryland's local income taxes in those states' charts instead/i,
+    /local taxes on income and occupations, among them new york city's and maryland's county income taxes, local refundable credits, and denver's property tax relief/i,
   );
   expect(document.body).toHaveTextContent(
-    /montgomery county's earned income credit\. california's include san francisco's working families tax credit\. teal gains, gray loses\./i,
+    /no state's figures include local income taxes or refundable credits, such as new york city's income tax, maryland's county income taxes and montgomery county's earned income credit\. teal gains, gray loses\./i,
   );
   expect(document.body).toHaveTextContent(
     "We sort households into deciles by weighted baseline market income and keep each household in its baseline decile in every scenario. Bars show the total change in each decile's net income ($B).",
@@ -229,12 +230,12 @@ test("a run that counts health coverage and TANF gets their bands and copy", () 
   // The description names the taxes outside the charts, since a state's view
   // shows no list of them.
   expect(document.body).toHaveTextContent(
-    /the federal and state charts add up to the total, apart from three groups of taxes\. we count workers' state payroll taxes such as california's sdi, the additional medicare tax, and local taxes on income and occupations only in the total\. we put new york city's and maryland's local income taxes in those states' charts instead\./i,
+    /the federal and state charts add up to the total, apart from some taxes, credits and benefits\. we count workers' state payroll taxes such as california's sdi, the additional medicare tax, local taxes on income and occupations, among them new york city's and maryland's county income taxes, local refundable credits, and denver's property tax relief only in the total\./i,
   );
   expect(document.body).toHaveTextContent(/the additional medicare tax/i);
   // The federal note leaves that list to the description above the chart.
   expect(document.body).not.toHaveTextContent(
-    /we count three groups of taxes only in the net government revenue total/i,
+    /we count some taxes, credits and benefits only in the net government revenue total/i,
   );
   expect(document.body).not.toHaveTextContent(
     /the benefits band includes tanf/i,
@@ -254,7 +255,7 @@ test("a run that counts health coverage and TANF gets their bands and copy", () 
   expect(document.body).not.toHaveTextContent(/capital-gains tax and niit/i);
   // The state ranking charges each state the federal share it moves.
   expect(document.body).toHaveTextContent(
-    /where a state covers people whose immigration status bars federal matching, we charge it the federal share as well\. the federal government still matches their emergency care, so we likely overstate the state's cost\. in states that cover unborn children through chip, the federal government also matches a pregnant woman's prenatal care whatever her immigration status, so we leave her federal share in place\./i,
+    /where a state covers people whose immigration status bars federal matching, policyengine-us charges it the federal share as well\. the federal government still matches their emergency care, so we likely overstate the state's cost\. in states that cover unborn children through chip, the federal government also matches a pregnant woman's prenatal care whatever her immigration status, so policyengine-us keeps that federal share\./i,
   );
   expect(document.body).toHaveTextContent(
     /for children a state covers through medicaid with chip funds, the federal government pays chip's higher rate, and we use medicaid's regular rate\. that overstates the state's share of their cost, and the error in the state's change can run either way\./i,
@@ -280,7 +281,7 @@ test("a run that counts health coverage and TANF gets their bands and copy", () 
     screen.getByRole("heading", { name: /ca state revenue decomposition/i }),
   ).toBeInTheDocument();
   expect(document.body).toHaveTextContent(
-    /the health band includes what the state spends on its matching share of medicaid, chip and the medicare savings programs\. where the state covers people whose immigration status bars federal matching, we charge it the federal share as well\. congress sets each state's tanf block grant/i,
+    /the health band includes what the state spends on its matching share of medicaid, chip and the medicare savings programs\. where the state covers people whose immigration status bars federal matching, policyengine-us charges it the federal share as well\. congress sets each state's tanf block grant/i,
   );
   // The ranking below carries the caveats, so a state view shows each once.
   for (const caveat of [
@@ -389,26 +390,54 @@ test("a state's health note names only the programs that state runs", () => {
   );
 });
 
+test("the data comes from the model the method copy describes", () => {
+  // The method copy describes policyengine-us 2.180.1 or later: Medicaid
+  // priced from MACPAC's per-enrollee amounts by state and cost group, with
+  // each enrollee's relative cost index read from the baseline simulation
+  // (medicaid_priced_from_root_index), so every branch matches the baseline's
+  // index; the model's own federal immigration tests; local income taxes,
+  // credits and benefits outside every government's chart. A sweep from
+  // another model needs copy of its own.
+  const { metadata, scenarios } = sweepData;
+  const version = metadata.country_model_version;
+  const [major, minor, patch] = version.split(".").map(Number);
+  expect([major, minor, patch].every(Number.isInteger)).toBe(true);
+  expect(
+    major > 2 ||
+      (major === 2 && (minor > 180 || (minor === 180 && patch >= 1))),
+  ).toBe(true);
+  expect(metadata.policyengine_us_version).toBe(version);
+  const programs = metadata.health_tanf_programs;
+  expect(programs.medicaid_priced_from_root_index).toBe(true);
+  expect(programs.federal_immigration_test).toMatch(/^policyengine-us's own/);
+  for (const row of scenarios) {
+    expect(Number.isFinite(row.local_transfers_change_b)).toBe(true);
+    // analysis/compare_shift_sweeps.py's check_sweep holds the same bound.
+    expect(row.medicaid_relative_index_max_abs_diff).toBeGreaterThanOrEqual(0);
+    expect(row.medicaid_relative_index_max_abs_diff).toBeLessThanOrEqual(1e-9);
+  }
+});
+
 test("the revenue description names the state programs the run counts and leaves out", () => {
-  // At policyengine-us 1.764.6, the sweep counts Healthier Oregon, the only
-  // state program it counts, and leaves out OmniSalud.
+  // At policyengine-us 2.201.4, the sweep counts Healthier Oregon and state
+  // premium programs that have no display name yet, and leaves out OmniSalud.
   const published = revenueDescriptionUsHealthTanf(
     sweepData.metadata.health_tanf_programs,
   );
   expect(published).toMatch(
-    /We count what governments spend on Medicaid, CHIP, the Medicare Savings Programs, ACA premium tax credits, the Basic Health Program and Oregon's Healthier Oregon program\. We don't yet model Colorado's OmniSalud program for the people it covers, so we leave it out\. We price each new Medicaid enrollee/,
+    /We count what governments spend on Medicaid, CHIP, the Medicare Savings Programs, ACA premium tax credits, the Basic Health Program, Oregon's Healthier Oregon program and other health programs that states run on their own\. We don't yet model Colorado's OmniSalud program for the people it covers, so we leave it out\. PolicyEngine-US prices each Medicaid enrollee from MACPAC's spending per enrollee in their state and cost group, such as children or adults under 65 who aren't disabled\. It prices enrollees whose Medicare or employer coverage pays first at less, and scales most enrollees' price by their ACA benchmark premium against others in their state and group/,
   );
   expect(published).not.toMatch(/state programs such as/);
   // A later release's premium subsidies have no display name yet.
   expect(
     revenueDescriptionUsHealthTanf({ state: STATE_HEALTH, excluded: [] }),
   ).toMatch(
-    /the Basic Health Program, Oregon's Healthier Oregon program and other health programs that states run on their own\. We price/,
+    /the Basic Health Program, Oregon's Healthier Oregon program and other health programs that states run on their own\. PolicyEngine-US prices/,
   );
   expect(
     revenueDescriptionUsHealthTanf({ state: [], excluded: ["xx_program"] }),
   ).toMatch(
-    /ACA premium tax credits and the Basic Health Program\. We leave out state health programs that we don't yet model\. We price/,
+    /ACA premium tax credits and the Basic Health Program\. We leave out state health programs that we don't yet model\. PolicyEngine-US prices/,
   );
   // "other" follows only a program the description has already named.
   expect(
@@ -417,10 +446,10 @@ test("the revenue description names the state programs the run counts and leaves
       excluded: ["co_omnisalud", "xx_program"],
     }),
   ).toMatch(
-    /so we leave it out\. We leave out other state health programs that we don't yet model\. We price/,
+    /so we leave it out\. We leave out other state health programs that we don't yet model\. PolicyEngine-US prices/,
   );
   expect(revenueDescriptionUsHealthTanf(undefined)).toMatch(
-    /ACA premium tax credits and the Basic Health Program\. We price/,
+    /ACA premium tax credits and the Basic Health Program\. PolicyEngine-US prices/,
   );
 });
 
@@ -586,19 +615,25 @@ test("the old copy survives on a run without health coverage and TANF", () => {
   }
 });
 
-test("the site's revenue summary names the 10% shift and leaves out corporate tax", () => {
-  const at = (pct) =>
-    sweepData.scenarios.find((scenario) => scenario.shift_pct === pct)
-      .revenue_change_b;
+test("the site's revenue summary names its low point and the health spending at the end, and leaves out corporate tax", () => {
+  const row = (pct) =>
+    sweepData.scenarios.find((scenario) => scenario.shift_pct === pct);
+  const at = (pct) => row(pct).revenue_change_b;
   const billions = (value) =>
     `$${Math.abs(value).toLocaleString("en-US", { maximumFractionDigits: 0 })}B`;
   renderSweep(sweepData);
   fireEvent.click(
     screen.getByRole("radio", { name: /net government revenue change/i }),
   );
-  // The site's run counts health coverage and falls at every step.
+  // The site's run counts health coverage, and its fall is deepest at a 90%
+  // shift; the sentence on the last shift adds what each level of government
+  // spends on health coverage there.
+  const lowest = sweepData.scenarios.reduce((low, scenario) =>
+    scenario.revenue_change_b <= low.revenue_change_b ? scenario : low,
+  );
+  expect(lowest.shift_pct).toBe(90);
   expect(document.body).toHaveTextContent(
-    `We estimate net government revenue falls by ${billions(at(10))} at a 10% shift, by ${billions(at(50))} at a 50% shift and by ${billions(at(100))} at a 100% shift.`,
+    `We estimate net government revenue falls by ${billions(at(50))} at a 50% shift and by ${billions(at(90))} at a 90% shift, its low point. At a 100% shift, the fall narrows to ${billions(at(100))}, and the federal government spends ${billions(row(100).federal_health_change_b)} more on health coverage and the states ${billions(row(100).state_health_change_b)} more.`,
   );
   expect(document.body).toHaveTextContent(
     "PolicyEngine-US doesn't model corporate income tax, so these estimates leave out any change in corporate tax revenue.",
