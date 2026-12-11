@@ -41,7 +41,10 @@ Rapid without retirement income, under both methods, and refuses to start
 unless the runtime fingerprint, and the dataset checksum Microcosm's release
 manifest declares, match the committed `analysis/outputs/ai_scenarios.json`.
 The check on the loaded data itself is `--merge`'s: it refuses to write unless
-the baseline and the "study" reruns reproduce that committed output.
+the baseline reproduces the committed baseline's 16 numeric summary measures
+and the "study" reruns reproduce the committed output on `RERUN_CHECK_FIELDS`
+(health-inclusive Gini differs by up to 2.0e-4 because Medicaid is priced per
+enrollee).
 
 Usage (from the repository root, with the pinned runtime's interpreter).
 One stage per process, so no process holds more than one simulation:
@@ -60,7 +63,7 @@ records the file's checksum in the checkpoint; each unit stage refuses arrays
 whose checksum differs. Every record carries a digest of the analysis code
 that produced it (`CODE_FILES`): a unit stage refuses to add a row under code
 that differs from the staged baseline's, and `--merge` refuses rows from more
-than one version. A killed stage resumes from the checkpoint. Nothing here
+than one version or from code whose digest differs from the current checkout. A killed stage resumes from the checkpoint. Nothing here
 writes the site's data files.
 """
 
@@ -177,9 +180,9 @@ RERUN_CHECK_FIELDS = (
     "market_gini",
 )
 
-#: Largest difference the rerun check accepts, in each field's own units.
-#: The same runtime on the same data should reproduce the committed run to
-#: floating-point noise.
+#: Absolute tolerance the rerun check accepts, in each field's own units
+#: ($B for revenue/tax/benefit fields, rates for poverty and Gini). On the
+#: pinned runtime and data, reproduction is exact to float noise.
 RERUN_TOLERANCE = 1e-6
 
 
@@ -608,8 +611,10 @@ def load_stage_checkpoint(fingerprint, path=None):
 
 
 def _print_row(row):
+    rev_with_health = row["fiscal_delta_b"]["total_change_with_health_tanf"]
     print(
-        f"    revenue {row['total_rev_change_b']:+,.1f}B"
+        f"    revenue {rev_with_health:+,.1f}B"
+        f"  (study {row['total_rev_change_b']:+,.1f}B)"
         f"  payroll {row['payroll_change_b']:+,.1f}B"
         f"  poverty {row['spm_poverty_rate']:.2%}"
         f"  net Gini {row['net_gini']:.4f}",
@@ -914,6 +919,14 @@ def merge(output_path=OUTPUT_PATH, committed_path=COMMITTED_RUN_PATH):
     }
     if len(digests) != 1 or None in digests:
         raise SystemExit(f"Rows come from more than one code version: {digests}")
+    current_digest = code_digest()
+    recorded_digest = next(iter(digests))
+    if recorded_digest != current_digest:
+        raise SystemExit(
+            f"Checkpoint code digest {recorded_digest} differs from current code "
+            f"{current_digest}. Move {STAGE_CHECKPOINT} out of analysis/outputs "
+            "and rerun."
+        )
     stale = [u["key"] for u in units if not inputs_match(records[u["key"]], u)]
     if stale:
         raise SystemExit(

@@ -5,8 +5,9 @@ adding a stored input (``employment_income_before_lsr``,
 ``self_employment_income_before_lsr``) to a labor supply response, which is
 zero unless a reform sets an elasticity. Some formulas read the stored inputs
 directly: at policyengine-us 1.764.6, the default TANF earned-income list
-(``gov.hhs.tanf.cash.income.sources.earned``), Massachusetts's, Montana's and
-South Carolina's TANF lists, SNAP's self-employment income, and Massachusetts's
+(``gov.hhs.tanf.cash.income.sources.earned``), Massachusetts's cash-assistance
+list (TAFDC and EAEDC), Montana's and South Carolina's TANF lists, SNAP's
+self-employment income and expense-deduction formulas, and Massachusetts's
 child care assistance (CCFA) countable income. A branch that
 sets only the built variables leaves those formulas reading pre-shift earnings,
 so this sets the stored input to the same values.
