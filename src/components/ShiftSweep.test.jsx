@@ -391,23 +391,30 @@ test("a state's health note names only the programs that state runs", () => {
 });
 
 test("the data comes from the model the method copy describes", () => {
-  // The method copy describes policyengine-us 2.x: Medicaid priced from
-  // MACPAC's per-enrollee amounts, read from the baseline in each branch; the
-  // model's own federal immigration tests; local income taxes, credits and
-  // benefits outside every government's chart. A sweep from another model
-  // needs copy of its own.
+  // The method copy describes policyengine-us 2.180.1 or later: Medicaid
+  // priced from MACPAC's per-enrollee amounts by state and cost group, with
+  // each enrollee's relative cost index read from the baseline simulation
+  // (medicaid_priced_from_root_index), so every branch matches the baseline's
+  // index; the model's own federal immigration tests; local income taxes,
+  // credits and benefits outside every government's chart. A sweep from
+  // another model needs copy of its own.
   const { metadata, scenarios } = sweepData;
   const version = metadata.country_model_version;
-  expect(Number(version.split(".")[0])).toBeGreaterThanOrEqual(2);
+  const [major, minor, patch] = version.split(".").map(Number);
+  expect([major, minor, patch].every(Number.isInteger)).toBe(true);
+  expect(
+    major > 2 ||
+      (major === 2 && (minor > 180 || (minor === 180 && patch >= 1))),
+  ).toBe(true);
   expect(metadata.policyengine_us_version).toBe(version);
   const programs = metadata.health_tanf_programs;
   expect(programs.medicaid_priced_from_root_index).toBe(true);
   expect(programs.federal_immigration_test).toMatch(/^policyengine-us's own/);
   for (const row of scenarios) {
     expect(Number.isFinite(row.local_transfers_change_b)).toBe(true);
-    expect(Number.isFinite(row.medicaid_relative_index_max_abs_diff)).toBe(
-      true,
-    );
+    // analysis/compare_shift_sweeps.py's check_sweep holds the same bound.
+    expect(row.medicaid_relative_index_max_abs_diff).toBeGreaterThanOrEqual(0);
+    expect(row.medicaid_relative_index_max_abs_diff).toBeLessThanOrEqual(1e-9);
   }
 });
 

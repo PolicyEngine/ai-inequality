@@ -96,7 +96,7 @@ const GATED = {
   statesCaption:
     "At a 10% shift: -$5.8B counting health coverage, about even not counting it",
   revenueFootnote:
-    "The federal line includes employers' state and local payroll taxes. Neither line counts the Additional Medicare Tax, which falls $3.4 billion at a 10% shift, or workers' state payroll taxes, such as California's State Disability Insurance, and local taxes on occupations, which fall $3.4 billion. Counting those, all governments' net revenue falls $158 billion.",
+    "The federal line includes employers' state and local payroll taxes. Neither line counts the Additional Medicare Tax, which falls $3.4 billion at a 10% shift; workers' state payroll taxes, such as California's State Disability Insurance, and local taxes on occupations, which fall $3.4 billion; or local income taxes, such as New York City's, which rise $0.5 billion. Counting those, all governments' net revenue falls $158 billion.",
   californiaTitle:
     "At a 10% shift, California's income and use tax after refundable credits rises $5.4 billion, and added health and benefit spending takes $1.1 billion of it",
   californiaSubtitle:
@@ -517,6 +517,9 @@ describe("the copy", () => {
       at.employee_state_payroll_tax_change_b +
         at.local_occupational_tax_change_b,
     ).toBeLessThan(0);
+    expect(
+      at.local_income_tax_before_refundable_credits_change_b,
+    ).toBeGreaterThan(0);
     expect(at.total_rev_change_b).toBeLessThan(0);
     // "... income and use tax rises ..., and ... spending takes ... of it"
     const tax = at.california_income_and_use_tax_change_b;
@@ -524,6 +527,40 @@ describe("the copy", () => {
     expect(tax).toBeGreaterThan(0);
     expect(tax - net).toBeGreaterThan(0);
     expect(tax - net).toBeLessThan(tax);
+  });
+
+  it("names enough outside the two lines to reach the total it closes on", () => {
+    const at = linesAt(revenueLines, QUOTED_SHIFT);
+    // The two lines, plus every amount the footnote names, as printed to the
+    // tenth, add to the total it prints. What it leaves unnamed (the flat tax,
+    // local refundable credits and benefits) must stay under $0.05 billion.
+    const tenth = (value) => Math.round(value * 10) / 10;
+    const named = [
+      at.federal_counting_health_change_b,
+      at.states_counting_health_change_b,
+      at.additional_medicare_tax_change_b,
+      at.employee_state_payroll_tax_change_b +
+        at.local_occupational_tax_change_b,
+      at.local_income_tax_before_refundable_credits_change_b,
+    ];
+    const sum = named.reduce((total, value) => total + value, 0);
+    expect(Math.abs(sum - at.total_rev_change_b)).toBeLessThan(0.05);
+    expect(
+      Math.round(Math.abs(named.map(tenth).reduce((t, v) => t + v, 0))),
+    ).toBe(Math.round(Math.abs(at.total_rev_change_b)));
+    // A run without local income taxes keeps the two-item list.
+    const { local_income_tax_before_refundable_credits_change_b: _, ...older } =
+      at;
+    const copy = healthCoverageCopy({
+      ...revenueLines,
+      lines: lines.map((line) =>
+        line.shift_pct === QUOTED_SHIFT ? older : line,
+      ),
+    });
+    expect(copy.revenueByGovernment.footnote).toContain(
+      "at a 10% shift, or workers' state payroll taxes",
+    );
+    expect(copy.revenueByGovernment.footnote).not.toContain("New York City");
   });
 
   it("calls the states about even only within the taxes their line leaves out", () => {

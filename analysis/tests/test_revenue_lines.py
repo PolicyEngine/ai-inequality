@@ -194,6 +194,7 @@ def test_the_ten_percent_values_the_page_quotes():
         "taxes_outside_charts_change_b": -6.31,
         "california_income_and_use_tax_change_b": 5.42,
         "california_net_counting_health_change_b": 4.32,
+        "local_income_tax_before_refundable_credits_change_b": 0.46,
     }
     assert {key: round(line[key], 2) for key in expected} == expected
 

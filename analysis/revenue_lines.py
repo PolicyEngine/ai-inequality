@@ -14,9 +14,11 @@ stores, for each shift from 0% to 100% in 10-point steps:
   policyengine-us 1.764.6, where Massachusetts's TAFDC sat in state
   benefits; equal on 2.201.4, where no state's benefits list TANF);
 * the taxes outside both lines (``taxes_outside_charts_change_b``) and its
-  parts: the Additional Medicare Tax, workers' state payroll taxes and local
-  taxes on occupations; and the local refundable credits and benefits outside
-  both (``local_transfers_change_b``);
+  parts: the Additional Medicare Tax, workers' state payroll taxes, local
+  taxes on occupations and, on policyengine-us 2.x, local income taxes
+  (``fiscal.OUTSIDE_CHART_TAXES`` also lists the flat tax, which the page
+  never names); and the local refundable credits and benefits outside both
+  (``local_transfers_change_b``);
 * health spending by payer (``federal_health_change_b`` and
   ``state_health_change_b``);
 * California's income and use tax after refundable credits, and its net
@@ -108,7 +110,10 @@ OPTIONAL_FEDERAL_FIELDS = (
 
 #: Row fields copied as they are where the sweep has them, and left out where
 #: not, so an earlier run's lines regenerate byte for byte.
-OPTIONAL_COPIED_FIELDS = ("local_transfers_change_b",)
+OPTIONAL_COPIED_FIELDS = (
+    "local_income_tax_before_refundable_credits_change_b",
+    "local_transfers_change_b",
+)
 
 
 class SweepError(ValueError):
