@@ -51,6 +51,7 @@ import RevenueByGovernment, {
   sharedTicks,
 } from "./RevenueByGovernment";
 import {
+  LOCAL_INCOME_MIN_B,
   QUOTED_SHIFT,
   healthCoverageCopy,
   linesAt,
@@ -96,11 +97,11 @@ const GATED = {
   statesCaption:
     "At a 10% shift: -$5.8B counting health coverage, about even not counting it",
   revenueFootnote:
-    "The federal line includes employers' state and local payroll taxes. Neither line counts the Additional Medicare Tax, which falls $3.4 billion at a 10% shift, or workers' state payroll taxes, such as California's State Disability Insurance, and local taxes on occupations, which fall $3.4 billion. Both also leave out local income taxes, such as New York City's, which rise $0.5 billion. Counting those, all governments' net revenue falls $158 billion.",
+    "The federal line includes employers' state and local payroll taxes. Neither line counts the Additional Medicare Tax, which falls $3.4 billion at a 10% shift, or workers' state payroll taxes, such as California's State Disability Insurance, and local taxes on occupations, which fall $3.4 billion. Both also leave out local income taxes, such as New York City's, which rise $0.5 billion. With those taxes, all governments' net revenue falls $158 billion.",
   californiaTitle:
     "At a 10% shift, California's income and use tax after refundable credits rises $5.4 billion, and added health and benefit spending takes $1.1 billion of it",
   californiaSubtitle:
-    "Change in California's income and use tax in 2026, alone and net of the state's added health and benefit spending, by share of labor income shifted to capital income",
+    "Change in California's income and use tax in 2026, before and after subtracting the state's added health and benefit spending, by share of labor income shifted to capital income",
   californiaSeries: [
     "Income and use tax, after refundable credits",
     "Less added health and benefit spending",
@@ -535,13 +536,16 @@ describe("the copy", () => {
     // tenth, add to the total it prints. What it leaves unnamed (the flat tax,
     // local refundable credits and benefits) must stay under $0.05 billion.
     const tenth = (value) => Math.round(value * 10) / 10;
+    const local = at.local_income_tax_before_refundable_credits_change_b;
+    expect(Math.abs(local)).toBeGreaterThanOrEqual(LOCAL_INCOME_MIN_B);
     const named = [
       at.federal_counting_health_change_b,
       at.states_counting_health_change_b,
       at.additional_medicare_tax_change_b,
       at.employee_state_payroll_tax_change_b +
         at.local_occupational_tax_change_b,
-      at.local_income_tax_before_refundable_credits_change_b,
+      // The footnote names local income taxes only from LOCAL_INCOME_MIN_B.
+      local,
     ];
     const sum = named.reduce((total, value) => total + value, 0);
     expect(Math.abs(sum - at.total_rev_change_b)).toBeLessThan(0.05);

@@ -109,7 +109,9 @@ OPTIONAL_FEDERAL_FIELDS = (
 )
 
 #: Row fields copied as they are where the sweep has them, and left out where
-#: not, so an earlier run's lines regenerate byte for byte.
+#: not. Runs before policyengine-us 2.x lack local_transfers_change_b and carry
+#: local_income_tax_before_refundable_credits_change_b at zero, so their lines
+#: now include that field as 0.0.
 OPTIONAL_COPIED_FIELDS = (
     "local_income_tax_before_refundable_credits_change_b",
     "local_transfers_change_b",
