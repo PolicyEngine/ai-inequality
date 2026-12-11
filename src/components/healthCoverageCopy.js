@@ -34,11 +34,11 @@ function revenueFootnote(at) {
   const amt = `the Additional Medicare Tax, which falls ${word(at.additional_medicare_tax_change_b)} at a ${QUOTED_SHIFT}% shift`;
   const payroll = `workers' state payroll taxes, such as California's State Disability Insurance, and local taxes on occupations, which fall ${word(at.employee_state_payroll_tax_change_b + at.local_occupational_tax_change_b)}`;
   const local = at.local_income_tax_before_refundable_credits_change_b;
-  const list =
+  const localIncome =
     Number.isFinite(local) && Math.abs(local) >= 0.05
-      ? `${amt}; ${payroll}; or local income taxes, such as New York City's, which ${local > 0 ? "rise" : "fall"} ${word(local)}`
-      : `${amt}, or ${payroll}`;
-  return `The federal line includes employers' state and local payroll taxes. Neither line counts ${list}. Counting those, all governments' net revenue falls ${word(at.total_rev_change_b)}.`;
+      ? ` Both also leave out local income taxes, such as New York City's, which ${local > 0 ? "rise" : "fall"} ${word(local)}.`
+      : "";
+  return `The federal line includes employers' state and local payroll taxes. Neither line counts ${amt}, or ${payroll}.${localIncome} Counting those, all governments' net revenue falls ${word(at.total_rev_change_b)}.`;
 }
 const signed = (value) => billions(value, { sign: true });
 

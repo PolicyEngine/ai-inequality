@@ -96,7 +96,7 @@ const GATED = {
   statesCaption:
     "At a 10% shift: -$5.8B counting health coverage, about even not counting it",
   revenueFootnote:
-    "The federal line includes employers' state and local payroll taxes. Neither line counts the Additional Medicare Tax, which falls $3.4 billion at a 10% shift; workers' state payroll taxes, such as California's State Disability Insurance, and local taxes on occupations, which fall $3.4 billion; or local income taxes, such as New York City's, which rise $0.5 billion. Counting those, all governments' net revenue falls $158 billion.",
+    "The federal line includes employers' state and local payroll taxes. Neither line counts the Additional Medicare Tax, which falls $3.4 billion at a 10% shift, or workers' state payroll taxes, such as California's State Disability Insurance, and local taxes on occupations, which fall $3.4 billion. Both also leave out local income taxes, such as New York City's, which rise $0.5 billion. Counting those, all governments' net revenue falls $158 billion.",
   californiaTitle:
     "At a 10% shift, California's income and use tax after refundable credits rises $5.4 billion, and added health and benefit spending takes $1.1 billion of it",
   californiaSubtitle:
@@ -548,7 +548,7 @@ describe("the copy", () => {
     expect(
       Math.round(Math.abs(named.map(tenth).reduce((t, v) => t + v, 0))),
     ).toBe(Math.round(Math.abs(at.total_rev_change_b)));
-    // A run without local income taxes keeps the two-item list.
+    // A run without local income taxes drops the local income sentence.
     const { local_income_tax_before_refundable_credits_change_b: _, ...older } =
       at;
     const copy = healthCoverageCopy({
