@@ -215,12 +215,14 @@ def parameter_override_reform(overrides: dict[str, float]):
 
 
 def parameter_value(system, path: str, instant: str):
-    """The value a tax-benefit system's parameter ``path`` takes at ``instant``."""
+    """The value a tax-benefit system's parameter ``path`` takes at ``instant``.
 
-    node = system.parameters
-    for part in path.split("."):
-        node = getattr(node, part)
-    return node(instant)
+    Resolves ``path`` with policyengine-core's ``get_child``, the resolver
+    ``Reform.from_dict`` uses, so bracket paths such as
+    ``gov.states.ca.tax.income.rates.single[0].rate`` read back too.
+    """
+
+    return system.parameters.get_child(path)(instant)
 
 
 def net_income_exclusion_system(

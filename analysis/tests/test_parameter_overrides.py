@@ -19,6 +19,7 @@ import sys
 import types
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 from analysis import compute_shift_sweep as sweep
@@ -52,7 +53,16 @@ def _tree(listed, esi=0.22):
             values_list=[SimpleNamespace(value=list(listed))]
         )
     )
-    return SimpleNamespace(calibration=calibration, gov=SimpleNamespace(household=household))
+    root = SimpleNamespace(calibration=calibration, gov=SimpleNamespace(household=household))
+
+    def get_child(path):
+        node = root
+        for part in path.split("."):
+            node = getattr(node, part)
+        return node
+
+    root.get_child = get_child
+    return root
 
 
 class _FakeReform:
@@ -197,17 +207,87 @@ def test_main_passes_overrides_only_when_given(monkeypatch, tmp_path, argv, expe
     assert ("parameter_overrides" in seen) == bool(expected)
 
 
-def test_engine_prices_employer_covered_enrollees_at_the_override(monkeypatch):
-    """On a real engine, one California adult on a low wage. With employer
-    coverage, medicaid_cost_if_enrolled scales by override / default; without
-    it, the cost does not move; the default system still reads its default."""
+def _real_engine(monkeypatch):
+    """Set aside the stub modules earlier tests leave, and import the real engine."""
 
     for name, module in list(sys.modules.items()):
         if name.split(".")[0] in {"policyengine_us", "policyengine_core"} and (
             getattr(module, "__file__", None) is None
         ):
             monkeypatch.delitem(sys.modules, name)
-    policyengine_us = pytest.importorskip("policyengine_us")
+    return pytest.importorskip("policyengine_us")
+
+
+def test_engine_reads_back_a_bracket_override(monkeypatch):
+    """A bracket path resolves the way Reform.from_dict resolves it."""
+
+    policyengine_us = _real_engine(monkeypatch)
+    path = "gov.states.ca.tax.income.rates.single[0].rate"
+    system = policyengine_us.CountryTaxBenefitSystem(
+        reform=runtime.parameter_override_reform({path: 0.02})
+    )
+    assert runtime.parameter_value(system, path, "2026-01-01") == 0.02
+
+
+def test_engine_dataset_branch_prices_new_enrollees_at_the_override(monkeypatch):
+    """Dataset mode, as the sweep runs. A 30-year-old with employer coverage
+    enrolls in the baseline; the branch cuts a 60-year-old's earnings so they,
+    also with employer coverage, enroll too; a 40-year-old without it enrolls
+    throughout. On a system carrying the override, every Medicaid cost of
+    someone with employer coverage, in the baseline and the branch (the new
+    enrollee included), is override / default times its cost on the default
+    system; the 40-year-old's doesn't move."""
+
+    _real_engine(monkeypatch)
+    from policyengine_us import CountryTaxBenefitSystem, Microsimulation
+    from policyengine_us.system import system as default_system
+
+    from analysis.labor_inputs import set_labor_income
+    from analysis.tests.test_health_tanf import TAKE_UP, _people_dataset
+
+    people = [
+        (0, 6, 30, {"employment_income_before_lsr": 9_000.0, "has_esi": True, **TAKE_UP}),
+        (1, 6, 60, {"employment_income_before_lsr": 200_000.0, "has_esi": True, **TAKE_UP}),
+        (2, 6, 40, {"employment_income_before_lsr": 9_000.0, "has_esi": False, **TAKE_UP}),
+    ]
+    default = runtime.parameter_value(default_system, ESI, "2026-01-01")
+    override = 0.5
+    costs = {}
+    for name, system in (
+        ("default", None),
+        ("override", CountryTaxBenefitSystem(
+            reform=runtime.parameter_override_reform({ESI: override}))),
+    ):
+        kwargs = {} if system is None else {"tax_benefit_system": system}
+        base = Microsimulation(dataset=_people_dataset(people), **kwargs)
+        if system is not None:
+            assert runtime.parameter_value(base.tax_benefit_system, ESI, "2026-01-01") == override
+        branch = base.get_branch("lower_earnings")
+        set_labor_income(base, branch, "employment_income", 2026, [9_000.0, 5_000.0, 9_000.0])
+        assert np.asarray(base.calculate("medicaid_enrolled", 2026).values).tolist() == [True, False, True]
+        assert np.asarray(branch.calculate("medicaid_enrolled", 2026).values).tolist() == [True, True, True]
+        costs[name] = {
+            sim_name: np.asarray(sim.calculate("medicaid_cost", 2026).values, dtype=float)
+            for sim_name, sim in (("base", base), ("branch", branch))
+        }
+    ratio = override / default
+    for sim_name, expected in (("base", [ratio, None, 1.0]), ("branch", [ratio, ratio, 1.0])):
+        old, new = costs["default"][sim_name], costs["override"][sim_name]
+        for i, factor in enumerate(expected):
+            if factor is None:
+                assert old[i] == new[i] == 0
+            else:
+                assert old[i] > 0
+                # The engine stores costs as float32.
+                assert new[i] == pytest.approx(old[i] * factor, rel=1e-6), (sim_name, i)
+
+
+def test_engine_prices_employer_covered_enrollees_at_the_override(monkeypatch):
+    """On a real engine, one California adult on a low wage. With employer
+    coverage, medicaid_cost_if_enrolled scales by override / default; without
+    it, the cost does not move; the default system still reads its default."""
+
+    policyengine_us = _real_engine(monkeypatch)
     from policyengine_us.system import system as default_system
 
     default = runtime.parameter_value(default_system, ESI, "2026-01-01")

@@ -6,21 +6,35 @@ coverage (``has_esi``, outside long-term care and Medicare) at
 times their cost group's per-enrollee amount. The parameter's own note calls
 0.22 a calibrated modeling assumption, with 0.5 and 1.0 as sensitivity values.
 
-Each run is ``python -m analysis.compute_shift_sweep --levels 10 --parameter
-calibration.gov.hhs.medicaid.secondary_payer.esi_cost_multiplier=M``, so its
-baseline and its 10% branch both carry M. A control at 0.22 must reproduce the
-published sweep's 10% row in every numeric field, state rows included, before
-the others count. The summary then checks two invariants:
+Run each value to its own file, with no microdata, so the runs don't overwrite
+each other::
 
-- the multiplier moves only health lines and the totals that net them in:
-  every line before health stays put;
-- every line it moves is linear in it, since an enrollee with employer coverage
-  costs M times their group amount and every line sums such costs. Ratios
-  (Gini, shares, rates) are reported but not held to this.
+    python -m analysis.compute_shift_sweep --levels 10 --microdata-output-dir '' \\
+        --parameter calibration.gov.hhs.medicaid.secondary_payer.esi_cost_multiplier=M \\
+        --output analysis/outputs/esi_sensitivity/sweep_10pct_esi_M.json
 
-Run ``python -m analysis.esi_sensitivity PUBLISHED.json CONTROL.json [RUN.json
-...] [--out SUMMARY.json]``; it exits 1 if the control or an invariant fails.
-With no RUN files it checks the control alone.
+(add ``--dataset`` and ``--allow-unmanaged`` for an explicit local dataset).
+Each run's baseline and 10% branch both carry M. Then::
+
+    python -m analysis.esi_sensitivity PUBLISHED.json CONTROL.json [RUN.json ...] [--out SUMMARY.json]
+
+The control, at 0.22, must reproduce the published sweep's 10% row in every
+numeric field, state rows included, before the others count. Across the runs:
+
+- each run overrides the multiplier and nothing else;
+- every run has the same numeric fields, all finite;
+- only the fields in ``MOVES_WITH_PRICE`` (health dollars and the totals that
+  net them in, national and by state, plus the federal match flags, which
+  count Medicaid and CHIP costs), ``RATIOS_WITH_HEALTH`` and the identity
+  residuals may move; any other field that moves fails the check;
+- every dollar field that moves is linear in the multiplier, since an
+  enrollee with employer coverage costs M times their group amount and every
+  such field sums those costs;
+- the totals move by exactly minus the health lines: all governments' total
+  by minus health spending, each state's net by minus its health spending.
+
+It exits 1 if the control or any check fails; with no RUN files it checks the
+control alone.
 """
 
 from __future__ import annotations
@@ -33,7 +47,35 @@ PARAMETER = "calibration.gov.hhs.medicaid.secondary_payer.esi_cost_multiplier"
 DEFAULT_MULTIPLIER = 0.22
 SHIFT_PCT = 10
 TOLERANCE = 1e-6
+LINEARITY_TOLERANCE = 1e-3
+RESIDUAL_LIMIT = 1e-3
 STATE = "CA"
+
+#: Dollar fields (by leaf name) that price Medicaid and CHIP enrollment, or
+#: net it in: these may move with the multiplier, linearly.
+MOVES_WITH_PRICE = frozenset(
+    {
+        "health_change_b",
+        "federal_health_change_b",
+        "state_health_change_b",
+        "health_value_change_b",
+        "excluded_health_programs_change_b",
+        "state_only_coverage_change_b",
+        "healthier_oregon_overlap_change_b",
+        "unfunded_federal_coverage_change_b",
+        "unfunded_state_coverage_change_b",
+        "total_rev_change_b",
+        "revenue_change_b",
+        "state_net_change_b",
+    }
+)
+#: Federal shares the model books for people its immigration tests bar
+#: (Medicaid, CHIP and the Medicare Savings Programs), which also move.
+MOVES_WITH_PRICE_PREFIXES = ("federal_match_flags.",)
+#: Ratios that count health benefits: they may move, not linearly.
+RATIOS_WITH_HEALTH = frozenset({"net_gini_including_health_benefits"})
+#: Accounting residuals: they may move, but must stay near zero.
+RESIDUALS = frozenset({"identity_residual_b", "chart_identity_residual_b"})
 
 NATIONAL_LINES = (
     ("total_rev_change_b", "All governments, counting health"),
@@ -47,7 +89,6 @@ STATE_LINES = (
     ("state_health_change_b", f"{STATE} state health coverage spending"),
     ("federal_health_change_b", f"Federal health coverage spending in {STATE}"),
 )
-RATIO_MARKERS = ("gini", "share", "rate", "max_abs")
 
 
 def row_at(result: dict, shift_pct: int = SHIFT_PCT) -> dict:
@@ -57,11 +98,15 @@ def row_at(result: dict, shift_pct: int = SHIFT_PCT) -> dict:
     return rows[0]
 
 
+def overrides_of(result: dict) -> dict:
+    bundle = (result.get("metadata") or {}).get("policyengine_bundle") or {}
+    return dict(bundle.get("parameter_overrides") or {})
+
+
 def multiplier_of(result: dict) -> float | None:
     """The multiplier a run's bundle records as an override, or None."""
 
-    bundle = (result.get("metadata") or {}).get("policyengine_bundle") or {}
-    return (bundle.get("parameter_overrides") or {}).get(PARAMETER)
+    return overrides_of(result).get(PARAMETER)
 
 
 def numeric_leaves(obj, prefix: str = ""):
@@ -92,17 +137,39 @@ def moved_fields(a: dict, b: dict, tolerance: float = TOLERANCE):
     return one_side, moved
 
 
+def _leaf(path: str) -> str:
+    return path.rsplit(".", 1)[-1]
+
+
+def may_move(path: str) -> str | None:
+    """How a field may move with the multiplier: "linear", "ratio",
+    "residual", or None where it may not move at all."""
+
+    if _leaf(path) in MOVES_WITH_PRICE or path.startswith(MOVES_WITH_PRICE_PREFIXES):
+        return "linear"
+    if _leaf(path) in RATIOS_WITH_HEALTH:
+        return "ratio"
+    if _leaf(path) in RESIDUALS:
+        return "residual"
+    return None
+
+
+def nonfinite(result: dict) -> list[str]:
+    return [path for path, value in numeric_leaves(row_at(result)) if not math.isfinite(value)]
+
+
 def check_control(published: dict, control: dict) -> list[str]:
     """Problems with the 0.22 control; empty when it reproduces the published row."""
 
     problems = []
-    recorded = multiplier_of(control)
-    if recorded != DEFAULT_MULTIPLIER:
+    if overrides_of(control) != {PARAMETER: DEFAULT_MULTIPLIER}:
         problems.append(
-            f"the control records {PARAMETER}={recorded!r}, not {DEFAULT_MULTIPLIER}"
+            f"the control overrides {overrides_of(control)!r}, not only "
+            f"{PARAMETER}={DEFAULT_MULTIPLIER}"
         )
-    if multiplier_of(published) is not None:
+    if overrides_of(published):
         problems.append("the published sweep records a parameter override")
+    problems += [f"{path} is not finite" for path in nonfinite(control)]
     one_side, moved = moved_fields(row_at(published), row_at(control))
     problems += [f"{path} is on one side only" for path in one_side]
     problems += [
@@ -111,29 +178,35 @@ def check_control(published: dict, control: dict) -> list[str]:
     return problems
 
 
-def _is_ratio(path: str) -> bool:
-    return any(marker in path.rsplit(".", 1)[-1] for marker in RATIO_MARKERS)
-
-
 def summarize(published: dict, runs: list[dict]) -> dict:
-    """Lines at each multiplier, what moved, and the invariant checks.
+    """Lines at each multiplier, what moved, and the checks.
 
-    ``runs`` holds the 0.22 control and the other runs; each must record its
-    multiplier, and no two may share one.
+    ``runs`` holds the 0.22 control and the other runs; each must override the
+    multiplier and nothing else, and no two may share a value.
     """
 
     by_multiplier = {}
+    nonfinite_runs = set()
+    problems = []
     for run in runs:
-        multiplier = multiplier_of(run)
+        overrides = overrides_of(run)
+        multiplier = overrides.get(PARAMETER)
         if multiplier is None:
             raise ValueError(f"a run records no {PARAMETER} override")
+        if overrides != {PARAMETER: multiplier}:
+            problems.append(f"the run at {multiplier} also overrides {sorted(set(overrides) - {PARAMETER})}")
         if multiplier in by_multiplier:
             raise ValueError(f"two runs at {PARAMETER}={multiplier}")
         by_multiplier[multiplier] = row_at(run)
+        bad = nonfinite(run)
+        if bad:
+            nonfinite_runs.add(multiplier)
+        problems += [f"at {multiplier}: {path} is not finite" for path in bad]
     if DEFAULT_MULTIPLIER not in by_multiplier:
         raise ValueError(f"no control run at {DEFAULT_MULTIPLIER}")
     multipliers = sorted(by_multiplier)
     rows = [by_multiplier[m] for m in multipliers]
+    control = by_multiplier[DEFAULT_MULTIPLIER]
 
     table = [
         {"field": field, "line": line, "values": [row[field] for row in rows]}
@@ -147,42 +220,57 @@ def summarize(published: dict, runs: list[dict]) -> dict:
         for field, line in STATE_LINES
     ]
 
-    control = by_multiplier[DEFAULT_MULTIPLIER]
     moved = set()
-    for row in rows:
-        moved |= set(moved_fields(control, row)[1])
-    problems = []
-
-    before_health = sorted(
-        path
-        for path in moved
-        if path.endswith("excluding_health_b")
-        or path.endswith("excluding_health_tanf_change_b")
-        or ("tax" in path.rsplit(".", 1)[-1] and "health" not in path)
-    )
-    problems += [f"{path} moved with the multiplier" for path in before_health]
-
-    # The total counting health moves by exactly minus the health line.
     for m, row in zip(multipliers, rows):
-        total = row["total_rev_change_b"] - control["total_rev_change_b"]
-        health = row["health_change_b"] - control["health_change_b"]
-        if abs(total + health) > TOLERANCE:
-            problems.append(
-                f"at {m}: the total moved {total:.9g} but health moved {health:.9g}"
-            )
+        one_side, changed = moved_fields(control, row)
+        problems += [f"at {m}: {path} is on one side only" for path in one_side]
+        moved |= set(changed)
+    problems += [f"{path} moved with the multiplier" for path in sorted(moved) if may_move(path) is None]
 
-    worst = 0.0
+    flat = [dict(numeric_leaves(row)) for row in rows]
+    for path in sorted(moved):
+        if may_move(path) == "residual":
+            worst = max(abs(leaves[path]) for leaves in flat if path in leaves)
+            if worst > RESIDUAL_LIMIT:
+                problems.append(f"{path} reaches {worst:.3g}, over {RESIDUAL_LIMIT:g}")
+
+    # The totals net the health lines in exactly, nationally and by state.
+    for m, row in zip(multipliers, rows):
+        if m in nonfinite_runs or DEFAULT_MULTIPLIER in nonfinite_runs:
+            continue  # already failed; the arithmetic below would compare NaN
+        pairs = [("total_rev_change_b", "health_change_b", "all governments")]
+        pairs += [
+            (f"state_deltas.{state}.state_net_change_b",
+             f"state_deltas.{state}.state_health_change_b", state)
+            for state in sorted(row.get("state_deltas", {}))
+        ]
+        here, there = dict(numeric_leaves(control)), dict(numeric_leaves(row))
+        for total, health, name in pairs:
+            if not all(k in here and k in there for k in (total, health)):
+                continue
+            d_total, d_health = there[total] - here[total], there[health] - here[health]
+            if abs(d_total + d_health) > TOLERANCE:
+                problems.append(
+                    f"at {m}: the total for {name} moved {d_total:.9g} but health "
+                    f"spending moved {d_health:.9g}"
+                )
+        split = row["federal_health_change_b"] + row["state_health_change_b"] - row["health_change_b"]
+        if abs(split) > TOLERANCE:
+            problems.append(f"at {m}: federal plus state health differs from the total by {split:.3g}")
+
+    worst_gap = 0.0
     if len(multipliers) >= 3:
-        flat = [dict(numeric_leaves(row)) for row in rows]
         for path in sorted(moved):
-            if _is_ratio(path):
+            if may_move(path) != "linear" or not all(path in leaves for leaves in flat):
                 continue
             values = [leaves[path] for leaves in flat]
+            if not all(math.isfinite(v) for v in values):
+                continue
             slope = (values[-1] - values[0]) / (multipliers[-1] - multipliers[0])
             for m, value in zip(multipliers, values):
                 gap = abs(value - (values[0] + slope * (m - multipliers[0])))
-                worst = max(worst, gap)
-                if gap > 1e-3:
+                worst_gap = max(worst_gap, gap)
+                if gap > LINEARITY_TOLERANCE:
                     problems.append(f"{path} is not linear in the multiplier (off {gap:.3g} at {m})")
 
     return {
@@ -192,7 +280,7 @@ def summarize(published: dict, runs: list[dict]) -> dict:
         "table": table,
         "published": {field: row_at(published)[field] for field, _ in NATIONAL_LINES},
         "fields_moved": sorted(moved),
-        "linearity_worst_gap": worst,
+        "linearity_worst_gap": worst_gap,
         "problems": problems,
     }
 
@@ -202,8 +290,8 @@ def _print_summary(summary: dict) -> None:
     print(f"{'$ billion at a 10% shift':48s}" + "".join(f"{m:>9.2f}" for m in multipliers))
     for line in summary["table"]:
         print(f"{line['line']:48s}" + "".join(f"{v:>9.2f}" for v in line["values"]))
-    national = sorted({p.split(".")[0] for p in summary["fields_moved"] if not p.startswith("state_deltas")})
-    state = sorted({p.rsplit(".", 1)[-1] for p in summary["fields_moved"] if p.startswith("state_deltas")})
+    national = sorted({p for p in summary["fields_moved"] if not p.startswith("state_deltas")})
+    state = sorted({_leaf(p) for p in summary["fields_moved"] if p.startswith("state_deltas")})
     print("Moved, national:", ", ".join(national) or "none")
     print("Moved, state rows:", ", ".join(state) or "none")
     print(f"Largest departure from a straight line: {summary['linearity_worst_gap']:.3g}")
