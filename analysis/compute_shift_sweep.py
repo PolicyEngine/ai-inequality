@@ -24,6 +24,7 @@ options for an explicit local dataset.
 import contextlib
 import gc
 import json
+import math
 import os
 from importlib.metadata import PackageNotFoundError, version
 
@@ -779,13 +780,45 @@ def _parse_args(argv=None):
         "--levels",
         help="comma-separated shift percentages, e.g. 0,10 (default 0 to 100 by 10)",
     )
+    parser.add_argument(
+        "--parameter",
+        action="append",
+        default=[],
+        metavar="PATH=VALUE",
+        help="set a policyengine-us parameter to VALUE in every year, for a "
+        "sensitivity run (repeatable); the output's policyengine_bundle records "
+        "it as parameter_overrides",
+    )
     parser.add_argument("--output", default=OUTPUT_PATH)
     parser.add_argument(
         "--microdata-output-dir",
         default=MICRODATA_OUTPUT_DIR,
         help="where to write household microdata; '' writes none",
     )
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    args.parameter_overrides = _parameter_overrides(parser, args.parameter)
+    return args
+
+
+def _parameter_overrides(parser, pairs):
+    """``{path: value}`` from ``PATH=VALUE`` strings; each path at most once."""
+
+    overrides = {}
+    for pair in pairs:
+        path, sep, value = pair.partition("=")
+        path = path.strip()
+        if not sep or not path:
+            parser.error(f"--parameter takes PATH=VALUE, not {pair!r}")
+        if path in overrides:
+            parser.error(f"--parameter sets {path} twice")
+        try:
+            number = float(value)
+        except ValueError:
+            number = math.nan
+        if not math.isfinite(number):
+            parser.error(f"--parameter {path} needs a finite number, not {value!r}")
+        overrides[path] = number
+    return overrides
 
 
 def main(argv=None):
@@ -796,10 +829,16 @@ def main(argv=None):
     print("LABOR→CAPITAL SHIFT SWEEP")
     print("=" * 60)
 
+    overrides = (
+        {"parameter_overrides": args.parameter_overrides}
+        if args.parameter_overrides
+        else {}
+    )
     factory = functools.partial(
         managed_us_microsimulation,
         dataset=args.dataset,
         allow_unmanaged=args.allow_unmanaged,
+        **overrides,
     )
     levels = (
         [int(level) / 100 for level in args.levels.split(",")]
