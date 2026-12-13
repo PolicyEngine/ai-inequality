@@ -16,8 +16,12 @@ coverage lines and the federal match flags included; a field missing from one
 run, or not a number; a non-finite value; a row, in any run, that breaks the
 sweep's accounting or its Medicaid index check; totals that each pass that
 check but don't move with health across runs; a line, national or by state,
-more than $1,000 off a straight line in m; a residual that grows; a missing
-control or two runs at one multiplier.
+more than $1,000 off a straight line in m, even where no run moves it past
+$1,000; a residual that grows or sits high in every run; a run from another
+year, dataset or model, or with a baseline that departs from the published one;
+a ratio outside [0, 1]; a run whose override moved nothing; an entry the
+published row lacks; a missing control or two runs at one multiplier. Each
+check that applies to one run is tried in more than one position.
 """
 
 import copy
@@ -36,6 +40,7 @@ PUBLISHED = json.loads(
     (Path(__file__).resolve().parents[2] / "src" / "data" / "shiftSweepData.json").read_text()
 )
 ROW = esi.row_at(PUBLISHED)
+BASELINE = esi.row_at(PUBLISHED, 0)
 #: Near the slope the real 0.22 and 0.50 runs give, in $B per unit of m.
 SLOPE = 20.25
 
@@ -67,7 +72,7 @@ def result(m, k=SLOPE, *, overrides="esi", bend=0.01):
     return {
         "year": 2026,
         "metadata": {"policyengine_bundle": bundle},
-        "scenarios": [{"shift_pct": 0, "label": "Baseline"}, row],
+        "scenarios": [copy.deepcopy(BASELINE), row],
     }
 
 
@@ -101,6 +106,20 @@ def problems(*runs):
     return esi.summarize(published(), list(runs))["problems"]
 
 
+def _move_health(run, state, amount, federal_share):
+    """Add ``amount`` of health spending to a state, split federal/state,
+    with its net moving by minus the state part: every identity still holds."""
+
+    for field, delta in (
+        ("health_change_b", amount),
+        ("federal_health_change_b", federal_share * amount),
+        ("state_health_change_b", (1 - federal_share) * amount),
+        ("state_net_change_b", -(1 - federal_share) * amount),
+    ):
+        run = _set(run, f"state_deltas.{state}.{field}", delta=delta)
+    return run
+
+
 def three():
     return [result(m) for m in (0.22, 0.5, 1.0)]
 
@@ -120,8 +139,35 @@ def test_a_matching_control_passes():
 def test_a_control_that_moves_a_field_fails():
     control = _set(result(0.22), "state_deltas.CA.state_health_change_b", delta=1e-3)
     found = esi.check_control(published(), control)
-    assert len(found) == 1
     assert found[0].startswith("state_deltas.CA.state_health_change_b: published")
+    # Its own accounting breaks too: California's health parts no longer add up.
+    assert any(p.startswith("10% CA: state_net_change_b") for p in found[1:]), found
+
+
+def test_the_control_gets_the_index_check_on_its_own():
+    control = _set(result(0.22), "medicaid_relative_index_max_abs_diff", value=1e-7)
+    found = esi.check_control(published(), control)
+    assert any("Medicaid relative cost index differs" in p for p in found), found
+
+
+def test_the_control_gets_the_accounting_check_on_its_own():
+    # $750 on the total and minus $750 on its alias: each within $1,000 of
+    # the published row, $1,500 apart.
+    control = _set(result(0.22), "total_rev_change_b", delta=7.5e-7)
+    control = _set(control, "revenue_change_b", delta=-7.5e-7)
+    found = esi.check_control(published(), control)
+    assert any("revenue_change_b" in p and "differs from total_rev_change_b" in p for p in found), found
+
+
+def test_the_control_gets_the_residual_check_on_its_own():
+    pub = _set(published(), "identity_residual_b", value=2e-3)
+    control = _set(result(0.22), "identity_residual_b", value=2e-3)
+    assert any("identity_residual_b reaches" in p for p in esi.check_control(pub, control))
+
+
+def test_an_extra_entry_in_the_control_is_reported_not_raised():
+    control = _set(result(0.22), "state_deltas.XX", value=None)
+    assert "state_deltas.XX is not in the published row" in esi.check_control(published(), control)
 
 
 @pytest.mark.parametrize(
@@ -152,7 +198,8 @@ def test_a_nonfinite_control_fails():
 
 @settings(max_examples=100, deadline=None)
 @given(
-    k=st.floats(-100, 100),
+    # Health spending must move for the run to count, so k can't be ~0.
+    k=st.floats(-100, 100).filter(lambda k: abs(k) > 0.01),
     others=st.lists(
         st.floats(0, 1).filter(lambda m: abs(m - 0.22) > 1e-3), min_size=1, max_size=4, unique=True
     ),
@@ -183,6 +230,7 @@ def test_reports_what_moved():
 
 OUTSIDE_THE_LIST = [
     # Taxes, benefits and totals before health, whatever their names.
+    "fed_revenue_b",
     "fed_main_rates_change_b",
     "fed_amt_change_b",
     "fed_niit_change_b",
@@ -226,6 +274,21 @@ def test_a_field_outside_the_list_that_moves_linearly_fails(path):
     assert f"{path} moved with the multiplier" in problems(*runs)
 
 
+@pytest.mark.parametrize("index, m", [(1, 0.5), (2, 1.0)])
+def test_a_field_outside_the_list_that_moves_in_one_run_fails(index, m):
+    runs = three()
+    runs[index] = _set(runs[index], "fed_revenue_b", delta=1e-3)
+    assert "fed_revenue_b moved with the multiplier" in problems(*runs)
+
+
+def test_a_nested_national_field_may_not_move_whatever_its_name():
+    assert esi.may_move("federal_match_flags.health_change_b") is None
+    pub = _set(published(), "federal_match_flags.health_change_b", value=0.0)
+    runs = [_set(result(m), "federal_match_flags.health_change_b", value=0.5 * (m - 0.22)) for m in (0.22, 0.5, 1.0)]
+    found = esi.summarize(pub, runs)["problems"]
+    assert "federal_match_flags.health_change_b moved with the multiplier" in found
+
+
 def test_a_field_missing_from_one_run_fails():
     runs = three()
     runs[1] = _set(runs[1], "household_tax_change_b", remove=True)
@@ -244,11 +307,15 @@ def test_a_missing_table_field_is_reported_not_raised(path):
     assert line["values"][1] is None
 
 
+@pytest.mark.parametrize("index, m", [(1, 0.5), (2, 1.0)])
+@pytest.mark.parametrize(
+    "path", ["health_change_b", "net_gini_including_health_benefits"]
+)
 @pytest.mark.parametrize("value", [math.nan, math.inf, -math.inf])
-def test_a_nonfinite_run_fails(value):
+def test_a_nonfinite_run_fails(value, path, index, m):
     runs = three()
-    runs[1] = _set(runs[1], "health_change_b", value=value)
-    assert "at 0.5: health_change_b is not finite" in problems(*runs)
+    runs[index] = _set(runs[index], path, value=value)
+    assert f"at {m}: {path} is not finite" in problems(*runs)
 
 
 @pytest.mark.parametrize("multiplier", [math.nan, math.inf, "0.5", True])
@@ -267,10 +334,77 @@ def test_a_bent_middle_run_cannot_hide_behind_a_nan_multiplier():
         esi.summarize(published(), runs)
 
 
-def test_a_run_with_another_override_fails():
+@pytest.mark.parametrize("index, m", [(1, 0.5), (2, 1.0)])
+def test_a_run_with_another_override_fails(index, m):
     runs = three()
-    runs[1] = result(0.5, overrides={PARAM: 0.5, "calibration.other": 2.0})
-    assert "the run at 0.5 also overrides ['calibration.other']" in problems(*runs)
+    runs[index] = result(m, overrides={PARAM: m, "calibration.other": 2.0})
+    assert f"the run at {m} also overrides ['calibration.other']" in problems(*runs)
+
+
+@pytest.mark.parametrize("index, m", [(1, 0.5), (2, 1.0)])
+@pytest.mark.parametrize(
+    "change, expected",
+    [
+        (lambda run: run.update(year=2027), "year 2027"),
+        (lambda run: run["metadata"].update(dataset_name="another"), "metadata.dataset_name differs"),
+        (
+            lambda run: run["metadata"].update(health_tanf_programs={"medicaid_priced_from_root_index": False}),
+            "metadata.health_tanf_programs differs",
+        ),
+        (
+            lambda run: run["metadata"]["policyengine_bundle"].update(runtime_dataset_sha256="0" * 64),
+            "metadata.policyengine_bundle differs",
+        ),
+        (lambda run: run["scenarios"].pop(0), "baseline: expected one 0% row"),
+        (
+            lambda run: run["scenarios"][0].update(medicaid_relative_index_max_abs_diff=1e-7),
+            "baseline 0%: the branch's Medicaid relative cost index differs",
+        ),
+        (lambda run: run["scenarios"][0].update(health_change_b=1.0), "baseline health_change_b: published 0"),
+        (lambda run: run["scenarios"][0].update(extra="x"), "baseline extra is not in the published baseline"),
+    ],
+    ids=["year", "dataset", "health-programs", "bundle", "no-baseline", "baseline-drift", "baseline-health", "baseline-extra"],
+)
+def test_a_run_from_another_setup_fails(change, expected, index, m):
+    runs = three()
+    change(runs[index])
+    found = problems(*runs)
+    assert any(p.startswith(f"at {m}: {expected}") for p in found), found
+
+
+def test_the_control_gets_the_setup_checks_too():
+    control = result(0.22)
+    control["year"] = 2027
+    assert any(p.startswith("year 2027") for p in esi.check_control(published(), control))
+
+
+def test_the_baseline_may_move_only_its_health_inclusive_gini():
+    runs = three()
+    runs[2]["scenarios"][0]["net_gini_including_health_benefits"] -= 0.004
+    assert problems(*runs) == []
+
+
+@pytest.mark.parametrize("index, m", [(1, 0.5), (2, 1.0)])
+@pytest.mark.parametrize("value", [-1.0, 1.5])
+def test_a_ratio_outside_zero_and_one_fails(value, index, m):
+    runs = three()
+    runs[index] = _set(runs[index], "net_gini_including_health_benefits", value=value)
+    assert any(p.startswith(f"at {m}: net_gini_including_health_benefits is") for p in problems(*runs))
+
+
+def test_runs_whose_override_moved_nothing_fail():
+    # The control, relabeled as the two other runs.
+    runs = [result(0.22, overrides={PARAM: m}) for m in (0.22, 0.5, 1.0)]
+    found = problems(*runs)
+    for m in (0.5, 1.0):
+        assert f"at {m}: health spending matches the control's, so the override may not have taken effect" in found
+
+
+@pytest.mark.parametrize("index, m", [(0, 0.22), (1, 0.5), (2, 1.0)])
+def test_an_extra_entry_is_reported_not_raised(index, m):
+    runs = three()
+    runs[index] = _set(runs[index], "state_deltas.XX", value=None)
+    assert f"at {m}: state_deltas.XX is not in the published row" in problems(*runs)
 
 
 @pytest.mark.parametrize(
@@ -330,21 +464,22 @@ def test_the_states_must_add_up_to_the_nation():
     ), found
 
 
+@pytest.mark.parametrize("index, m", [(1, 0.5), (2, 1.0)])
 @pytest.mark.parametrize(
     "total, name",
     [("total_rev_change_b", "all governments"), ("state_deltas.TX.state_net_change_b", "TX")],
 )
-def test_the_totals_must_net_health_across_runs(total, name):
+def test_the_totals_must_net_health_across_runs(total, name, index, m):
     # Each row is off by $750, inside the sweep's $1,000 accounting check, but
     # in opposite directions, so the total moves $1,500 more than health.
     paths = [total] + (["revenue_change_b"] if total == "total_rev_change_b" else [])
     runs = three()
     for path in paths:
         runs[0] = _set(runs[0], path, delta=-7.5e-7)
-        runs[1] = _set(runs[1], path, delta=7.5e-7)
+        runs[index] = _set(runs[index], path, delta=7.5e-7)
     found = problems(*runs)
     assert not any("differs from" in p for p in found), found
-    assert any(p.startswith(f"at 0.5: the total for {name} moved") for p in found), found
+    assert any(p.startswith(f"at {m}: the total for {name} moved") for p in found), found
 
 
 def test_each_state_line_must_be_linear():
@@ -360,6 +495,39 @@ def test_each_state_line_must_be_linear():
         assert any(p.startswith(f"state_deltas.{state}.health_change_b is not linear") for p in found)
 
 
+def test_a_bend_in_a_line_no_run_moves_past_1000_fails():
+    # Round 4's case: New Hampshire's lines stay within $1,000 of the control
+    # in every run, $878 below at 0.5 and $617 above at 1.0, a $1,100 bend.
+    # California and Texas take the other side; every identity holds.
+    runs = three()
+    control = runs[0]
+    share = ROW["federal_health_change_b"] / ROW["health_change_b"]
+    for index in (1, 2):
+        # Hold New Hampshire at the control's values, California absorbing it.
+        moved = _get(runs[index], "state_deltas.NH.health_change_b") - _get(control, "state_deltas.NH.health_change_b")
+        runs[index] = _move_health(runs[index], "NH", -moved, share)
+        runs[index] = _move_health(runs[index], "CA", moved, share)
+    runs[1] = _move_health(runs[1], "NH", -8.78e-7, 0.5)
+    runs[1] = _move_health(runs[1], "CA", 4.39e-7, 0.5)
+    runs[1] = _move_health(runs[1], "TX", 4.39e-7, 0.5)
+    runs[2] = _move_health(runs[2], "NH", 6.17e-7, 0.5)
+    runs[2] = _move_health(runs[2], "CA", -6.17e-7, 0.5)
+    summary = esi.summarize(published(), runs)
+    assert not any(p.startswith("state_deltas.NH") for p in summary["fields_moved"])
+    assert not any(p.startswith("at ") for p in summary["problems"]), summary["problems"]
+    assert any(
+        p.startswith("state_deltas.NH.health_change_b is not linear") for p in summary["problems"]
+    ), summary["problems"]
+
+
+def test_a_bend_at_any_multiplier_fails():
+    # $2,000 off the line at the third of four multipliers.
+    runs = [result(m) for m in (0.22, 0.5, 0.75, 1.0)]
+    runs[2] = _set(runs[2], "health_value_change_b", delta=2e-6)
+    found = problems(*runs)
+    assert any(p.startswith("health_value_change_b is not linear") and "at 0.75" in p for p in found), found
+
+
 def test_a_small_bend_fails():
     # $2,000 off the line, in a field no accounting check ties to the others.
     runs = three()
@@ -368,7 +536,7 @@ def test_a_small_bend_fails():
     assert any(p.startswith("health_value_change_b is not linear") for p in found), found
 
 
-@pytest.mark.parametrize("index, m", [(0, 0.22), (1, 0.5)])
+@pytest.mark.parametrize("index, m", [(0, 0.22), (1, 0.5), (2, 1.0)])
 def test_medicaid_index_drift_fails(index, m):
     runs = three()
     runs[index] = _set(runs[index], "medicaid_relative_index_max_abs_diff", value=1e-7)
@@ -383,10 +551,11 @@ def test_medicaid_index_drift_fails(index, m):
     "path, value",
     [("ptc_value_not_in_force_change_b", None), ("health_change_b", "37.81")],
 )
-def test_a_field_that_is_not_a_number_is_reported_not_raised(path, value):
+@pytest.mark.parametrize("index, m", [(1, 0.5), (2, 1.0)])
+def test_a_field_that_is_not_a_number_is_reported_not_raised(path, value, index, m):
     runs = three()
-    runs[1] = _set(runs[1], path, value=value)
-    assert f"at 0.5: {path} is missing or not a number" in problems(*runs)
+    runs[index] = _set(runs[index], path, value=value)
+    assert f"at {m}: {path} is missing or not a number" in problems(*runs)
 
 
 def test_a_line_that_bends_fails():
@@ -394,13 +563,25 @@ def test_a_line_that_bends_fails():
     assert any(p.startswith("health_change_b is not linear") for p in problems(*runs))
 
 
-def test_a_residual_may_wobble_but_not_grow():
+@pytest.mark.parametrize("path", ["identity_residual_b", "chart_identity_residual_b"])
+@pytest.mark.parametrize("index, m", [(0, 0.22), (1, 0.5), (2, 1.0)])
+def test_a_residual_may_wobble_but_not_grow(index, m, path):
     wobble = three()
-    wobble[1] = _set(wobble[1], "identity_residual_b", value=1e-5)
+    wobble[index] = _set(wobble[index], path, value=1e-5)
     assert problems(*wobble) == []
     grown = three()
-    grown[1] = _set(grown[1], "identity_residual_b", value=0.01)
-    assert any("identity_residual_b reaches" in p for p in problems(*grown))
+    grown[index] = _set(grown[index], path, value=0.01)
+    assert any(p.startswith(f"at {m}: {path} reaches") for p in problems(*grown))
+
+
+@pytest.mark.parametrize("path", ["identity_residual_b", "chart_identity_residual_b"])
+def test_a_residual_high_in_every_run_fails(path):
+    # $2 million everywhere, the published row included: nothing moves.
+    pub = _set(published(), path, value=2e-3)
+    runs = [_set(run, path, value=2e-3) for run in three()]
+    found = esi.summarize(pub, runs)["problems"]
+    for m in (0.22, 0.5, 1.0):
+        assert any(p.startswith(f"at {m}: {path} reaches") for p in found), found
 
 
 def test_ratios_need_not_be_linear():
@@ -425,6 +606,7 @@ def test_main_exit_codes_and_summary_file(tmp_path, capsys):
         "half": result(0.5),
         "full": result(1.0),
         "bad_control": _set(result(0.22), "health_change_b", delta=1.0),
+        "drifted_control": _set(result(0.22), "medicaid_relative_index_max_abs_diff", value=1e-7),
         "nan_half": _set(result(0.5), "health_change_b", value=math.nan),
         "nan_multiplier": result(0.5, overrides={PARAM: math.nan}),
     }.items():
@@ -436,6 +618,8 @@ def test_main_exit_codes_and_summary_file(tmp_path, capsys):
         return esi.main([str(paths[name]) for name in names] + list(extra))
 
     assert run("published", "control") == 0
+    assert run("published", "drifted_control") == 1
+    assert "CONTROL FAIL" in capsys.readouterr().out
     assert run("published", "bad_control", "half") == 1
     assert "CONTROL FAIL" in capsys.readouterr().out
     assert run("published", "control", "nan_half", "full") == 1

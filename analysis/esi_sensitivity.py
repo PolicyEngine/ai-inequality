@@ -19,27 +19,35 @@ Each run's baseline and 10% branch both carry M. Then::
     python -m analysis.esi_sensitivity PUBLISHED.json CONTROL.json [RUN.json ...] [--out SUMMARY.json]
 
 The control, at 0.22, must reproduce the published sweep's 10% row in every
-numeric field, state rows included, before the others count. Across the runs:
+numeric field, state rows included, and pass the checks below that apply to
+one run, before the others count. Across the runs:
 
 - each run overrides the multiplier, to a finite value, and nothing else;
-- every run has the published row's numeric fields, as numbers, and the
-  same fields as the control, all finite;
+- each run records the published sweep's year, data, model versions and
+  health programs (``IDENTITY`` and the bundle, overrides aside), and a
+  baseline row that matches the published baseline, apart from the
+  health-inclusive Gini, and passes the index check below;
+- every run has the published row's numeric fields, as numbers, no entries
+  the published row lacks, and the same fields as the control, all finite;
 - every run's row passes the sweep's own accounting checks
   (``compare_shift_sweeps._check_row``: the revenue alias, the health lines'
   parts, each state's parts, and the states adding up to the nation) and its
   Medicaid relative-index check (``_check_index_drift``, within 1e-9);
+- each run other than the control moves health spending, so its override
+  took effect, and keeps its ratios in [0, 1];
 - only the fields in ``MOVES_WITH_PRICE`` (Medicaid and CHIP spending, its
   value to households, and the totals that net it in, national and by state),
   ``RATIOS_WITH_HEALTH`` and the identity residuals may move. Any other field
   that moves fails the check, the separately priced coverage lines and the
   federal match flags included;
-- every dollar field that moves is linear in the multiplier, to within
-  $1,000, since an enrollee with employer coverage costs M times their group
-  amount and every such field sums those costs;
+- every dollar field that may move is linear in the multiplier, to within
+  $1,000, whether or not it moved past $1,000, since an enrollee with
+  employer coverage costs M times their group amount and every such field
+  sums those costs;
 - the totals move by minus the health lines, to within $1,000: all
   governments' total by minus health spending, each state's net by minus its
   health spending;
-- the identity residuals stay within $1 million.
+- the identity residuals stay within $1 million in every row.
 
 It exits 1 if the control or any check fails; with no RUN files it checks the
 control alone.
@@ -84,6 +92,21 @@ MOVES_WITH_PRICE = frozenset(
 RATIOS_WITH_HEALTH = frozenset({"net_gini_including_health_benefits"})
 #: Accounting residuals: they may move, but must stay near zero.
 RESIDUALS = frozenset({"identity_residual_b", "chart_identity_residual_b"})
+#: Metadata every run shares with the published sweep: its year, data, model
+#: versions and health programs. ``code_commit`` may differ.
+IDENTITY = (
+    "year",
+    "dataset_name",
+    "dataset_uri",
+    "data_package",
+    "data_version",
+    "country_model_package",
+    "country_model_version",
+    "policyengine_package",
+    "policyengine_version",
+    "policyengine_us_version",
+    "health_tanf_programs",
+)
 
 NATIONAL_LINES = (
     ("total_rev_change_b", "All governments, counting health"),
@@ -181,6 +204,86 @@ def nonfinite(result: dict) -> list[str]:
     return [path for path, value in numeric_leaves(row_at(result)) if not math.isfinite(value)]
 
 
+def _is_number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def unexpected(reference: dict, row, prefix: str = "") -> list[str]:
+    """Entries in ``row`` that ``reference`` lacks, other than numbers (which
+    ``moved_fields`` reports as on one side only)."""
+
+    if not isinstance(row, dict):
+        return []
+    found = []
+    for key, value in row.items():
+        path = f"{prefix}.{key}" if prefix else str(key)
+        if key not in reference:
+            if not _is_number(value):
+                found.append(path)
+        elif isinstance(reference[key], dict):
+            found += unexpected(reference[key], value, path)
+    return found
+
+
+def _bundle(result: dict) -> dict:
+    bundle = dict((result.get("metadata") or {}).get("policyengine_bundle") or {})
+    bundle.pop("parameter_overrides", None)
+    return bundle
+
+
+def provenance(published: dict, run: dict) -> list[str]:
+    """Where a run's year, data, model or baseline differ from the published sweep's."""
+
+    found = []
+    if run.get("year") != published.get("year"):
+        found.append(f"year {run.get('year')!r}, not the published {published.get('year')!r}")
+    ours, theirs = published.get("metadata") or {}, run.get("metadata") or {}
+    found += [
+        f"metadata.{key} differs from the published sweep's"
+        for key in IDENTITY
+        if theirs.get(key) != ours.get(key)
+    ]
+    if _bundle(run) != _bundle(published):
+        found.append("metadata.policyengine_bundle differs from the published sweep's, overrides aside")
+    try:
+        reference, base = row_at(published, 0), row_at(run, 0)
+    except ValueError as error:
+        return found + [f"baseline: {error}"]
+    found += [
+        f"baseline {path} is not finite" for path, value in numeric_leaves(base) if not math.isfinite(value)
+    ]
+    one_side, moved = moved_fields(reference, base)
+    found += [f"baseline {path} is on one side only" for path in one_side]
+    found += [
+        f"baseline {path}: published {x:.9g}, run {y:.9g}"
+        for path, (x, y) in moved.items()
+        if _leaf(path) not in RATIOS_WITH_HEALTH
+    ]
+    found += [f"baseline {path} is not in the published baseline" for path in unexpected(reference, base)]
+    found += [f"baseline {problem}" for problem in _check_index_drift(base, required=True)]
+    return found
+
+
+def bounds(row: dict) -> list[str]:
+    """Ratios that count health benefits, outside [0, 1]."""
+
+    return [
+        f"{path} is {value:.6g}, outside [0, 1]"
+        for path, value in numeric_leaves(row)
+        if _leaf(path) in RATIOS_WITH_HEALTH and math.isfinite(value) and not 0.0 <= value <= 1.0
+    ]
+
+
+def residuals(row: dict) -> list[str]:
+    """Identity residuals beyond ``RESIDUAL_LIMIT``."""
+
+    return [
+        f"{path} reaches {value:.3g}, over {RESIDUAL_LIMIT:g}"
+        for path, value in numeric_leaves(row)
+        if _leaf(path) in RESIDUALS and not abs(value) <= RESIDUAL_LIMIT
+    ]
+
+
 def check_control(published: dict, control: dict) -> list[str]:
     """Problems with the 0.22 control; empty when it reproduces the published row."""
 
@@ -192,12 +295,22 @@ def check_control(published: dict, control: dict) -> list[str]:
         )
     if overrides_of(published):
         problems.append("the published sweep records a parameter override")
-    problems += [f"{path} is not finite" for path in nonfinite(control)]
-    one_side, moved = moved_fields(row_at(published), row_at(control))
+    problems += provenance(published, control)
+    bad = nonfinite(control)
+    problems += [f"{path} is not finite" for path in bad]
+    reference, row = row_at(published), row_at(control)
+    one_side, moved = moved_fields(reference, row)
     problems += [f"{path} is on one side only" for path in one_side]
     problems += [
         f"{path}: published {x:.9g}, control {y:.9g}" for path, (x, y) in moved.items()
     ]
+    extra = unexpected(reference, row)
+    problems += [f"{path} is not in the published row" for path in extra]
+    gaps = malformed(reference, row)
+    if not (bad or one_side or extra or gaps):
+        # Each field can sit within $1,000 of the published row while the
+        # row's own accounting breaks.
+        problems += accounting_problems(row) + residuals(row) + bounds(row)
     return problems
 
 
@@ -237,15 +350,19 @@ def summarize(published: dict, runs: list[dict]) -> dict:
             raise ValueError(f"two runs at {PARAMETER}={multiplier}")
         row = row_at(run)
         by_multiplier[multiplier] = row
+        origin = provenance(published, run)
+        problems += [f"at {multiplier}: {problem}" for problem in origin]
         bad = nonfinite(run)
         problems += [f"at {multiplier}: {path} is not finite" for path in bad]
         gaps = malformed(row_at(published), row)
         problems += [f"at {multiplier}: {path} is missing or not a number" for path in gaps]
-        if gaps:
+        extra = unexpected(row_at(published), row)
+        problems += [f"at {multiplier}: {path} is not in the published row" for path in extra]
+        if gaps or extra:
             continue  # the accounting arithmetic needs every field as a number
-        accounting = accounting_problems(row)
-        problems += [f"at {multiplier}: {problem}" for problem in accounting]
-        if not bad and not accounting:
+        checks = accounting_problems(row) + residuals(row) + bounds(row)
+        problems += [f"at {multiplier}: {problem}" for problem in checks]
+        if not (origin or bad or checks):
             sound.add(multiplier)
     if DEFAULT_MULTIPLIER not in by_multiplier:
         raise ValueError(f"no control run at {DEFAULT_MULTIPLIER}")
@@ -275,14 +392,19 @@ def summarize(published: dict, runs: list[dict]) -> dict:
     ]
 
     flat = [dict(numeric_leaves(row)) for row in rows]
-    for path in sorted(moved):
-        if may_move(path) == "residual":
-            worst = max(abs(leaves[path]) for leaves in flat if path in leaves)
-            if worst > RESIDUAL_LIMIT:
-                problems.append(f"{path} reaches {worst:.3g}, over {RESIDUAL_LIMIT:g}")
+    here = flat[multipliers.index(DEFAULT_MULTIPLIER)]
+
+    # A run whose override took effect moves health spending.
+    for m, there in zip(multipliers, flat):
+        if m == DEFAULT_MULTIPLIER or m not in sound or DEFAULT_MULTIPLIER not in sound:
+            continue
+        if abs(there["health_change_b"] - here["health_change_b"]) <= TOLERANCE:
+            problems.append(
+                f"at {m}: health spending matches the control's, so the override "
+                "may not have taken effect"
+            )
 
     # The totals net the health lines in exactly, nationally and by state.
-    here = flat[multipliers.index(DEFAULT_MULTIPLIER)]
     for m, row, there in zip(multipliers, rows, flat):
         if m not in sound or DEFAULT_MULTIPLIER not in sound:
             continue  # already failed; the arithmetic below would mislead
@@ -302,7 +424,11 @@ def summarize(published: dict, runs: list[dict]) -> dict:
 
     worst_gap = 0.0
     if len(multipliers) >= 3 and sound >= set(multipliers):
-        for path in sorted(moved):
+        # Every field that may move, not only those past the $1,000 movement
+        # threshold: a line can bend by more than $1,000 while each run stays
+        # within $1,000 of the control.
+        shared = set.intersection(*(set(leaves) for leaves in flat))
+        for path in sorted(shared):
             if may_move(path) != "linear":
                 continue
             values = [leaves[path] for leaves in flat]
