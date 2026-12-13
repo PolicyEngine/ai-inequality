@@ -1564,7 +1564,7 @@ test("the CSS scan finds each kind of colour literal", () => {
     @media screen and (forced-colors: active), print and (forced-colors: active) { .z10 { stop-color: ButtonText; } }
     @media (min-width: 1px) and ((forced-colors: active) or (hover)) { .z10 { caret-color: ButtonText; } }
     .z11 { @apply text-[color:initial] mask-linear-from-white/50 mask-linear-to-[#fafafa] mask-linear-from-50% mask-t-from-[10px] mask-radial-from-primary mask-[linear-gradient(#fff,transparent)] mask-[url(/m.svg)] mask-size-[10px]; }
-    .z12 { background: url(/img/*.png), theme(--color-red-500); stroke: theme(colors.teal.500); fill: theme(colors.gray.700 / 50%); outline-color: theme(colors[teal]/* x */[500]); caret-color: theme(colors[red]/* x */[500]); }
+    .z12 { background: url(/img/*.png), theme(--color-red-500) /* x */; stroke: theme(colors.teal.500); fill: theme(colors.gray.700 / 50%); outline-color: theme(colors[teal]/* x */[500]); caret-color: theme(colors[red]/* x */[500]); }
     .z13 { color: color-mix(in srgb, var(--primary) var(--alpha), transparent); background: color-mix(in srgb, var(--primary) var(--color-red-500), transparent); }
     @media { .z14 { color: ButtonText; } }
     @media /* (forced-colors: active) */ { .z14 { background-color: Canvas; } }
@@ -1718,7 +1718,7 @@ test("the component scan finds colour literals in strings and styles", () => {
     'const aw = { __html: "<style>.a{}</style>" };',
     'const probe = "#2030"; const bd = <Link to={probe}>2030</Link>; const probe2 = "#fed"; const be = <Nav.Link to={probe2}>x</Nav.Link>; const probe3 = "#f00"; const bf = <GradientLink to={probe3} />;',
     'import { Link as RouterLink } from "react-router-dom"; import { HashLink } from "react-router-hash-link"; const p4 = "#add"; const bg = <RouterLink to={p4}>x</RouterLink>; const bh = <HashLink to="#fed">x</HashLink>; const bi = <GradientBar to="#234E52" from={dark ? "#2C7A7B" : bj} />;',
-    'import LinkSwatch from "./LinkSwatch"; const bk = <LinkSwatch to="#e53e3e" />;',
+    'import LinkSwatch from "./link-swatch"; const bk = <LinkSwatch to="#e53e3e" />; const bm = <NavHashLink to="#fed">x</NavHashLink>;',
   ].join("\n");
   expect(jsColourLiterals(sample)).toEqual([
     "2: #e53e3e",
