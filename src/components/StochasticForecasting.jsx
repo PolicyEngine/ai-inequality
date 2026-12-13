@@ -5,6 +5,7 @@ import {
   formatShare,
   summarizeUprating,
 } from "../utils/upratingTable";
+import { POLICYENGINE_US_SNAPSHOT } from "../utils/policyengineUsSource";
 import { useUpratingTable } from "../utils/useUpratingTable";
 
 function StochasticForecasting() {
@@ -93,7 +94,7 @@ function StochasticForecasting() {
 
       <div style={{ marginBottom: "2rem" }}>
         <p style={{ fontSize: "1.1rem", lineHeight: "1.6" }}>
-          PolicyEngine-US grows values in{" "}
+          PolicyEngine-US {POLICYENGINE_US_SNAPSHOT.version} grows values in{" "}
           <strong>{shown(uprating.parameters)} parameter files</strong> and{" "}
           <strong>{shown(uprating.variables)} input variables</strong> over time
           with indexes and projections such as CPI-U, chained CPI-U, wages,

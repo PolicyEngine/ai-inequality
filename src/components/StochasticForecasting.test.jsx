@@ -73,8 +73,10 @@ test("counts the parameters and variables the table lists", async () => {
     /over time with indexes and projections/,
   );
   await within(intro).findByText(`${parameters} parameter files`);
+  // The study's estimates can run on a later release than the table's, so
+  // the intro names the release its counts describe.
   expect(intro).toHaveTextContent(
-    `PolicyEngine-US grows values in ${parameters} parameter files and ${variables} input variables over time`,
+    `PolicyEngine-US ${POLICYENGINE_US_SNAPSHOT.version} grows values in ${parameters} parameter files and ${variables} input variables over time`,
   );
   // The estimates hold one baseline path per index fixed, so the intro says
   // forecast error could move them, not that they rest on its distribution.
