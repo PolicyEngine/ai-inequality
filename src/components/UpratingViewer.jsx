@@ -1,62 +1,57 @@
-import React, { useState, useEffect, useMemo } from "react";
-import Papa from "papaparse";
+import React, { useState, useMemo } from "react";
 import { IconBulb } from "@tabler/icons-react";
-import { withBasePath } from "../utils/basePath";
 import {
   POLICYENGINE_US_SNAPSHOT,
   formatReleaseMonth,
   policyengineUsSourceUrl,
 } from "../utils/policyengineUsSource";
+import {
+  cardForCategory,
+  counted,
+  formulaSourceUrl,
+} from "../utils/upratingTable";
+import { useUpratingTable } from "../utils/useUpratingTable";
 
-function UpratingViewer() {
-  const [data, setData] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+const INCOME_CARD = "income-by-source";
+const isIncomeCategory = (category) =>
+  cardForCategory(category).id === INCOME_CARD;
+// The filter's value for all categories. No group is named "", since a row
+// with no category groups under "Unknown", so the value can't pick one.
+const ALL_CATEGORIES = "";
+
+// A parent that already loaded the table hands it over as `table`, so the
+// page fetches it once; on its own, the viewer loads it.
+function UpratingViewer({ table }) {
+  const loaded = useUpratingTable({ enabled: !table });
+  const { rows, loading, error } = table ?? loaded;
   const [searchTerm, setSearchTerm] = useState("");
-  const [selectedCategory, setSelectedCategory] = useState("all");
+  const [selectedCategory, setSelectedCategory] = useState(ALL_CATEGORIES);
   const [expandedCategory, setExpandedCategory] = useState(null);
 
-  useEffect(() => {
-    fetch(withBasePath("/data/uprating_analysis.csv"))
-      .then((response) => response.text())
-      .then((csvText) => {
-        Papa.parse(csvText, {
-          header: true,
-          skipEmptyLines: true,
-          complete: (results) => {
-            setData(
-              results.data.map((row) => ({
-                ...row,
-                sourceUrl: policyengineUsSourceUrl(row),
-              })),
-            );
-            setLoading(false);
-          },
-          error: (err) => {
-            setError(err.message);
-            setLoading(false);
-          },
-        });
-      })
-      .catch((err) => {
-        setError(err.message);
-        setLoading(false);
-      });
-  }, []);
+  const data = useMemo(
+    () =>
+      rows.map((row) => ({
+        ...row,
+        sourceUrl: policyengineUsSourceUrl(row),
+        formulaUrl: formulaSourceUrl(row),
+      })),
+    [rows],
+  );
 
+  // Each category's rows, in a Map: on a plain object, a category such as
+  // "constructor" or "__proto__" would find a key from Object.prototype.
   const groupedData = useMemo(() => {
-    if (!data.length) return {};
-
-    const grouped = {};
+    const grouped = new Map();
     data.forEach((row) => {
       const category = row.uprating_category || "Unknown";
-      if (!grouped[category]) {
-        grouped[category] = { parameters: [], variables: [] };
+      if (!grouped.has(category)) {
+        grouped.set(category, { parameters: [], variables: [] });
       }
+      const group = grouped.get(category);
       if (row.type === "parameter") {
-        grouped[category].parameters.push(row);
+        group.parameters.push(row);
       } else if (row.type === "variable") {
-        grouped[category].variables.push(row);
+        group.variables.push(row);
       }
     });
 
@@ -64,18 +59,18 @@ function UpratingViewer() {
   }, [data]);
 
   const categories = useMemo(() => {
-    // Sort by total count (parameters + variables), putting income_by_source categories first
-    return Object.keys(groupedData).sort((a, b) => {
-      const aIsIncome = a.includes("income_by_source");
-      const bIsIncome = b.includes("income_by_source");
+    // Income-by-source categories first, then by row count.
+    return [...groupedData.keys()].sort((a, b) => {
+      const aIsIncome = isIncomeCategory(a);
+      const bIsIncome = isIncomeCategory(b);
 
       if (aIsIncome && !bIsIncome) return -1;
       if (!aIsIncome && bIsIncome) return 1;
 
-      const aTotal =
-        groupedData[a].parameters.length + groupedData[a].variables.length;
-      const bTotal =
-        groupedData[b].parameters.length + groupedData[b].variables.length;
+      const aGroup = groupedData.get(a);
+      const bGroup = groupedData.get(b);
+      const aTotal = aGroup.parameters.length + aGroup.variables.length;
+      const bTotal = bGroup.parameters.length + bGroup.variables.length;
       return bTotal - aTotal;
     });
   }, [groupedData]);
@@ -83,17 +78,22 @@ function UpratingViewer() {
   const filteredData = useMemo(() => {
     let filtered = groupedData;
 
-    if (selectedCategory !== "all") {
-      filtered = { [selectedCategory]: groupedData[selectedCategory] };
+    // A selection the table lacks, kept while a table loads or not yet cleared
+    // by the reset below, picks no group, so search and the counts read only
+    // groups the table holds.
+    if (
+      selectedCategory !== ALL_CATEGORIES &&
+      groupedData.has(selectedCategory)
+    ) {
+      filtered = new Map([
+        [selectedCategory, groupedData.get(selectedCategory)],
+      ]);
     }
 
     if (searchTerm) {
-      const result = {};
-      Object.keys(filtered).forEach((category) => {
-        const allRows = [
-          ...filtered[category].parameters,
-          ...filtered[category].variables,
-        ];
+      const result = new Map();
+      filtered.forEach((group, category) => {
+        const allRows = [...group.parameters, ...group.variables];
         const matchingRows = allRows.filter((row) => {
           const searchLower = searchTerm.toLowerCase();
           return (
@@ -103,10 +103,10 @@ function UpratingViewer() {
           );
         });
         if (matchingRows.length > 0) {
-          result[category] = {
+          result.set(category, {
             parameters: matchingRows.filter((r) => r.type === "parameter"),
             variables: matchingRows.filter((r) => r.type === "variable"),
-          };
+          });
         }
       });
       return result;
@@ -118,7 +118,7 @@ function UpratingViewer() {
   const totalCounts = useMemo(() => {
     let parameters = 0;
     let variables = 0;
-    Object.values(filteredData).forEach((group) => {
+    filteredData.forEach((group) => {
       parameters += group.parameters.length;
       variables += group.variables.length;
     });
@@ -133,44 +133,10 @@ function UpratingViewer() {
     [data],
   );
 
-  const getCategoryDisplayName = (category) => {
-    // Hard-coded mapping for clean display names
-    const nameMap = {
-      "IRS (Chained CPI-U)": "IRS Chained CPI-U",
-      "CPI-U (Direct)": "CPI-U",
-      "SNAP (CPI-U Q2)": "SNAP",
-      "SSA (CPI-W)": "Social Security (CPI-W)",
-      "HHS (CPI-U)": "HHS Federal Poverty Guidelines",
-      "ACA Benchmark Premium": "ACA Benchmark Premium",
-      "Other: gov.ssa.nawi": "National Average Wage Index (SSA)",
-      "Other: gov.states.ca.cpi": "California CPI",
-      "Other: {'parameter': 'gov.states.ca.cpi'": "California CPI",
-      "Other: calibration.gov.census.populations.total": "Population (Census)",
-      "Other: calibration.gov.cbo.income_by_source.adjusted_gross_income":
-        "Adjusted Gross Income (CBO)",
-      "Other: calibration.gov.cbo.income_by_source.employment_income":
-        "Employment Income (CBO)",
-      "Other: calibration.gov.cbo.income_by_source.net_capital_gain":
-        "Net Capital Gain (CBO)",
-      "Other: calibration.gov.cbo.income_by_source.qualified_dividend_income":
-        "Qualified Dividend Income (CBO)",
-      "Other: calibration.gov.cbo.income_by_source.self_employment_income":
-        "Self Employment Income (CBO)",
-      "Other: calibration.gov.cbo.income_by_source.taxable_interest_and_ordinary_dividends":
-        "Taxable Interest And Ordinary Dividends (CBO)",
-      "Other: calibration.gov.cbo.income_by_source.taxable_pension_income":
-        "Taxable Pension Income (CBO)",
-      "Other: calibration.gov.cbo.income_by_source.taxable_social_security":
-        "Taxable Social Security (CBO)",
-    };
-
-    return nameMap[category] || category;
-  };
-
   if (loading) {
     return (
       <div className="section" style={{ textAlign: "center", padding: "3rem" }}>
-        <p>Loading uprating parameters...</p>
+        <p>Loading the uprating table…</p>
       </div>
     );
   }
@@ -185,9 +151,22 @@ function UpratingViewer() {
     );
   }
 
+  // When a loaded table drops the selected category, the filter goes back to
+  // "All categories" and stays there if a later table brings the category
+  // back. While a table loads, the viewer returns above and keeps the choice.
+  if (
+    selectedCategory !== ALL_CATEGORIES &&
+    !groupedData.has(selectedCategory)
+  ) {
+    setSelectedCategory(ALL_CATEGORIES);
+  }
+
   return (
     <div id="uprating-viewer" className="section section-alt">
-      <h2>PolicyEngine-US uprating parameters & variables</h2>
+      <h2>
+        Parameter files and variables that{" "}
+        <span style={{ whiteSpace: "nowrap" }}>PolicyEngine-US</span> uprates
+      </h2>
       <p
         style={{
           textAlign: "center",
@@ -196,13 +175,12 @@ function UpratingViewer() {
           fontSize: "1.1rem",
         }}
       >
-        Explore <strong>{datasetCounts.parameters} parameters</strong> and{" "}
-        <strong>{datasetCounts.variables} variables</strong> from
-        PolicyEngine-US {POLICYENGINE_US_SNAPSHOT.version} (
-        {formatReleaseMonth(POLICYENGINE_US_SNAPSHOT.date)}), each with the
-        uprating rule we recorded for it. Each source link opens the file as it
-        stood in that release. These growth factors create correlated
-        uncertainty in long-term policy projections.
+        Explore the values that PolicyEngine-US{" "}
+        {POLICYENGINE_US_SNAPSHOT.version} (
+        {formatReleaseMonth(POLICYENGINE_US_SNAPSHOT.date)}) grows over time
+        with indexes and projections, in{" "}
+        <strong>{datasetCounts.parameters} parameter files</strong> and{" "}
+        <strong>{datasetCounts.variables} input variables</strong>.
       </p>
       <div
         style={{
@@ -230,9 +208,10 @@ function UpratingViewer() {
             style={{ flexShrink: 0, marginTop: "2px" }}
           />
           <span>
-            <strong>CBO Income by Source</strong> projections (highlighted in
-            yellow) are critical for AI scenarios, as AI-driven wage compression
-            and capital income shifts directly impact these growth rates.
+            PolicyEngine-US grows wages, capital gains, Social Security benefits
+            and most other incomes in its microdata with CBO's projections. AI
+            could speed or slow the growth of those incomes, or shift income
+            from wages to capital.
           </span>
         </p>
       </div>
@@ -275,16 +254,19 @@ function UpratingViewer() {
               border: "2px solid var(--border)",
               borderRadius: "8px",
               flex: 1,
+              // Lets the select shrink below its longest option on a phone.
+              minWidth: 0,
             }}
           >
-            <option value="all">All Categories ({data.length} total)</option>
+            <option value={ALL_CATEGORIES}>
+              All categories ({data.length} total)
+            </option>
             {categories.map((category) => {
-              const total =
-                groupedData[category].parameters.length +
-                groupedData[category].variables.length;
+              const group = groupedData.get(category);
+              const total = group.parameters.length + group.variables.length;
               return (
                 <option key={category} value={category}>
-                  {getCategoryDisplayName(category)} ({total})
+                  {category} ({total})
                 </option>
               );
             })}
@@ -296,21 +278,23 @@ function UpratingViewer() {
             textAlign: "center",
             color: "var(--muted-foreground)",
             fontSize: "0.95rem",
+            // The summary repeats the search, which can be a long path.
+            overflowWrap: "anywhere",
           }}
         >
-          Showing {totalCounts.total} items ({totalCounts.parameters}{" "}
-          parameters, {totalCounts.variables} variables)
+          Showing {counted(totalCounts.total, "item")} (
+          {counted(totalCounts.parameters, "parameter file")},{" "}
+          {counted(totalCounts.variables, "variable")})
           {searchTerm && ` matching "${searchTerm}"`}
         </p>
       </div>
 
       {/* Grouped Parameter Display */}
       <div className="grid">
-        {Object.keys(filteredData).map((category) => {
-          const group = filteredData[category];
+        {[...filteredData].map(([category, group]) => {
           const allItems = [...group.parameters, ...group.variables];
           const isExpanded = expandedCategory === category;
-          const isIncome = category.includes("income_by_source");
+          const isIncome = isIncomeCategory(category);
 
           return (
             <div
@@ -330,7 +314,7 @@ function UpratingViewer() {
                   alignItems: "center",
                 }}
               >
-                <span>{getCategoryDisplayName(category)}</span>
+                <span>{category}</span>
                 <span
                   style={{
                     fontSize: "0.85rem",
@@ -384,11 +368,17 @@ function UpratingViewer() {
                             color: "var(--foreground)",
                             marginBottom: "0.25rem",
                             display: "flex",
+                            // On a phone, the type moves below a long path,
+                            // and the path breaks between any two characters.
+                            flexWrap: "wrap",
+                            gap: "0.25rem 0.5rem",
                             justifyContent: "space-between",
                             alignItems: "center",
                           }}
                         >
-                          <strong>{param.path}</strong>
+                          <strong style={{ overflowWrap: "anywhere" }}>
+                            {param.path}
+                          </strong>
                           <span
                             style={{
                               fontSize: "0.75rem",
@@ -413,6 +403,8 @@ function UpratingViewer() {
                               fontSize: "0.9rem",
                               color: "var(--muted-foreground)",
                               marginBottom: "0.25rem",
+                              // A description can name a parameter path.
+                              overflowWrap: "anywhere",
                             }}
                           >
                             {param.description}
@@ -425,23 +417,31 @@ function UpratingViewer() {
                             marginTop: "0.25rem",
                           }}
                         >
-                          Uprating: <code>{param.uprating}</code>
+                          Uprating:{" "}
+                          <code style={{ overflowWrap: "anywhere" }}>
+                            {param.uprating}
+                          </code>
                         </div>
                         {param.sourceUrl && (
                           <a
                             href={param.sourceUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            style={{
-                              fontSize: "0.85rem",
-                              color: "var(--primary)",
-                              textDecoration: "none",
-                              marginTop: "0.5rem",
-                              display: "inline-block",
-                            }}
+                            style={itemLinkStyle}
                             onClick={(e) => e.stopPropagation()}
                           >
                             View source →
+                          </a>
+                        )}
+                        {param.formulaUrl && (
+                          <a
+                            href={param.formulaUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{ ...itemLinkStyle, marginLeft: "1rem" }}
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            View formula →
                           </a>
                         )}
                       </div>
@@ -467,7 +467,7 @@ function UpratingViewer() {
         })}
       </div>
 
-      {Object.keys(filteredData).length === 0 && (
+      {filteredData.size === 0 && (
         <p
           style={{
             textAlign: "center",
@@ -476,7 +476,7 @@ function UpratingViewer() {
             marginTop: "2rem",
           }}
         >
-          No parameters match your search criteria.
+          No parameter file or variable matches your search.
         </p>
       )}
 
@@ -484,43 +484,33 @@ function UpratingViewer() {
         className="card"
         style={{ marginTop: "2rem", backgroundColor: "var(--color-blue-50)" }}
       >
-        <h3>About these parameters</h3>
+        <h3>How PolicyEngine-US grows these values</h3>
         <p>
-          Each parameter in PolicyEngine-US that changes over time uses an
-          "uprating" method to project its value forward. The uprating method
-          determines which economic indicator drives the growth:
+          PolicyEngine-US grows most parameters with the index their metadata
+          names, starting from the latest value in their file. Lawmakers wrote
+          indexing formulas into law for some amounts, such as the payroll tax
+          cap and HSA contribution limits, and PolicyEngine-US applies those
+          formulas in <code>uprating_extensions.py</code>.
         </p>
-        <ul style={{ marginTop: "1rem" }}>
-          <li>
-            <strong>IRS Chained CPI-U:</strong> Most federal tax parameters
-            (brackets, deductions, credits) indexed to chained CPI-U
-          </li>
-          <li>
-            <strong>CPI-U Direct:</strong> Some state parameters and benefit
-            amounts indexed to standard CPI-U
-          </li>
-          <li>
-            <strong>SSA CPI-W:</strong> Social Security parameters indexed to
-            CPI-W (wage earners)
-          </li>
-          <li>
-            <strong>Income by Source:</strong> CBO projections for different
-            income types (wages, capital gains, dividends, etc.)
-          </li>
-          <li>
-            <strong>Other:</strong> Population growth, state-specific inflation,
-            wage indexes
-          </li>
-        </ul>
         <p style={{ marginTop: "1rem" }}>
-          These growth factors are correlated but not perfectly - modeling their
-          joint distribution is critical for accurate long-term projections
-          under AI scenarios.
+          PolicyEngine-US grows dollar inputs that name no index with CBO&apos;s
+          projection of adjusted gross income per person. It grows an input that
+          names a national total, such as the IRS&apos;s total of wages, with
+          that total per person. It holds three federal student loan balances
+          flat.
         </p>
       </div>
     </div>
   );
 }
+
+const itemLinkStyle = {
+  fontSize: "0.85rem",
+  color: "var(--primary)",
+  textDecoration: "none",
+  marginTop: "0.5rem",
+  display: "inline-block",
+};
 
 UpratingViewer.displayName = "UpratingViewer";
 
