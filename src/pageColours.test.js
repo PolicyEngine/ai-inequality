@@ -1718,7 +1718,7 @@ test("the component scan finds colour literals in strings and styles", () => {
     'const aw = { __html: "<style>.a{}</style>" };',
     'const probe = "#2030"; const bd = <Link to={probe}>2030</Link>; const probe2 = "#fed"; const be = <Nav.Link to={probe2}>x</Nav.Link>; const probe3 = "#f00"; const bf = <GradientLink to={probe3} />;',
     'import { Link as RouterLink } from "react-router-dom"; import { HashLink } from "react-router-hash-link"; const p4 = "#add"; const bg = <RouterLink to={p4}>x</RouterLink>; const bh = <HashLink to="#fed">x</HashLink>; const bi = <GradientBar to="#234E52" from={dark ? "#2C7A7B" : bj} />;',
-    'import LinkSwatch from "./link-swatch"; const bk = <LinkSwatch to="#e53e3e" />; const bm = <NavHashLink to="#fed">x</NavHashLink>;',
+    'import LinkSwatch from "./link-swatch"; const bk = <LinkSwatch to="#e53e3e" />; const bm = <NavHashLink to="#fed">x</NavHashLink>; const bo = "#a0aec0"; const bp = <li key={bo} />;',
   ].join("\n");
   expect(jsColourLiterals(sample)).toEqual([
     "2: #e53e3e",
@@ -1791,6 +1791,7 @@ test("the component scan finds colour literals in strings and styles", () => {
     "52: #234E52",
     "52: #2C7A7B",
     "53: #e53e3e",
+    "53: #a0aec0",
   ]);
 });
 
