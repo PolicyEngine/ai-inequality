@@ -2314,10 +2314,10 @@ describe("retired dataset names", () => {
       [
         "an import that a JSON file answers before the directory's index",
         {
-          // src/data/mtrData.json exists, so webpack loads it for this import.
-          "src/data/mtrData/index.js": table,
+          // package.json exists, so webpack loads it for this import.
+          "package/index.js": table,
           ...load(
-            `import { TABLE, QUERY } from "./data/mtrData";\n${fetchWithQuery}`,
+            `import { TABLE, QUERY } from "../package";\n${fetchWithQuery}`,
           ),
         },
         null,
@@ -2406,6 +2406,10 @@ describe("retired dataset names", () => {
         "no served fetch",
       ],
     ];
+    // Two cases rely on files the repo keeps on disk.
+    for (const file of ["package.json", "src/setupTests.js"]) {
+      expect(existsSync(join(ROOT, file)), `${file} is on disk`).toBe(true);
+    }
     const resolve = (files) => {
       const modules = new Map(
         Object.entries({ ...helper, ...files }).map(([path, code]) => [
