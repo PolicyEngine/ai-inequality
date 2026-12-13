@@ -238,6 +238,42 @@ function blankNonColour(text) {
   return { text: out, urls };
 }
 
+// The text with each comment blanked to spaces. Strings, url() and escapes
+// stay as they are, and a "/*" inside them opens no comment.
+function blankComments(text) {
+  let out = "";
+  let i = 0;
+  while (i < text.length) {
+    ESCAPE.lastIndex = i;
+    const escape = ESCAPE.exec(text);
+    let end = escape ? i + escape[0].length : i + 1;
+    if (!escape && text.startsWith("/*", i)) {
+      const close = text.indexOf("*/", i + 2);
+      end = close === -1 ? text.length : close + 2;
+      out += text.slice(i, end).replace(/[^\n]/g, " ");
+      i = end;
+      continue;
+    }
+    if (!escape && (text[i] === '"' || text[i] === "'"))
+      end = stringEnd(text, i);
+    else if (
+      !escape &&
+      text.slice(i, i + 4).toLowerCase() === "url(" &&
+      !/[\w-]/.test(text[i - 1] ?? "")
+    ) {
+      end = i + 4;
+      while (/\s/.test(text[end] ?? "")) end++;
+      if (text[end] === '"' || text[end] === "'") end = stringEnd(text, end);
+      while (end < text.length && text[end] !== ")")
+        end += text[end] === "\\" ? 2 : 1;
+      end = Math.min(end, text.length);
+    }
+    out += text.slice(i, end);
+    i = end;
+  }
+  return out;
+}
+
 // The index just past the parenthesis that closes the one at open.
 function closingParen(text, open) {
   let depth = 0;
@@ -294,16 +330,24 @@ function tokenColour(expr) {
   }
   if (name === "color-mix") {
     const [space, ...colours] = splitTop(inner, /,/);
-    // A colour may carry an amount: 40%, or calc(var(--k) * 1%).
-    const amount = (part) => /^[\d.]+%$/.test(part) || /^calc\(/i.test(part);
+    // A colour may carry an amount: 40%, calc(var(--k) * 1%) or var(--k).
+    const amount = (part) =>
+      /^[\d.]+%$/.test(part) ||
+      /^calc\(/i.test(part) ||
+      (/^var\(/i.test(part) && tokenColour(part));
     return (
       /^in\s+[\w-]+(\s+(shorter|longer|increasing|decreasing)\s+hue)?$/i.test(
         space ?? "",
       ) &&
       colours.length >= 1 &&
       colours.every((colour) => {
-        const rest = splitTop(colour, /\s/).filter((part) => !amount(part));
-        return rest.length === 1 && tokenColour(rest[0]);
+        const parts = splitTop(colour, /\s/);
+        if (parts.length === 1) return tokenColour(parts[0]);
+        const [a, b] = parts;
+        return (
+          parts.length === 2 &&
+          ((amount(a) && tokenColour(b)) || (tokenColour(a) && amount(b)))
+        );
       })
     );
   }
@@ -343,24 +387,33 @@ export function valueLiterals(value, property, { forcedColors = false } = {}) {
   const outside = (i) => !taken.some(([a, b]) => i >= a && i < b);
 
   // Tailwind's theme(), read at build time: theme(--color-white),
-  // theme("colors.red.500"), theme(colors[red][500]).
-  for (const match of raw.matchAll(
-    /(?<![\w-])(?:--)?theme\(\s*["']?\s*(--color-[\w-]+|colors(?:\.[\w-]+|\[\s*["']?[\w.-]+["']?\s*\])+)/gi,
+  // theme("colors.red.500"), theme(colors[red][500]). Comments are blanked
+  // first, so theme(colors[teal][500/* kit */]) reads as teal-500.
+  for (const match of blankComments(raw).matchAll(
+    /(?<![\w-])(?:--)?theme\(\s*["']?\s*(--color-[\w-]+|colors(?:\s*(?:\.[\w-]+|\[\s*["']?[\w.-]+["']?\s*\]))+)/gi,
   )) {
-    const path = match[1]
+    const written = match[1].replace(/\s+/g, "");
+    const path = written
       .slice("colors".length)
       .replace(/\[\s*["']?([\w.-]+)["']?\s*\]/g, ".$1")
       .slice(1);
-    const name = match[1].startsWith("--")
-      ? match[1]
+    const name = written.startsWith("--")
+      ? written
       : `--color-${path.replace(/\./g, "-")}`;
-    if (foreignColour(name)) found.push([match.index, `theme(${match[1]})`]);
+    if (foreignColour(name)) found.push([match.index, `theme(${written})`]);
   }
   // A data: SVG or stylesheet paints colours that no token reaches.
   for (const url of urls) {
     const data = /^\s*["']?\s*data:(image\/svg\+xml|text\/css)/i.exec(url);
     if (data) found.push([0, `url(data:${data[1].toLowerCase()}…)`]);
   }
+  // The theme() scan above judges theme(); the words in its path, such as
+  // teal in theme(colors.teal.500), aren't named colours.
+  for (const match of text.matchAll(/(?<![\w-])(?:--)?theme\(/gi))
+    taken.push([
+      match.index,
+      closingParen(text, match.index + match[0].length - 1),
+    ]);
   for (const match of text.matchAll(COLOUR_FUNCTION)) {
     const start = match.index;
     if (!outside(start)) continue;
@@ -428,11 +481,12 @@ export function valueLiterals(value, property, { forcedColors = false } = {}) {
 // hover:text-white/80, bg-red-500!, border-x-[#fff], text-[color:#db2777],
 // fill-(--color-white), text-(color:--color-red-500), a gradient such as
 // bg-linear-[to_bottom,#fff,transparent], a mask stop such as
-// mask-linear-to-[#fafafa], or an arbitrary property such as
+// mask-linear-to-[#fafafa] or mask-[linear-gradient(#fff,transparent)], or an
+// arbitrary property such as
 // [color:rebeccapurple]. The kit's own names (bg-primary, text-teal-700)
 // pass.
 const UTILITY =
-  /^(?:bg|text|border(?:-[xyserbtl])?|outline|ring(?:-offset)?|inset-ring|shadow|inset-shadow|drop-shadow|text-shadow|decoration|fill|stroke|accent|caret|divide|placeholder|from|via|to|mask-(?:linear|radial|conic|[xytrbl])-(?:from|to))-(.+)$/;
+  /^(?:bg|text|border(?:-[xyserbtl])?|outline|ring(?:-offset)?|inset-ring|shadow|inset-shadow|drop-shadow|text-shadow|decoration|fill|stroke|accent|caret|divide|placeholder|from|via|to|mask-(?:linear|radial|conic|[xytrbl])-(?:from|to)|mask)-(.+)$/;
 // The utility after any variants: md:hover:text-white is text-white, and
 // [&:hover]:text-[color:red] is text-[color:red]. Colons inside brackets or
 // parentheses belong to the utility.
@@ -494,29 +548,59 @@ function where(node) {
 }
 
 // Inside @media (forced-colors: active), where system colours are the
-// point. Every query in the list must require forced colours, and none may
-// negate or offer an alternative: not (forced-colors: active), not print
-// and (forced-colors: active), (forced-colors: active) or (hover), and a
-// list that adds print all apply without them.
-const forcedQuery = (query) =>
-  !/\b(not|or)\b/i.test(query) &&
-  /\(\s*forced-colors\s*:\s*active\s*\)/i.test(query);
+// point. Every query in a non-empty list must require forced colours: a
+// top-level (forced-colors: active), or a top-level group that requires it,
+// with no not or or beside it. not (forced-colors: active), not print and
+// (forced-colors: active), (forced-colors: active) or (hover), a list that
+// adds print, and an empty or commented-out list all apply without them.
+// Inside a group, as in (forced-colors: active) and ((pointer: coarse) or
+// (hover)), an or doesn't matter, and ((forced-colors: active)) still
+// requires them.
+function requiresForcedColors(condition) {
+  let depth = 0;
+  let start = 0;
+  let outer = "";
+  const groups = [];
+  for (let i = 0; i < condition.length; i++) {
+    if (condition[i] === "(") {
+      if (depth++ === 0) start = i + 1;
+    } else if (condition[i] === ")") {
+      if (--depth === 0) {
+        groups.push(condition.slice(start, i));
+        outer += " () ";
+      }
+    } else if (depth === 0) outer += condition[i];
+  }
+  return (
+    depth === 0 &&
+    !/\b(not|or)\b/i.test(outer) &&
+    groups.some(
+      (group) =>
+        /^\s*forced-colors\s*:\s*active\s*$/i.test(group) ||
+        requiresForcedColors(group),
+    )
+  );
+}
+// postcss drops comments from an at-rule's params, so a commented-out
+// list reads as empty.
 const inForcedColors = (node) => {
   for (let p = node.parent; p; p = p.parent) {
-    if (
-      p.type === "atrule" &&
-      p.name === "media" &&
-      splitTop(p.params, /,/).every(forcedQuery)
-    )
-      return true;
+    if (p.type !== "atrule" || p.name !== "media") continue;
+    const queries = splitTop(p.params, /,/);
+    if (queries.length && queries.every(requiresForcedColors)) return true;
   }
   return false;
 };
 
-// The packages globals.css may import. Any other import must stay inside
-// src/ and app/, where this guard reads it.
+// The packages globals.css may import: Tailwind, its own parts (the theme,
+// preflight and utilities that "tailwindcss" loads) and the kit's theme. Any
+// other import must stay inside src/ and app/, where this guard reads it.
 const PACKAGE_IMPORTS = new Set([
   "tailwindcss",
+  ...["index", "theme", "preflight", "utilities"].flatMap((part) => [
+    `tailwindcss/${part}`,
+    `tailwindcss/${part}.css`,
+  ]),
   "@policyengine/ui-kit/theme.css",
 ]);
 function importLiterals(params, file) {
@@ -595,7 +679,7 @@ const COLOUR_PROPERTY =
 
 // Where a "#" starts a link fragment or a selector, not a colour.
 const URL_ATTRIBUTE =
-  /^(href|to|src|srcSet|id|htmlFor|xlinkHref|action|formAction|poster|key|aria-[\w-]+)$/;
+  /^(href|src|srcSet|id|htmlFor|xlinkHref|action|formAction|poster|key|aria-[\w-]+)$/;
 // A key that holds a link, a fragment or an id, judged by its last word:
 // href, url, sourceUrl, anchors, sectionId, slug. A label with spaces
 // ("Baseline path") and a word that only ends in one ("Missouri") don't
@@ -714,6 +798,27 @@ export function jsColourLiterals(source) {
     range: true,
   });
   const parents = new Map();
+  // Names imported from a router or link package, as in import { Link as
+  // RouterLink } from "react-router-dom" or { HashLink } from
+  // "react-router-hash-link". A file of the site's own (./LinkSwatch) isn't
+  // a package.
+  const routerNames = new Set(
+    ast.body
+      .filter(
+        (node) =>
+          node.type === "ImportDeclaration" &&
+          !/^[./]/.test(node.source.value) &&
+          /router|(^|[/-])link($|[/-])/i.test(node.source.value),
+      )
+      .flatMap((node) => node.specifiers.map((s) => s.local.name)),
+  );
+  // A router's link: Link, NavLink, HashLink, NavHashLink, a member such as
+  // Nav.Link, or a name imported from a router or link package.
+  const linkTag = (element) =>
+    element?.type === "JSXMemberExpression"
+      ? element.property.name === "Link"
+      : /^(?:Nav)?(?:Hash)?Link$/.test(element?.name ?? "") ||
+        routerNames.has(element?.name);
   const bound = new Map();
   const bind = (name, node) =>
     bound.set(name, [...(bound.get(name) ?? []), node]);
@@ -1118,8 +1223,9 @@ export function jsColourLiterals(source) {
   // it is compared rather than painted. A constant counts as a link when at
   // least one use of it is a link and every other use is a comparison:
   // const fragment = "#2030" used as href={fragment}. Its uses are judged
-  // strictly, so pushing it onto an array or passing it as to= to any
-  // component other than a Link doesn't count.
+  // strictly, so pushing it onto an array doesn't count. A to= counts only
+  // on a router's link (linkTag), whether the value sits in place or in a
+  // constant.
   function context(node, seen = new Set(), strict = false) {
     let child = node;
     for (let up = parents.get(node); up; child = up, up = parents.get(up)) {
@@ -1139,13 +1245,11 @@ export function jsColourLiterals(source) {
       }
       if (up.type === "JSXAttribute") {
         const name = up.name.name ?? "";
-        if (!strict) return { link: URL_ATTRIBUTE.test(name) };
-        const element = parents.get(up)?.name;
-        const tag = element?.property?.name ?? element?.name ?? "";
+        // to= names a gradient's end as often as a route, so it is a link
+        // only on a router's link.
+        if (name === "to") return { link: linkTag(parents.get(up)?.name) };
         return {
-          link:
-            LINK_ATTRIBUTE.test(name) ||
-            (name === "to" && typeof tag === "string" && /Link$/.test(tag)),
+          link: (strict ? LINK_ATTRIBUTE : URL_ATTRIBUTE).test(name),
         };
       }
       if (up.type === "Property" && up.value === child) {
@@ -1450,13 +1554,23 @@ test("the CSS scan finds each kind of colour literal", () => {
     .z6 { @apply shadow-[0_0_0_1px_white] [box-shadow:0_0_0_1px_white] fill-(--color-white) text-(color:--color-red-500) bg-linear-[to_bottom,#e6fffa,transparent] text-teal-700; }
     .z7 { --cols: [tan] 1fr [navy] 2fr; border: 1px solid highlight; background: url("data:text/css,a"); }
     .z8 { color: attr(data-tone type(<color>), var(--primary)); background: \\" white; }
-    .z9 { color: color-mix(in srgb, var(--color-teal-500, var(--primary)) 30%, transparent); background: color-mix(in srgb, var(--primary, #fff) 30%, transparent); stop-color: theme(colors[red][500]); fill: theme(colors[teal][500]); }
+    .z9 { color: color-mix(in srgb, var(--color-teal-500, var(--primary)) 30%, transparent); background: color-mix(in srgb, var(--primary, #fff) 30%, transparent); stop-color: theme(colors[red][500]); fill: theme(colors[teal][500]); stroke: theme(colors[teal][500/* kit shade */]); }
     @media not (forced-colors: active) { .z10 { color: ButtonText; } }
     @media not print and (forced-colors: active) { .z10 { background-color: ButtonText; } }
     @media (forced-colors: active) or (hover) { .z10 { stroke: Highlight; } }
     @media print, (forced-colors: active) { .z10 { outline-color: Highlight; } }
     @media only screen and (forced-colors: active) { .z10 { border-color: ButtonText; } }
-    .z11 { @apply text-[color:initial] mask-linear-from-white/50 mask-linear-to-[#fafafa] mask-linear-from-50% mask-t-from-[10px] mask-radial-from-primary; }
+    @media (forced-colors: active) and ((pointer: coarse) or (max-width: 768px)) { .z10 { fill: ButtonText; } }
+    @media screen and (forced-colors: active), print and (forced-colors: active) { .z10 { stop-color: ButtonText; } }
+    @media (min-width: 1px) and ((forced-colors: active) or (hover)) { .z10 { caret-color: ButtonText; } }
+    .z11 { @apply text-[color:initial] mask-linear-from-white/50 mask-linear-to-[#fafafa] mask-linear-from-50% mask-t-from-[10px] mask-radial-from-primary mask-[linear-gradient(#fff,transparent)] mask-[url(/m.svg)] mask-size-[10px]; }
+    .z12 { background: url(/img/*.png), theme(--color-red-500); stroke: theme(colors.teal.500); fill: theme(colors.gray.700 / 50%); outline-color: theme(colors[teal]/* x */[500]); caret-color: theme(colors[red]/* x */[500]); }
+    .z13 { color: color-mix(in srgb, var(--primary) var(--alpha), transparent); background: color-mix(in srgb, var(--primary) var(--color-red-500), transparent); }
+    @media { .z14 { color: ButtonText; } }
+    @media /* (forced-colors: active) */ { .z14 { background-color: Canvas; } }
+    @media ((forced-colors: active)) { .z14 { fill: ButtonText; } }
+    @media screen and ((forced-colors: active) and (hover)) { .z14 { stroke: ButtonText; } }
+    @media (forced-colors: active)) or (hover) { .z14 { outline-color: Highlight; } }
   `;
   expect(
     cssColourLiterals(sample).map(
@@ -1511,13 +1625,22 @@ test("the CSS scan finds each kind of colour literal", () => {
     "@media not print and (forced-colors: active) .z10 background-color: ButtonText",
     "@media (forced-colors: active) or (hover) .z10 stroke: Highlight",
     "@media print, (forced-colors: active) .z10 outline-color: Highlight",
-    ".z11 @apply: text-[color:initial] mask-linear-from-white/50 mask-linear-to-[#fafafa]",
+    "@media (min-width: 1px) and ((forced-colors: active) or (hover)) .z10 caret-color: ButtonText",
+    ".z11 @apply: text-[color:initial] mask-linear-from-white/50 mask-linear-to-[#fafafa] mask-[linear-gradient(#fff,transparent)]",
+    ".z12 background: theme(--color-red-500)",
+    ".z12 caret-color: theme(colors[red][500])",
+    ".z13 background: color-mix(in srgb, var(--primary) var(--color-red-500), transparent)",
+    "@media .z14 color: ButtonText",
+    "@media .z14 background-color: Canvas",
+    "@media (forced-colors: active)) or (hover) .z14 outline-color: Highlight",
   ]);
 });
 
 test("an @import must stay where the guard reads", () => {
   const sample = `
     @import "tailwindcss";
+    @import "tailwindcss/theme.css" layer(theme);
+    @import "tailwindcss/utilities" layer(utilities);
     @import "@policyengine/ui-kit/theme.css";
     @import "../src/index.css";
     @import "../vendor/legacy-theme.css";
@@ -1533,6 +1656,12 @@ test("an @import must stay where the guard reads", () => {
     "@import some-package/theme.css",
     "@import data:text/css,.x%7Bcolor:red%7D",
   ]);
+  // With no file to resolve against, a protocol-relative URL still fails.
+  expect(
+    cssColourLiterals('@import "//cdn.invalid/palette.css";').map(
+      ({ literals }) => literals[0],
+    ),
+  ).toEqual(["@import //cdn.invalid/palette.css"]);
 });
 
 test("the component scan finds colour literals in strings and styles", () => {
@@ -1587,7 +1716,9 @@ test("the component scan finds colour literals in strings and styles", () => {
     'location.hash = "#add"; switch (tone) { case "red": break; } const ay = "#".concat("e53e3e"); const az = String.fromCharCode(35, 102, 48, 48); const ba = "#" + (16711680).toString(16);',
     'const bb = flag ? "#add" : bc; const bc = bb;',
     'const aw = { __html: "<style>.a{}</style>" };',
-    'const probe = "#2030"; const bd = <Link to={probe}>2030</Link>; const probe2 = "#fed"; const be = <Nav.Link to={probe2}>x</Nav.Link>;',
+    'const probe = "#2030"; const bd = <Link to={probe}>2030</Link>; const probe2 = "#fed"; const be = <Nav.Link to={probe2}>x</Nav.Link>; const probe3 = "#f00"; const bf = <GradientLink to={probe3} />;',
+    'import { Link as RouterLink } from "react-router-dom"; import { HashLink } from "react-router-hash-link"; const p4 = "#add"; const bg = <RouterLink to={p4}>x</RouterLink>; const bh = <HashLink to="#fed">x</HashLink>; const bi = <GradientBar to="#234E52" from={dark ? "#2C7A7B" : bj} />;',
+    'import LinkSwatch from "./LinkSwatch"; const bk = <LinkSwatch to="#e53e3e" />;',
   ].join("\n");
   expect(jsColourLiterals(sample)).toEqual([
     "2: #e53e3e",
@@ -1656,6 +1787,10 @@ test("the component scan finds colour literals in strings and styles", () => {
     "48: #ff0000",
     "49: #add",
     "50: <style>",
+    "51: #f00",
+    "52: #234E52",
+    "52: #2C7A7B",
+    "53: #e53e3e",
   ]);
 });
 
