@@ -183,3 +183,114 @@ class TestCheckpointRoundTrip:
         append_checkpoint(path, "grid:Rapid / proportional", {"revenue": 1.0})
         append_checkpoint(path, "grid:Rapid / proportional", {"revenue": 2.0})
         assert load_checkpoint(path)["grid:Rapid / proportional"] == {"revenue": 2.0}
+
+    def test_append_repairs_complete_line_missing_trailing_newline(self, tmp_path):
+        """A complete JSON record missing '\\n' must survive a later append."""
+        from analysis.compute_ai_scenarios import append_checkpoint, load_checkpoint
+
+        path = tmp_path / "checkpoint.jsonl"
+        path.write_text(
+            '{"key": "unit1", "payload": {"revenue": 1.0}, "fingerprint": "fp"}'
+        )
+        assert load_checkpoint(str(path), "fp") == {"unit1": {"revenue": 1.0}}
+
+        append_checkpoint(str(path), "unit2", {"revenue": 2.0}, "fp")
+        assert load_checkpoint(str(path), "fp") == {
+            "unit1": {"revenue": 1.0},
+            "unit2": {"revenue": 2.0},
+        }
+
+    def test_append_repairs_torn_partial_record_before_appending(self, tmp_path):
+        """A torn trailing record must not swallow the next appended unit."""
+        from analysis.compute_ai_scenarios import append_checkpoint, load_checkpoint
+
+        path = tmp_path / "checkpoint.jsonl"
+        append_checkpoint(str(path), "unit1", {"revenue": 1.0}, "fp")
+        with open(path, "ab") as handle:
+            handle.write(b'{"key": "unit_torn", "payload": {"rev')
+
+        assert load_checkpoint(str(path), "fp") == {"unit1": {"revenue": 1.0}}
+
+        append_checkpoint(str(path), "unit2", {"revenue": 2.0}, "fp")
+        assert load_checkpoint(str(path), "fp") == {
+            "unit1": {"revenue": 1.0},
+            "unit2": {"revenue": 2.0},
+        }
+
+    def test_append_and_load_survive_torn_utf8_tail(self, tmp_path):
+        """A crash mid-UTF-8 character must not break load or the next append."""
+        from analysis.compute_ai_scenarios import append_checkpoint, load_checkpoint
+
+        path = tmp_path / "checkpoint.jsonl"
+        append_checkpoint(str(path), "unit1", {"revenue": 1.0}, "fp")
+        with open(path, "ab") as handle:
+            handle.write(b'{"key": "torn", "payload": "\xe2\x80')
+
+        assert load_checkpoint(str(path), "fp") == {"unit1": {"revenue": 1.0}}
+        append_checkpoint(str(path), "unit2", {"revenue": 2.0}, "fp")
+        assert load_checkpoint(str(path), "fp") == {
+            "unit1": {"revenue": 1.0},
+            "unit2": {"revenue": 2.0},
+        }
+
+    def test_concurrent_appends_retain_every_unit(self, tmp_path):
+        """Concurrent checkpoint writers must serialize without overwriting."""
+        import concurrent.futures
+
+        from analysis.compute_ai_scenarios import append_checkpoint, load_checkpoint
+
+        path = str(tmp_path / "checkpoint.jsonl")
+        total = 24
+
+        def _write(i):
+            append_checkpoint(path, f"unit:{i}", {"value": i, "pad": "x" * 200}, "fp")
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+            list(pool.map(_write, range(total)))
+
+        loaded = load_checkpoint(path, "fp")
+        assert len(loaded) == total
+        for i in range(total):
+            assert loaded[f"unit:{i}"]["value"] == i
+
+    def test_failed_write_does_not_overwrite_concurrent_writer_on_close(
+        self, tmp_path, monkeypatch
+    ):
+        """A one-time write error must not flush stale bytes over a later writer."""
+        import errno
+        import threading
+
+        import analysis.compute_ai_scenarios as mod
+
+        path = str(tmp_path / "checkpoint.jsonl")
+        mod.append_checkpoint(path, "unit0", {"value": 0}, "fp")
+
+        second_done = threading.Event()
+        real_write_all = mod._write_all
+        failed_once = {"done": False}
+
+        def _fail_first_write(handle, data):
+            if not failed_once["done"]:
+                failed_once["done"] = True
+                # Simulate a partial write followed by ENOSPC while a second
+                # writer is already waiting on the same checkpoint file.
+                handle.write(data[:10])
+                t.start()
+                raise OSError(errno.ENOSPC, "No space left on device")
+            return real_write_all(handle, data)
+
+        monkeypatch.setattr(mod, "_write_all", _fail_first_write)
+
+        def _second_writer():
+            mod.append_checkpoint(path, "unit2", {"value": 2}, "fp")
+            second_done.set()
+
+        t = threading.Thread(target=_second_writer)
+        with pytest.raises(OSError) as exc_info:
+            mod.append_checkpoint(path, "unit1", {"value": 1}, "fp")
+        assert exc_info.value.errno == errno.ENOSPC
+        t.join(timeout=5)
+        assert second_done.is_set()
+
+        loaded = mod.load_checkpoint(path, "fp")
+        assert loaded == {"unit0": {"value": 0}, "unit2": {"value": 2}}

@@ -51,6 +51,7 @@ import RevenueByGovernment, {
   sharedTicks,
 } from "./RevenueByGovernment";
 import {
+  LOCAL_INCOME_MIN_B,
   QUOTED_SHIFT,
   healthCoverageCopy,
   linesAt,
@@ -86,21 +87,21 @@ const GATED = {
   intro:
     "As the modeled shift moves labor income to capital income, total health spending in the model rises. That spending includes Medicaid, CHIP and ACA premium tax credits, among other programs. The lines counting health coverage subtract each government's share of the spending added over the baseline.",
   revenueTitle:
-    "At a 10% shift, health spending rises $48 billion for the federal government and $18 billion for the states",
+    "At a 10% shift, health spending rises $24 billion for the federal government and $7.7 billion for the states",
   revenueSubtitle:
     "Net revenue change in 2026, taxes less benefits and excluding corporate taxes, by share of labor income shifted to capital income",
   panels: ["Federal government", "States combined"],
   series: ["Counting health coverage", "Not counting health coverage"],
   federalCaption:
-    "At a 10% shift: -$172B counting health coverage, -$124B not counting it",
+    "At a 10% shift: -$146B counting health coverage, -$122B not counting it",
   statesCaption:
-    "At a 10% shift: -$16B counting health coverage, about even not counting it",
+    "At a 10% shift: -$5.8B counting health coverage, about even not counting it",
   revenueFootnote:
-    "The federal line includes employers' state and local payroll taxes. Neither line counts the Additional Medicare Tax, which falls $3.5 billion at a 10% shift, or workers' state payroll taxes, such as California's State Disability Insurance, and local taxes on occupations, which fall $3.4 billion. Counting those, all governments' net revenue falls $195 billion.",
+    "The federal line includes employers' state and local payroll taxes. Neither line counts the Additional Medicare Tax, which falls $3.4 billion at a 10% shift, or workers' state payroll taxes, such as California's State Disability Insurance, and local taxes on occupations, which fall $3.4 billion. Both also leave out local income taxes, such as New York City's, which rise $0.5 billion. With those taxes, all governments' net revenue falls $158 billion.",
   californiaTitle:
-    "At a 10% shift, California's income and use tax after refundable credits rises $5.1 billion, and added health and benefit spending takes $2.9 billion of it",
+    "At a 10% shift, California's income and use tax after refundable credits rises $5.4 billion, and added health and benefit spending takes $1.1 billion of it",
   californiaSubtitle:
-    "Change in California's income and use tax in 2026, alone and net of the state's added health and benefit spending, by share of labor income shifted to capital income",
+    "Change in California's income and use tax in 2026, before and after subtracting the state's added health and benefit spending, by share of labor income shifted to capital income",
   californiaSeries: [
     "Income and use tax, after refundable credits",
     "Less added health and benefit spending",
@@ -109,7 +110,7 @@ const GATED = {
     "Neither line counts payroll taxes, such as workers' State Disability Insurance contributions, which fall with wages.",
 };
 
-const SOURCE = "PolicyEngine 5.0.1, 2026 baseline.";
+const SOURCE = "PolicyEngine 6.25.0, 2026 baseline.";
 
 function renderPage(entry = "/policy-analysis") {
   return render(
@@ -517,6 +518,9 @@ describe("the copy", () => {
       at.employee_state_payroll_tax_change_b +
         at.local_occupational_tax_change_b,
     ).toBeLessThan(0);
+    expect(
+      at.local_income_tax_before_refundable_credits_change_b,
+    ).toBeGreaterThan(0);
     expect(at.total_rev_change_b).toBeLessThan(0);
     // "... income and use tax rises ..., and ... spending takes ... of it"
     const tax = at.california_income_and_use_tax_change_b;
@@ -524,6 +528,43 @@ describe("the copy", () => {
     expect(tax).toBeGreaterThan(0);
     expect(tax - net).toBeGreaterThan(0);
     expect(tax - net).toBeLessThan(tax);
+  });
+
+  it("names enough outside the two lines to reach the total it closes on", () => {
+    const at = linesAt(revenueLines, QUOTED_SHIFT);
+    // The two lines, plus every amount the footnote names, as printed to the
+    // tenth, add to the total it prints. What it leaves unnamed (the flat tax,
+    // local refundable credits and benefits) must stay under $0.05 billion.
+    const tenth = (value) => Math.round(value * 10) / 10;
+    const local = at.local_income_tax_before_refundable_credits_change_b;
+    expect(Math.abs(local)).toBeGreaterThanOrEqual(LOCAL_INCOME_MIN_B);
+    const named = [
+      at.federal_counting_health_change_b,
+      at.states_counting_health_change_b,
+      at.additional_medicare_tax_change_b,
+      at.employee_state_payroll_tax_change_b +
+        at.local_occupational_tax_change_b,
+      // The footnote names local income taxes only from LOCAL_INCOME_MIN_B.
+      local,
+    ];
+    const sum = named.reduce((total, value) => total + value, 0);
+    expect(Math.abs(sum - at.total_rev_change_b)).toBeLessThan(0.05);
+    expect(
+      Math.round(Math.abs(named.map(tenth).reduce((t, v) => t + v, 0))),
+    ).toBe(Math.round(Math.abs(at.total_rev_change_b)));
+    // A run without local income taxes drops the local income sentence.
+    const { local_income_tax_before_refundable_credits_change_b: _, ...older } =
+      at;
+    const copy = healthCoverageCopy({
+      ...revenueLines,
+      lines: lines.map((line) =>
+        line.shift_pct === QUOTED_SHIFT ? older : line,
+      ),
+    });
+    expect(copy.revenueByGovernment.footnote).toContain(
+      "at a 10% shift, or workers' state payroll taxes",
+    );
+    expect(copy.revenueByGovernment.footnote).not.toContain("New York City");
   });
 
   it("calls the states about even only within the taxes their line leaves out", () => {
@@ -538,7 +579,7 @@ describe("the copy", () => {
       ),
     });
     expect(copy.revenueByGovernment.captions.states).toBe(
-      "At a 10% shift: -$16B counting health coverage, +$4.2B not counting it",
+      "At a 10% shift: -$5.8B counting health coverage, +$4.2B not counting it",
     );
   });
 

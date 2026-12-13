@@ -477,6 +477,26 @@ const CODE_FROM_STRINGS = new Set(["eval", "Function"]);
 // the page, and the sweep renders App's views directly.
 const ALLOWED_IMPORTS = [{ path: "src/ClientAppRouter.jsx", source: "./App" }];
 
+// The findings a running module may have, each listed in full. The kit's
+// Tooltip (src/charts/Tooltip.jsx) holds Recharts' tooltip shut after its
+// chart changes width, and lets it show again two frames after unchanged-
+// coordinate on-plot pointer input or after Recharts gives it a new in-plot
+// place. It passes Recharts `active={false}` while it holds the tooltip shut,
+// then `isAnimationActive={false}` until the tooltip next moves, which
+// changes only whether Recharts slides the box, and the chart's own `active`
+// and `isAnimationActive` otherwise. So what shows then is what Recharts
+// shows a reader on that input without it, and Recharts shows its tooltips
+// only on pointer and keyboard input the sweep never gives. A module's
+// findings must match its entry exactly, line numbers aside, so a new way to
+// defer, a new listener, or a stale allowance entry still fails.
+const ALLOWED_UNSWEPT = {
+  "src/charts/Tooltip.jsx": [
+    "defers rendering (requestAnimationFrame)",
+    "defers rendering (requestAnimationFrame)",
+    "reacts to input the sweep never gives (addEventListener)",
+  ],
+};
+
 // The async functions site code may export: Next.js runs generateMetadata
 // only at export time, to write a page's head tags (its tab title and link
 // previews), so it renders nothing into the page body. The sweep never sees
@@ -561,7 +581,10 @@ function isPlainData(value) {
   if (typeof value === "function" || typeof value === "symbol") return false;
   if (value === null || typeof value !== "object") return true;
   const array = Array.isArray(value);
-  if (Object.getPrototypeOf(value) !== (array ? Array.prototype : Object.prototype)) {
+  if (
+    Object.getPrototypeOf(value) !==
+    (array ? Array.prototype : Object.prototype)
+  ) {
     return false;
   }
   // A key that a library adds to a standard prototype, enumerable, reaches
@@ -2056,7 +2079,8 @@ describe("retired dataset names", () => {
       'export async function generateMetadata({ params }) {\n  const { slug } = await params;\n  return routeMetadata(slug?.[0] ?? "");\n}';
     const ONE_LINE =
       'export async function generateMetadata({ params }) { const { slug } = await params; return routeMetadata(slug?.[0] ?? ""); }';
-    const IMPORT = 'import { routeMetadata } from "../../src/utils/routeMetadata";';
+    const IMPORT =
+      'import { routeMetadata } from "../../src/utils/routeMetadata";';
     expect(LISTED).toContain(METADATA);
     expect(LISTED).toContain(IMPORT);
     // The listed page with its export replaced.
@@ -2135,7 +2159,9 @@ describe("retired dataset names", () => {
   });
 
   it("knows plain data from objects that hide keys", () => {
-    const hidden = Object.assign(Object.create({ abstract: "x" }), { title: "t" });
+    const hidden = Object.assign(Object.create({ abstract: "x" }), {
+      title: "t",
+    });
     const getter = Object.defineProperty({}, "title", {
       enumerable: true,
       get: () => "t",
@@ -2174,10 +2200,14 @@ describe("retired dataset names", () => {
   it("keeps retired names out of every route's head tags", async () => {
     // The page's own export, for every route the page exports.
     const tags = await Promise.all(
-      catchAllPage.generateStaticParams().map(async (params) => [
-        `/${params.slug.join("/")}`,
-        await catchAllPage.generateMetadata({ params: Promise.resolve(params) }),
-      ]),
+      catchAllPage
+        .generateStaticParams()
+        .map(async (params) => [
+          `/${params.slug.join("/")}`,
+          await catchAllPage.generateMetadata({
+            params: Promise.resolve(params),
+          }),
+        ]),
     );
     expect(tags.map(([path]) => path).sort()).toEqual(
       ROUTES.map(({ path }) => path).sort(),
@@ -2188,16 +2218,18 @@ describe("retired dataset names", () => {
     );
     // So JSON.stringify sees every key Next.js reads.
     expect(
-      tags.filter(([, metadata]) => !isPlainData(metadata)).map(([path]) => path),
+      tags
+        .filter(([, metadata]) => !isPlainData(metadata))
+        .map(([path]) => path),
     ).toEqual([]);
     expect(
       tags
         .filter(([, metadata]) => showsRetiredName(JSON.stringify(metadata)))
         .map(([path]) => path),
     ).toEqual([]);
-    expect(showsRetiredName(JSON.stringify({ title: "Built on Populace" }))).toBe(
-      true,
-    );
+    expect(
+      showsRetiredName(JSON.stringify({ title: "Built on Populace" })),
+    ).toBe(true);
   });
 
   // The pages and page payloads next build writes, read as the build wrote
@@ -2210,14 +2242,19 @@ describe("retired dataset names", () => {
   it.skipIf(!BUILT_PAGES && !process.env.CI)(
     "keeps retired names out of every page the export writes",
     () => {
-      expect(BUILT_PAGES, "build the export (bun run build) first").not.toBeNull();
+      expect(
+        BUILT_PAGES,
+        "build the export (bun run build) first",
+      ).not.toBeNull();
       // Every route's page is there, and the build is one with link previews.
       expect(
         ROUTES.map(
           ({ path }) => `${OUT}/${path.replace(/^\//, "") || "index"}.html`,
         ).filter((path) => !BUILT_PAGES.includes(path)),
       ).toEqual([]);
-      expect(read(`${OUT}/policy-analysis.html`)).toContain('property="og:image"');
+      expect(read(`${OUT}/policy-analysis.html`)).toContain(
+        'property="og:image"',
+      );
       expect(
         BUILT_PAGES.filter((path) => {
           const text = read(path);
@@ -2395,7 +2432,23 @@ describe("retired dataset names", () => {
       ].filter((path) => !running.has(path)),
     ).toEqual([]);
     expect(
-      [...running].flatMap((path) => unsweptBehavior(path, read(path))),
+      Object.keys(ALLOWED_UNSWEPT).filter((path) => !running.has(path)),
+    ).toEqual([]);
+    const kinds = (findings) =>
+      findings.map((finding) => finding.replace(/^[^:]+:\d+: /, "")).sort();
+    expect(
+      [...running].flatMap((path) => {
+        const found = unsweptBehavior(path, read(path));
+        const allowed = ALLOWED_UNSWEPT[path];
+        if (!allowed) return found;
+        const expected = [...allowed].sort();
+        const actual = kinds(found);
+        return JSON.stringify(actual) === JSON.stringify(expected)
+          ? []
+          : [
+              `${path}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`,
+            ];
+      }),
     ).toEqual([]);
   });
 
