@@ -87,11 +87,17 @@ export function formulaSteps(row) {
 export const FORMULA_LINES = formulaLines;
 
 // A formula row's link to the lines that grow it, at the pinned commit, or
-// null for a row no formula grows.
+// null for a row no formula grows. Only the paths FORMULA_LINES lists count,
+// so a path such as "constructor" gets no anchor from Object.prototype.
 export function formulaSourceUrl(row) {
   if (!formulaSteps(row).length) return null;
   const { repository, commit } = POLICYENGINE_US_SNAPSHOT;
-  const lines = FORMULA_LINES.lines[row.path];
+  const lines = Object.prototype.hasOwnProperty.call(
+    FORMULA_LINES.lines,
+    row.path,
+  )
+    ? FORMULA_LINES.lines[row.path]
+    : null;
   const anchor = lines ? `#${lines}` : "";
   return `https://github.com/${repository}/blob/${commit}/${FORMULA_MODULE}${anchor}`;
 }
