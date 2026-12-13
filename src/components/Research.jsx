@@ -249,9 +249,7 @@ function Research() {
               }}
             >
               {topic.title}
-              <span
-                style={{ fontSize: "1.2rem", color: "var(--primary)" }}
-              >
+              <span style={{ fontSize: "1.2rem", color: "var(--primary)" }}>
                 {expandedCard === index ? "−" : "+"}
               </span>
             </h3>
