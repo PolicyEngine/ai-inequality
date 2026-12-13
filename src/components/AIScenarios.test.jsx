@@ -121,6 +121,20 @@ describe("AIScenarios", () => {
     );
   });
 
+  it("puts the capital-scope table in a named box a keyboard can scroll", () => {
+    render(
+      <MemoryRouter>
+        <AIScenarios />
+      </MemoryRouter>,
+    );
+    const box = screen.getByRole("region", {
+      name: /^What counts as capital/,
+    });
+    expect(box).toHaveClass("ai-scenarios-scope-table-wrap");
+    expect(box.tabIndex).toBe(0);
+    expect(box.querySelector("table.ai-scenarios-scope-table")).not.toBeNull();
+  });
+
   it("carries the corporate-tax scope note from the payload", () => {
     render(
       <MemoryRouter>

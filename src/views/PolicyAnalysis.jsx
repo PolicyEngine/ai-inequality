@@ -67,7 +67,7 @@ function PolicyAnalysis() {
     <>
       <div className="section section-alt policy-analysis-hero">
         <div className="policy-analysis-hero-card">
-          <div className="policy-analysis-kicker">Prototype analysis</div>
+          <div className="policy-analysis-kicker">Policy analysis</div>
           <h1>What if income shifts from {laborTerm} to capital?</h1>
           <p className="policy-analysis-subtitle">
             This page is a concrete example of the kind of work we want to do

@@ -155,7 +155,7 @@ function IncomeShift() {
               </>
             ) : (
               <>
-                A direct view of the prototype experiment: remove positive{" "}
+                A direct view of the experiment: remove positive{" "}
                 {laborTerm} income, route the same amount through existing
                 positive capital income, and measure distributional and fiscal
                 effects under current law.
