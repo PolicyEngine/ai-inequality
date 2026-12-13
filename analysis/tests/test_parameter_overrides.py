@@ -22,8 +22,10 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from analysis import compute_shift_sweep as sweep
 from analysis import policyengine_runtime as runtime
+# compute_shift_sweep imports policyengine-us at module level; this loads it
+# behind stubs when the engine isn't installed, as test_health_tanf does.
+from analysis.tests.test_health_tanf import sweep
 
 ESI = "calibration.gov.hhs.medicaid.secondary_payer.esi_cost_multiplier"
 

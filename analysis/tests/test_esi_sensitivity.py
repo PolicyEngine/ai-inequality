@@ -13,9 +13,11 @@ that misses the published row, records the wrong multiplier or another
 override; a run that overrides another parameter or records a non-finite
 multiplier; a field outside the allowed list that moves, the separately priced
 coverage lines and the federal match flags included; a field missing from one
-run; a non-finite value; a row that breaks the sweep's accounting; a line that
-isn't linear in m; a residual that grows; a missing control or two runs at one
-multiplier.
+run, or not a number; a non-finite value; a row, in any run, that breaks the
+sweep's accounting or its Medicaid index check; totals that each pass that
+check but don't move with health across runs; a line, national or by state,
+more than $1,000 off a straight line in m; a residual that grows; a missing
+control or two runs at one multiplier.
 """
 
 import copy
@@ -272,30 +274,119 @@ def test_a_run_with_another_override_fails():
 
 
 @pytest.mark.parametrize(
-    "path, how, expected",
+    "paths, how, expected",
     [
         # The revenue alias left at the control's value.
-        ("revenue_change_b", "control", "revenue_change_b"),
+        (["revenue_change_b"], "control", "revenue_change_b"),
         # The value to households left at the control's value.
-        ("health_value_change_b", "control", "healthcare_benefit_value"),
+        (["health_value_change_b"], "control", "healthcare_benefit_value"),
         # California's federal health spending inflated alone.
-        ("state_deltas.CA.federal_health_change_b", 0.5, "CA: health_change_b"),
-        # The national total moved without health spending.
-        ("total_rev_change_b", 0.5, "total_rev_change_b"),
+        (["state_deltas.CA.federal_health_change_b"], 0.5, "CA: health_change_b"),
+        # The national total and its alias moved together, without health spending.
+        (
+            ["total_rev_change_b", "revenue_change_b"],
+            0.5,
+            "differs from the total without health less health spending",
+        ),
         # A state's net moved without its health spending.
-        ("state_deltas.TX.state_net_change_b", 0.5, "TX: state_net_change_b"),
+        (["state_deltas.TX.state_net_change_b"], 0.5, "TX: state_net_change_b"),
         # Federal health spending moved without the total.
-        ("federal_health_change_b", 0.5, "federal plus state health spending"),
+        (["federal_health_change_b"], 0.5, "federal plus state health spending"),
     ],
 )
-def test_a_row_that_breaks_the_sweeps_accounting_fails(path, how, expected):
+def test_a_row_that_breaks_the_sweeps_accounting_fails(paths, how, expected):
     runs = three()
-    if how == "control":
-        runs[1] = _set(runs[1], path, value=_get(runs[0], path))
-    else:
-        runs[1] = _set(runs[1], path, delta=how)
+    for path in paths:
+        if how == "control":
+            runs[1] = _set(runs[1], path, value=_get(runs[0], path))
+        else:
+            runs[1] = _set(runs[1], path, delta=how)
     found = problems(*runs)
     assert any(p.startswith("at 0.5:") and expected in p for p in found), found
+
+
+@pytest.mark.parametrize("index, m", [(0, 0.22), (1, 0.5), (2, 1.0)])
+def test_every_run_gets_the_accounting_check(index, m):
+    # $500,000 on the revenue alias, in each run in turn.
+    runs = three()
+    runs[index] = _set(runs[index], "revenue_change_b", delta=5e-4)
+    found = problems(*runs)
+    assert any(
+        p.startswith(f"at {m}:") and "revenue_change_b" in p and "differs from total_rev_change_b" in p
+        for p in found
+    ), found
+
+
+def test_the_states_must_add_up_to_the_nation():
+    # $500,000 moved between national federal and state health spending: the
+    # nation's health line still adds up, but no longer matches the states'.
+    runs = three()
+    runs[1] = _set(runs[1], "federal_health_change_b", delta=5e-4)
+    runs[1] = _set(runs[1], "state_health_change_b", delta=-5e-4)
+    found = problems(*runs)
+    assert any(
+        p.startswith("at 0.5:") and "differs from the states' federal_health_change_b added up" in p
+        for p in found
+    ), found
+
+
+@pytest.mark.parametrize(
+    "total, name",
+    [("total_rev_change_b", "all governments"), ("state_deltas.TX.state_net_change_b", "TX")],
+)
+def test_the_totals_must_net_health_across_runs(total, name):
+    # Each row is off by $750, inside the sweep's $1,000 accounting check, but
+    # in opposite directions, so the total moves $1,500 more than health.
+    paths = [total] + (["revenue_change_b"] if total == "total_rev_change_b" else [])
+    runs = three()
+    for path in paths:
+        runs[0] = _set(runs[0], path, delta=-7.5e-7)
+        runs[1] = _set(runs[1], path, delta=7.5e-7)
+    found = problems(*runs)
+    assert not any("differs from" in p for p in found), found
+    assert any(p.startswith(f"at 0.5: the total for {name} moved") for p in found), found
+
+
+def test_each_state_line_must_be_linear():
+    # $2 million of federal health spending moved from Texas to California at
+    # 0.5: the nation's lines and every row's accounting still hold.
+    runs = three()
+    for state, sign in (("CA", 1), ("TX", -1)):
+        for field in ("health_change_b", "federal_health_change_b"):
+            runs[1] = _set(runs[1], f"state_deltas.{state}.{field}", delta=sign * 2e-3)
+    found = problems(*runs)
+    assert not any(p.startswith("at ") for p in found), found
+    for state in ("CA", "TX"):
+        assert any(p.startswith(f"state_deltas.{state}.health_change_b is not linear") for p in found)
+
+
+def test_a_small_bend_fails():
+    # $2,000 off the line, in a field no accounting check ties to the others.
+    runs = three()
+    runs[1] = _set(runs[1], "health_value_change_b", delta=2e-6)
+    found = problems(*runs)
+    assert any(p.startswith("health_value_change_b is not linear") for p in found), found
+
+
+@pytest.mark.parametrize("index, m", [(0, 0.22), (1, 0.5)])
+def test_medicaid_index_drift_fails(index, m):
+    runs = three()
+    runs[index] = _set(runs[index], "medicaid_relative_index_max_abs_diff", value=1e-7)
+    found = problems(*runs)
+    assert any(
+        p.startswith(f"at {m}:") and "Medicaid relative cost index differs" in p and "1e-07" in p
+        for p in found
+    ), found
+
+
+@pytest.mark.parametrize(
+    "path, value",
+    [("ptc_value_not_in_force_change_b", None), ("health_change_b", "37.81")],
+)
+def test_a_field_that_is_not_a_number_is_reported_not_raised(path, value):
+    runs = three()
+    runs[1] = _set(runs[1], path, value=value)
+    assert f"at 0.5: {path} is missing or not a number" in problems(*runs)
 
 
 def test_a_line_that_bends_fails():

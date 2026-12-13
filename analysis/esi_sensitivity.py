@@ -22,20 +22,24 @@ The control, at 0.22, must reproduce the published sweep's 10% row in every
 numeric field, state rows included, before the others count. Across the runs:
 
 - each run overrides the multiplier, to a finite value, and nothing else;
-- every run has the same numeric fields, all finite;
+- every run has the published row's numeric fields, as numbers, and the
+  same fields as the control, all finite;
 - every run's row passes the sweep's own accounting checks
   (``compare_shift_sweeps._check_row``: the revenue alias, the health lines'
-  parts, each state's parts, and the states adding up to the nation);
+  parts, each state's parts, and the states adding up to the nation) and its
+  Medicaid relative-index check (``_check_index_drift``, within 1e-9);
 - only the fields in ``MOVES_WITH_PRICE`` (Medicaid and CHIP spending, its
   value to households, and the totals that net it in, national and by state),
   ``RATIOS_WITH_HEALTH`` and the identity residuals may move. Any other field
   that moves fails the check, the separately priced coverage lines and the
   federal match flags included;
-- every dollar field that moves is linear in the multiplier, since an
-  enrollee with employer coverage costs M times their group amount and every
-  such field sums those costs;
-- the totals move by exactly minus the health lines: all governments' total
-  by minus health spending, each state's net by minus its health spending.
+- every dollar field that moves is linear in the multiplier, to within
+  $1,000, since an enrollee with employer coverage costs M times their group
+  amount and every such field sums those costs;
+- the totals move by minus the health lines, to within $1,000: all
+  governments' total by minus health spending, each state's net by minus its
+  health spending;
+- the identity residuals stay within $1 million.
 
 It exits 1 if the control or any check fails; with no RUN files it checks the
 control alone.
@@ -47,13 +51,16 @@ import json
 import math
 import sys
 
-from analysis.compare_shift_sweeps import _check_row as accounting_problems
+from analysis.compare_shift_sweeps import _check_index_drift
+from analysis.compare_shift_sweeps import _check_row as _accounting_check
 
 PARAMETER = "calibration.gov.hhs.medicaid.secondary_payer.esi_cost_multiplier"
 DEFAULT_MULTIPLIER = 0.22
 SHIFT_PCT = 10
+#: $1,000, in $ billion: for fields that must not move, the totals netting
+#: health in, and departures from a straight line.
 TOLERANCE = 1e-6
-LINEARITY_TOLERANCE = 1e-3
+#: $1 million, in $ billion: how far the identity residuals may stray from zero.
 RESIDUAL_LIMIT = 1e-3
 STATE = "CA"
 
@@ -157,6 +164,19 @@ def may_move(path: str) -> str | None:
     return None
 
 
+def accounting_problems(row: dict) -> list[str]:
+    """The sweep's own checks on a row: its accounting and its index drift."""
+
+    return _accounting_check(row) + _check_index_drift(row, required=True)
+
+
+def malformed(reference: dict, row: dict) -> list[str]:
+    """Fields that are numbers in ``reference`` but missing or not numbers in ``row``."""
+
+    have = dict(numeric_leaves(row))
+    return [path for path, _ in numeric_leaves(reference) if path not in have]
+
+
 def nonfinite(result: dict) -> list[str]:
     return [path for path, value in numeric_leaves(row_at(result)) if not math.isfinite(value)]
 
@@ -219,6 +239,10 @@ def summarize(published: dict, runs: list[dict]) -> dict:
         by_multiplier[multiplier] = row
         bad = nonfinite(run)
         problems += [f"at {multiplier}: {path} is not finite" for path in bad]
+        gaps = malformed(row_at(published), row)
+        problems += [f"at {multiplier}: {path} is missing or not a number" for path in gaps]
+        if gaps:
+            continue  # the accounting arithmetic needs every field as a number
         accounting = accounting_problems(row)
         problems += [f"at {multiplier}: {problem}" for problem in accounting]
         if not bad and not accounting:
@@ -286,7 +310,7 @@ def summarize(published: dict, runs: list[dict]) -> dict:
             for m, value in zip(multipliers, values):
                 gap = abs(value - (values[0] + slope * (m - multipliers[0])))
                 worst_gap = max(worst_gap, gap)
-                if gap > LINEARITY_TOLERANCE:
+                if gap > TOLERANCE:
                     problems.append(f"{path} is not linear in the multiplier (off {gap:.3g} at {m})")
 
     return {
