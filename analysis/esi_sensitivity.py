@@ -21,12 +21,16 @@ Each run's baseline and 10% branch both carry M. Then::
 The control, at 0.22, must reproduce the published sweep's 10% row in every
 numeric field, state rows included, before the others count. Across the runs:
 
-- each run overrides the multiplier and nothing else;
+- each run overrides the multiplier, to a finite value, and nothing else;
 - every run has the same numeric fields, all finite;
-- only the fields in ``MOVES_WITH_PRICE`` (health dollars and the totals that
-  net them in, national and by state, plus the federal match flags, which
-  count Medicaid and CHIP costs), ``RATIOS_WITH_HEALTH`` and the identity
-  residuals may move; any other field that moves fails the check;
+- every run's row passes the sweep's own accounting checks
+  (``compare_shift_sweeps._check_row``: the revenue alias, the health lines'
+  parts, each state's parts, and the states adding up to the nation);
+- only the fields in ``MOVES_WITH_PRICE`` (Medicaid and CHIP spending, its
+  value to households, and the totals that net it in, national and by state),
+  ``RATIOS_WITH_HEALTH`` and the identity residuals may move. Any other field
+  that moves fails the check, the separately priced coverage lines and the
+  federal match flags included;
 - every dollar field that moves is linear in the multiplier, since an
   enrollee with employer coverage costs M times their group amount and every
   such field sums those costs;
@@ -43,6 +47,8 @@ import json
 import math
 import sys
 
+from analysis.compare_shift_sweeps import _check_row as accounting_problems
+
 PARAMETER = "calibration.gov.hhs.medicaid.secondary_payer.esi_cost_multiplier"
 DEFAULT_MULTIPLIER = 0.22
 SHIFT_PCT = 10
@@ -51,27 +57,22 @@ LINEARITY_TOLERANCE = 1e-3
 RESIDUAL_LIMIT = 1e-3
 STATE = "CA"
 
-#: Dollar fields (by leaf name) that price Medicaid and CHIP enrollment, or
-#: net it in: these may move with the multiplier, linearly.
+#: Dollar fields (by leaf name) that the Medicaid price reaches: Medicaid and
+#: CHIP spending, its value to households, and the totals that net it in.
+#: These may move with the multiplier, linearly. The coverage lines priced
+#: apart from it (state-only coverage, the Healthier Oregon overlap, the
+#: excluded programs, unfunded coverage) and the federal match flags may not.
 MOVES_WITH_PRICE = frozenset(
     {
         "health_change_b",
         "federal_health_change_b",
         "state_health_change_b",
         "health_value_change_b",
-        "excluded_health_programs_change_b",
-        "state_only_coverage_change_b",
-        "healthier_oregon_overlap_change_b",
-        "unfunded_federal_coverage_change_b",
-        "unfunded_state_coverage_change_b",
         "total_rev_change_b",
         "revenue_change_b",
         "state_net_change_b",
     }
 )
-#: Federal shares the model books for people its immigration tests bar
-#: (Medicaid, CHIP and the Medicare Savings Programs), which also move.
-MOVES_WITH_PRICE_PREFIXES = ("federal_match_flags.",)
 #: Ratios that count health benefits: they may move, not linearly.
 RATIOS_WITH_HEALTH = frozenset({"net_gini_including_health_benefits"})
 #: Accounting residuals: they may move, but must stay near zero.
@@ -145,7 +146,9 @@ def may_move(path: str) -> str | None:
     """How a field may move with the multiplier: "linear", "ratio",
     "residual", or None where it may not move at all."""
 
-    if _leaf(path) in MOVES_WITH_PRICE or path.startswith(MOVES_WITH_PRICE_PREFIXES):
+    if "." in path and not path.startswith("state_deltas."):
+        return None  # nested national fields, such as the federal match flags
+    if _leaf(path) in MOVES_WITH_PRICE:
         return "linear"
     if _leaf(path) in RATIOS_WITH_HEALTH:
         return "ratio"
@@ -178,54 +181,74 @@ def check_control(published: dict, control: dict) -> list[str]:
     return problems
 
 
+def _lookup(row: dict, path: str):
+    node = row
+    for part in path.split("."):
+        if not isinstance(node, dict) or part not in node:
+            return None
+        node = node[part]
+    return node
+
+
 def summarize(published: dict, runs: list[dict]) -> dict:
     """Lines at each multiplier, what moved, and the checks.
 
     ``runs`` holds the 0.22 control and the other runs; each must override the
-    multiplier and nothing else, and no two may share a value.
+    multiplier, to a finite value, and nothing else, and no two may share a
+    value.
     """
 
     by_multiplier = {}
-    nonfinite_runs = set()
+    sound = set()  # multipliers whose rows are complete and finite
     problems = []
     for run in runs:
         overrides = overrides_of(run)
         multiplier = overrides.get(PARAMETER)
         if multiplier is None:
             raise ValueError(f"a run records no {PARAMETER} override")
+        if isinstance(multiplier, bool) or not isinstance(multiplier, (int, float)) or not math.isfinite(multiplier):
+            raise ValueError(f"a run records {PARAMETER}={multiplier!r}, not a finite number")
+        multiplier = float(multiplier)
         if overrides != {PARAMETER: multiplier}:
-            problems.append(f"the run at {multiplier} also overrides {sorted(set(overrides) - {PARAMETER})}")
+            problems.append(
+                f"the run at {multiplier} also overrides {sorted(set(overrides) - {PARAMETER})}"
+            )
         if multiplier in by_multiplier:
             raise ValueError(f"two runs at {PARAMETER}={multiplier}")
-        by_multiplier[multiplier] = row_at(run)
+        row = row_at(run)
+        by_multiplier[multiplier] = row
         bad = nonfinite(run)
-        if bad:
-            nonfinite_runs.add(multiplier)
         problems += [f"at {multiplier}: {path} is not finite" for path in bad]
+        accounting = accounting_problems(row)
+        problems += [f"at {multiplier}: {problem}" for problem in accounting]
+        if not bad and not accounting:
+            sound.add(multiplier)
     if DEFAULT_MULTIPLIER not in by_multiplier:
         raise ValueError(f"no control run at {DEFAULT_MULTIPLIER}")
     multipliers = sorted(by_multiplier)
     rows = [by_multiplier[m] for m in multipliers]
     control = by_multiplier[DEFAULT_MULTIPLIER]
 
+    moved = set()
+    for m, row in zip(multipliers, rows):
+        one_side, changed = moved_fields(control, row)
+        if one_side:
+            sound.discard(m)
+        problems += [f"at {m}: {path} is on one side only" for path in one_side]
+        moved |= set(changed)
+    problems += [f"{path} moved with the multiplier" for path in sorted(moved) if may_move(path) is None]
+
     table = [
-        {"field": field, "line": line, "values": [row[field] for row in rows]}
+        {"field": field, "line": line, "values": [_lookup(row, field) for row in rows]}
         for field, line in NATIONAL_LINES
     ] + [
         {
             "field": f"state_deltas.{STATE}.{field}",
             "line": line,
-            "values": [row["state_deltas"][STATE][field] for row in rows],
+            "values": [_lookup(row, f"state_deltas.{STATE}.{field}") for row in rows],
         }
         for field, line in STATE_LINES
     ]
-
-    moved = set()
-    for m, row in zip(multipliers, rows):
-        one_side, changed = moved_fields(control, row)
-        problems += [f"at {m}: {path} is on one side only" for path in one_side]
-        moved |= set(changed)
-    problems += [f"{path} moved with the multiplier" for path in sorted(moved) if may_move(path) is None]
 
     flat = [dict(numeric_leaves(row)) for row in rows]
     for path in sorted(moved):
@@ -235,37 +258,30 @@ def summarize(published: dict, runs: list[dict]) -> dict:
                 problems.append(f"{path} reaches {worst:.3g}, over {RESIDUAL_LIMIT:g}")
 
     # The totals net the health lines in exactly, nationally and by state.
-    for m, row in zip(multipliers, rows):
-        if m in nonfinite_runs or DEFAULT_MULTIPLIER in nonfinite_runs:
-            continue  # already failed; the arithmetic below would compare NaN
+    here = flat[multipliers.index(DEFAULT_MULTIPLIER)]
+    for m, row, there in zip(multipliers, rows, flat):
+        if m not in sound or DEFAULT_MULTIPLIER not in sound:
+            continue  # already failed; the arithmetic below would mislead
         pairs = [("total_rev_change_b", "health_change_b", "all governments")]
         pairs += [
             (f"state_deltas.{state}.state_net_change_b",
              f"state_deltas.{state}.state_health_change_b", state)
             for state in sorted(row.get("state_deltas", {}))
         ]
-        here, there = dict(numeric_leaves(control)), dict(numeric_leaves(row))
         for total, health, name in pairs:
-            if not all(k in here and k in there for k in (total, health)):
-                continue
             d_total, d_health = there[total] - here[total], there[health] - here[health]
             if abs(d_total + d_health) > TOLERANCE:
                 problems.append(
                     f"at {m}: the total for {name} moved {d_total:.9g} but health "
                     f"spending moved {d_health:.9g}"
                 )
-        split = row["federal_health_change_b"] + row["state_health_change_b"] - row["health_change_b"]
-        if abs(split) > TOLERANCE:
-            problems.append(f"at {m}: federal plus state health differs from the total by {split:.3g}")
 
     worst_gap = 0.0
-    if len(multipliers) >= 3:
+    if len(multipliers) >= 3 and sound >= set(multipliers):
         for path in sorted(moved):
-            if may_move(path) != "linear" or not all(path in leaves for leaves in flat):
+            if may_move(path) != "linear":
                 continue
             values = [leaves[path] for leaves in flat]
-            if not all(math.isfinite(v) for v in values):
-                continue
             slope = (values[-1] - values[0]) / (multipliers[-1] - multipliers[0])
             for m, value in zip(multipliers, values):
                 gap = abs(value - (values[0] + slope * (m - multipliers[0])))
@@ -278,18 +294,22 @@ def summarize(published: dict, runs: list[dict]) -> dict:
         "shift_pct": SHIFT_PCT,
         "multipliers": multipliers,
         "table": table,
-        "published": {field: row_at(published)[field] for field, _ in NATIONAL_LINES},
+        "published": {field: row_at(published).get(field) for field, _ in NATIONAL_LINES},
         "fields_moved": sorted(moved),
         "linearity_worst_gap": worst_gap,
         "problems": problems,
     }
 
 
+def _cell(value) -> str:
+    return f"{value:>9.2f}" if isinstance(value, (int, float)) else f"{'-':>9s}"
+
+
 def _print_summary(summary: dict) -> None:
     multipliers = summary["multipliers"]
     print(f"{'$ billion at a 10% shift':48s}" + "".join(f"{m:>9.2f}" for m in multipliers))
     for line in summary["table"]:
-        print(f"{line['line']:48s}" + "".join(f"{v:>9.2f}" for v in line["values"]))
+        print(f"{line['line']:48s}" + "".join(_cell(v) for v in line["values"]))
     national = sorted({p for p in summary["fields_moved"] if not p.startswith("state_deltas")})
     state = sorted({_leaf(p) for p in summary["fields_moved"] if p.startswith("state_deltas")})
     print("Moved, national:", ", ".join(national) or "none")
@@ -322,7 +342,11 @@ def main(argv=None) -> int:
     if not runs:
         return 0
 
-    summary = summarize(published, [control, *runs])
+    try:
+        summary = summarize(published, [control, *runs])
+    except ValueError as error:
+        print(f"SUMMARY FAIL: {error}")
+        return 1
     _print_summary(summary)
     if out:
         with open(out, "w") as f:
