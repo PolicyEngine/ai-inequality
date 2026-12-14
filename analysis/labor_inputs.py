@@ -67,3 +67,32 @@ def set_labor_income(baseline, branch, variable, year, values):
         branch.set_input(stored, year, values)
     branch.set_input(variable, year, values)
     return stored
+
+
+#: Parts of wages that policyengine-us stores as inputs of their own, for the
+#: formulas that read them: the federal deductions for tips and overtime
+#: (26 U.S.C. 224 and 225), Georgia's exclusions and Washington's long-term
+#: care premium. ``employment_income`` already includes them.
+WAGE_COMPONENTS = ("tip_income", "fsla_overtime_premium")
+
+
+def scale_wage_components(baseline, branch, year, keep):
+    """Scale each stored wage component by ``keep``, person by person.
+
+    When wages fall, the tips and overtime premium inside them fall too; left
+    unchanged, they would outlast the wages that include them and keep their
+    deductions against other income. Returns the components it set. A
+    simulation without a tax-benefit system, such as a test stand-in, has none.
+    """
+    system = getattr(baseline, "tax_benefit_system", None)
+    if system is None:
+        return []
+    keep = np.asarray(keep, dtype=float)
+    scaled = []
+    for variable in WAGE_COMPONENTS:
+        if variable not in system.variables:
+            continue
+        values = np.asarray(baseline.calculate(variable, period=year), dtype=float)
+        branch.set_input(variable, year, values * keep)
+        scaled.append(variable)
+    return scaled

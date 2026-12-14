@@ -14,7 +14,7 @@ from policyengine_core.reforms import Reform
 
 from .constants import YEAR, CAPITAL_INCOME_VARS
 from .fiscal import compute_ubi_amount, net_fiscal_impact, revenue_components
-from .labor_inputs import set_labor_income
+from .labor_inputs import scale_wage_components, set_labor_income
 from .metrics import extract_results as _extract_results
 
 SHIFT_LEVELS = [0.10, 0.25, 0.50]
@@ -36,6 +36,9 @@ def _apply_shift(baseline, branch_name, shift_pct):
     Each labor variable's stored ``*_before_lsr`` input takes the shifted
     values too (``labor_inputs.set_labor_income``), so formulas that read the
     stored input, such as the default TANF earned-income list, see the cut.
+    Tips and the FLSA overtime premium, which the model stores apart from the
+    wages that include them, fall by the same share for each worker
+    (``labor_inputs.scale_wage_components``).
 
     Create the branch before calculating anything on ``baseline``: a branch
     copies the values its parent has already calculated.
@@ -49,6 +52,10 @@ def _apply_shift(baseline, branch_name, shift_pct):
     wage_reduction = np.where(emp_raw > 0, emp_raw * shift_pct, 0)
     set_labor_income(
         baseline, branch, "employment_income", YEAR, emp_raw - wage_reduction
+    )
+    # Tips and the overtime premium are parts of those wages and fall with them.
+    scale_wage_components(
+        baseline, branch, YEAR, np.where(emp_raw > 0, 1 - shift_pct, 1.0)
     )
 
     se_income = baseline.calculate("self_employment_income", period=YEAR)

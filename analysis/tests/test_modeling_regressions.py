@@ -383,3 +383,32 @@ def test_shift_sweep_uses_fresh_simulation_for_each_shift_level(monkeypatch):
     assert created[2].kind == "sweep_20"
     # Every shifted branch takes the baseline's Medicaid denominator.
     assert priced == [("sweep_10", [7.0, 8.0]), ("sweep_20", [7.0, 8.0])]
+
+
+def test_apply_shift_cuts_tips_and_overtime_with_the_wages_that_include_them(monkeypatch):
+    # policyengine-us stores tips and the FLSA overtime premium as inputs apart
+    # from employment_income, which includes them. Left alone they outlast the
+    # wages, and at a full shift their deductions offset capital income.
+    labor_shift = _import_with_policyengine_stubs(monkeypatch, "analysis.labor_capital_shift")
+
+    weights = np.array([1.0, 2.0, 1.0])
+    series = {
+        "employment_income": FakeSeries([100.0, 0.0, -5.0], weights),
+        "self_employment_income": FakeSeries([0.0, 40.0, 0.0], weights),
+        "tip_income": FakeSeries([20.0, 3.0, 4.0], weights),
+        "fsla_overtime_premium": FakeSeries([10.0, 0.0, 2.0], weights),
+        **_capital_series_by_var(
+            weights, overrides={"taxable_interest_income": FakeSeries([5.0, 5.0, 5.0], weights)}
+        ),
+    }
+    sim = FakeSimulation(series)
+    sim.tax_benefit_system = types.SimpleNamespace(variables=dict.fromkeys(series))
+
+    for pct in (0.1, 1.0):
+        sim.branch = FakeBranch()
+        branch, freed = labor_shift._apply_shift(sim, f"shift_{pct}", pct)
+        # Only people with positive wages lose tips and overtime, by the wage cut's share.
+        assert branch.inputs["tip_income"].tolist() == pytest.approx([20.0 * (1 - pct), 3.0, 4.0])
+        assert branch.inputs["fsla_overtime_premium"].tolist() == pytest.approx([10.0 * (1 - pct), 0.0, 2.0])
+        # They sit inside employment_income, so they free no income of their own.
+        assert freed == pytest.approx(pct * (100.0 + 40.0 * 2))
