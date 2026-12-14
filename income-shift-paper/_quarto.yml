@@ -2,6 +2,7 @@ project:
   type: default
   output-dir: _output
   render: [index.qmd]
+  post-render: post_render.py
 
 metadata-files: [_values.yml]
 bibliography: references.bib
@@ -15,6 +16,9 @@ format:
     # The PDF link would resolve against /paper/web without a trailing slash
     # and miss; the /paper page offers the PDF instead.
     format-links: false
+    # The /paper iframe runs no scripts, so a copy button can't work.
+    # post_render.py makes external links open a new tab.
+    code-copy: false
     number-sections: true
     default-image-extension: svg
     linkcolor: "#227773"
@@ -28,8 +32,14 @@ format:
           th, td { overflow-wrap: normal; }
           #tbl-states table { min-width: 38rem; }
           #tbl-appendix table { min-width: 43rem; }
+          #tbl-allstates table { min-width: 34rem; }
           #sec-repro code, #refs a { overflow-wrap: anywhere; }
           figure img { width: 100%; }
+          [aria-describedby^="fig-"] { overflow-x: auto; }
+          [aria-describedby][tabindex]:focus-visible { outline: 2px solid #227773; outline-offset: 2px; }
+          @media (max-width: 40rem) {
+            [aria-describedby^="fig-"] img { min-width: 38.75rem; }
+          }
         </style>
   pdf:
     documentclass: article
@@ -45,3 +55,5 @@ format:
         \captionsetup[table]{font=small}
         \setlength{\emergencystretch}{3em}
         \AtBeginEnvironment{longtable}{\small\setlength{\tabcolsep}{4pt}}
+        % The default title block prints author names only; add the affiliation.
+        \AtBeginDocument{\author{Max Ghenis\\{\small PolicyEngine}}}

@@ -53,6 +53,7 @@ class TestSensitivityClaims(TestCase):
             paper.load(paper.ESI / "summary.json"),
             self.full,
             self.midpoint,
+            paper.by_shift(paper.load(paper.PAYROLL)["scenarios"]),
         )
 
     def test_health_must_more_than_double(self):
@@ -71,18 +72,21 @@ class TestSensitivityClaims(TestCase):
                 with self.assertRaisesRegex(AssertionError, f"loss must grow at {p}%"):
                     paper.prose_values(*self.inputs)
 
-    def test_california_must_gain_and_lead_in_each_run(self):
-        for rows in (self.scenarios, self.full, {10: self.midpoint}):
+    def test_california_must_gain_in_each_run_and_lead_at_the_default(self):
+        runs = [("0.22", self.scenarios), ("1.00", self.full), ("0.50", {10: self.midpoint})]
+        for label, rows in runs:
             for p, row in rows.items():
                 if p == 0:
                     continue
-                states = row["state_deltas"]
-                with patch.dict(states["CA"], state_net_change_b=0):
-                    with self.assertRaisesRegex(AssertionError, f"California must gain at {p}%"):
+                with patch.dict(row["state_deltas"]["CA"], state_net_change_b=-5):
+                    message = re.escape(f"California must gain at {p}% ({label})")
+                    with self.assertRaisesRegex(AssertionError, message):
                         paper.prose_values(*self.inputs)
-                with patch.dict(states["NY"], state_net_change_b=states["CA"][paper.NET]):
-                    with self.assertRaisesRegex(AssertionError, "more than every other state"):
-                        paper.prose_values(*self.inputs)
+        for p in range(10, 101, 10):
+            states = self.scenarios[p]["state_deltas"]
+            with patch.dict(states["NY"], state_net_change_b=states["CA"][paper.NET] + 5):
+                with self.assertRaisesRegex(AssertionError, f"California must gain the most at {p}%"):
+                    paper.prose_values(*self.inputs)
 
 
 def test_generated_files_match_data(tmp_path):
@@ -130,16 +134,23 @@ class TestWordingClaims(TestSensitivityClaims):
     def test_states_without_an_income_tax_must_lose_at_every_shift(self):
         for p in range(10, 101, 10):
             for code in paper.NO_INCOME_TAX:
-                with patch.dict(self.scenarios[p]["state_deltas"][code], state_net_change_b=0.01):
+                with patch.dict(self.scenarios[p]["state_deltas"][code], state_net_change_b=100):
                     with self.assertRaisesRegex(AssertionError, f"must lose at {p}%"):
                         paper.prose_values(*self.inputs)
 
     def test_federal_government_must_bear_nearly_all(self):
-        lines = self.inputs[2]
+        lines, payroll = self.inputs[2], self.inputs[6]
         for p in range(10, 101, 10):
-            share = 0.89 * self.scenarios[p][paper.TOTAL]
-            with patch.dict(lines[p], {paper.FEDERAL: share}):
-                with self.assertRaisesRegex(AssertionError, f"nearly all of the loss at {p}%"):
+            row, line = self.scenarios[p], lines[p]
+            federal = paper.by_government(row, line, payroll[p]["national"])["Federal"]
+            # Move enough from the federal line to the states' to leave the
+            # federal government 89% of the loss, keeping the total.
+            moved = 0.89 * row[paper.TOTAL] - federal
+            with patch.dict(line, {
+                paper.FEDERAL: line[paper.FEDERAL] + moved,
+                paper.STATES: line[paper.STATES] - moved,
+            }):
+                with self.assertRaisesRegex(AssertionError, f"at least 90% of the loss at {p}%"):
                     paper.prose_values(*self.inputs)
 
     def test_decile_pattern(self):
@@ -151,6 +162,7 @@ class TestWordingClaims(TestSensitivityClaims):
             (2, 0.1, "deciles 2 to 9 must lose"),
             (9, 0.1, "deciles 2 to 9 must lose"),
             (6, -9.0, "fifth decile must lose most"),
+            (1, -0.5, "deciles 2 to 9 must lose"),
             (1, 1.5, "bottom decile must barely move"),
         ):
             with patch.dict(by_decile[decile], pct_change=value):

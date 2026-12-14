@@ -262,8 +262,10 @@ function opensUnrenderedPage(url) {
       keys[0] === "country" &&
       Object.hasOwn(COUNTRIES, query.get("country")));
   if (knownQuery && ROUTES.some((route) => route.path === path)) return false;
-  return ![`public${path}`, `public${path}.html`].some((file) =>
-    publicFiles.includes(file),
+  // Vercel serves a folder's index.html at the folder's path, as it does the
+  // paper's manuscript at /paper/web.
+  return ![`public${path}`, `public${path}.html`, `public${path}/index.html`].some(
+    (file) => publicFiles.includes(file),
   );
 }
 

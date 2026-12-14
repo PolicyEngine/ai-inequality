@@ -2,8 +2,13 @@
 
 import json
 import math
+import sys
 from pathlib import Path
 from statistics import linear_regression
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from analysis import esi_sensitivity as esi  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 PAPER = ROOT / "income-shift-paper"
@@ -52,10 +57,12 @@ def load(path):
 
 
 def by_shift(rows):
-    return {row["shift_pct"]: row for row in rows}
+    keyed = {row["shift_pct"]: row for row in rows}
+    assert len(keyed) == len(rows), "each shift must appear once"
+    return keyed
 
 
-def payroll(row):
+def payroll_taxes(row):
     return sum(row[key] for key in (
         "employee_ss_tax_change_b", "employee_medicare_tax_change_b",
         "employer_payroll_change_b", "self_employment_tax_change_b",
@@ -130,17 +137,12 @@ def levy_nets(row, payroll_states):
     }
 
 
-def check_california(row, multiplier):
-    nets = state_nets(row)
-    context = f"{row['shift_pct']}% shift at multiplier {multiplier:.2f}"
-    california = nets.pop("CA")
-    assert california > 0, f"California must gain at {context}"
-    assert all(california > other for other in nets.values()), (
-        f"California must gain more than every other state at {context}"
-    )
+def state_payroll(payroll_state):
+    """A state's own payroll taxes: workers', employers' and the MCTMT."""
+    return sum(payroll_state[key] for key in (WORKER_STATE, EMPLOYER_STATE, EMPLOYER_MCTMT))
 
 
-def prose_values(metadata, scenarios, lines, summary, full, midpoint):
+def prose_values(metadata, scenarios, lines, summary, full, midpoint, payroll):
     """Check the claims that determine the wording before discarding signs."""
     v = {}
 
@@ -148,44 +150,71 @@ def prose_values(metadata, scenarios, lines, summary, full, midpoint):
         assert math.isfinite(value) and sign * value > 0, f"{key}: wrong sign for {value}"
         v[key] = f"{abs(value):,.{digits}f}"
 
-    s, r = scenarios, lines
+    s, r, pay = scenarios, lines, payroll
     ten = s[10]
+    check_payroll_run(pay, s, r)
+
+    def split(p, health=True, rows=s):
+        return by_government(rows[p], r[p], pay[p]["national"], health)
+
+    def nets(p, rows=s):
+        return levy_nets(rows[p], pay[p]["states"])
+
+    # National totals and their path.
     for p in SHIFTS[1:]:
         assert full[p][TOTAL] < full[p - 10][TOTAL], f"1.00 loss must grow at {p}%"
-        check_california(s[p], 0.22)
-        check_california(full[p], 1.0)
-    check_california(midpoint, 0.50)
-    for p in SHIFTS[1:]:
-        nets = state_nets(s[p])
-        assert all(nets[code] < 0 for code in NO_INCOME_TAX), (
-            f"the eight states without a broad income tax must lose at {p}%"
+        federal = split(p)["Federal"]
+        assert federal < 0 and federal <= 0.9 * s[p][TOTAL], (
+            f"the federal government must bear at least 90% of the loss at {p}%"
         )
-        assert abs(r[p][FEDERAL]) >= 0.9 * abs(s[p][TOTAL]), (
-            f"the federal government must bear nearly all of the loss at {p}%"
-        )
-
     for p in (10, 50, 100):
         put(f"tot{p}", s[p][TOTAL], -1)
-        put(f"st{p}", r[p][STATES], 1 if p == 100 else -1, 1)
-        put(f"ca{p}", s[p]["state_deltas"]["CA"][NET], 1, 1)
     peak = min(s, key=lambda p: s[p][TOTAL])
-    assert 50 < peak < 100
+    assert peak == 90
     put("totpeak", s[peak][TOTAL], -1)
     v["totpeak_shift"] = str(peak)
+    steps = {p: s[p][TOTAL] - s[p - 10][TOTAL] for p in SHIFTS[1:]}
+    assert all(steps[p] < 0 for p in SHIFTS[1:-1]) and steps[100] > 0
+    assert all(steps[p] > steps[10] for p in SHIFTS[2:]), "the first tenth must cost the most"
+    put("step20", steps[20], -1)
+    middle = [steps[p] for p in range(20, 61, 10)]
+    assert all(steps[p] > max(middle) for p in range(70, 101, 10)), "the cost must ease after 60%"
+    put("step_hi", min(middle), -1)
+    put("step_lo", max(middle), -1)
+    put("step100", steps[100], 1, 1)
     put("totx10", ten["total_rev_change_excluding_health_b"], -1)
-    put("stx10", r[10]["states_not_counting_health_change_b"], 1, 1)
-    shares = {}
+
+    # By the government that levies each tax.
     for p in (10, 100):
-        put(f"fed{p}", r[p][FEDERAL], -1)
-        put(f"hlth{p}", s[p][HEALTH], 1)
-        shares[p] = 100 * s[p][HEALTH] / abs(s[p][TOTAL])
-        v[f"hlthshare{p}"] = f"{shares[p]:.0f}"
-    assert shares[100] > shares[10]
-    put("fedh10", ten["federal_health_change_b"], 1, 1)
-    put("sth10", ten[STATE_HEALTH], 1, 1)
-    put("pay10", payroll(ten), -1)
+        g, x = split(p), split(p, health=False)
+        put(f"fed{p}", g["Federal"], -1)
+        put(f"st{p}", g["States"], -1, 1)
+        put(f"loc{p}", g["Local"], 1, 1)
+        v[f"fedshare{p}"] = f"{100 * g['Federal'] / s[p][TOTAL]:.0f}"
+    put("stx10", split(10, health=False)["States"], -1, 1)
+    put("stx100", split(100, health=False)["States"], 1, 1)
+    before = {p: split(p, health=False)["States"] for p in SHIFTS[1:]}
+    turn = min(p for p in SHIFTS[1:] if before[p] > 0)
+    assert all(before[p] < 0 for p in SHIFTS[1:] if p < turn)
+    assert all(before[p] > 0 for p in SHIFTS[1:] if p >= turn)
+    v["stx_turn"] = str(turn)
+    assert all(split(p)["States"] < 0 for p in SHIFTS[1:]), "states must lose at every shift"
+    assert all(split(p)["Local"] > 0 for p in SHIFTS[1:]), "localities must gain at every shift"
+    n10, n100 = pay[10]["national"], pay[100]["national"]
+    put("stpay10", n10[WORKER_STATE], -1, 1)
+    put("empstpay10", n10[EMPLOYER_STATE] + n10[EMPLOYER_MCTMT], -1, 1)
+    put("empstpay100", n100[EMPLOYER_STATE] + n100[EMPLOYER_MCTMT], -1)
+    n90 = pay[90]["national"]
+    last = (n100[EMPLOYER_STATE] + n100[EMPLOYER_MCTMT]) - (n90[EMPLOYER_STATE] + n90[EMPLOYER_MCTMT])
+    put("empst_last", last, -1)
+    assert -last > 10 * -(n10[EMPLOYER_STATE]), "state UI must collapse in the last tenth"
+
+    # Composition at 10%.
+    put("pay10", payroll_taxes(ten), -1)
     put("emppay10", ten["employer_payroll_change_b"], -1)
-    put("stpay10", ten["employee_state_payroll_tax_change_b"], -1, 1)
+    fica = ten["employer_payroll_change_b"] - sum(n10[k] for k in (EMPLOYER_STATE, EMPLOYER_MCTMT, FUTA))
+    assert fica / ten["employer_payroll_change_b"] > 0.95
+    put("empfica10", fica, -1)
     transfers = ten["refundable_credits_change_b"] + ten["benefits_change_b"] + ten[HEALTH]
     taxes = ten["household_tax_change_b"] + ten["employer_payroll_change_b"]
     assert abs(transfers - (taxes - ten[TOTAL])) <= 1e-6, "10% transfer identity"
@@ -194,6 +223,7 @@ def prose_values(metadata, scenarios, lines, summary, full, midpoint):
     put("cgt10", ten["fed_capital_gains_tax_change_b"], 1)
     put("ord10", ten["fed_main_rates_change_b"], -1)
     put("niit10", ten["fed_niit_change_b"], 1)
+    assert ten["fed_niit_change_b"] > ten["fed_income_tax_before_refundable_credits_change_b"] / 2
     put("ben10", ten["benefits_change_b"], 1, 1)
     put("snap10", ten["snap_change_b"], 1, 1)
     put("ref10", ten["refundable_credits_change_b"], 1, 1)
@@ -201,8 +231,113 @@ def prose_values(metadata, scenarios, lines, summary, full, midpoint):
     put("eitc100", s[100]["eitc_change_b"], -1)
     put("sttax10", ten[TAX] - ten[CREDITS], 1, 1)
     put("netinc10", ten["net_income_change_b"], 1)
-    put("ptc10", ten["premium_tax_credit_change_b"], 1, 1)
 
+    # Health coverage.
+    put("hlth10", ten[HEALTH], 1)
+    put("hlth100", s[100][HEALTH], 1)
+    assert all(s[p][HEALTH] > s[p - 10][HEALTH] for p in SHIFTS[1:]), "health must rise at every shift"
+    v["hlthshare10"] = f"{100 * ten[HEALTH] / abs(ten[TOTAL]):.0f}"
+    v["hlthshare100"] = f"{100 * s[100][HEALTH] / abs(s[100][TOTAL]):.0f}"
+    assert 18 <= 100 * ten[HEALTH] / abs(ten[TOTAL]) <= 22, "health must be about a fifth"
+    put("fedh10", ten["federal_health_change_b"], 1, 1)
+    put("sth10", ten[STATE_HEALTH], 1, 1)
+    ptc = {p: s[p]["premium_tax_credit_change_b"] for p in SHIFTS[1:]}
+    assert ptc[10] > 0 and ptc[20] > ptc[10] and ptc[50] < 0
+    assert all(ptc[p] < ptc[p - 10] for p in range(30, 101, 10)), "credits must fall after 20%"
+    put("ptc10", ptc[10], 1, 1)
+    put("ptc20", ptc[20], 1, 1)
+    put("ptc100", ptc[100], -1, 1)
+
+    multipliers = summary["multipliers"]
+    assert multipliers == [0.22, 0.5, 1.0] and not summary["problems"]
+    series = {row["field"]: row["values"] for row in summary["table"]}
+    for m, run in zip(multipliers, ("sweep_10pct_esi_0.22", "sweep_10pct_esi_0.50", "sweep_10pct_esi_1.00")):
+        raw = by_shift(load(ESI / f"{run}.json")["scenarios"])[10]
+        for field, values in series.items():
+            got = raw
+            for part in field.split("."):
+                got = got[part]
+            assert abs(got - values[multipliers.index(m)]) <= 1e-9, f"summary {field} at {m}"
+    assert abs(series[TOTAL][0] - ten[TOTAL]) <= 1e-9, "the 0.22 run must match the published one"
+    put("tot10m1", series[TOTAL][-1], -1)
+    put("hlth10m1", series[HEALTH][-1], 1)
+    put("esislope_tenth", linear_regression(multipliers, series[TOTAL]).slope / 10, -1, 1)
+    # The manuscript supplies the dollar sign, as it does for the billion amounts.
+    v["esi_lin_gap"] = str(math.ceil(summary["linearity_worst_gap"] * 1e9))
+    put("hlth100m1", full[100][HEALTH], 1)
+    assert full[100][HEALTH] > 2 * s[100][HEALTH], "health must more than double at 100%"
+    put("tot100m1", full[100][TOTAL], -1)
+
+    # States, with the payroll taxes each levies.
+    for p in SHIFTS[1:]:
+        for label, rows in (("0.22", s), ("1.00", full)):
+            got = nets(p, rows)
+            assert all(got[code] < 0 for code in NO_INCOME_TAX), (
+                f"the eight states without a broad income tax must lose at {p}% ({label})"
+            )
+            assert got["CA"] > 0, f"California must gain at {p}% ({label})"
+        got = nets(p)
+        assert all(got["CA"] > x for code, x in got.items() if code != "CA"), (
+            f"California must gain the most at {p}% at 0.22"
+        )
+    mid_ca = midpoint["state_deltas"]["CA"][NET] + state_payroll(pay[10]["states"]["CA"])
+    assert mid_ca > 0, "California must gain at 10% (0.50)"
+    lead_1 = [p for p in SHIFTS[1:] if max(nets(p, full).values()) == nets(p, full)["CA"]]
+    assert lead_1[0] == 10 and 20 not in lead_1
+    rival = max((c for c in nets(20, full) if c != "CA"), key=nets(20, full).get)
+    assert rival == "NY"
+    ten_nets = nets(10)
+    gainers = sorted((c for c in ten_nets if ten_nets[c] > 0), key=ten_nets.get, reverse=True)
+    assert gainers == ["CA", "MA", "WA", "DC", "MT", "CT"], gainers
+    assert ten_nets["CT"] < 0.01
+    others = sum(ten_nets[c] for c in gainers[1:])
+    assert ten_nets["CA"] > others, "California must gain more than the other gainers together"
+    put("others10", others, 1, 2)
+    # Hawaii's and New York's worker contributions for disability and paid
+    # family leave go mostly to private insurers, though the model counts them
+    # as state payroll taxes.
+    for p in (10, 100):
+        insured = sum(pay[p]["states"][c][WORKER_STATE] for c in ("HI", "NY"))
+        put(f"privins{p}", insured, -1, 2 if p == 10 else 1)
+    v["nlose10"] = str(sum(x < 0 for x in ten_nets.values()))
+    for code in ("CA", "MA", "WA", "DC", "MT"):
+        put(f"{code.lower()}10", ten_nets[code], 1, 2 if code != "CA" else 1)
+    for code in ("IL", "TX", "PA", "NY"):
+        put(f"{code.lower()}10", ten_nets[code], -1, 2)
+    assert sorted(ten_nets, key=ten_nets.get)[:3] == ["IL", "TX", "PA"]
+    for code in ("IL", "PA"):
+        put(f"{code.lower()}_tax10", ten["state_deltas"][code][TAX], -1, 2)
+    published10 = state_nets(ten)
+    v["ngain10_page"] = str(sum(x > 0 for x in published10.values()))
+    final = nets(100)
+    assert final["DC"] > 0
+    v["ngain100_states"] = str(sum(x > 0 for c, x in final.items() if c != "DC"))
+    assert min(final, key=final.get) == "TX"
+    put("tx100", final["TX"], -1, 1)
+    put("ny100", final["NY"], 1, 1)
+    assert sorted(final, key=final.get)[-2:] == ["NY", "CA"], "New York must gain second most at 100%"
+    ny = pay[10]["states"]["NY"]
+    put("ny_pay10", state_payroll(ny), -1, 2)
+    put("ny_tax10", ten["state_deltas"]["NY"][TAX], 1, 2)
+
+    # California.
+    ca, ca_pay = ten["state_deltas"]["CA"], pay[10]["states"]["CA"]
+    put("ca10", ten_nets["CA"], 1, 1)
+    put("ca10_page", published10["CA"], 1, 1)
+    put("ca_tax10", ca[TAX], 1, 1)
+    put("ca_sdi10", ca_pay[WORKER_STATE], -1, 1)
+    assert abs(ca_pay[EMPLOYER_STATE]) < 0.05 and ca_pay[EMPLOYER_MCTMT] == 0
+    put("ca_ref10", ca[CREDITS], 1, 1)
+    put("ca_bentanf10", state_benefits(ca), 1, 1)
+    put("ca_hlth10", ca[STATE_HEALTH], 1, 1)
+    put("ca_fedh10", ca["federal_health_change_b"], 1, 1)
+    put("ca10m05", mid_ca, 1, 1)
+    put("ca10m1", nets(10, full)["CA"], 1, 2)
+    put("ca100", final["CA"], 1, 1)
+    put("ca100m1", nets(100, full)["CA"], 1, 1)
+    put("ca_sdi100", pay[100]["states"]["CA"][WORKER_STATE], -1, 1)
+
+    # The experiment.
     facts = metadata["baseline_facts"]
     labor, capital = facts["positive_labor_income_t"], facts["positive_capital_income_t"]
     v["labor_t"], v["capital_t"] = f"{labor:.1f}", f"{capital:.1f}"
@@ -213,57 +348,29 @@ def prose_values(metadata, scenarios, lines, summary, full, midpoint):
     v["pe_version"] = versions["policyengine"]
     v["pe_us_version"] = versions["policyengine-us"]
     v["pe_core_version"] = versions["policyengine-core"]
+    v["spm_version"] = versions["spm-calculator"]
+    v["dataset_sha"] = metadata["policyengine_bundle"]["runtime_dataset_sha256"]
+    v["code_commit"] = metadata["code_commit"][:7]
 
-    for p in (10, 50, 100):
-        nets = state_nets(s[p])
-        v[f"nlose{p}"] = str(sum(x < 0 for x in nets.values()))
-        if p < 100:
-            v[f"ngain{p}"] = str(sum(x > 0 for x in nets.values()))
-    nets = state_nets(ten)
-    other_gains = [x for code, x in nets.items() if code != "CA" and x > 0]
-    v["ngain10_others"] = str(len(other_gains))
-    put("gain10_others", sum(other_gains), 1, 1)
-    for code in ("WA", "NY", "TX", "IL", "PA"):
-        put(f"{code.lower()}10", nets[code], 1 if code in ("WA", "NY") else -1, 1)
-    final = state_nets(s[100])
-    assert final["TX"] == min(final.values())
-    assert ten["fed_niit_change_b"] > ten["fed_income_tax_before_refundable_credits_change_b"] / 2
-    put("ny100", final["NY"], 1, 1)
-    put("tx100", final["TX"], -1, 1)
-    ca = ten["state_deltas"]["CA"]
-    put("ca_tax10", ca[TAX], 1, 1)
-    put("ca_ref10", ca[CREDITS], 1, 1)
-    put("ca_bentanf10", state_benefits(ca), 1, 1)
-    put("ca_hlth10", ca[STATE_HEALTH], 1, 1)
-    put("ca_fedh10", ca["federal_health_change_b"], 1, 1)
-
-    multipliers = summary["multipliers"]
-    assert multipliers == [0.22, 0.5, 1.0] and not summary["problems"]
-    series = {row["field"]: row["values"] for row in summary["table"]}
-    put("tot10m1", series[TOTAL][-1], -1)
-    put("hlth10m1", series[HEALTH][-1], 1)
-    put("ca10m1", series[f"state_deltas.CA.{NET}"][-1], 1, 1)
-    put("ca_hlth10m1", series[f"state_deltas.CA.{STATE_HEALTH}"][-1], 1, 1)
-    put("esislope_tenth", linear_regression(multipliers, series[TOTAL]).slope / 10, -1, 1)
-    # The manuscript supplies the dollar sign, as it does for the billion amounts.
-    v["esi_lin_gap"] = str(math.ceil(summary["linearity_worst_gap"] * 1e9))
-    put("hlth100m1", full[100][HEALTH], 1)
-    assert full[100][HEALTH] > 2 * s[100][HEALTH], (
-        "Health spending must more than double at a 100% shift"
-    )
-    put("tot100m1", full[100][TOTAL], -1)
-    put("ca100m1", full[100]["state_deltas"]["CA"][NET], 1, 1)
-
+    # Households.
     deciles = by_shift(facts["decile_impacts"]["scenarios"])[10]["deciles"]
+    assert sorted(d["decile"] for d in deciles) == list(range(1, 11))
     impacts = {d["decile"]: d["pct_change"] for d in deciles}
-    assert all(impacts[d] < 0 for d in range(2, 10)), "deciles 2 to 9 must lose"
+    losing = [d for d in impacts if impacts[d] < 0]
+    assert losing == list(range(2, 10)), "exactly deciles 2 to 9 must lose"
+    v["nlosedec"] = str(len(losing))
     assert impacts[5] == min(impacts.values()), "the fifth decile must lose most"
-    assert abs(impacts[1]) < 1, "the bottom decile must barely move"
+    assert abs(impacts[1]) < 1 and impacts[10] > 0, "the bottom decile must barely move"
     put("dec10_top", impacts[10], 1, 1)
     put("dec10_d5", impacts[5], -1, 1)
-    v["dec10_d1"] = f"{impacts[1]:+.1f}"
+    dollars = {d["decile"]: d["delta_mean_net"] for d in deciles}
+    assert min(dollars, key=dollars.get) == 8, "the eighth decile must lose the most dollars"
+    put("dec10_d5_usd", dollars[5], -1)
+    put("dec10_d8_usd", dollars[8], -1)
+    v["dec10_d1"] = f"{impacts[1]:+.1f}".replace("-", "−")
     for p in (0, 10, 100):
         v[f"gini{p}"] = f"{s[p]['net_gini']:.3f}"
+        v[f"hgini{p}"] = f"{s[p]['net_gini_including_health_benefits']:.3f}"
     for p in (0, 10, 50):
         v[f"pov{p}"] = f"{100 * s[p]['spm_poverty_rate']:.1f}"
 
@@ -273,8 +380,10 @@ def prose_values(metadata, scenarios, lines, summary, full, midpoint):
     put("mgrise10", rise("market_gini", 10), 1, 3)
     put("ngrise10", rise("net_gini", 10), 1, 3)
     assert rise("net_gini", 10) < rise("market_gini", 10)
-    put("grise100", rise("market_gini", 100), 1, 2)
-    assert v["grise100"] == f"{rise('net_gini', 100):.2f}"
+    put("mgrise100", rise("market_gini", 100), 1, 2)
+    put("ngrise100", rise("net_gini", 100), 1, 2)
+    put("hgrise100", rise("net_gini_including_health_benefits", 100), 1, 2)
+    assert rise("net_gini_including_health_benefits", 100) < rise("net_gini", 100)
     return v
 
 
@@ -283,16 +392,21 @@ def amount(value, digits=1):
     return f"{value:z,.{digits}f}".replace("-", "−")
 
 
-def table(name, caption, headings, rows):
+ROUNDING = "Components may not sum to totals because of rounding."
+
+
+def table(name, caption, headings, rows, note=ROUNDING):
     def pipe(cells):
         return "| " + " | ".join(cells) + " |"
 
     # Pandoc uses the delimiter widths to wrap long pipe tables in print.
     widths = {
         "national": [43, 11, 11, 11],
-        "states": [19, 13, 14, 13, 12, 8],
+        "states": [17, 11, 10, 11, 11, 10, 8],
         "esi": [43, 11, 11, 11],
-        "appendix": [6, 10, 10, 10, 7, 8, 7, 6, 8],
+        "appendix": [6, 10, 10, 10, 8, 7, 7, 6, 8],
+        "bridge": [52, 11, 11],
+        "allstates": [20, 9, 14, 14, 9],
     }[name]
     assert len(headings) == len(widths) and all(len(row) == len(widths) for row in rows)
     rule = [":" + "-" * widths[0], *("-" * n + ":" for n in widths[1:])]
@@ -303,16 +417,26 @@ def table(name, caption, headings, rows):
         "",
         f": {caption} {{#tbl-{name}}}",
         "",
+        note,
+        "",
     ])
 
 
-def national_table(scenarios, lines):
+def bold_total(cells):
+    cells = [f"**{cell}**" for cell in cells]
+    cells[0] = r"`\midrule`{=latex}" + cells[0]
+    return cells
+
+
+def national_table(scenarios, lines, payroll):
     shifts = (10, 50, 100)
     columns = []
     for p in shifts:
-        row, line = scenarios[p], lines[p]
+        row, n = scenarios[p], payroll[p]["national"]
+        employer_state = n[EMPLOYER_STATE] + n[EMPLOYER_MCTMT]
         effects = {
-            "Payroll taxes": payroll(row),
+            "Federal payroll taxes": payroll_federal(row, employer_state),
+            "State payroll taxes": row[WORKER_STATE] + employer_state,
             "Federal income tax before refundable credits":
                 row["fed_income_tax_before_refundable_credits_change_b"],
             "State income and use taxes before refundable credits": row[TAX],
@@ -326,70 +450,148 @@ def national_table(scenarios, lines):
             "Health coverage, federal": -row["federal_health_change_b"],
             "Health coverage, state": -row[STATE_HEALTH],
         }
-        split = {
-            "Federal": line[FEDERAL],
-            "States": line[STATES],
-            "Outside the federal and state lines": outside_net(line),
-        }
+        split = by_government(row, lines[p], n)
         assert abs(sum(effects.values()) - row[TOTAL]) <= 1e-3, f"components at {p}%"
-        assert abs(sum(split.values()) - row[TOTAL]) <= 1e-3, f"split at {p}%"
-        columns.append({**effects, "Net revenue, all governments": row[TOTAL], **split})
+        columns.append({**effects, "Net revenue, all governments": row[TOTAL],
+                        **{f"{k}{' governments' if k == 'Local' else ''}": x for k, x in split.items()}})
     rows = []
     for label in columns[0]:
         cells = [label, *(amount(col[label]) for col in columns)]
-        if label == "Net revenue, all governments":
-            cells = [f"**{cell}**" for cell in cells]
-            cells[0] = r"`\midrule`{=latex}" + cells[0]
-        rows.append(cells)
+        rows.append(bold_total(cells) if label.startswith("Net revenue") else cells)
     return table(
         "national",
-        "Net revenue change by component, 2026 ($ billion; positive means more revenue)",
+        "Net revenue change by component and by the government that levies each tax, 2026 "
+        "($ billion; positive means more revenue)",
         ["Component", *(f"{p}%" for p in shifts)], rows,
     )
 
 
-def states_table(ten):
-    nets = state_nets(ten)
+def payroll_federal(row, employer_state):
+    return payroll_taxes(row) - row[WORKER_STATE] - employer_state
+
+
+def states_table(ten, payroll_states):
+    nets = levy_nets(ten, payroll_states)
     ordered = sorted(nets, key=nets.get)
     rows = []
     for code in list(reversed(ordered[-5:])) + ordered[:5]:
         state = ten["state_deltas"][code]
-        effects = [state[TAX], -state[CREDITS], -state_benefits(state), -state[STATE_HEALTH]]
-        assert abs(sum(effects) - state[NET]) <= 1e-3, f"state components in {code}"
-        rows.append([STATE_NAMES[code], *(amount(x, 2) for x in effects + [state[NET]])])
+        effects = [
+            state[TAX], state_payroll(payroll_states[code]), -state[CREDITS],
+            -state_benefits(state), -state[STATE_HEALTH],
+        ]
+        assert abs(sum(effects) - nets[code]) <= 1e-3, f"state components in {code}"
+        rows.append([STATE_NAMES[code], *(amount(x, 2) for x in effects + [nets[code]])])
     return table(
         "states",
         "States with the largest gains and losses at a 10% shift, 2026 "
         "($ billion; positive means more revenue)",
-        ["State", "Income and use tax", "Refundable credits", "Benefits and TANF",
-         "Health coverage", "Net"], rows,
+        ["State", "Income and use tax", "Payroll taxes", "Refundable credits",
+         "Benefits and TANF", "Health coverage", "Net"], rows,
     )
 
 
-def esi_table(summary):
-    rows = [[row["line"], *map(amount, row["values"])] for row in summary["table"]]
-    assert len(rows) == 8
+def all_states_table(scenarios, full, payroll):
+    """Every state's net change, so no reader depends on the map's colors."""
+    ten, hundred = scenarios[10], scenarios[100]
+    pay10, pay100 = payroll[10]["states"], payroll[100]["states"]
+    net10, net100 = levy_nets(ten, pay10), levy_nets(hundred, pay100)
+    high10 = levy_nets(full[10], pay10)
+    rows = []
+    for code in sorted(STATE_NAMES, key=STATE_NAMES.get):
+        before = net10[code] + ten["state_deltas"][code][STATE_HEALTH]
+        rows.append([STATE_NAMES[code], *(amount(x, 2) for x in (
+            net10[code], before, high10[code], net100[code]))])
+    return table(
+        "allstates",
+        "Each state's net revenue change, counting the payroll taxes it levies, "
+        "2026 ($ billion; positive means more revenue)",
+        ["State", "10%", "10%, before health coverage", "10%, multiplier 1.0", "100%"],
+        rows,
+        note="The multiplier column prices Medicaid enrollees with employer coverage "
+        "at 1.0 instead of 0.22. A 0.00 entry rounds a change smaller than $5 million.",
+    )
+
+
+def esi_table(summary, scenarios, lines, payroll):
+    series = {row["field"]: row["values"] for row in summary["table"]}
+    ten, n = scenarios[10], payroll[10]["national"]
+    states = by_government(ten, lines[10], n)["States"]
+    moved = [x - series[STATE_HEALTH][0] for x in series[STATE_HEALTH]]
+    ca_pay = state_payroll(payroll[10]["states"]["CA"])
+    rows = [
+        ("All governments, net", series[TOTAL]),
+        ("All governments, net before health coverage",
+         series["total_rev_change_excluding_health_b"]),
+        ("Health coverage spending, federal", series["federal_health_change_b"]),
+        ("Health coverage spending, states", series[STATE_HEALTH]),
+        ("States, net", [states - m for m in moved]),
+        ("California, net", [x + ca_pay for x in series[f"state_deltas.CA.{NET}"]]),
+    ]
+    assert all(abs(h - (f + st)) <= 1e-6 for h, f, st in zip(
+        series[HEALTH], series["federal_health_change_b"], series[STATE_HEALTH]))
     return table(
         "esi",
         "Results at a 10% shift by the Medicaid multiplier for enrollees with "
         "employer coverage, 2026 ($ billion)",
-        ["Budget line", *(f"{m:.2f}" for m in summary["multipliers"])], rows,
-    ) + "\nNet lines show revenue changes. The other lines show spending increases.\n"
+        ["Line", *(f"{m:.2f}" for m in summary["multipliers"])],
+        [[label, *map(amount, values)] for label, values in rows],
+        note="Net lines show revenue changes; spending lines show increases. " + ROUNDING,
+    )
 
 
-def appendix_table(scenarios, lines):
+def appendix_table(scenarios, lines, payroll):
     rows = []
     for p in SHIFTS:
-        row, line = scenarios[p], lines[p]
+        row = scenarios[p]
+        g = by_government(row, lines[p], payroll[p]["national"])
         rows.append([
             f"{p}%", amount(row[TOTAL]), amount(row["total_rev_change_excluding_health_b"]),
-            amount(line[FEDERAL]), amount(line[STATES]), amount(outside_net(line)),
+            amount(g["Federal"]), amount(g["States"]), amount(g["Local"]),
             amount(row[HEALTH]), f"{row['net_gini']:.3f}", f"{100 * row['spm_poverty_rate']:.1f}%",
         ])
     return table(
         "appendix", "National results by shift, 2026 ($ billion except the last two columns)",
-        ["Shift", "All govts.", "Before health", "Federal", "States", "Outside", "Health",
+        ["Shift", "All govts.", "Before health", "Federal", "States", "Local", "Health",
          "Net Gini", "SPM poverty"], rows,
+    )
+
+
+def bridge_table(scenarios, lines, payroll):
+    rows = []
+    shifts = (10, 100)
+    cols = []
+    for p in shifts:
+        row, line, n = scenarios[p], lines[p], payroll[p]["national"]
+        g = by_government(row, line, n)
+        employer_state = n[EMPLOYER_STATE] + n[EMPLOYER_MCTMT]
+        col = {
+            "Federal line on the interactive page": line[FEDERAL],
+            "Move out employers' state payroll taxes and the MCTMT": -employer_state,
+            "Move in the Additional Medicare Tax": n[ADDITIONAL_MEDICARE],
+            "Federal, by levying government": g["Federal"],
+            "States' line on the interactive page": line[STATES],
+            "Move in workers' state payroll taxes": n[WORKER_STATE],
+            "Move in employers' state payroll taxes and the MCTMT": employer_state,
+            "States, by levying government": g["States"],
+            "Outside both lines on the interactive page": outside_net(line),
+            "Move out the Additional Medicare Tax and workers' state payroll taxes":
+                -(n[ADDITIONAL_MEDICARE] + n[WORKER_STATE]),
+            "Local, by levying government": g["Local"],
+        }
+        assert abs(sum(list(col.values())[:3]) - g["Federal"]) <= 1e-6
+        assert abs(col["States' line on the interactive page"] + n[WORKER_STATE] + employer_state - g["States"]) <= 1e-6
+        assert abs(outside_net(line) - n[ADDITIONAL_MEDICARE] - n[WORKER_STATE] - g["Local"]) <= 1e-3
+        cols.append(col)
+    for label in cols[0]:
+        cells = [label, *(amount(col[label]) for col in cols)]
+        rows.append([f"**{c}**" for c in cells] if "by levying" in label else cells)
+    return table(
+        "bridge",
+        "From the interactive page's budget lines to the levying government, counting health "
+        "coverage, 2026 ($ billion)",
+        ["Line", *(f"{p}%" for p in shifts)], rows,
+        note="Each move adds its amount to the line above it. " + ROUNDING,
     )
 
 
@@ -398,15 +600,24 @@ def emit(output=PAPER):
     scenarios = by_shift(published["scenarios"])
     lines = by_shift(load(DATA / "revenueLines.json")["lines"])
     summary = load(ESI / "summary.json")
+    runs = [load(ESI / f"sweep_10pct_esi_{m}.json") for m in ("0.22", "0.50", "1.00")]
+    assert summary == esi.summarize(published, runs), "summary.json must match its three runs"
+    assert not esi.check_control(published, runs[0])
+    assert not esi.check_full_sweep(published, load(ESI / "sweep_full_esi_1.00.json"), runs[2])
     full = by_shift(load(ESI / "sweep_full_esi_1.00.json")["scenarios"])
     midpoint = by_shift(load(ESI / "sweep_10pct_esi_0.50.json")["scenarios"])[10]
-    assert sorted(scenarios) == sorted(lines) == sorted(full) == list(SHIFTS)
-    values = prose_values(published["metadata"], scenarios, lines, summary, full, midpoint)
+    payroll = by_shift(load(PAYROLL)["scenarios"])
+    assert sorted(scenarios) == sorted(lines) == sorted(full) == sorted(payroll) == list(SHIFTS)
+    values = prose_values(
+        published["metadata"], scenarios, lines, summary, full, midpoint, payroll
+    )
     tables = {
-        "national": national_table(scenarios, lines),
-        "states": states_table(scenarios[10]),
-        "esi": esi_table(summary),
-        "appendix": appendix_table(scenarios, lines),
+        "national": national_table(scenarios, lines, payroll),
+        "states": states_table(scenarios[10], payroll[10]["states"]),
+        "esi": esi_table(summary, scenarios, lines, payroll),
+        "appendix": appendix_table(scenarios, lines, payroll),
+        "bridge": bridge_table(scenarios, lines, payroll),
+        "allstates": all_states_table(scenarios, full, payroll),
     }
 
     # JSON double-quoted strings are valid YAML and preserve trailing zeros.
