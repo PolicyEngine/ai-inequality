@@ -219,7 +219,9 @@ test("the US income-shift page keeps its year, limits and Gini sentence", () => 
   );
   const text = document.body.textContent;
 
-  expect(text).toContain("on a 2026 baseline");
+  expect(text).toMatch(
+    /The shift experiment runs policyengine-us [\d.]+ on [^.]+ for 2026\./,
+  );
   expect(text).not.toContain("2026-27");
   expect(text).toContain(
     "Households' total market income stays the same. We don't pass employers' savings on payroll tax to anyone, and we model no behavioral responses.",

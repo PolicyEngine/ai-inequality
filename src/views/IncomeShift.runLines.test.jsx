@@ -145,6 +145,6 @@ test("the baseline distribution table names the run its capital column comes fro
   expect(text).toContain(
     `The positive capital income column comes from an earlier run, ${policyEngineLabel(
       incomeDistributionData.source,
-    )} on ${dataLabel(incomeDistributionData.source)}.`,
+    )} on PolicyEngine's earlier US microdata.`,
   );
 });

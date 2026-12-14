@@ -18,27 +18,23 @@ export function policyEngineLabel(metadata) {
 
 const MICROCOSM_US_NATIONAL_RELEASE =
   /\/releases\/microcosm-us-(\d{4})-national\//;
-const ENHANCED_CPS_DATASET = /^enhanced_cps_(\d{4})$/;
 
-// The microdata a run used, as a reader would name it, or null when the run
-// doesn't record it. Never returns the file or release id, which can carry
-// Microcosm's retired spelling.
+// The Microcosm national release a dataset path points into, as a page names
+// it, or null for any other path.
+export function microcosmReleaseLabel(datasetUri) {
+  const release = MICROCOSM_US_NATIONAL_RELEASE.exec(datasetUri ?? "");
+  return release ? `Microcosm US ${release[1]} (national release)` : null;
+}
+
+// The microdata a run used, as a page names it, or null for data with no such
+// label. Each key that holds a frozen id appears only inside the call that
+// labels it (retiredDatasetNames.test.jsx, ALLOWED_READS), so a page never
+// prints the id.
 export function dataLabel(metadata) {
-  const build = microcosmBuildLabel(
-    metadata.certified_data_build_id ?? metadata.certifiedDataBuildId,
+  return (
+    microcosmBuildLabel(metadata.certifiedDataBuildId) ??
+    microcosmReleaseLabel(metadata.dataset_uri)
   );
-  if (build) return build;
-  const uri =
-    metadata.dataset_uri ??
-    metadata.policyengine_bundle?.runtime_dataset_uri ??
-    "";
-  const release = MICROCOSM_US_NATIONAL_RELEASE.exec(uri);
-  if (release) return `Microcosm US ${release[1]} (national release)`;
-  const enhancedCps = ENHANCED_CPS_DATASET.exec(
-    metadata.dataset_name ?? metadata.datasetName ?? "",
-  );
-  if (enhancedCps) return `Enhanced CPS ${enhancedCps[1]}`;
-  return null;
 }
 
 // The baseline year as a reader names it. policyengine-uk's year 2026 is the

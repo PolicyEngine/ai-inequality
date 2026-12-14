@@ -45,9 +45,11 @@ export function otherRunNote(sweepData, incomeDistributionData) {
   const sweepRun = [policyEngineLabel(sweepMetadata), dataLabel(sweepMetadata)]
     .filter(Boolean)
     .join(" on ");
-  const otherRun = [policyEngineLabel(source), dataLabel(source)]
-    .filter(Boolean)
-    .join(" on ");
+  // The earlier run's data has no label a page may show.
+  const otherRun = [
+    policyEngineLabel(source),
+    dataLabel(source) ?? "PolicyEngine's earlier US microdata",
+  ].join(" on ");
   return `The market and net income columns come from the shift experiment's run, ${sweepRun}. The positive capital income column comes from an earlier run, ${otherRun}.`;
 }
 
