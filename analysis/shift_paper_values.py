@@ -240,6 +240,9 @@ def prose_values(metadata, scenarios, lines, summary, full, midpoint, payroll):
     put("snap10", ten["snap_change_b"], 1, 1)
     put("ref10", ten["refundable_credits_change_b"], 1, 1)
     put("eitc10", ten["eitc_change_b"], 1, 1)
+    # "Led by": each makes up more than half of its group, so it is the largest.
+    assert ten["snap_change_b"] > ten["benefits_change_b"] / 2, "SNAP must lead benefits"
+    assert ten["eitc_change_b"] > ten["refundable_credits_change_b"] / 2, "the EITC must lead refundable credits"
     put("eitc100", s[100]["eitc_change_b"], -1)
     put("sttax10", ten[TAX] - ten[CREDITS], 1, 1)
     put("netinc10", ten["net_income_change_b"], 1)
