@@ -2,8 +2,43 @@ export function policyEngineVersion(metadata) {
   return metadata.policyengine_version ?? "version unavailable";
 }
 
+// The model a run used, named by its country package: "policyengine-us
+// 2.201.4". policyengine_version is the policyengine.py wrapper's version,
+// which says nothing about the tax and benefit rules, so it names the run only
+// when the country package goes unrecorded. Sweep exports spell the fields in
+// snake case and the scenario export in camel case.
 export function policyEngineLabel(metadata) {
+  const modelPackage =
+    metadata.country_model_package ?? metadata.countryModelPackage;
+  const modelVersion =
+    metadata.country_model_version ?? metadata.countryModelVersion;
+  if (modelPackage && modelVersion) return `${modelPackage} ${modelVersion}`;
   return `PolicyEngine ${policyEngineVersion(metadata)}`;
+}
+
+const MICROCOSM_US_NATIONAL_RELEASE =
+  /\/releases\/microcosm-us-(\d{4})-national\//;
+const ENHANCED_CPS_DATASET = /^enhanced_cps_(\d{4})$/;
+
+// The microdata a run used, as a reader would name it, or null when the run
+// doesn't record it. Never returns the file or release id, which can carry
+// Microcosm's retired spelling.
+export function dataLabel(metadata) {
+  const build = microcosmBuildLabel(
+    metadata.certified_data_build_id ?? metadata.certifiedDataBuildId,
+  );
+  if (build) return build;
+  const uri =
+    metadata.dataset_uri ??
+    metadata.policyengine_bundle?.runtime_dataset_uri ??
+    "";
+  const release = MICROCOSM_US_NATIONAL_RELEASE.exec(uri);
+  if (release) return `Microcosm US ${release[1]} (national release)`;
+  const enhancedCps = ENHANCED_CPS_DATASET.exec(
+    metadata.dataset_name ?? metadata.datasetName ?? "",
+  );
+  if (enhancedCps) return `Enhanced CPS ${enhancedCps[1]}`;
+  return null;
 }
 
 // The baseline year as a reader names it. policyengine-uk's year 2026 is the

@@ -30,7 +30,12 @@ import {
   fitTooltipProps,
 } from "../charts/kitTheme";
 import BottomTitle from "../charts/BottomTitle";
-import { microcosmBuildLabel } from "../utils/modelMetadata";
+import {
+  SCENARIO_CAPITAL,
+  SCENARIO_INPUTS_VINTAGE,
+  SCENARIO_REVENUE,
+} from "../utils/runBasis";
+import RunLine from "./RunLine";
 import { useRovingRadioGroup } from "../utils/useRovingRadioGroup";
 
 const SCENARIO_NAMES = ["Slow", "Moderate", "Rapid"];
@@ -406,7 +411,6 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
   const scenarios = scenariosData?.scenarios ?? [];
   const baseline = scenariosData?.baseline ?? {};
   const metadata = scenariosData?.metadata ?? {};
-  const dataBuildLabel = microcosmBuildLabel(metadata.certifiedDataBuildId);
   const realizationRows = scenariosData?.sensitivities?.realization ?? [];
   const scopeRows =
     scenariosData?.sensitivities?.capital_scope_excluding_retirement ?? [];
@@ -601,11 +605,15 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
           </span>
         </div>
 
-        <p className="analysis-metadata">
-          {metadata.countryModelPackage} {metadata.countryModelVersion} ·{" "}
-          {dataBuildLabel && `${dataBuildLabel} · `}
-          <Link to="/budget-lab">read the full write-up</Link>
-        </p>
+        <RunLine
+          yearLabel={scenariosData.year}
+          metadata={metadata}
+          capital={SCENARIO_CAPITAL}
+          revenue={`${SCENARIO_REVENUE} · ${SCENARIO_INPUTS_VINTAGE}`}
+        >
+          {" "}
+          <Link to="/budget-lab">Read the full write-up</Link>.
+        </RunLine>
       </div>
     </div>
   );

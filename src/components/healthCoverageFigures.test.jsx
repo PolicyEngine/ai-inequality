@@ -110,7 +110,7 @@ const GATED = {
     "Neither line counts payroll taxes, such as workers' State Disability Insurance contributions, which fall with wages.",
 };
 
-const SOURCE = "PolicyEngine 6.25.0, 2026 baseline.";
+const SOURCE = "policyengine-us 2.201.4, 2026 baseline.";
 
 function renderPage(entry = "/policy-analysis") {
   return render(

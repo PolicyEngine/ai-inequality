@@ -189,7 +189,10 @@ test("the UK income-shift page names the tax year and its limits, with no US wor
 
   expect(text).toContain("The 2026-27 United Kingdom baseline");
   expect(text).toContain("on a 2026-27 baseline");
-  expect(text).toContain("PolicyEngine 4.4.4, 2026-27 baseline.");
+  // One run line, naming the country model package rather than the
+  // policyengine.py wrapper's version.
+  expect(text).toContain("Run: 2026-27 · policyengine-uk 2.88.14.");
+  expect(text).not.toContain("PolicyEngine 4.4.4");
   expect(text).toContain(
     "income they already receive. We model no behavioural responses.",
   );

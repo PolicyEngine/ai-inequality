@@ -46,9 +46,10 @@ import {
 } from "../utils/sweepRevenue";
 import {
   baselineYearLabel,
-  policyEngineLabel,
   predatesHeadStartCorrection,
 } from "../utils/modelMetadata";
+import { sweepCapitalBasis, sweepRevenueBasis } from "../utils/runBasis";
+import RunLine from "./RunLine";
 import { useRovingRadioGroup } from "../utils/useRovingRadioGroup";
 
 const FEDERAL_BUCKETS_US = [
@@ -1326,6 +1327,27 @@ function stateBaseDenominator(totals, code) {
 // keeps Recharts' default width, which fitTooltipProps assumes when given none.
 const SWEEP_MARGIN = { left: 20, right: 30, top: 10, bottom: 35 };
 
+// Why the forecast cards' revenue and this sweep's don't compare dollar for
+// dollar, in the cards' own numbers: the sliver matches the labor side only.
+function TiltComparison({ tilt }) {
+  const dollars = (value) => `$${Math.abs(value).toFixed(0)}B`;
+  return (
+    <>
+      {" "}
+      The match covers labor income only. The forecast scenarios above also add
+      growth, and they raise households&apos; capital income at the economy-wide
+      capital rate rather than by the labor income households lose. Under{" "}
+      {tilt.name}, against the same growth with factor shares held fixed, the
+      tilt lowers household market income by {dollars(tilt.marketIncomeCostB)}{" "}
+      and net revenue by {dollars(tilt.revenueCostB)} in {tilt.year}, leaving
+      revenue {tilt.tiltedRevenueB >= 0 ? "up" : "down"}{" "}
+      {dollars(tilt.tiltedRevenueB)} on a basis that leaves out health coverage.
+      This sweep holds household market income fixed, so its dollar figures
+      don&apos;t compare with the scenarios&apos;.
+    </>
+  );
+}
+
 function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
   const [selectedMeasure, setSelectedMeasure] = useState("gini");
   const [selectedConcept, setSelectedConcept] = useState("net");
@@ -1334,7 +1356,6 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
   const metadata = useMemo(() => sweepData.metadata ?? {}, [sweepData]);
   const docsUrl =
     metadata.model_url ?? "https://policyengine.github.io/policyengine-us/";
-  const modelLabel = policyEngineLabel(metadata);
   const laborTerm = metadata.labor_label ?? "labor";
   const laborTitle = metadata.labor_title ?? "Labor";
   const withHealthTanf = useMemo(
@@ -1546,15 +1567,16 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
           <p className="shift-sweep-description">{config.description}</p>
           {forecastBand && (
             <p className="shift-sweep-description">
-              For scale: the tilt forecasters actually expect by 2030 is
-              equivalent to shifting{" "}
+              For scale: the tilt forecasters expect by 2030 lowers labor income
+              by the same share as shifting{" "}
               {forecastBand.markers
                 .map(
                   (marker) => `${marker.shiftPct.toFixed(1)}% (${marker.name})`,
                 )
                 .join(", ")}{" "}
-              of labor income — the shaded sliver at the left edge. Everything
-              beyond it is stress test, not forecast.
+              of it here — the shaded sliver at the left edge. Everything beyond
+              it is stress test, not forecast.
+              {forecastBand.tilt && <TiltComparison tilt={forecastBand.tilt} />}
             </p>
           )}
         </div>
@@ -1727,10 +1749,16 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
           </div>
         </div>
 
-        <p className="analysis-metadata">
-          {modelLabel},{" "}
-          {baselineYearLabel(metadata, metadata.year ?? sweepData.year)}{" "}
-          baseline.{" "}
+        <RunLine
+          yearLabel={baselineYearLabel(
+            metadata,
+            metadata.year ?? sweepData.year,
+          )}
+          metadata={metadata}
+          capital={sweepCapitalBasis(sweepData)}
+          revenue={sweepRevenueBasis(sweepData)}
+        >
+          {" "}
           <a
             className="shift-sweep-link"
             href={docsUrl}
@@ -1751,7 +1779,7 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
               include Head Start and Early Head Start.
             </>
           )}
-        </p>
+        </RunLine>
       </div>
     </div>
   );
