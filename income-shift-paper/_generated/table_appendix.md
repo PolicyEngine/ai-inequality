@@ -12,6 +12,6 @@
 | 90% | −1,120.0 | −723.2 | −1,044.4 | −82.1 | 6.5 | 396.8 | 0.730 | 57.2% |
 | 100% | −1,107.8 | −662.2 | −1,036.6 | −79.7 | 8.5 | 445.6 | 0.780 | 60.7% |
 
-: National results by shift, 2026 ($ billion except the last two columns) {#tbl-appendix}
+: National results by shift, 2026. Shift is the percent of labor income moved. The next five columns are net revenue changes in $ billion, positive meaning more revenue; Health is the increase in health coverage spending in $ billion; the net income Gini coefficient has no unit; and SPM poverty is the percent of people in poverty {#tbl-appendix}
 
 Components may not sum to totals because of rounding.

@@ -70,6 +70,11 @@ def payroll_taxes(row):
     ))
 
 
+def fed_income_tax(row):
+    """Federal income tax before refundable credits, dependents' own tax included."""
+    return row["fed_income_tax_before_refundable_credits_change_b"] + row["dependent_income_tax_change_b"]
+
+
 def state_benefits(row):
     return row["state_benefits_change_b"] + row["tanf_state_charge_change_b"]
 
@@ -223,7 +228,8 @@ def prose_values(metadata, scenarios, lines, summary, full, midpoint, payroll):
     taxes = ten["household_tax_change_b"] + ten["employer_payroll_change_b"]
     assert abs(transfers - (taxes - ten[TOTAL])) <= 1e-6, "10% transfer identity"
     put("transfers10", transfers, 1)
-    put("fit10", ten["fed_income_tax_before_refundable_credits_change_b"], 1)
+    # Dependents' own federal income tax is federal income tax too.
+    put("fit10", fed_income_tax(ten), 1)
     put("cgt10", ten["fed_capital_gains_tax_change_b"], 1)
     put("ord10", ten["fed_main_rates_change_b"], -1)
     offset = ten["fed_capital_gains_tax_change_b"] / -ten["fed_main_rates_change_b"]
@@ -240,6 +246,11 @@ def prose_values(metadata, scenarios, lines, summary, full, midpoint, payroll):
 
     # Health coverage.
     put("hlth10", ten[HEALTH], 1)
+    # What households receive differs slightly from what governments spend.
+    put("hval10", ten["health_value_change_b"], 1)
+    # Colorado's OmniSalud, priced at other members' benchmark premiums.
+    assert ten["excluded_health_programs_change_b"] < 0
+    put("omni10", ten["excluded_health_programs_change_b"], -1, 2)
     put("hlth100", s[100][HEALTH], 1)
     assert all(s[p][HEALTH] > s[p - 10][HEALTH] for p in SHIFTS[1:]), "health must rise at every shift"
     v["hlthshare10"] = f"{100 * ten[HEALTH] / abs(ten[TOTAL]):.0f}"
@@ -306,6 +317,7 @@ def prose_values(metadata, scenarios, lines, summary, full, midpoint, payroll):
         insured = sum(pay[p]["states"][c][WORKER_STATE] for c in ("HI", "NY"))
         put(f"privins{p}", insured, -1, 2 if p == 10 else 1)
     v["nlose10"] = str(sum(x < 0 for x in ten_nets.values()))
+    assert v["nlose10"] == "45", "the text says forty-five states lose"
     for code in ("CA", "MA", "WA", "DC", "MT"):
         put(f"{code.lower()}10", ten_nets[code], 1, 2 if code != "CA" else 1)
     for code in ("IL", "TX", "PA", "NY"):
@@ -321,6 +333,12 @@ def prose_values(metadata, scenarios, lines, summary, full, midpoint, payroll):
     v["ngain100_states"] = str(sum(x > 0 for c, x in final.items() if c != "DC"))
     assert min(final, key=final.get) == "TX"
     put("tx100", final["TX"], -1, 1)
+    # Texas's regular matching rate falls from 59.83% to 58.54% on 1 October
+    # 2026 (fiscal year 2027). Applied to all its added health spending for a
+    # quarter, this bounds the share the model misallocates.
+    tx_health = ten["state_deltas"]["TX"]["health_change_b"]
+    v["tx_fmap10"] = f"{1000 * tx_health * (0.5983 - 0.5854) / 4:.0f}"
+    put("wa_tax10", ten["state_deltas"]["WA"][TAX], 1, 2)
     put("ny100", final["NY"], 1, 1)
     assert sorted(final, key=final.get)[-2:] == ["NY", "CA"], "New York must gain second most at 100%"
     ny = pay[10]["states"]["NY"]
@@ -337,12 +355,16 @@ def prose_values(metadata, scenarios, lines, summary, full, midpoint, payroll):
     put("ca_sdi10", ca_pay[WORKER_STATE], -1, 1)
     assert abs(ca_pay[EMPLOYER_STATE]) < 0.05 and ca_pay[EMPLOYER_MCTMT] == 0
     put("ca_ref10", ca[CREDITS], 1, 1)
-    put("ca_bentanf10", state_benefits(ca), 1, 1)
+    put("ca_bentanf10", state_benefits(ca), 1, 2)
+    put("ca_tanf10", ca["tanf_state_charge_change_b"], 1, 2)
+    put("ca_ben10", ca["state_benefits_change_b"], 1, 2)
     put("ca_hlth10", ca[STATE_HEALTH], 1, 1)
     put("ca_fedh10", ca["federal_health_change_b"], 1, 1)
     put("ca10m05", mid_ca, 1, 1)
     put("ca10m1", nets(10, full)["CA"], 1, 2)
     put("ca100", final["CA"], 1, 1)
+    per_point = [nets(p)["CA"] / p for p in SHIFTS[1:]]
+    assert all(b > a for a, b in zip(per_point, per_point[1:])), "California's gain must grow faster than the shift"
     put("ca100m1", nets(100, full)["CA"], 1, 1)
     put("ca_sdi100", pay[100]["states"]["CA"][WORKER_STATE], -1, 1)
 
@@ -382,6 +404,8 @@ def prose_values(metadata, scenarios, lines, summary, full, midpoint, payroll):
         v[f"hgini{p}"] = f"{s[p]['net_gini_including_health_benefits']:.3f}"
     for p in (0, 10, 50):
         v[f"pov{p}"] = f"{100 * s[p]['spm_poverty_rate']:.1f}"
+    for field in ("spm_poverty_rate", "net_gini", "net_gini_including_health_benefits"):
+        assert all(s[p][field] > s[p - 10][field] for p in SHIFTS[1:]), f"{field} must rise at every shift"
 
     def rise(field, p):
         return s[p][field] - s[0][field]
@@ -447,15 +471,13 @@ def national_table(scenarios, lines, payroll):
         effects = {
             "Federal payroll taxes": payroll_federal(row, employer_state),
             "State payroll taxes": row[WORKER_STATE] + employer_state,
-            "Federal income tax before refundable credits":
-                row["fed_income_tax_before_refundable_credits_change_b"],
+            "Federal income tax before refundable credits": fed_income_tax(row),
             "State income and use taxes before refundable credits": row[TAX],
             "Local income and occupation taxes": (
                 row["local_income_tax_before_refundable_credits_change_b"]
                 + row["local_occupational_tax_change_b"]
             ),
-            "Other taxes": row["dependent_income_tax_change_b"],
-            "Refundable credits": -row["refundable_credits_change_b"],
+            "Refundable credits other than the premium tax credit": -row["refundable_credits_change_b"],
             "Benefits including TANF": -row["benefits_change_b"],
             "Health coverage, federal": -row["federal_health_change_b"],
             "Health coverage, state": -row[STATE_HEALTH],
@@ -510,16 +532,16 @@ def all_states_table(scenarios, full, payroll):
     rows = []
     for code in sorted(STATE_NAMES, key=STATE_NAMES.get):
         before = net10[code] + ten["state_deltas"][code][STATE_HEALTH]
-        rows.append([STATE_NAMES[code], *(amount(x, 2) for x in (
+        rows.append([STATE_NAMES[code], *(amount(1000 * x, 0) for x in (
             net10[code], before, high10[code], net100[code]))])
     return table(
         "allstates",
         "Each state's net revenue change, counting the payroll taxes it levies, "
-        "2026 ($ billion; positive means more revenue)",
+        "2026 ($ million; positive means more revenue)",
         ["State", "10%", "10%, before health coverage", "10%, multiplier 1.0", "100%"],
         rows,
         note="The multiplier column prices Medicaid enrollees with employer coverage "
-        "at 1.0 instead of 0.22. A 0.00 entry rounds a change smaller than $5 million.",
+        "at 1.0 instead of 0.22.",
     )
 
 
@@ -561,7 +583,11 @@ def appendix_table(scenarios, lines, payroll):
             amount(row[HEALTH]), f"{row['net_gini']:.3f}", f"{100 * row['spm_poverty_rate']:.1f}%",
         ])
     return table(
-        "appendix", "National results by shift, 2026 ($ billion except the last two columns)",
+        "appendix",
+        "National results by shift, 2026. Shift is the percent of labor income moved. The next five "
+        "columns are net revenue changes in $ billion, positive meaning more revenue; Health is the "
+        "increase in health coverage spending in $ billion; the net income Gini coefficient has no "
+        "unit; and SPM poverty is the percent of people in poverty",
         ["Shift", "All govts.", "Before health", "Federal", "States", "Local", "Health",
          "Net Gini", "SPM poverty"], rows,
     )

@@ -162,6 +162,22 @@ class TestWordingClaims(TestSensitivityClaims):
             with self.assertRaisesRegex(AssertionError, "health must be most of the states' loss"):
                 paper.prose_values(*self.inputs)
 
+    def test_poverty_must_rise_at_every_shift(self):
+        # The text says poverty rises with the shift; a 50% rate below the 40%
+        # one must fail, as it once passed every check.
+        fifty = self.scenarios[50]
+        with patch.dict(fifty, {"spm_poverty_rate": 0.03}):
+            with self.assertRaisesRegex(AssertionError, "spm_poverty_rate must rise at every shift"):
+                paper.prose_values(*self.inputs)
+
+    def test_california_must_grow_faster_than_the_shift(self):
+        # "California's gain grows faster than the shift" needs its gain per
+        # point of shift to rise; a flat 100% gain must fail.
+        hundred = self.scenarios[100]["state_deltas"]["CA"]
+        with patch.dict(hundred, {paper.NET: hundred[paper.NET] - 15}):
+            with self.assertRaisesRegex(AssertionError, "faster than the shift"):
+                paper.prose_values(*self.inputs)
+
     def test_decile_pattern(self):
         deciles = paper.by_shift(
             self.inputs[0]["baseline_facts"]["decile_impacts"]["scenarios"]

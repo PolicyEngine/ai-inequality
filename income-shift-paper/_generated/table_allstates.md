@@ -1,57 +1,57 @@
 | State | 10% | 10%, before health coverage | 10%, multiplier 1.0 | 100% |
 | :-------------------- | ---------: | --------------: | --------------: | ---------: |
-| Alabama | −0.19 | −0.13 | −0.20 | −2.24 |
-| Alaska | −0.03 | −0.02 | −0.03 | −0.98 |
-| Arizona | −0.22 | −0.05 | −0.25 | −3.05 |
-| Arkansas | −0.08 | −0.01 | −0.11 | −0.94 |
-| California | 2.62 | 3.53 | 0.83 | 61.14 |
-| Colorado | −0.19 | −0.12 | −0.20 | −5.76 |
-| Connecticut | 0.03 | 0.35 | 0.01 | 1.95 |
-| Delaware | −0.12 | −0.08 | −0.12 | −1.03 |
-| District of Columbia | 0.13 | 0.14 | 0.12 | 1.82 |
-| Florida | −0.51 | −0.01 | −0.62 | −9.35 |
-| Georgia | −0.38 | −0.31 | −0.43 | −3.33 |
-| Hawaii | −0.02 | 0.00 | −0.04 | 0.12 |
-| Idaho | −0.08 | −0.04 | −0.10 | −0.83 |
-| Illinois | −0.98 | −0.44 | −1.43 | −11.32 |
-| Indiana | −0.43 | −0.20 | −0.44 | −6.16 |
-| Iowa | −0.13 | −0.05 | −0.15 | −0.89 |
-| Kansas | −0.11 | −0.06 | −0.11 | −0.47 |
-| Kentucky | −0.26 | −0.17 | −0.26 | −3.60 |
-| Louisiana | −0.13 | −0.10 | −0.14 | −2.49 |
-| Maine | −0.29 | −0.07 | −0.29 | −0.84 |
-| Maryland | −0.77 | −0.47 | −0.77 | −3.37 |
-| Massachusetts | 0.32 | 0.39 | 0.25 | 1.16 |
-| Michigan | −0.74 | −0.43 | −0.96 | −8.79 |
-| Minnesota | −0.74 | −0.59 | −0.82 | −8.65 |
-| Mississippi | −0.10 | −0.09 | −0.12 | −0.74 |
-| Missouri | −0.63 | −0.49 | −0.66 | −5.51 |
-| Montana | 0.08 | 0.09 | 0.06 | 0.77 |
-| Nebraska | −0.05 | −0.02 | −0.05 | −0.55 |
-| Nevada | −0.12 | −0.08 | −0.15 | −3.01 |
-| New Hampshire | −0.02 | 0.00 | −0.02 | −1.06 |
-| New Jersey | −0.48 | −0.52 | −0.50 | −6.59 |
-| New Mexico | −0.09 | −0.05 | −0.10 | −0.43 |
-| New York | −0.22 | 0.27 | −0.39 | 19.22 |
-| North Carolina | −0.58 | −0.40 | −0.72 | −8.76 |
-| North Dakota | −0.01 | −0.01 | −0.02 | −0.47 |
-| Ohio | −0.66 | −0.26 | −0.75 | −8.44 |
-| Oklahoma | −0.02 | −0.06 | −0.06 | −1.82 |
-| Oregon | −0.39 | −0.27 | −0.44 | −4.77 |
-| Pennsylvania | −0.90 | −0.45 | −0.90 | −12.41 |
-| Rhode Island | −0.06 | −0.03 | −0.08 | −0.40 |
-| South Carolina | −0.25 | −0.19 | −0.27 | −1.33 |
-| South Dakota | −0.01 | 0.00 | −0.01 | −0.30 |
-| Tennessee | −0.20 | −0.02 | −0.21 | −1.72 |
-| Texas | −0.88 | −0.02 | −1.40 | −23.34 |
-| Utah | −0.11 | −0.07 | −0.16 | −1.35 |
-| Vermont | 0.00 | 0.01 | −0.01 | 0.25 |
-| Virginia | −0.46 | −0.41 | −0.52 | −5.78 |
-| Washington | 0.23 | 0.52 | −0.03 | 0.77 |
-| West Virginia | −0.09 | −0.08 | −0.10 | −1.29 |
-| Wisconsin | −0.55 | −0.35 | −0.60 | −2.32 |
-| Wyoming | −0.02 | −0.01 | −0.03 | −0.40 |
+| Alabama | −185 | −131 | −199 | −2,241 |
+| Alaska | −26 | −20 | −30 | −982 |
+| Arizona | −223 | −54 | −246 | −3,054 |
+| Arkansas | −82 | −9 | −107 | −941 |
+| California | 2,617 | 3,534 | 834 | 61,143 |
+| Colorado | −192 | −123 | −200 | −5,762 |
+| Connecticut | 31 | 352 | 7 | 1,950 |
+| Delaware | −122 | −84 | −124 | −1,030 |
+| District of Columbia | 126 | 139 | 124 | 1,821 |
+| Florida | −511 | −7 | −622 | −9,345 |
+| Georgia | −378 | −311 | −427 | −3,332 |
+| Hawaii | −24 | 2 | −36 | 122 |
+| Idaho | −79 | −43 | −105 | −827 |
+| Illinois | −980 | −438 | −1,427 | −11,320 |
+| Indiana | −435 | −201 | −436 | −6,158 |
+| Iowa | −128 | −48 | −146 | −893 |
+| Kansas | −112 | −61 | −112 | −473 |
+| Kentucky | −261 | −174 | −263 | −3,604 |
+| Louisiana | −134 | −97 | −144 | −2,490 |
+| Maine | −291 | −73 | −291 | −841 |
+| Maryland | −772 | −473 | −772 | −3,374 |
+| Massachusetts | 321 | 388 | 248 | 1,157 |
+| Michigan | −738 | −429 | −957 | −8,789 |
+| Minnesota | −743 | −594 | −818 | −8,647 |
+| Mississippi | −100 | −94 | −121 | −744 |
+| Missouri | −632 | −493 | −660 | −5,514 |
+| Montana | 81 | 92 | 63 | 773 |
+| Nebraska | −45 | −17 | −45 | −552 |
+| Nevada | −124 | −77 | −150 | −3,010 |
+| New Hampshire | −19 | −2 | −19 | −1,059 |
+| New Jersey | −481 | −523 | −504 | −6,585 |
+| New Mexico | −92 | −46 | −104 | −433 |
+| New York | −216 | 271 | −390 | 19,222 |
+| North Carolina | −582 | −397 | −716 | −8,756 |
+| North Dakota | −13 | −11 | −15 | −475 |
+| Ohio | −662 | −265 | −745 | −8,442 |
+| Oklahoma | −16 | −56 | −55 | −1,816 |
+| Oregon | −391 | −275 | −444 | −4,773 |
+| Pennsylvania | −896 | −449 | −897 | −12,413 |
+| Rhode Island | −59 | −28 | −80 | −397 |
+| South Carolina | −251 | −189 | −274 | −1,334 |
+| South Dakota | −6 | −1 | −13 | −304 |
+| Tennessee | −198 | −16 | −211 | −1,720 |
+| Texas | −880 | −18 | −1,400 | −23,345 |
+| Utah | −113 | −68 | −162 | −1,349 |
+| Vermont | −4 | 11 | −12 | 249 |
+| Virginia | −462 | −406 | −524 | −5,781 |
+| Washington | 228 | 520 | −32 | 766 |
+| West Virginia | −94 | −76 | −102 | −1,290 |
+| Wisconsin | −554 | −347 | −596 | −2,317 |
+| Wyoming | −18 | −5 | −31 | −396 |
 
-: Each state's net revenue change, counting the payroll taxes it levies, 2026 ($ billion; positive means more revenue) {#tbl-allstates}
+: Each state's net revenue change, counting the payroll taxes it levies, 2026 ($ million; positive means more revenue) {#tbl-allstates}
 
-The multiplier column prices Medicaid enrollees with employer coverage at 1.0 instead of 0.22. A 0.00 entry rounds a change smaller than $5 million.
+The multiplier column prices Medicaid enrollees with employer coverage at 1.0 instead of 0.22.

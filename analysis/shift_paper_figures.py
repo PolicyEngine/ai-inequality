@@ -136,14 +136,13 @@ def composition_10(row, n):
         "Additional Medicare Tax": row["additional_medicare_tax_change_b"],
         "Workers' state payroll taxes": row["employee_state_payroll_tax_change_b"],
         "Employers' state payroll taxes": employer_state,
-        "Federal income tax": row["fed_income_tax_before_refundable_credits_change_b"],
+        "Federal income tax": values.fed_income_tax(row),
         "State income and use taxes": row["state_tax_before_refundable_credits_change_b"],
         "Local income and occupation taxes": (
             row["local_income_tax_before_refundable_credits_change_b"]
             + row["local_occupational_tax_change_b"]
         ),
-        "Other taxes": row["dependent_income_tax_change_b"],
-        "Refundable credits": -row["refundable_credits_change_b"],
+        "Refundable credits other than the premium tax credit": -row["refundable_credits_change_b"],
         "Benefits including TANF": -row["benefits_change_b"],
         "Federal health coverage": -row["federal_health_change_b"],
         "State health coverage": -row["state_health_change_b"],
