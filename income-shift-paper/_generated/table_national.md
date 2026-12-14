@@ -1,19 +1,19 @@
 | Component | 10% | 50% | 100% |
 | :------------------------------------------- | -----------: | -----------: | -----------: |
-| Federal payroll taxes | −146.8 | −772.1 | −1,654.6 |
+| Federal payroll taxes | −150.2 | −789.6 | −1,695.0 |
 | State payroll taxes | −5.2 | −29.9 | −103.5 |
-| Federal income tax before refundable credits | 44.8 | 373.8 | 1,225.9 |
-| State income and use taxes before refundable credits | 4.5 | 46.7 | 184.1 |
-| Local income and occupation taxes | 0.4 | 2.3 | 7.6 |
-| Other taxes | 0.3 | 2.8 | 12.0 |
-| Refundable credits | −10.1 | −51.2 | 106.0 |
-| Benefits including TANF | −13.8 | −101.8 | −443.1 |
-| Health coverage, federal | −24.4 | −128.6 | −309.8 |
-| Health coverage, state | −7.7 | −44.3 | −124.4 |
-| `\midrule`{=latex}**Net revenue, all governments** | **−158.1** | **−702.3** | **−1,099.8** |
-| Federal | −147.5 | −660.0 | −1,027.9 |
-| States | −11.0 | −44.6 | −80.2 |
-| Local governments | 0.4 | 2.3 | 8.3 |
+| Federal income tax before refundable credits | 53.6 | 415.8 | 1,270.4 |
+| State income and use taxes before refundable credits | 5.9 | 53.9 | 189.8 |
+| Local income and occupation taxes | 0.5 | 2.7 | 7.8 |
+| Other taxes | 0.3 | 3.1 | 12.5 |
+| Refundable credits | −9.8 | −48.4 | 110.5 |
+| Benefits including TANF | −14.2 | −104.5 | −454.6 |
+| Health coverage, federal | −24.6 | −127.3 | −316.7 |
+| Health coverage, state | −8.0 | −45.0 | −129.0 |
+| `\midrule`{=latex}**Net revenue, all governments** | **−151.7** | **−669.2** | **−1,107.8** |
+| Federal | −142.3 | −633.7 | −1,036.6 |
+| States | −9.9 | −38.2 | −79.7 |
+| Local governments | 0.5 | 2.7 | 8.5 |
 
 : Net revenue change by component and by the government that levies each tax, 2026 ($ billion; positive means more revenue) {#tbl-national}
 

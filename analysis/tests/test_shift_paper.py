@@ -154,6 +154,14 @@ class TestWordingClaims(TestSensitivityClaims):
                 with self.assertRaisesRegex(AssertionError, f"at least 90% of the loss at {p}%"):
                     paper.prose_values(*self.inputs)
 
+    def test_health_must_be_most_of_the_states_loss(self):
+        # The states' health share at 10% must exceed their loss before health
+        # coverage, or "makes up most of the loss" is false.
+        ten = self.scenarios[10]
+        with patch.dict(ten, {paper.STATE_HEALTH: 0.5}):
+            with self.assertRaisesRegex(AssertionError, "health must be most of the states' loss"):
+                paper.prose_values(*self.inputs)
+
     def test_decile_pattern(self):
         deciles = paper.by_shift(
             self.inputs[0]["baseline_facts"]["decile_impacts"]["scenarios"]

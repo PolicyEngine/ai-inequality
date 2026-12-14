@@ -192,7 +192,10 @@ def prose_values(metadata, scenarios, lines, summary, full, midpoint, payroll):
         put(f"loc{p}", g["Local"], 1, 1)
         v[f"fedshare{p}"] = f"{100 * g['Federal'] / s[p][TOTAL]:.0f}"
     put("stx10", split(10, health=False)["States"], -1, 1)
-    assert split(10)["States"] < 3 * split(10, health=False)["States"] < 0, "health must more than triple"
+    # "makes up most of the loss": the states lose before health coverage, and
+    # their share of the added health coverage exceeds that loss.
+    assert split(10, health=False)["States"] < 0, "states must lose before health coverage"
+    assert ten[STATE_HEALTH] > -split(10, health=False)["States"], "health must be most of the states' loss"
     put("stx100", split(100, health=False)["States"], 1, 1)
     before = {p: split(p, health=False)["States"] for p in SHIFTS[1:]}
     turn = min(p for p in SHIFTS[1:] if before[p] > 0)
@@ -224,7 +227,7 @@ def prose_values(metadata, scenarios, lines, summary, full, midpoint, payroll):
     put("cgt10", ten["fed_capital_gains_tax_change_b"], 1)
     put("ord10", ten["fed_main_rates_change_b"], -1)
     offset = ten["fed_capital_gains_tax_change_b"] / -ten["fed_main_rates_change_b"]
-    assert 0.9 < offset < 1, "preferential-rate gains must nearly offset ordinary-rate losses"
+    assert 1 < offset < 1.1, "preferential-rate gains must slightly exceed ordinary-rate losses"
     put("niit10", ten["fed_niit_change_b"], 1)
     assert ten["fed_niit_change_b"] > ten["fed_income_tax_before_refundable_credits_change_b"] / 2
     put("ben10", ten["benefits_change_b"], 1, 1)
@@ -292,7 +295,7 @@ def prose_values(metadata, scenarios, lines, summary, full, midpoint, payroll):
     ten_nets = nets(10)
     gainers = sorted((c for c in ten_nets if ten_nets[c] > 0), key=ten_nets.get, reverse=True)
     assert gainers == ["CA", "MA", "WA", "DC", "MT", "CT"], gainers
-    assert ten_nets["CT"] < 0.01
+    put("ct10", ten_nets["CT"], 1, 2)
     others = sum(ten_nets[c] for c in gainers[1:])
     assert ten_nets["CA"] > others, "California must gain more than the other gainers together"
     put("others10", others, 1, 2)
@@ -307,7 +310,7 @@ def prose_values(metadata, scenarios, lines, summary, full, midpoint, payroll):
         put(f"{code.lower()}10", ten_nets[code], 1, 2 if code != "CA" else 1)
     for code in ("IL", "TX", "PA", "NY"):
         put(f"{code.lower()}10", ten_nets[code], -1, 2)
-    assert sorted(ten_nets, key=ten_nets.get)[:3] == ["IL", "TX", "PA"]
+    assert sorted(ten_nets, key=ten_nets.get)[:3] == ["IL", "PA", "TX"]
     for code in ("IL", "PA"):
         put(f"{code.lower()}_tax10", ten["state_deltas"][code][TAX], -1, 2)
     published10 = state_nets(ten)

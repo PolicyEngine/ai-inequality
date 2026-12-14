@@ -11,81 +11,81 @@
       "field": "total_rev_change_b",
       "line": "All governments, counting health",
       "values": [
-        -158.08256046135432,
-        -163.7523919041745,
-        -173.87709093377654
+        -151.74352567879353,
+        -157.38440794493403,
+        -167.45741201787615
       ]
     },
     {
       "field": "total_rev_change_excluding_health_b",
       "line": "All governments, before health",
       "values": [
-        -125.93906496096832,
-        -125.93906496096832,
-        -125.93906496096832
+        -119.18752813424285,
+        -119.18752813424285,
+        -119.18752813424285
       ]
     },
     {
       "field": "health_change_b",
       "line": "Health coverage spending",
       "values": [
-        32.14349550038599,
-        37.81332694320618,
-        47.93802597280823
+        32.55599754455066,
+        38.196879810691165,
+        48.2698838836333
       ]
     },
     {
       "field": "federal_health_change_b",
       "line": "Federal health coverage spending",
       "values": [
-        24.447137760232298,
-        28.462545520203246,
-        35.632916546449096
+        24.55756213852289,
+        28.557819897765746,
+        35.70113735206372
       ]
     },
     {
       "field": "state_health_change_b",
       "line": "State health coverage spending",
       "values": [
-        7.696357740153748,
-        9.3507814230029,
-        12.30510942635907
+        7.998435406027924,
+        9.639059912925324,
+        12.56874653156955
       ]
     },
     {
       "field": "state_deltas.CA.state_net_change_b",
       "line": "CA net, counting health",
       "values": [
-        4.319517025746424,
-        3.666336787682764,
-        2.499943503982462
+        4.8503204234954005,
+        4.210377459524209,
+        3.067622165118951
       ]
     },
     {
       "field": "state_deltas.CA.state_health_change_b",
       "line": "CA state health coverage spending",
       "values": [
-        0.9008292229573974,
-        1.554009461021057,
-        2.7204027447213592
+        0.9172219960045471,
+        1.5571649599757384,
+        2.699920254380997
       ]
     },
     {
       "field": "state_deltas.CA.federal_health_change_b",
       "line": "Federal health coverage spending in CA",
       "values": [
-        2.460061220371803,
-        3.3405769275535278,
-        4.912926421835297
+        2.4164902777280806,
+        3.2837687108173372,
+        4.832480215804077
       ]
     }
   ],
   "published": {
-    "total_rev_change_b": -158.08256046135432,
-    "total_rev_change_excluding_health_b": -125.93906496096832,
-    "health_change_b": 32.14349550038599,
-    "federal_health_change_b": 24.447137760232298,
-    "state_health_change_b": 7.696357740153748
+    "total_rev_change_b": -151.74352567879353,
+    "total_rev_change_excluding_health_b": -119.18752813424285,
+    "health_change_b": 32.55599754455066,
+    "federal_health_change_b": 24.55756213852289,
+    "state_health_change_b": 7.998435406027924
   },
   "fields_moved": [
     "federal_health_change_b",
@@ -177,10 +177,6 @@
     "state_deltas.MD.health_change_b",
     "state_deltas.MD.state_health_change_b",
     "state_deltas.MD.state_net_change_b",
-    "state_deltas.ME.federal_health_change_b",
-    "state_deltas.ME.health_change_b",
-    "state_deltas.ME.state_health_change_b",
-    "state_deltas.ME.state_net_change_b",
     "state_deltas.MI.federal_health_change_b",
     "state_deltas.MI.health_change_b",
     "state_deltas.MI.state_health_change_b",
@@ -296,6 +292,6 @@
     "state_health_change_b",
     "total_rev_change_b"
   ],
-  "linearity_worst_gap": 1.0067779498967866e-08,
+  "linearity_worst_gap": 3.891506139552803e-08,
   "problems": []
 }

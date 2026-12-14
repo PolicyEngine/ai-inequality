@@ -215,16 +215,16 @@ test("bands that touch never share a colour, and each band draws an edge between
   }
   // The kit has no four series colours that all clear a ΔE of 15 against each
   // other, and the data puts close ones together: TANF on health coverage in
-  // Alaska's chart, for one.
-  expect(close).toContain("AK: rev_state_tanf / rev_state_health");
+  // California's chart, for one.
+  expect(close).toContain("CA: rev_state_tanf / rev_state_health");
 
   // So every band draws BAND_EDGE along its outer edge, and the legend keeps
   // each band's fill as its swatch.
   renderRevenue();
   fireEvent.change(screen.getByLabelText(/jurisdiction/i), {
-    target: { value: "AK" },
+    target: { value: "CA" },
   });
-  const chart = chartUnder(/ak state revenue decomposition/i);
+  const chart = chartUnder(/ca state revenue decomposition/i);
   const edges = [...chart.querySelectorAll(".recharts-area-curve")];
   expect(edges).toHaveLength(4);
   for (const edge of edges) {

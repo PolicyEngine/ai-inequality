@@ -1,1 +1,1 @@
-export const PAPER_VERSION = "r1-20261213";
+export const PAPER_VERSION = "r1-20261214";
