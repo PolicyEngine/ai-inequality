@@ -152,6 +152,7 @@ def test_apply_shift_sets_the_stored_labor_inputs(monkeypatch):
     labor = {
         "employment_income": [100.0, 50.0, 0.0],
         "self_employment_income": [20.0, -10.0, 10.0],
+        "sstb_self_employment_income": [0.0, 30.0, -4.0],
     }
 
     def baseline(responded=0.0):
@@ -171,11 +172,18 @@ def test_apply_shift_sets_the_stored_labor_inputs(monkeypatch):
     branch, _ = labor_shift._apply_shift(baseline(), "shift_50", 0.5)
     assert branch.inputs["employment_income_before_lsr"].tolist() == [50.0, 25.0, 0.0]
     assert branch.inputs["self_employment_income_before_lsr"].tolist() == [10.0, -10.0, 5.0]
+    assert branch.inputs["sstb_self_employment_income_before_lsr"].tolist() == [0.0, 15.0, -4.0]
     for var in labor:
         np.testing.assert_array_equal(branch.inputs[f"{var}_before_lsr"], branch.inputs[var])
 
     with pytest.raises(ValueError, match="labor supply response"):
         labor_shift._apply_shift(baseline(responded=5.0), "shift_50", 0.5)
+    # A response on the service-business income alone refuses too.
+    sim = baseline()
+    sstb = sim.series_by_var["sstb_self_employment_income"]
+    sim.series_by_var["sstb_self_employment_income"] = FakeSeries(sstb.values + 5.0, weights)
+    with pytest.raises(ValueError, match="sstb_self_employment_income differs"):
+        labor_shift._apply_shift(sim, "shift_50", 0.5)
 
 
 def test_capital_share_uses_actual_positive_only_totals(monkeypatch):
@@ -404,6 +412,8 @@ def test_apply_shift_cuts_every_labor_input_and_what_moves_with_it(monkeypatch):
         "fsla_overtime_premium": FakeSeries([10.0, 0.0, 2.0], weights),
         "traditional_401k_contributions_desired": FakeSeries([8.0, 0.0, 1.0], weights),
         "roth_401k_contributions_desired": FakeSeries([2.0, 0.0, 0.0], weights),
+        "traditional_403b_contributions_desired": FakeSeries([4.0, 0.0, 0.0], weights),
+        "roth_403b_contributions_desired": FakeSeries([0.0, 6.0, 1.0], weights),
         "w2_wages_from_qualified_business": FakeSeries([0.0, 50.0, 0.0], weights),
         "sstb_w2_wages_from_qualified_business": FakeSeries([0.0, 0.0, 30.0], weights),
         **_capital_series_by_var(
@@ -426,6 +436,8 @@ def test_apply_shift_cuts_every_labor_input_and_what_moves_with_it(monkeypatch):
         assert got["fsla_overtime_premium"] == pytest.approx([10.0 * keep, 0.0, 2.0])
         assert got["traditional_401k_contributions_desired"] == pytest.approx([8.0 * keep, 0.0, 1.0])
         assert got["roth_401k_contributions_desired"] == pytest.approx([2.0 * keep, 0.0, 0.0])
+        assert got["traditional_403b_contributions_desired"] == pytest.approx([4.0 * keep, 0.0, 0.0])
+        assert got["roth_403b_contributions_desired"] == pytest.approx([0.0, 6.0, 1.0])
         # Every business's wage bill falls by the share, whatever its owner earns.
         assert got["w2_wages_from_qualified_business"] == pytest.approx([0.0, 50.0 * keep, 0.0])
         assert got["sstb_w2_wages_from_qualified_business"] == pytest.approx([0.0, 0.0, 30.0 * keep])
