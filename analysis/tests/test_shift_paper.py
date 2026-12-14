@@ -156,3 +156,35 @@ class TestWordingClaims(TestSensitivityClaims):
             with patch.dict(by_decile[decile], pct_change=value):
                 with self.assertRaisesRegex(AssertionError, message):
                     paper.prose_values(*self.inputs)
+
+
+class TestPayrollByGovernment(TestCase):
+    """The by-state payroll run must reproduce the published sweep."""
+
+    def setUp(self):
+        self.scenarios = paper.by_shift(paper.load(paper.DATA / "shiftSweepData.json")["scenarios"])
+        self.lines = paper.by_shift(paper.load(paper.DATA / "revenueLines.json")["lines"])
+        self.payroll = paper.by_shift(paper.load(paper.PAYROLL)["scenarios"])
+
+    def test_payroll_run_ties_to_the_sweep(self):
+        paper.check_payroll_run(self.payroll, self.scenarios, self.lines)
+
+    def test_a_wrong_state_payroll_amount_fails(self):
+        states = self.payroll[10]["states"]
+        with patch.dict(states["CA"], {paper.WORKER_STATE: states["CA"][paper.WORKER_STATE] + 0.5}):
+            with self.assertRaises(AssertionError):
+                paper.check_payroll_run(self.payroll, self.scenarios, self.lines)
+
+    def test_split_by_government_adds_to_the_total(self):
+        for p in paper.SHIFTS:
+            for health in (True, False):
+                paper.by_government(
+                    self.scenarios[p], self.lines[p], self.payroll[p]["national"], health
+                )
+
+    def test_moved_taxes_leave_the_federal_line(self):
+        n = self.payroll[100]["national"]
+        split = paper.by_government(self.scenarios[100], self.lines[100], n)
+        published = self.lines[100][paper.FEDERAL]
+        moved = n[paper.EMPLOYER_STATE] + n[paper.EMPLOYER_MCTMT] - n[paper.ADDITIONAL_MEDICARE]
+        assert abs(split["Federal"] - (published - moved)) <= 1e-9

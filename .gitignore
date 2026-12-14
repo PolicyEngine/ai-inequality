@@ -38,6 +38,7 @@ analysis/outputs/*
 !analysis/outputs/ai_scenarios_buildp_published.json
 !analysis/outputs/transfer_detail_buildp_published.json
 !analysis/outputs/yale_publishable_2030.xlsx
+!analysis/outputs/state_payroll_by_state.json
 # The Medicaid employer-coverage multiplier runs (analysis/esi_sensitivity.py).
 !analysis/outputs/esi_sensitivity/
 analysis/outputs/esi_sensitivity/*

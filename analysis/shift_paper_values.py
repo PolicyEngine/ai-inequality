@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PAPER = ROOT / "income-shift-paper"
 DATA = ROOT / "src/data"
 ESI = ROOT / "analysis/outputs/esi_sensitivity"
+PAYROLL = ROOT / "analysis/outputs/state_payroll_by_state.json"
 SHIFTS = range(0, 101, 10)
 TOTAL = "total_rev_change_b"
 NET = "state_net_change_b"
@@ -18,6 +19,15 @@ TAX = "state_tax_before_refundable_credits_change_b"
 CREDITS = "state_refundable_credits_change_b"
 STATE_HEALTH = "state_health_change_b"
 HEALTH = "health_change_b"
+# Payroll taxes the published lines place outside the government that levies
+# them, from analysis.state_payroll_by_state.
+WORKER_STATE = "employee_state_payroll_tax_change_b"
+EMPLOYER_STATE = "employer_state_payroll_tax_change_b"
+# New York State levies the MCTMT (Tax Law art. 23, sec. 801), the only tax in
+# the model's employer_local_payroll_tax, so it goes to the states too.
+EMPLOYER_MCTMT = "employer_local_payroll_tax_change_b"
+FUTA = "employer_federal_unemployment_tax_change_b"
+ADDITIONAL_MEDICARE = "additional_medicare_tax_change_b"
 # The states other than Washington without a broad income tax in 2026.
 NO_INCOME_TAX = ("AK", "FL", "NH", "NV", "SD", "TN", "TX", "WY")
 STATE_NAMES = {
@@ -67,6 +77,57 @@ def state_nets(row):
     states = row["state_deltas"]
     assert states.keys() == STATE_NAMES.keys(), "expected all 50 states and DC"
     return {code: state[NET] for code, state in states.items()}
+
+
+def check_payroll_run(payroll_rows, scenarios, lines):
+    """Tie the by-state payroll run to the published sweep at every shift."""
+    assert sorted(payroll_rows) == list(SHIFTS)
+    for p in SHIFTS:
+        n, row, line = payroll_rows[p]["national"], scenarios[p], lines[p]
+        for key in (WORKER_STATE, ADDITIONAL_MEDICARE):
+            assert abs(n[key] - line[key]) <= 1e-4, f"{key} differs from the sweep at {p}%"
+        # Employer payroll tax less employer Social Security and Medicare,
+        # which equal the employee taxes at the same rates on the same wages.
+        employer_other = (
+            row["employer_payroll_change_b"]
+            - row["employee_ss_tax_change_b"] - row["employee_medicare_tax_change_b"]
+        )
+        assert abs(employer_other - (n[EMPLOYER_STATE] + n[EMPLOYER_MCTMT] + n[FUTA])) <= 1e-4, (
+            f"employer state, MCTMT and FUTA don't match the sweep at {p}%"
+        )
+        assert payroll_rows[p]["states"].keys() == STATE_NAMES.keys()
+        for key in (WORKER_STATE, EMPLOYER_STATE, EMPLOYER_MCTMT):
+            assert abs(sum(s[key] for s in payroll_rows[p]["states"].values()) - n[key]) <= 1e-6
+
+
+def by_government(row, line, n, health=True):
+    """Net revenue change charged to the government that levies each tax."""
+    assert abs(row["flat_tax_change_b"]) <= 1e-9
+    moved_in = n[WORKER_STATE] + n[EMPLOYER_STATE] + n[EMPLOYER_MCTMT]
+    if health:
+        federal, states = line[FEDERAL], line[STATES]
+    else:
+        federal = line["federal_not_counting_health_change_b"]
+        states = line["states_not_counting_health_change_b"]
+    split = {
+        "Federal": federal - n[EMPLOYER_STATE] - n[EMPLOYER_MCTMT] + n[ADDITIONAL_MEDICARE],
+        "States": states + moved_in,
+        "Local": (
+            row["local_income_tax_before_refundable_credits_change_b"]
+            + row["local_occupational_tax_change_b"] - row["local_transfers_change_b"]
+        ),
+    }
+    total = row[TOTAL] if health else row["total_rev_change_excluding_health_b"]
+    assert abs(sum(split.values()) - total) <= 1e-3, f"by-government split at {row['shift_pct']}%"
+    return split
+
+
+def levy_nets(row, payroll_states):
+    """Each state's net change with the payroll taxes it levies."""
+    return {
+        code: net + sum(payroll_states[code][key] for key in (WORKER_STATE, EMPLOYER_STATE, EMPLOYER_MCTMT))
+        for code, net in state_nets(row).items()
+    }
 
 
 def check_california(row, multiplier):
