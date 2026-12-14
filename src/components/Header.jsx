@@ -1,16 +1,37 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { withBasePath } from "../utils/basePath";
 
-function Header() {
+function Header({ compact = false }) {
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
+
+  useEffect(() => setMenuOpen(false), [location]);
 
   const navLinks = [
     { to: "/", label: "Overview" },
     { to: "/research", label: "Research" },
+    { to: "/paper", label: "Paper" },
     { to: "/references", label: "References" },
-  ];
+  ].map(({ to, label }) => (
+    <Link
+      key={to}
+      to={to}
+      aria-current={location.pathname === to ? "page" : undefined}
+      className={`nav-link ${location.pathname === to ? "active" : ""}`}
+    >
+      {label}
+    </Link>
+  ));
+
+  // Inside the shared PolicyEngine shell the study only needs its own links.
+  if (compact) {
+    return (
+      <nav className="study-nav" aria-label="AI and inequality">
+        {navLinks}
+      </nav>
+    );
+  }
 
   return (
     <header className="header-bar">
@@ -34,17 +55,7 @@ function Header() {
           </Link>
         </div>
 
-        <nav className="header-nav">
-          {navLinks.map((link) => (
-            <Link
-              key={link.to}
-              to={link.to}
-              className={`nav-link ${location.pathname === link.to ? "active" : ""}`}
-            >
-              {link.label}
-            </Link>
-          ))}
-        </nav>
+        <nav className="header-nav">{navLinks}</nav>
 
         <div className="header-right">
           <a
@@ -78,16 +89,7 @@ function Header() {
       </div>
 
       <nav className={`mobile-nav ${menuOpen ? "open" : ""}`}>
-        {navLinks.map((link) => (
-          <Link
-            key={link.to}
-            to={link.to}
-            className={`nav-link ${location.pathname === link.to ? "active" : ""}`}
-            onClick={() => setMenuOpen(false)}
-          >
-            {link.label}
-          </Link>
-        ))}
+        {navLinks}
       </nav>
     </header>
   );

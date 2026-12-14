@@ -42,6 +42,7 @@ analysis/outputs/*
 !analysis/outputs/esi_sensitivity/
 analysis/outputs/esi_sensitivity/*
 !analysis/outputs/esi_sensitivity/sweep_10pct_esi_*.json
+!analysis/outputs/esi_sensitivity/sweep_full_esi_*.json
 !analysis/outputs/esi_sensitivity/summary.json
 !analysis/outputs/windfall_scenarios.json
 # California revenue under the labor-to-capital shift (analysis/california_shift.py).

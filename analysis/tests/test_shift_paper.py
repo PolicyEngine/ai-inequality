@@ -1,0 +1,158 @@
+"""Check the manuscript and publication without Quarto, PyYAML or plotting libraries."""
+
+import html
+import json
+import re
+from unittest import TestCase
+from unittest.mock import patch
+
+from analysis import shift_paper_values as paper
+
+PAPER = paper.PAPER
+SOURCE = (PAPER / "index.qmd").read_text(encoding="utf-8")
+BIB = (PAPER / "references.bib").read_text(encoding="utf-8")
+WEB = paper.ROOT / "public/paper/web/index.html"
+RETIRED = re.compile(
+    r"populace|enhanced[\s_-]*(?:cps|current[\s_-]*population[\s_-]*survey)"
+    r"|(?<![a-z])e[\s_-]*cps(?![a-z])|policyengine[\s_-]*us[\s_-]*data",
+    re.I,
+)
+
+
+def test_metadata_keys():
+    # The emitter writes a single mapping of JSON-quoted YAML strings.
+    header, *lines = (PAPER / "_values.yml").read_text(encoding="utf-8").splitlines()
+    assert header == "v:"
+    values = {}
+    for line in lines:
+        key, value = line.split(": ", 1)
+        values[key.strip()] = json.loads(value)
+    used = set(re.findall(r"{{<\s*meta\s+v\.([\w-]+)\s*>}}", SOURCE))
+    assert used and not used - values.keys()
+    assert all(isinstance(values[key], str) and values[key] for key in used)
+    for key, path in (
+        ("hlth100", paper.DATA / "shiftSweepData.json"),
+        ("hlth100m1", paper.ESI / "sweep_full_esi_1.00.json"),
+    ):
+        final = paper.by_shift(paper.load(path)["scenarios"])[100]
+        assert values[key] == f"{final['health_change_b']:,.0f}"
+
+
+class TestSensitivityClaims(TestCase):
+    def setUp(self):
+        published = paper.load(paper.DATA / "shiftSweepData.json")
+        self.scenarios = paper.by_shift(published["scenarios"])
+        full = paper.load(paper.ESI / "sweep_full_esi_1.00.json")
+        self.full = paper.by_shift(full["scenarios"])
+        half = paper.load(paper.ESI / "sweep_10pct_esi_0.50.json")
+        self.midpoint = paper.by_shift(half["scenarios"])[10]
+        self.inputs = (
+            published["metadata"],
+            self.scenarios,
+            paper.by_shift(paper.load(paper.DATA / "revenueLines.json")["lines"]),
+            paper.load(paper.ESI / "summary.json"),
+            self.full,
+            self.midpoint,
+        )
+
+    def test_health_must_more_than_double(self):
+        for rows, key in ((self.scenarios, "hlth100"), (self.full, "hlth100m1")):
+            with patch.dict(rows[100], health_change_b=0):
+                with self.assertRaisesRegex(AssertionError, f"{key}: wrong sign"):
+                    paper.prose_values(*self.inputs)
+        self.full[100][paper.HEALTH] = 2 * self.scenarios[100][paper.HEALTH]
+        with self.assertRaisesRegex(AssertionError, "more than double"):
+            paper.prose_values(*self.inputs)
+
+    def test_loss_must_grow_at_each_step(self):
+        for p in range(10, 101, 10):
+            previous = self.full[p - 10][paper.TOTAL]
+            with patch.dict(self.full[p], total_rev_change_b=previous):
+                with self.assertRaisesRegex(AssertionError, f"loss must grow at {p}%"):
+                    paper.prose_values(*self.inputs)
+
+    def test_california_must_gain_and_lead_in_each_run(self):
+        for rows in (self.scenarios, self.full, {10: self.midpoint}):
+            for p, row in rows.items():
+                if p == 0:
+                    continue
+                states = row["state_deltas"]
+                with patch.dict(states["CA"], state_net_change_b=0):
+                    with self.assertRaisesRegex(AssertionError, f"California must gain at {p}%"):
+                        paper.prose_values(*self.inputs)
+                with patch.dict(states["NY"], state_net_change_b=states["CA"][paper.NET]):
+                    with self.assertRaisesRegex(AssertionError, "more than every other state"):
+                        paper.prose_values(*self.inputs)
+
+
+def test_generated_files_match_data(tmp_path):
+    paper.emit(tmp_path)
+    actual = {path.relative_to(tmp_path) for path in tmp_path.rglob("*") if path.is_file()}
+    expected = {path.relative_to(PAPER) for path in (PAPER / "_generated").glob("*.md")}
+    expected.add((PAPER / "_values.yml").relative_to(PAPER))
+    assert actual == expected
+    for name in expected:
+        assert (tmp_path / name).read_bytes() == (PAPER / name).read_bytes(), name
+
+
+def test_cross_references_and_citations():
+    includes = re.findall(r"{{<\s*include\s+(\S+)\s*>}}", SOURCE)
+    manuscript = SOURCE + "\n".join((PAPER / path).read_text(encoding="utf-8") for path in includes)
+    keys = set(re.findall(r"(?<![\w.])@([\w-]+)", manuscript))
+    refs = {key for key in keys if key.startswith(("fig-", "tbl-", "sec-"))}
+    targets = set(re.findall(r"\{[^{}]*#((?:fig|tbl|sec)-[\w-]+)\b", manuscript))
+    assert refs and not refs - targets
+    citations = keys - refs
+    entries = set(re.findall(r"@\w+\s*\{\s*([\w-]+),", BIB))
+    assert citations and not citations - entries
+
+
+def test_published_html_is_resolved():
+    rendered = html.unescape(WEB.read_text(encoding="utf-8"))
+    for token in ("?meta:", "{{<", "?@"):
+        assert token not in rendered, token
+    assert not re.search(r"@(?:fig|tbl|sec)-[\w-]+\b", rendered)
+    for key in re.findall(r"@\w+\s*\{\s*([\w-]+),", BIB):
+        assert f'id="ref-{key}"' in rendered, key
+    for figure in re.findall(r"\(figures/([\w-]+)\)", SOURCE):
+        for extension in ("svg", "pdf"):
+            assert (PAPER / f"figures/{figure}.{extension}").is_file()
+
+
+def test_paper_uses_current_dataset_name():
+    for text in (SOURCE, BIB, WEB.read_text(encoding="utf-8")):
+        assert not RETIRED.search(html.unescape(text))
+
+
+class TestWordingClaims(TestSensitivityClaims):
+    """The prose states these without a number, so the emitter asserts them."""
+
+    def test_states_without_an_income_tax_must_lose_at_every_shift(self):
+        for p in range(10, 101, 10):
+            for code in paper.NO_INCOME_TAX:
+                with patch.dict(self.scenarios[p]["state_deltas"][code], state_net_change_b=0.01):
+                    with self.assertRaisesRegex(AssertionError, f"must lose at {p}%"):
+                        paper.prose_values(*self.inputs)
+
+    def test_federal_government_must_bear_nearly_all(self):
+        lines = self.inputs[2]
+        for p in range(10, 101, 10):
+            share = 0.89 * self.scenarios[p][paper.TOTAL]
+            with patch.dict(lines[p], {paper.FEDERAL: share}):
+                with self.assertRaisesRegex(AssertionError, f"nearly all of the loss at {p}%"):
+                    paper.prose_values(*self.inputs)
+
+    def test_decile_pattern(self):
+        deciles = paper.by_shift(
+            self.inputs[0]["baseline_facts"]["decile_impacts"]["scenarios"]
+        )[10]["deciles"]
+        by_decile = {row["decile"]: row for row in deciles}
+        for decile, value, message in (
+            (2, 0.1, "deciles 2 to 9 must lose"),
+            (9, 0.1, "deciles 2 to 9 must lose"),
+            (6, -9.0, "fifth decile must lose most"),
+            (1, 1.5, "bottom decile must barely move"),
+        ):
+            with patch.dict(by_decile[decile], pct_change=value):
+                with self.assertRaisesRegex(AssertionError, message):
+                    paper.prose_values(*self.inputs)

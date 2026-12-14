@@ -4,6 +4,7 @@ import { routeMetadata } from "../../src/utils/routeMetadata";
 const routes = [
   "",
   "research",
+  "paper",
   "policy-analysis",
   "income-shift",
   "references",

@@ -1,0 +1,117 @@
+.paper-page {
+  background: var(--background);
+  color: var(--foreground);
+}
+
+.paper-content {
+  padding-block: var(--space-5) var(--space-12);
+}
+
+.study-nav,
+.paper-actions,
+.paper-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.study-nav {
+  gap: var(--space-1);
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+
+.study-nav .nav-link.active {
+  background: var(--muted);
+}
+
+.paper-intro {
+  padding-top: var(--space-8);
+}
+
+.paper-kicker {
+  display: block;
+  color: var(--primary);
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+
+.paper-intro h1 {
+  max-width: 28ch;
+  margin: var(--space-2) 0 var(--space-4);
+  font-size: clamp(2rem, 4.8vw, 3.25rem);
+  letter-spacing: -0.035em;
+  line-height: 1.1;
+  text-wrap: balance;
+}
+
+.paper-intro p {
+  max-width: 76ch;
+  font-size: 1.1rem;
+}
+
+.paper-revision {
+  display: inline-block;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-full);
+  background: var(--muted);
+  font-size: 0.85rem;
+}
+
+.paper-actions {
+  margin-bottom: var(--space-5);
+}
+
+.paper-actions a:not(.policy-analysis-primary-link) {
+  border-radius: var(--radius-full);
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border);
+  font-weight: 600;
+}
+
+.paper-actions a:not(.policy-analysis-primary-link):hover {
+  border-color: var(--primary);
+}
+
+.paper-reader {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
+}
+
+.paper-reader iframe {
+  display: block;
+  width: 100%;
+  height: calc(100vh - 16rem);
+  min-height: 720px;
+  border: 0;
+  background: #fff;
+  color-scheme: light;
+}
+
+.paper-footer {
+  justify-content: space-between;
+  padding-top: var(--space-5);
+  font-weight: 600;
+}
+
+.paper-footer a:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 600px) {
+  .study-nav .nav-link {
+    padding-inline: var(--space-2);
+    font-size: 0.85rem;
+  }
+
+  .paper-actions a {
+    flex: 1 1 10rem;
+    justify-content: center;
+    text-align: center;
+  }
+}

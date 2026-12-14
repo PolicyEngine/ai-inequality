@@ -239,6 +239,7 @@ describe.skipIf(!PAGES && !process.env.CI)("the export", () => {
     for (const page of [
       "index.html",
       "research.html",
+      "paper.html",
       "policy-analysis.html",
       "income-shift.html",
       "references.html",

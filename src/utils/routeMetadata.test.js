@@ -256,6 +256,7 @@ describe("routeMetadata", () => {
       ),
     ).toBe(true);
     const title = "What if AI shifts income from labor to capital?";
+    const paperTitle = "The fiscal cost of a labor-to-capital income shift";
     const description = `If AI shifted 10% of US labor income to capital income in ${year}, with household market income unchanged, we estimate federal, state and local governments would come out ${billions(ten)} behind, leaving aside corporate taxes.`;
     const image = {
       url: "https://www.policyengine.org/us/ai-inequality/images/og/policy-analysis.png",
@@ -264,6 +265,23 @@ describe("routeMetadata", () => {
       alt: `Line chart of the change in US federal, state and local net revenue in ${year} by share of labor income shifted to capital income, counting health coverage and excluding corporate taxes. We estimate it falls ${billions(ten)} at a 10% shift, ${billions(fifty)} at 50% and ${billions(ninety)} at 90%, its low point. At 100%, the fall narrows to ${billions(hundred)}.`,
     };
     const expected = {
+      paper: {
+        title: paperTitle,
+        description,
+        openGraph: {
+          type: "article",
+          siteName: "PolicyEngine",
+          title: paperTitle,
+          description,
+          images: [image],
+        },
+        twitter: {
+          card: "summary_large_image",
+          title: paperTitle,
+          description,
+          images: [image],
+        },
+      },
       "policy-analysis": {
         title: `${title} | PolicyEngine`,
         description,
@@ -293,8 +311,8 @@ describe("routeMetadata", () => {
       expect(isPlainData(metadata), route || "/").toBe(true);
       expect(metadata, route || "/").toStrictEqual(expected[route] ?? {});
     }
-    expect(params.map(({ slug }) => slug.join("/"))).toContain(
-      "policy-analysis",
+    expect(params.map(({ slug }) => slug.join("/"))).toEqual(
+      expect.arrayContaining(["policy-analysis", "paper"]),
     );
   });
 

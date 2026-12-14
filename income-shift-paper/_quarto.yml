@@ -1,0 +1,44 @@
+project:
+  type: default
+  output-dir: _output
+  render: [index.qmd]
+
+metadata-files: [_values.yml]
+bibliography: references.bib
+from: markdown-tex_math_dollars
+format:
+  html:
+    theme: cosmo
+    embed-resources: true
+    toc: true
+    anchor-sections: false
+    number-sections: true
+    default-image-extension: svg
+    linkcolor: "#227773"
+    include-in-header:
+      text: |
+        <style>
+          #tbl-national tbody tr:has(strong) { border-top: 2px solid #17354f; }
+          [aria-describedby^="tbl-"] { overflow-x: auto; }
+          table { font-variant-numeric: tabular-nums; }
+          td:not(:first-child) { white-space: nowrap; }
+          th, td { overflow-wrap: normal; }
+          #tbl-states table { min-width: 38rem; }
+          #tbl-appendix table { min-width: 43rem; }
+          #sec-repro code, #refs a { overflow-wrap: anywhere; }
+          figure img { width: 100%; }
+        </style>
+  pdf:
+    documentclass: article
+    number-sections: true
+    default-image-extension: pdf
+    pdf-engine: xelatex
+    fig-pos: H
+    latex-auto-install: false
+    geometry: margin=1in
+    include-in-header:
+      text: |
+        \usepackage{etoolbox,float,caption}
+        \captionsetup[table]{font=small}
+        \setlength{\emergencystretch}{3em}
+        \AtBeginEnvironment{longtable}{\small\setlength{\tabcolsep}{4pt}}

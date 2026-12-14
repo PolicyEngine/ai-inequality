@@ -51,6 +51,11 @@ one run, before the others count. Across the runs:
 
 It exits 1 if the control or any check fails; with no RUN files it checks the
 control alone.
+
+To validate the full sweep at 1.0 against the published sweep and the
+independent 10% run at 1.0::
+
+    python -m analysis.esi_sensitivity --check-full-sweep PUBLISHED.json FULL.json TEN_PCT.json
 """
 
 from __future__ import annotations
@@ -59,7 +64,7 @@ import json
 import math
 import sys
 
-from analysis.compare_shift_sweeps import _check_index_drift
+from analysis.compare_shift_sweeps import SHIFT_GRID, _check_index_drift
 from analysis.compare_shift_sweeps import _check_row as _accounting_check
 
 PARAMETER = "calibration.gov.hhs.medicaid.secondary_payer.esi_cost_multiplier"
@@ -200,8 +205,9 @@ def malformed(reference: dict, row: dict) -> list[str]:
     return [path for path, _ in numeric_leaves(reference) if path not in have]
 
 
-def nonfinite(result: dict) -> list[str]:
-    return [path for path, value in numeric_leaves(row_at(result)) if not math.isfinite(value)]
+def nonfinite(result: dict, shift_pct: int = SHIFT_PCT) -> list[str]:
+    row = row_at(result, shift_pct)
+    return [path for path, value in numeric_leaves(row) if not math.isfinite(value)]
 
 
 def _is_number(value) -> bool:
@@ -321,6 +327,68 @@ def _lookup(row: dict, path: str):
             return None
         node = node[part]
     return node
+
+
+def check_full_sweep(published: dict, full_run: dict, ten_pct_run: dict) -> list[str]:
+    """Check all shifts against the published sweep and 10% against the separate 1.0 run."""
+
+    problems = []
+    for name, run in (("published", published), ("full", full_run), ("10%", ten_pct_run)):
+        rows = _lookup(run, "scenarios")
+        if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+            return [f"{name} run: expected a list of scenario rows"]
+    for name, run in (("published", published), ("full", full_run)):
+        if not isinstance(_lookup(run, "metadata.policyengine_bundle"), dict):
+            return [f"{name} run: missing or malformed metadata.policyengine_bundle"]
+    if len(full_run["scenarios"]) != len(SHIFT_GRID):
+        problems.append(f"expected {len(SHIFT_GRID)} shifts, found {len(full_run['scenarios'])}")
+    overrides = _lookup(full_run, "metadata.policyengine_bundle.parameter_overrides")
+    if overrides != {PARAMETER: 1.0} or not _is_number(overrides[PARAMETER]):
+        problems.append(f"the full sweep must override only {PARAMETER}=1.0")
+    problems += provenance(published, full_run)
+
+    for pct in SHIFT_GRID:
+        try:
+            reference, row = row_at(published, pct), row_at(full_run, pct)
+        except ValueError as error:
+            problems.append(str(error))
+            continue
+        gaps = set(malformed(reference, row))
+        extra = unexpected(reference, row)
+        bad = nonfinite(full_run, pct)
+        one_side, moved = moved_fields(reference, row)
+        problems += [f"{pct}%: {path} is missing or not a number" for path in sorted(gaps)]
+        problems += [
+            f"{pct}%: {path} is not in the published row"
+            for path in sorted(set(extra + one_side) - gaps)
+        ]
+        problems += [f"{pct}%: {path} is not finite" for path in bad]
+        problems += [
+            f"{pct}%: {path}: published {x:.15g}, full sweep {y:.15g}"
+            for path, (x, y) in moved.items()
+            if may_move(path) is None
+        ]
+        if not (gaps or extra or bad or one_side):
+            # Accounting requires a complete numeric row, including every state.
+            problems += accounting_problems(row)
+            problems += [f"{pct}%: {problem}" for problem in residuals(row) + bounds(row)]
+
+        if pct == SHIFT_PCT:
+            try:
+                ten = row_at(ten_pct_run)
+            except ValueError as error:
+                problems.append(f"independent run: {error}")
+                continue
+            one_side, moved = moved_fields(ten, row)
+            problems += [f"10%: {path} is on one side only" for path in one_side]
+            problems += [
+                f"10%: unexpected {path} in independent run" for path in unexpected(reference, ten)
+            ]
+            problems += [
+                f"10%: {path}: independent run {x:.15g}, full sweep {y:.15g}"
+                for path, (x, y) in moved.items()
+            ]
+    return problems
 
 
 def summarize(published: dict, runs: list[dict]) -> dict:
@@ -469,6 +537,23 @@ def _print_summary(summary: dict) -> None:
 
 def main(argv=None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
+    if "--check-full-sweep" in args:
+        args.remove("--check-full-sweep")
+        if len(args) != 3:
+            print(__doc__)
+            return 2
+        inputs = []
+        for path in args:
+            with open(path) as source:
+                inputs.append(json.load(source))
+        problems = check_full_sweep(*inputs)
+        if problems:
+            print(f"FULL SWEEP FAIL ({len(problems)}):")
+            for problem in problems[:30]:
+                print(f"  {problem}")
+            return 1
+        print(f"FULL SWEEP OK: all {len(SHIFT_GRID)} shifts at 1.0 checked, 10% matches the independent run")
+        return 0
     out = None
     if "--out" in args:
         index = args.index("--out")
