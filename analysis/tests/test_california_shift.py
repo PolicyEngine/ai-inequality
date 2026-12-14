@@ -751,15 +751,17 @@ def test_within_state_scales_refuse_a_state_without_capital():
 
 
 def test_within_state_shift_example():
-    # A California worker gives up $100 of a $1,000 wage; the two California
-    # capital holders split it 3:1 by holdings. New York's worker frees $50,
-    # which goes to New York's only holder, not to California.
+    # A California worker gives up $100 of a $1,000 wage and $20 of $200 of
+    # service-business income; the two California capital holders split the
+    # $120 3:1 by holdings. New York's worker frees $50, which goes to New
+    # York's only holder, not to California.
     sim = _Sim(
         ["CA", "CA", "CA", "NY", "NY"],
         [1.0, 1.0, 1.0, 1.0, 1.0],
         {
             "employment_income": [1000, 0, 0, 500, 0],
             "self_employment_income": [0, 0, 0, 0, 0],
+            "sstb_self_employment_income": [200, 0, 0, 0, 0],
             "long_term_capital_gains": [0, 300, 100, 0, 40],
             "short_term_capital_gains": [0, 0, 0, 0, 0],
             "taxable_interest_income": [0, 0, 0, 0, 10],
@@ -769,10 +771,11 @@ def test_within_state_shift_example():
         },
     )
     branch, total, by_state = _apply_within_state_shift(sim, "t", 0.1)
-    assert total == pytest.approx(150)
-    assert by_state == pytest.approx({"CA": 100, "NY": 50})
+    assert total == pytest.approx(170)
+    assert by_state == pytest.approx({"CA": 120, "NY": 50})
     np.testing.assert_allclose(branch.inputs["employment_income"], [900, 0, 0, 450, 0])
-    np.testing.assert_allclose(branch.inputs["long_term_capital_gains"], [0, 375, 125, 0, 80])
+    np.testing.assert_allclose(branch.inputs["sstb_self_employment_income"], [180, 0, 0, 0, 0])
+    np.testing.assert_allclose(branch.inputs["long_term_capital_gains"], [0, 390, 130, 0, 80])
     np.testing.assert_allclose(branch.inputs["taxable_interest_income"], [0, 0, 0, 0, 20])
     np.testing.assert_allclose(branch.inputs["rental_income"], [0, 0, -50, 0, 0])
 

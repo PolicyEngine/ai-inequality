@@ -41,6 +41,7 @@ from .fiscal import (
     state_revenue_components,
 )
 from .labor_capital_shift import _apply_shift
+from .labor_inputs import LABOR_VARS
 from .metrics import extract_results as _extract_results
 from .microdata_export import (
     write_microdata_manifest,
@@ -420,24 +421,14 @@ def _federal_mtrs(sim, branch_prefix="mtr"):
 def _baseline_facts(sim):
     """Return high-level baseline totals used in the website explainer."""
     try:
-        employment_income = sim.calculate("employment_income", period=YEAR)
-        self_employment_income = sim.calculate(
-            "self_employment_income", period=YEAR
-        )
-        employment_raw = np.asarray(employment_income, dtype=float)
-        employment_weights = np.asarray(employment_income.weights, dtype=float)
-        self_employment_raw = np.asarray(self_employment_income, dtype=float)
-        self_employment_weights = np.asarray(
-            self_employment_income.weights,
-            dtype=float,
-        )
-        positive_labor_income = float(
-            (np.where(employment_raw > 0, employment_raw, 0) * employment_weights).sum()
-            + (
-                np.where(self_employment_raw > 0, self_employment_raw, 0)
-                * self_employment_weights
-            ).sum()
-        )
+        # The labor income the shift cuts (labor_inputs.LABOR_VARS).
+        positive_labor_income = 0.0
+        for var in LABOR_VARS:
+            values = sim.calculate(var, period=YEAR)
+            raw = np.asarray(values, dtype=float)
+            positive_labor_income += float(
+                (np.where(raw > 0, raw, 0) * np.asarray(values.weights, dtype=float)).sum()
+            )
 
         positive_capital_income = 0.0
         for var in CAPITAL_INCOME_VARS:

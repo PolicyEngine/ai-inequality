@@ -385,18 +385,27 @@ def test_shift_sweep_uses_fresh_simulation_for_each_shift_level(monkeypatch):
     assert priced == [("sweep_10", [7.0, 8.0]), ("sweep_20", [7.0, 8.0])]
 
 
-def test_apply_shift_cuts_tips_and_overtime_with_the_wages_that_include_them(monkeypatch):
-    # policyengine-us stores tips and the FLSA overtime premium as inputs apart
-    # from employment_income, which includes them. Left alone they outlast the
-    # wages, and at a full shift their deductions offset capital income.
+def test_apply_shift_cuts_every_labor_input_and_what_moves_with_it(monkeypatch):
+    # policyengine-us records service-business Schedule C income apart from
+    # other self-employment income, and stores tips, the FLSA overtime premium,
+    # elective deferrals and pass-through businesses' W-2 wages as inputs
+    # apart from the wages they mirror. Left alone, each outlasts the cut: at a
+    # full shift, service-business income still pays self-employment tax, the
+    # tips and overtime deductions and deferrals offset capital income, and the
+    # QBI deduction's wage limit sees the old wage bill.
     labor_shift = _import_with_policyengine_stubs(monkeypatch, "analysis.labor_capital_shift")
 
     weights = np.array([1.0, 2.0, 1.0])
     series = {
         "employment_income": FakeSeries([100.0, 0.0, -5.0], weights),
         "self_employment_income": FakeSeries([0.0, 40.0, 0.0], weights),
+        "sstb_self_employment_income": FakeSeries([0.0, 0.0, 60.0], weights),
         "tip_income": FakeSeries([20.0, 3.0, 4.0], weights),
         "fsla_overtime_premium": FakeSeries([10.0, 0.0, 2.0], weights),
+        "traditional_401k_contributions_desired": FakeSeries([8.0, 0.0, 1.0], weights),
+        "roth_401k_contributions_desired": FakeSeries([2.0, 0.0, 0.0], weights),
+        "w2_wages_from_qualified_business": FakeSeries([0.0, 50.0, 0.0], weights),
+        "sstb_w2_wages_from_qualified_business": FakeSeries([0.0, 0.0, 30.0], weights),
         **_capital_series_by_var(
             weights, overrides={"taxable_interest_income": FakeSeries([5.0, 5.0, 5.0], weights)}
         ),
@@ -407,8 +416,35 @@ def test_apply_shift_cuts_tips_and_overtime_with_the_wages_that_include_them(mon
     for pct in (0.1, 1.0):
         sim.branch = FakeBranch()
         branch, freed = labor_shift._apply_shift(sim, f"shift_{pct}", pct)
-        # Only people with positive wages lose tips and overtime, by the wage cut's share.
-        assert branch.inputs["tip_income"].tolist() == pytest.approx([20.0 * (1 - pct), 3.0, 4.0])
-        assert branch.inputs["fsla_overtime_premium"].tolist() == pytest.approx([10.0 * (1 - pct), 0.0, 2.0])
-        # They sit inside employment_income, so they free no income of their own.
-        assert freed == pytest.approx(pct * (100.0 + 40.0 * 2))
+        got = {var: values.tolist() for var, values in branch.inputs.items()}
+        keep = 1 - pct
+        # Both kinds of self-employment income are labor income.
+        assert got["sstb_self_employment_income"] == pytest.approx([0.0, 0.0, 60.0 * keep])
+        assert freed == pytest.approx(pct * (100.0 + 40.0 * 2 + 60.0))
+        # Only people with positive wages lose tips, overtime and deferrals, by the wage cut's share.
+        assert got["tip_income"] == pytest.approx([20.0 * keep, 3.0, 4.0])
+        assert got["fsla_overtime_premium"] == pytest.approx([10.0 * keep, 0.0, 2.0])
+        assert got["traditional_401k_contributions_desired"] == pytest.approx([8.0 * keep, 0.0, 1.0])
+        assert got["roth_401k_contributions_desired"] == pytest.approx([2.0 * keep, 0.0, 0.0])
+        # Every business's wage bill falls by the share, whatever its owner earns.
+        assert got["w2_wages_from_qualified_business"] == pytest.approx([0.0, 50.0 * keep, 0.0])
+        assert got["sstb_w2_wages_from_qualified_business"] == pytest.approx([0.0, 0.0, 30.0 * keep])
+        # The freed income all reaches capital income.
+        added = (branch.inputs["taxable_interest_income"] - 5.0) @ weights
+        assert added == pytest.approx(freed)
+
+
+def test_apply_shift_refuses_when_no_capital_income_can_receive_the_freed_labor(monkeypatch):
+    labor_shift = _import_with_policyengine_stubs(monkeypatch, "analysis.labor_capital_shift")
+    weights = np.array([1.0, 1.0, 1.0])
+    sim = FakeSimulation(
+        {
+            "employment_income": FakeSeries([100.0, 0.0, 0.0], weights),
+            "self_employment_income": FakeSeries([0.0, 0.0, 0.0], weights),
+            **_capital_series_by_var(
+                weights, overrides={"rental_income": FakeSeries([0.0, -10.0, 0.0], weights)}
+            ),
+        }
+    )
+    with pytest.raises(ValueError, match="no positive capital income"):
+        labor_shift._apply_shift(sim, "shift_10", 0.1)
