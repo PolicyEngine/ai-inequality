@@ -31,7 +31,10 @@ function Revision() {
 }
 
 function Paper() {
-  const html = withBasePath(`/paper/web/index.html?v=${PAPER_VERSION}`);
+  // Vercel serves public HTML without its .html suffix and returns 404 for
+  // /paper/web/index.html, so link the folder. GitHub Pages redirects it to
+  // /paper/web/, which serves the same file.
+  const html = withBasePath(`/paper/web?v=${PAPER_VERSION}`);
   const pdf = withBasePath(`/paper/web/index.pdf?v=${PAPER_VERSION}`);
   const usQuery = new URLSearchParams(countrySearchParams("us")).toString();
   const analysis = withBasePath(

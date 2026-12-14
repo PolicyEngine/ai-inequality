@@ -12,6 +12,9 @@ format:
     embed-resources: true
     toc: true
     anchor-sections: false
+    # The PDF link would resolve against /paper/web without a trailing slash
+    # and miss; the /paper page offers the PDF instead.
+    format-links: false
     number-sections: true
     default-image-extension: svg
     linkcolor: "#227773"

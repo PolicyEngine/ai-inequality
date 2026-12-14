@@ -20,7 +20,7 @@ test.each(["us", "uk"])(
     );
 
     const title = "The fiscal cost of a labor-to-capital income shift";
-    const html = withBasePath(`/paper/web/index.html?v=${PAPER_VERSION}`);
+    const html = withBasePath(`/paper/web?v=${PAPER_VERSION}`);
     const link = (name) => screen.getByRole("link", { name });
     const frame = screen.getByTitle(title);
     expect(
@@ -28,6 +28,8 @@ test.each(["us", "uk"])(
     ).toBeVisible();
     expect(document.querySelectorAll("iframe")).toHaveLength(1);
     expect(frame).toHaveAttribute("src", html);
+    // Vercel returns 404 for public paths that end in .html.
+    expect(frame.getAttribute("src")).not.toMatch(/\.html\b/);
     expect(frame).toHaveAttribute("loading", "lazy");
     expect(frame).toHaveAttribute("referrerpolicy", "same-origin");
     expect(frame).toHaveAttribute(
