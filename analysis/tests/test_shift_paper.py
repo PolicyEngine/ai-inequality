@@ -92,7 +92,7 @@ class TestSensitivityClaims(TestCase):
 def test_generated_files_match_data(tmp_path):
     paper.emit(tmp_path)
     actual = {path.relative_to(tmp_path) for path in tmp_path.rglob("*") if path.is_file()}
-    expected = {path.relative_to(PAPER) for path in (PAPER / "_generated").glob("*.md")}
+    expected = {path.relative_to(PAPER) for path in (PAPER / "_generated").glob("*.*")}
     expected.add((PAPER / "_values.yml").relative_to(PAPER))
     assert actual == expected
     for name in expected:
@@ -113,7 +113,8 @@ def test_cross_references_and_citations():
 
 def test_published_html_is_resolved():
     rendered = html.unescape(WEB.read_text(encoding="utf-8"))
-    for token in ("?meta:", "{{<", "?@"):
+    # TIPS_ and NEEDS mark text still to write; neither may reach a reader.
+    for token in ("?meta:", "{{<", "?@", "TIPS_", "[NEEDS"):
         assert token not in rendered, token
     assert not re.search(r"@(?:fig|tbl|sec)-[\w-]+\b", rendered)
     for key in re.findall(r"@\w+\s*\{\s*([\w-]+),", BIB):

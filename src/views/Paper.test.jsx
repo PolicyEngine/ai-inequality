@@ -1,7 +1,10 @@
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
+import headline from "../../income-shift-paper/_generated/headline.json";
+import { billions } from "../charts/billions";
 import { PAPER_VERSION } from "../data/paperVersion";
+import revenueLines from "../data/revenueLines.json";
 import { withBasePath } from "../utils/basePath";
 import Paper from "./Paper";
 
@@ -55,3 +58,27 @@ test.each(["us", "uk"])(
     );
   },
 );
+
+test("summarizes the paper's own split, not the interactive page's lines", () => {
+  render(
+    <MemoryRouter initialEntries={["/paper"]}>
+      <Paper />
+    </MemoryRouter>,
+  );
+  const summary = screen.getByText(/in net revenue, counting health coverage/);
+  const text = summary.textContent.replace(/\s+/g, " ");
+  const amount = (value, options) =>
+    billions(value, { unit: "billion", ...options });
+  expect(text).toContain(`governments would lose ${amount(headline.total_b)}`);
+  expect(text).toContain(
+    `the federal government would lose ${amount(headline.federal_b)}`,
+  );
+  expect(text).toContain(
+    `the states would lose ${amount(headline.states_b, { precision: 1 })}`,
+  );
+  expect(text).toContain(`California would gain ${amount(headline.california_b)}`);
+  const line = revenueLines.lines.find((row) => row.shift_pct === 10);
+  expect(text).not.toContain(
+    amount(line.california_net_counting_health_change_b),
+  );
+});

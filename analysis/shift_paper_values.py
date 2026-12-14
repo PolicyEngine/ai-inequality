@@ -192,6 +192,7 @@ def prose_values(metadata, scenarios, lines, summary, full, midpoint, payroll):
         put(f"loc{p}", g["Local"], 1, 1)
         v[f"fedshare{p}"] = f"{100 * g['Federal'] / s[p][TOTAL]:.0f}"
     put("stx10", split(10, health=False)["States"], -1, 1)
+    assert split(10)["States"] < 3 * split(10, health=False)["States"] < 0, "health must more than triple"
     put("stx100", split(100, health=False)["States"], 1, 1)
     before = {p: split(p, health=False)["States"] for p in SHIFTS[1:]}
     turn = min(p for p in SHIFTS[1:] if before[p] > 0)
@@ -222,6 +223,8 @@ def prose_values(metadata, scenarios, lines, summary, full, midpoint, payroll):
     put("fit10", ten["fed_income_tax_before_refundable_credits_change_b"], 1)
     put("cgt10", ten["fed_capital_gains_tax_change_b"], 1)
     put("ord10", ten["fed_main_rates_change_b"], -1)
+    offset = ten["fed_capital_gains_tax_change_b"] / -ten["fed_main_rates_change_b"]
+    assert 0.9 < offset < 1, "preferential-rate gains must nearly offset ordinary-rate losses"
     put("niit10", ten["fed_niit_change_b"], 1)
     assert ten["fed_niit_change_b"] > ten["fed_income_tax_before_refundable_credits_change_b"] / 2
     put("ben10", ten["benefits_change_b"], 1, 1)
@@ -308,7 +311,8 @@ def prose_values(metadata, scenarios, lines, summary, full, midpoint, payroll):
     for code in ("IL", "PA"):
         put(f"{code.lower()}_tax10", ten["state_deltas"][code][TAX], -1, 2)
     published10 = state_nets(ten)
-    v["ngain10_page"] = str(sum(x > 0 for x in published10.values()))
+    assert published10["DC"] > 0
+    v["ngain10_page_states"] = str(sum(x > 0 for c, x in published10.items() if c != "DC"))
     final = nets(100)
     assert final["DC"] > 0
     v["ngain100_states"] = str(sum(x > 0 for c, x in final.items() if c != "DC"))
@@ -319,6 +323,8 @@ def prose_values(metadata, scenarios, lines, summary, full, midpoint, payroll):
     ny = pay[10]["states"]["NY"]
     put("ny_pay10", state_payroll(ny), -1, 2)
     put("ny_tax10", ten["state_deltas"]["NY"][TAX], 1, 2)
+    # Verifier A would charge the MCTMT to the MTA instead of New York State.
+    put("ny10_mta", ten_nets["NY"] - ny[EMPLOYER_MCTMT], 1, 2)
 
     # California.
     ca, ca_pay = ten["state_deltas"]["CA"], pay[10]["states"]["CA"]
@@ -382,6 +388,7 @@ def prose_values(metadata, scenarios, lines, summary, full, midpoint, payroll):
     assert rise("net_gini", 10) < rise("market_gini", 10)
     put("mgrise100", rise("market_gini", 100), 1, 2)
     put("ngrise100", rise("net_gini", 100), 1, 2)
+    assert v["mgrise100"] == v["ngrise100"], "market and net Ginis must both rise the same, rounded"
     put("hgrise100", rise("net_gini_including_health_benefits", 100), 1, 2)
     assert rise("net_gini_including_health_benefits", 100) < rise("net_gini", 100)
     return v
@@ -620,6 +627,19 @@ def emit(output=PAPER):
         "allstates": all_states_table(scenarios, full, payroll),
     }
 
+    # The /paper page's summary quotes the paper's own split, not the
+    # interactive page's lines.
+    ten, n10 = scenarios[10], payroll[10]["national"]
+    split = by_government(ten, lines[10], n10)
+    headline = {
+        "year": published["metadata"].get("year", published.get("year")),
+        "shift_pct": 10,
+        "total_b": round(ten[TOTAL], 6),
+        "federal_b": round(split["Federal"], 6),
+        "states_b": round(split["States"], 6),
+        "california_b": round(levy_nets(ten, payroll[10]["states"])["CA"], 6),
+    }
+
     # JSON double-quoted strings are valid YAML and preserve trailing zeros.
     yaml = "v:\n" + "".join(f"  {k}: {json.dumps(values[k])}\n" for k in sorted(values))
     generated = output / "_generated"
@@ -627,6 +647,7 @@ def emit(output=PAPER):
     (output / "_values.yml").write_text(yaml, encoding="utf-8")
     for name, markdown in tables.items():
         (generated / f"table_{name}.md").write_text(markdown, encoding="utf-8")
+    (generated / "headline.json").write_text(json.dumps(headline, indent=2) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

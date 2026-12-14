@@ -2,16 +2,19 @@ import React from "react";
 import { billions } from "../charts/billions";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
-import { linesAt, QUOTED_SHIFT } from "../components/healthCoverageCopy";
 import { PAPER_VERSION } from "../data/paperVersion";
-import revenueLines from "../data/revenueLines.json";
+// The paper charges each tax to the government that levies it, which splits
+// the total differently from the interactive page's lines, so this summary
+// quotes the paper's own numbers.
+import headline from "../../income-shift-paper/_generated/headline.json";
 import { withBasePath } from "../utils/basePath";
 import { countrySearchParams } from "../utils/countryConfig";
 import { PAPER_TITLE } from "../utils/routeMetadata";
 
-function change(value) {
+function change(value, options = {}) {
   if (value === 0) return "break even";
-  return `${value < 0 ? "lose" : "gain"} ${billions(value, { unit: "billion" })}`;
+  const amount = billions(value, { unit: "billion", ...options });
+  return `${value < 0 ? "lose" : "gain"} ${amount}`;
 }
 
 function Revision() {
@@ -40,7 +43,6 @@ function Paper() {
   const analysis = withBasePath(
     `/policy-analysis${usQuery ? `?${usQuery}` : ""}`,
   );
-  const line = linesAt(revenueLines, QUOTED_SHIFT);
 
   return (
     <article className="paper-page" id="paper-top">
@@ -50,14 +52,15 @@ function Paper() {
           <span className="paper-kicker">Working paper</span>
           <h1>{PAPER_TITLE}</h1>
           <p>
-            If {QUOTED_SHIFT}% of US labor income shifted to capital income in{" "}
-            {revenueLines.provenance.year} with total household market income
+            If {headline.shift_pct}% of US labor income shifted to capital
+            income in {headline.year}, with aggregate household market income
             unchanged and no behavioral response, federal, state and local
-            governments would{" "}
-            {change(line.total_rev_change_b)} in net revenue. The federal
-            government would {change(line.federal_counting_health_change_b)}.
-            California would{" "}
-            {change(line.california_net_counting_health_change_b)}.
+            governments would {change(headline.total_b)} in net revenue,
+            counting health coverage. Charging each tax to the government that
+            levies it, the federal government would{" "}
+            {change(headline.federal_b)} and the states would{" "}
+            {change(headline.states_b, { precision: 1 })}, while California
+            would {change(headline.california_b)}.
           </p>
           <Revision />
         </header>
