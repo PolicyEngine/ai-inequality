@@ -425,6 +425,9 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
 
   const inputs = SCENARIO_INPUTS[scenarioName] ?? {};
   const povertyPp = (selected.povertyRateChange ?? 0) * 100;
+  // The wage the variant's transform, C * Y ** lambda, leaves unchanged from
+  // the CBO baseline (analysis/ai_scenarios.py, labor_crossover_income). The
+  // /budget-lab memo measures it the same way.
   const crossover = selected.laborCrossoverIncome;
 
   // Share of the shares-fixed revenue gain the forecast tilt keeps, on the
@@ -556,8 +559,8 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
           <p className="ai-scenarios-crossover">
             Under this variant, workers earning below{" "}
             <strong>${Math.round(crossover).toLocaleString("en-US")}</strong>{" "}
-            {variantKey === "expansive" ? "lose" : "gain"} wage income relative
-            to the proportional case.
+            {variantKey === "expansive" ? "lose" : "gain"} wage income against
+            the CBO baseline.
           </p>
         )}
 
