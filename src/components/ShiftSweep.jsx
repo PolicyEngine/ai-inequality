@@ -1336,9 +1336,11 @@ function TiltComparison({ tilt }) {
       {" "}
       The match covers labor income only. The forecast scenarios above also add
       growth, and they raise households&apos; capital income at the economy-wide
-      capital rate rather than by the labor income households lose. Under{" "}
-      {tilt.name}, against the same growth with factor shares held fixed, the
-      tilt lowers household market income by {dollars(tilt.marketIncomeCostB)}{" "}
+      capital rate rather than by the labor income households lose. Take{" "}
+      {tilt.name} with proportional wage changes and all new capital income
+      realized, the cards&apos; default. Against the same growth with factor
+      shares held fixed, the tilt lowers household market income by{" "}
+      {dollars(tilt.marketIncomeCostB)}{" "}
       and net revenue by {dollars(tilt.revenueCostB)} in {tilt.year}, leaving
       revenue {tilt.tiltedRevenueB >= 0 ? "up" : "down"}{" "}
       {dollars(tilt.tiltedRevenueB)} on a basis that leaves out health coverage.
@@ -1567,15 +1569,16 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
           <p className="shift-sweep-description">{config.description}</p>
           {forecastBand && (
             <p className="shift-sweep-description">
-              For scale: the tilt forecasters expect by 2030 lowers labor income
-              by the same share as shifting{" "}
+              For scale: compared with the same growth at fixed factor shares,
+              the tilt forecasters expect by 2030 lowers labor income by the
+              same share as shifting{" "}
               {forecastBand.markers
                 .map(
                   (marker) => `${marker.shiftPct.toFixed(1)}% (${marker.name})`,
                 )
                 .join(", ")}{" "}
-              of it here — the shaded sliver at the left edge. Everything beyond
-              it is stress test, not forecast.
+              of it here{isRevenue ? "" : " — the shaded sliver at the left edge"}.
+              Everything beyond it is stress test, not forecast.
               {forecastBand.tilt && <TiltComparison tilt={forecastBand.tilt} />}
             </p>
           )}

@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import aiScenariosData from "../data/aiScenariosData.json";
 import usShiftSweepData from "../data/shiftSweepData.json";
 import ukShiftSweepData from "../data/ukShiftSweepData.json";
@@ -53,6 +56,33 @@ test("the scenarios' revenue leaves out health coverage, as their phrase says", 
   expect(SCENARIO_REVENUE).toBe("net revenue leaves out health coverage");
   for (const row of aiScenariosData.scenarios) {
     expect(Object.keys(row).filter((key) => /health/i.test(key))).toEqual([]);
+  }
+});
+
+// The cards export one revenue total, so the test checks it against the run's
+// own record: the run computed no change in health coverage, and each card's
+// total is that run's total.
+test("the scenario run counts no health coverage change in its revenue", () => {
+  const outputs = JSON.parse(
+    readFileSync(join(process.cwd(), "analysis/outputs/ai_scenarios.json"), "utf8"),
+  );
+  const rows = [
+    ...outputs.scenarios,
+    ...Object.values(outputs.sensitivities).flat(),
+  ];
+  expect(rows.length).toBeGreaterThan(12);
+  expect(rows.every((row) => row.health_benefits_change_b === 0)).toBe(true);
+  for (const card of aiScenariosData.scenarios) {
+    const matches = outputs.scenarios.filter(
+      ({ scenario }) =>
+        scenario.name === card.name &&
+        scenario.inequality === card.inequality &&
+        Boolean(scenario.hold_shares_fixed) === Boolean(card.holdSharesFixed) &&
+        scenario.realization_rate === card.realizationRate,
+    );
+    expect(matches.map((row) => row.total_rev_change_b)).toEqual([
+      card.revenueChange,
+    ]);
   }
 });
 

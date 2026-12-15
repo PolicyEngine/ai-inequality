@@ -34,12 +34,12 @@ function positiveCapitalShares(sweepData, incomeDistributionData) {
 // When the sweep records no positive capital income shares, the column comes
 // from incomeDistributionData's run, so the table names both runs.
 export function otherRunNote(sweepData, incomeDistributionData) {
-  const source = incomeDistributionData?.source;
-  if (
-    !source ||
-    !positiveCapitalShares(sweepData, incomeDistributionData).fromOtherRun
-  ) {
+  if (!positiveCapitalShares(sweepData, incomeDistributionData).fromOtherRun) {
     return null;
+  }
+  const source = incomeDistributionData?.source;
+  if (!source) {
+    return "The positive capital income column comes from an earlier run than the market and net income columns.";
   }
   const sweepMetadata = sweepData.metadata ?? {};
   const sweepRun = [policyEngineLabel(sweepMetadata), dataLabel(sweepMetadata)]

@@ -1,4 +1,4 @@
-import { render } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 import aiScenariosData from "../data/aiScenariosData.json";
@@ -11,6 +11,8 @@ import {
   policyEngineLabel,
 } from "../utils/modelMetadata";
 import IncomeShift from "./IncomeShift";
+import PolicyAnalysis from "./PolicyAnalysis";
+import { otherRunNote } from "../components/BaselineDistributionSummary";
 
 // The US income-shift page shows results from separate runs: the forecast
 // scenarios (2030), the shift sweep (2026) and, for one column of the
@@ -118,7 +120,7 @@ test("the sweep's scale note ties the largest forecast to the sliver in the scen
   const dollars = (value) => `$${Math.abs(value).toFixed(0)}B`;
   expect(text).toContain("The match covers labor income only.");
   expect(text).toContain(
-    `Under ${tilt.name}, against the same growth with factor shares held fixed, the tilt lowers household market income by ${dollars(
+    `Take ${tilt.name} with proportional wage changes and all new capital income realized, the cards' default. Against the same growth with factor shares held fixed, the tilt lowers household market income by ${dollars(
       tilt.marketIncomeCostB,
     )} and net revenue by ${dollars(tilt.revenueCostB)} in ${
       tilt.year
@@ -134,6 +136,20 @@ test("the sweep's scale note ties the largest forecast to the sliver in the scen
       !row.holdSharesFixed,
   );
   expect(card.revenueChange).toBe(tilt.tiltedRevenueB);
+  expect(card.realizationRate).toBe(1);
+});
+
+test("the scale note measures labor income against fixed shares and points at shading only where a chart draws it", () => {
+  const text = renderUs();
+  expect(text).toContain(
+    "For scale: compared with the same growth at fixed factor shares, the tilt forecasters expect by 2030",
+  );
+  expect(text).toContain("the shaded sliver at the left edge.");
+  fireEvent.click(
+    screen.getByRole("radio", { name: /net government revenue change/i }),
+  );
+  expect(document.body.textContent).toContain("For scale:");
+  expect(document.body.textContent).not.toContain("shaded sliver");
 });
 
 test("the baseline distribution table names the run its capital column comes from", () => {
@@ -147,4 +163,34 @@ test("the baseline distribution table names the run its capital column comes fro
       incomeDistributionData.source,
     )} on PolicyEngine's earlier US microdata.`,
   );
+});
+
+test("the table still flags the earlier run when that run records no source", () => {
+  if (sweepMeta.baseline_facts?.positive_capital_top_10_share != null) return;
+  const { source: _source, ...withoutSource } = incomeDistributionData;
+  expect(otherRunNote(usShiftSweepData, withoutSource)).toBe(
+    "The positive capital income column comes from an earlier run than the market and net income columns.",
+  );
+});
+
+test("the policy-analysis page names the run behind each part", () => {
+  render(
+    <MemoryRouter initialEntries={["/policy-analysis"]}>
+      <PolicyAnalysis />
+    </MemoryRouter>,
+  );
+  const text = document.body.textContent;
+  const earlier = policyEngineLabel(incomeDistributionData.source);
+  expect(text).toContain(
+    `The baseline facts, the health coverage figures and the shift experiment come from ${policyEngineLabel(
+      sweepMeta,
+    )} on ${dataLabel(sweepMeta)} for 2026.`,
+  );
+  expect(text).toContain(
+    `The current income distribution chart comes from an earlier run, ${earlier}.`,
+  );
+  expect(
+    [...document.querySelectorAll(".run-line")].map((node) => node.textContent),
+  ).toContain(`Run: ${incomeDistributionData.year} · ${earlier}.`);
+  expect(text).not.toContain("Results shown here come from");
 });
