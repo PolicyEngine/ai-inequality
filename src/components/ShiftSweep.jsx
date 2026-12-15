@@ -1339,14 +1339,16 @@ function TiltComparison({ tilt }) {
       The match covers labor income only. The forecast scenarios above also add
       growth, and they raise households&apos; capital income at the economy-wide
       capital rate rather than by the labor income households lose. Take{" "}
-      {tilt.name} with proportional wage changes and all new capital income
-      realized, the cards&apos; default. Against the same growth with factor
+      {tilt.name}{" "}
+      with proportional wage changes and all new capital income realized, the
+      cards&apos; default. Against the same growth with factor
       shares held fixed, the tilt lowers household market income by{" "}
       {dollars(tilt.marketIncomeCostB)}{" "}
       and net revenue by {dollars(tilt.revenueCostB)} in {tilt.year}, leaving
       revenue {tilt.tiltedRevenueB >= 0 ? "up" : "down"}{" "}
-      {dollars(tilt.tiltedRevenueB)} on a basis that leaves out health coverage.
-      This sweep holds household market income fixed, so its dollar figures
+      {dollars(tilt.tiltedRevenueB)}{" "}
+      on a basis that leaves out health coverage. This sweep holds household
+      market income fixed, so its dollar figures
       don&apos;t compare with the scenarios&apos;.
     </>
   );
