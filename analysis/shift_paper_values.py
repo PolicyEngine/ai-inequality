@@ -337,9 +337,10 @@ def prose_values(metadata, scenarios, lines, summary, full, midpoint, payroll):
     assert min(final, key=final.get) == "TX"
     put("tx100", final["TX"], -1, 1)
     # Texas's regular matching rate falls from 59.83% to 58.54% on 1 October
-    # 2026 (fiscal year 2027). Applied to all its added health spending for a
-    # quarter, this bounds the share the model misallocates.
-    tx_health = ten["state_deltas"]["TX"]["health_change_b"]
+    # 2026 (fiscal year 2027). An illustration, not a bound: a quarter of its
+    # added matched spending (premium tax credits are federal) at that drop.
+    tx = ten["state_deltas"]["TX"]
+    tx_health = tx["health_change_b"] - tx["premium_tax_credit_change_b"]
     v["tx_fmap10"] = f"{1000 * tx_health * (0.5983 - 0.5854) / 4:.0f}"
     put("wa_tax10", ten["state_deltas"]["WA"][TAX], 1, 2)
     put("ny100", final["NY"], 1, 1)
@@ -366,6 +367,10 @@ def prose_values(metadata, scenarios, lines, summary, full, midpoint, payroll):
     put("ca10m05", mid_ca, 1, 1)
     put("ca10m1", nets(10, full)["CA"], 1, 2)
     put("ca100", final["CA"], 1, 1)
+    # The ESI figure's description: California's gain grows with the shift
+    # under both multipliers.
+    for rows in (s, full):
+        assert all(nets(p, rows)["CA"] > nets(p - 10, rows)["CA"] for p in SHIFTS[2:]), "California's gain must grow at every shift"
     per_point = [nets(p)["CA"] / p for p in SHIFTS[1:]]
     assert all(b > a for a, b in zip(per_point, per_point[1:])), "California's gain must grow faster than the shift"
     put("ca100m1", nets(100, full)["CA"], 1, 1)
@@ -409,6 +414,13 @@ def prose_values(metadata, scenarios, lines, summary, full, midpoint, payroll):
         v[f"pov{p}"] = f"{100 * s[p]['spm_poverty_rate']:.1f}"
     for field in ("spm_poverty_rate", "net_gini", "net_gini_including_health_benefits"):
         assert all(s[p][field] > s[p - 10][field] for p in SHIFTS[1:]), f"{field} must rise at every shift"
+    for row in s.values():
+        assert 0 < row["spm_poverty_rate"] < 1, "poverty rates must be shares"
+        assert 0 < row["net_gini"] < 1 and 0 < row["market_gini"] < 1
+    # The text says each rises; the printed values must show it.
+    for key in ("pov", "gini", "hgini"):
+        shown = [float(v[f"{key}{p}"]) for p in ((0, 10, 50) if key == "pov" else (0, 10, 100))]
+        assert shown == sorted(set(shown)), f"{key} must rise in print"
 
     def rise(field, p):
         return s[p][field] - s[0][field]

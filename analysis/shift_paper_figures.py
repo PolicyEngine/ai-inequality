@@ -47,6 +47,9 @@ STYLE = {
     "grid.color": GRID,
     "grid.linewidth": 0.6,
     "svg.hashsalt": "policyengine-income-shift",
+    # TrueType text in the PDF, so a reader's copy or extraction keeps the
+    # minus signs.
+    "pdf.fonttype": 42,
 }
 
 
@@ -142,7 +145,7 @@ def composition_10(row, n):
             row["local_income_tax_before_refundable_credits_change_b"]
             + row["local_occupational_tax_change_b"]
         ),
-        "Refundable credits other than the premium tax credit": -row["refundable_credits_change_b"],
+        "Refundable credits other than\nthe premium tax credit": -row["refundable_credits_change_b"],
         "Benefits including TANF": -row["benefits_change_b"],
         "Federal health coverage": -row["federal_health_change_b"],
         "State health coverage": -row["state_health_change_b"],

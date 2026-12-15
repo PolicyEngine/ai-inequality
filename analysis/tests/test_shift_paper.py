@@ -3,6 +3,7 @@
 import html
 import json
 import re
+from contextlib import ExitStack
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -160,6 +161,33 @@ class TestWordingClaims(TestSensitivityClaims):
         ten = self.scenarios[10]
         with patch.dict(ten, {paper.STATE_HEALTH: 0.5}):
             with self.assertRaisesRegex(AssertionError, "health must be most of the states' loss"):
+                paper.prose_values(*self.inputs)
+
+    def test_poverty_rates_must_be_shares(self):
+        # A rate above 100% once passed every check.
+        hundred = self.scenarios[100]
+        with patch.dict(hundred, {"spm_poverty_rate": 1.08}):
+            with self.assertRaisesRegex(AssertionError, "poverty rates must be shares"):
+                paper.prose_values(*self.inputs)
+
+    def test_printed_poverty_must_rise(self):
+        # Rates that rise by less than the printed precision would read
+        # "rises from 15.6% to 15.6%".
+        rates = {0: 0.15570, 10: 0.15571, 20: 0.15572, 30: 0.15573, 40: 0.15574, 50: 0.15575}
+        with ExitStack() as stack:
+            for p, rate in rates.items():
+                stack.enter_context(patch.dict(self.scenarios[p], {"spm_poverty_rate": rate}))
+            with self.assertRaisesRegex(AssertionError, "pov must rise in print"):
+                paper.prose_values(*self.inputs)
+
+    def test_california_must_gain_more_at_each_shift_under_either_multiplier(self):
+        # Moving health costs from California's books to Texas's at 30% under
+        # 1.0, totals unchanged, once passed every check.
+        thirty = self.full[30]["state_deltas"]
+        with ExitStack() as stack:
+            stack.enter_context(patch.dict(thirty["CA"], {"state_net_change_b": thirty["CA"]["state_net_change_b"] - 2.5}))
+            stack.enter_context(patch.dict(thirty["TX"], {"state_net_change_b": thirty["TX"]["state_net_change_b"] + 2.5}))
+            with self.assertRaisesRegex(AssertionError, "California's gain must grow at every shift"):
                 paper.prose_values(*self.inputs)
 
     def test_poverty_must_rise_at_every_shift(self):
