@@ -38,8 +38,10 @@ function formatShare(value) {
 
 function formatBillionsChange(value, currencySymbol) {
   if (value == null) return "-";
-  const sign = value >= 0 ? "+" : "-";
-  return `${sign}${currencySymbol}${Math.abs(value).toFixed(0)}B`;
+  // A true minus sign and thousands separators, as the rest of the page prints.
+  const sign = value >= 0 ? "+" : "\u2212";
+  const whole = Math.round(Math.abs(value)).toLocaleString("en-US");
+  return `${sign}${currencySymbol}${whole}B`;
 }
 
 function formatPct1(value) {

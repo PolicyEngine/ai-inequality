@@ -197,7 +197,7 @@ test("the UK income-shift page names the tax year and its limits, with no US wor
     "income they already receive. We model no behavioural responses.",
   );
   expect(text).toMatch(
-    /The change in net revenue bottoms out at -£130B at a 70% shift/,
+    /The change in net revenue bottoms out at \u2212£130B at a 70% shift/,
   );
   expect(text).toMatch(
     /the top decile's mean net income rises 38% while decile \d+'s falls \d+\.\d%\./,

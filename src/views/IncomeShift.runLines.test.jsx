@@ -33,7 +33,8 @@ const sweepMeta = usShiftSweepData.metadata;
 const scenarioMeta = aiScenariosData.metadata;
 
 function billions(value) {
-  return `${value >= 0 ? "+" : "-"}$${Math.abs(value).toFixed(0)}B`;
+  const whole = Math.round(Math.abs(value)).toLocaleString("en-US");
+  return `${value >= 0 ? "+" : "\u2212"}$${whole}B`;
 }
 
 function trough(field) {
