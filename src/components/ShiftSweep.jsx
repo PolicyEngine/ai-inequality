@@ -930,7 +930,8 @@ function DecileImpactChart({
   unit = "dollars",
   currencySymbol = "$",
 }) {
-  const [selectedShift, setSelectedShift] = useState(50);
+  // Opens at 10%, the shift the paper leads with, which the buttons offer.
+  const [selectedShift, setSelectedShift] = useState(10);
   const decileImpacts =
     sweepData?.metadata?.baseline_facts?.decile_impacts ?? null;
   const availableShifts = useMemo(
@@ -993,7 +994,7 @@ function DecileImpactChart({
           aria-label="Shift percentage"
         >
           {availableShifts
-            .filter((pct) => pct % 20 === 0 && pct > 0)
+            .filter((pct) => pct === 10 || (pct % 20 === 0 && pct > 0))
             .map((pct) => (
               <button
                 key={pct}
@@ -1086,7 +1087,8 @@ const STATE_EXPOSURE_MARGIN = { left: 10, right: 30, top: 10, bottom: 30 };
 const STATE_AXIS_WIDTH = 40;
 
 function StateExposureChart({ sweepData, currencySymbol, unit = "dollars" }) {
-  const [selectedShift, setSelectedShift] = useState(50);
+  // Opens at 10%, the shift the paper leads with, which the buttons offer.
+  const [selectedShift, setSelectedShift] = useState(10);
   const baselineTotals = sweepData?.metadata?.baseline_facts?.totals;
   const withHealthTanf = countsHealthTanf(sweepData);
 
@@ -1158,7 +1160,7 @@ function StateExposureChart({ sweepData, currencySymbol, unit = "dollars" }) {
           aria-label="Shift percentage"
         >
           {availableShifts
-            .filter((pct) => pct % 20 === 0 && pct > 0)
+            .filter((pct) => pct === 10 || (pct % 20 === 0 && pct > 0))
             .map((pct) => (
               <button
                 key={pct}
