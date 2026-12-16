@@ -1,7 +1,7 @@
 import { cloneElement } from "react";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { vi } from "vitest";
 
@@ -116,11 +116,11 @@ test("a state's chart draws its TANF and health bands", () => {
 test("the state ranking orders states by their net change with health coverage and TANF", () => {
   renderRevenue();
   const ranking = screen
-    .getByRole("heading", { name: /state revenue exposure at 50% shift/i })
+    .getByRole("heading", { name: /state revenue exposure at 10% shift/i })
     .closest(".shift-sweep-state-exposure");
   const deltas = Object.fromEntries(
     Object.entries(
-      sweepData.scenarios.find((scenario) => scenario.shift_pct === 50)
+      sweepData.scenarios.find((scenario) => scenario.shift_pct === 10)
         .state_deltas,
     ),
   );
@@ -243,4 +243,16 @@ test("bands that touch never share a colour, and each band draws an edge between
       "State health coverage (negated)",
     ].map((name) => swatches[name]),
   ).toEqual(SERIES.slice(0, 4));
+});
+
+test("each bar chart's shift selector opens on a button it offers, with one tab stop", () => {
+  renderRevenue();
+  const groups = screen.getAllByRole("radiogroup", { name: "Shift percentage" });
+  expect(groups).toHaveLength(2);
+  for (const group of groups) {
+    const radios = within(group).getAllByRole("radio");
+    const checked = radios.filter((radio) => radio.getAttribute("aria-checked") === "true");
+    expect(checked.map((radio) => radio.textContent)).toEqual(["10%"]);
+    expect(radios.filter((radio) => radio.tabIndex === 0)).toEqual(checked);
+  }
 });

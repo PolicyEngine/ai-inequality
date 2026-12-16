@@ -25,6 +25,7 @@ import {
   fitTooltipProps,
 } from "../charts/kitTheme";
 import BottomTitle from "../charts/BottomTitle";
+import RunLine from "./RunLine";
 import { niceTicks } from "../utils/chartTicks";
 
 const CONCEPTS = {
@@ -366,6 +367,12 @@ function IncomeDistributionBreakdown() {
           </div>
 
           <CapitalBenchmarkDisclosure />
+          {incomeDistributionData.source && (
+            <RunLine
+              yearLabel={incomeDistributionData.year}
+              metadata={incomeDistributionData.source}
+            />
+          )}
         </div>
       </div>
     </section>

@@ -1255,14 +1255,19 @@ function runningModules() {
 }
 
 // A frozen id can reach a page only through code that names the data key
-// holding it. AIScenarios names this one only inside the call below, which
-// turns the id into a label. Any other mention of such a key fails until
-// someone confirms that it prints no id.
+// holding it. modelMetadata's dataLabel names these only inside the calls
+// below, which turn each id into a label. Any other mention of such a key
+// fails until someone confirms that it prints no id.
 const ALLOWED_READS = [
   {
-    path: "src/components/AIScenarios.jsx",
+    path: "src/utils/modelMetadata.js",
     key: "certifiedDataBuildId",
     call: "microcosmBuildLabel(metadata.certifiedDataBuildId)",
+  },
+  {
+    path: "src/utils/modelMetadata.js",
+    key: "dataset_uri",
+    call: "microcosmReleaseLabel(metadata.dataset_uri)",
   },
 ];
 
