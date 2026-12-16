@@ -154,6 +154,8 @@ def prose_values(metadata, scenarios, lines, summary, full, midpoint, payroll):
     def put(key, value, sign, digits=0):
         assert math.isfinite(value) and sign * value > 0, f"{key}: wrong sign for {value}"
         v[key] = f"{abs(value):,.{digits}f}"
+        # The text gives each a direction, so it must not print as zero.
+        assert float(v[key].replace(",", "")) > 0, f"{key}: prints as zero"
 
     s, r, pay = scenarios, lines, payroll
     ten = s[10]
@@ -240,9 +242,10 @@ def prose_values(metadata, scenarios, lines, summary, full, midpoint, payroll):
     put("snap10", ten["snap_change_b"], 1, 1)
     put("ref10", ten["refundable_credits_change_b"], 1, 1)
     put("eitc10", ten["eitc_change_b"], 1, 1)
-    # "Led by": each makes up more than half of its group, so it is the largest.
-    assert ten["snap_change_b"] > ten["benefits_change_b"] / 2, "SNAP must lead benefits"
-    assert ten["eitc_change_b"] > ten["refundable_credits_change_b"] / 2, "the EITC must lead refundable credits"
+    # "X billion of it": each is a part of its group's rise. The text ranks
+    # neither against the group's other components, which can offset.
+    assert 0 < ten["snap_change_b"] < ten["benefits_change_b"], "SNAP must be part of the benefits rise"
+    assert 0 < ten["eitc_change_b"] < ten["refundable_credits_change_b"], "the EITC must be part of the refundable credits rise"
     put("eitc100", s[100]["eitc_change_b"], -1)
     put("sttax10", ten[TAX] - ten[CREDITS], 1, 1)
     put("netinc10", ten["net_income_change_b"], 1)
@@ -338,7 +341,8 @@ def prose_values(metadata, scenarios, lines, summary, full, midpoint, payroll):
     put("tx100", final["TX"], -1, 1)
     # Texas's regular matching rate falls from 59.83% to 58.54% on 1 October
     # 2026 (fiscal year 2027). An illustration, not a bound: a quarter of its
-    # added matched spending (premium tax credits are federal) at that drop.
+    # added matched spending (premium tax credits are federal) at that drop,
+    # which raises Texas's share of the cost.
     tx = ten["state_deltas"]["TX"]
     tx_health = tx["health_change_b"] - tx["premium_tax_credit_change_b"]
     v["tx_fmap10"] = f"{1000 * tx_health * (0.5983 - 0.5854) / 4:.0f}"
@@ -416,7 +420,8 @@ def prose_values(metadata, scenarios, lines, summary, full, midpoint, payroll):
         assert all(s[p][field] > s[p - 10][field] for p in SHIFTS[1:]), f"{field} must rise at every shift"
     for row in s.values():
         assert 0 < row["spm_poverty_rate"] < 1, "poverty rates must be shares"
-        assert 0 < row["net_gini"] < 1 and 0 < row["market_gini"] < 1
+        for field in ("net_gini", "market_gini", "net_gini_including_health_benefits"):
+            assert 0 < row[field] < 1, f"{field} must lie between 0 and 1"
     # The text says each rises; the printed values must show it.
     for key in ("pov", "gini", "hgini"):
         shown = [float(v[f"{key}{p}"]) for p in ((0, 10, 50) if key == "pov" else (0, 10, 100))]
@@ -552,11 +557,13 @@ def all_states_table(scenarios, full, payroll):
     return table(
         "allstates",
         "Each state's net revenue change, counting the payroll taxes it levies, "
-        "2026 ($ million; positive means more revenue)",
+        "2026 ($ million; positive means more revenue). The multiplier column "
+        "prices Medicaid enrollees with employer coverage at 1.0 instead of 0.22.",
         ["State", "10%", "10%, before health coverage", "10%, multiplier 1.0", "100%"],
         rows,
-        note="The multiplier column prices Medicaid enrollees with employer coverage "
-        "at 1.0 instead of 0.22.",
+        # The note sits in the caption, so the table ends on its last row and
+        # leaves no page of its own in print.
+        note="",
     )
 
 

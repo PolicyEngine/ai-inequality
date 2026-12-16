@@ -170,6 +170,31 @@ class TestWordingClaims(TestSensitivityClaims):
             with self.assertRaisesRegex(AssertionError, "poverty rates must be shares"):
                 paper.prose_values(*self.inputs)
 
+    def test_health_inclusive_ginis_must_lie_between_0_and_1(self):
+        # Adding 0.3 to every health-inclusive Gini kept it rising and once
+        # passed every check, printing 1.029 at 100%.
+        with ExitStack() as stack:
+            for row in self.scenarios.values():
+                value = row["net_gini_including_health_benefits"] + 0.3
+                stack.enter_context(patch.dict(row, {"net_gini_including_health_benefits": value}))
+            with self.assertRaisesRegex(AssertionError, "net_gini_including_health_benefits must lie between 0 and 1"):
+                paper.prose_values(*self.inputs)
+
+    def test_a_rise_the_text_quotes_must_not_print_as_zero(self):
+        # Market Ginis 0.0002 apart rise, but print a rise of 0.000.
+        base = self.scenarios[0]["market_gini"]
+        with patch.dict(self.scenarios[10], {"market_gini": base + 0.0002}):
+            with self.assertRaisesRegex(AssertionError, "mgrise10: prints as zero"):
+                paper.prose_values(*self.inputs)
+
+    def test_snap_must_be_part_of_the_benefits_rise(self):
+        # The text says the benefits rise includes SNAP's; a SNAP rise larger
+        # than the whole group's would make "X billion of it" false.
+        ten = self.scenarios[10]
+        with patch.dict(ten, {"snap_change_b": ten["benefits_change_b"] + 1}):
+            with self.assertRaisesRegex(AssertionError, "SNAP must be part of the benefits rise"):
+                paper.prose_values(*self.inputs)
+
     def test_printed_poverty_must_rise(self):
         # Rates that rise by less than the printed precision would read
         # "rises from 15.6% to 15.6%".
@@ -181,8 +206,8 @@ class TestWordingClaims(TestSensitivityClaims):
                 paper.prose_values(*self.inputs)
 
     def test_california_must_gain_more_at_each_shift_under_either_multiplier(self):
-        # Moving health costs from California's books to Texas's at 30% under
-        # 1.0, totals unchanged, once passed every check.
+        # Moving costs from Texas's books to California's at 30% under 1.0,
+        # totals unchanged, once passed every check.
         thirty = self.full[30]["state_deltas"]
         with ExitStack() as stack:
             stack.enter_context(patch.dict(thirty["CA"], {"state_net_change_b": thirty["CA"]["state_net_change_b"] - 2.5}))

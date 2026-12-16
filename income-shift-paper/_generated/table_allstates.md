@@ -52,6 +52,6 @@
 | Wisconsin | −554 | −347 | −596 | −2,317 |
 | Wyoming | −18 | −5 | −31 | −396 |
 
-: Each state's net revenue change, counting the payroll taxes it levies, 2026 ($ million; positive means more revenue) {#tbl-allstates}
+: Each state's net revenue change, counting the payroll taxes it levies, 2026 ($ million; positive means more revenue). The multiplier column prices Medicaid enrollees with employer coverage at 1.0 instead of 0.22. {#tbl-allstates}
 
-The multiplier column prices Medicaid enrollees with employer coverage at 1.0 instead of 0.22.
+
