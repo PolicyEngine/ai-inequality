@@ -4,6 +4,7 @@ import {
   equivalentShift,
   forecastBand,
   forecastMarkers,
+  tiltInScenarioRun,
 } from "./forecastEquivalence";
 
 describe("equivalentShift", () => {
@@ -46,5 +47,86 @@ describe("forecastMarkers on the committed payload", () => {
     const band = forecastBand(aiScenariosData);
     expect(band.maxPct).toBeGreaterThan(7);
     expect(band.maxPct).toBeLessThan(10);
+  });
+});
+
+describe("tiltInScenarioRun", () => {
+  const row = (name, extra) => ({
+    name,
+    realizationRate: 1,
+    ...extra,
+  });
+
+  it("measures the tilt against growth with factor shares held fixed", () => {
+    const data = {
+      year: 2030,
+      scenarios: [
+        row("Rapid", {
+          inequality: "none",
+          holdSharesFixed: true,
+          revenueChange: 500,
+          marketIncomeChange: 1500,
+        }),
+        row("Rapid", {
+          inequality: "proportional",
+          holdSharesFixed: false,
+          revenueChange: 200,
+          marketIncomeChange: 700,
+        }),
+        // Neither another variant nor a sensitivity's realization rate counts.
+        row("Rapid", {
+          inequality: "compressive",
+          holdSharesFixed: false,
+          revenueChange: -999,
+          marketIncomeChange: -999,
+        }),
+        row("Rapid", {
+          inequality: "proportional",
+          holdSharesFixed: false,
+          realizationRate: 0.5,
+          revenueChange: -999,
+          marketIncomeChange: -999,
+        }),
+      ],
+    };
+    expect(tiltInScenarioRun(data, "Rapid")).toEqual({
+      name: "Rapid",
+      year: 2030,
+      sharesFixedRevenueB: 500,
+      tiltedRevenueB: 200,
+      revenueCostB: 300,
+      marketIncomeCostB: 800,
+    });
+  });
+
+  it("returns null when either row or a field is missing", () => {
+    expect(tiltInScenarioRun({ scenarios: [] }, "Rapid")).toBeNull();
+    expect(
+      tiltInScenarioRun(
+        {
+          scenarios: [
+            row("Rapid", { holdSharesFixed: true, revenueChange: 1 }),
+            row("Rapid", {
+              inequality: "proportional",
+              revenueChange: 1,
+              marketIncomeChange: 1,
+            }),
+          ],
+        },
+        "Rapid",
+      ),
+    ).toBeNull();
+  });
+
+  it("on the committed payload, the tilt lowers both household market income and revenue", () => {
+    // The scenarios grow household capital income at the economy-wide rate,
+    // so household market income falls with the tilt. The sweep's "For
+    // scale" note rests on this; if a rerun conserved household income, the
+    // note would need rewriting.
+    const band = forecastBand(aiScenariosData);
+    expect(band.tilt.name).toBe("Rapid");
+    expect(band.tilt.year).toBe(aiScenariosData.year);
+    expect(band.tilt.marketIncomeCostB).toBeGreaterThan(0);
+    expect(band.tilt.revenueCostB).toBeGreaterThan(0);
   });
 });

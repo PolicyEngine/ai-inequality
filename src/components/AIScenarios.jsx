@@ -30,7 +30,12 @@ import {
   fitTooltipProps,
 } from "../charts/kitTheme";
 import BottomTitle from "../charts/BottomTitle";
-import { microcosmBuildLabel } from "../utils/modelMetadata";
+import {
+  SCENARIO_CAPITAL,
+  SCENARIO_INPUTS_VINTAGE,
+  SCENARIO_REVENUE,
+} from "../utils/runBasis";
+import RunLine from "./RunLine";
 import { useRovingRadioGroup } from "../utils/useRovingRadioGroup";
 
 const SCENARIO_NAMES = ["Slow", "Moderate", "Rapid"];
@@ -406,7 +411,6 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
   const scenarios = scenariosData?.scenarios ?? [];
   const baseline = scenariosData?.baseline ?? {};
   const metadata = scenariosData?.metadata ?? {};
-  const dataBuildLabel = microcosmBuildLabel(metadata.certifiedDataBuildId);
   const realizationRows = scenariosData?.sensitivities?.realization ?? [];
   const scopeRows =
     scenariosData?.sensitivities?.capital_scope_excluding_retirement ?? [];
@@ -421,6 +425,9 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
 
   const inputs = SCENARIO_INPUTS[scenarioName] ?? {};
   const povertyPp = (selected.povertyRateChange ?? 0) * 100;
+  // The wage the variant's transform, C * Y ** lambda, leaves unchanged from
+  // the CBO baseline (analysis/ai_scenarios.py, labor_crossover_income). The
+  // /budget-lab memo measures it the same way.
   const crossover = selected.laborCrossoverIncome;
 
   // Share of the shares-fixed revenue gain the forecast tilt keeps, on the
@@ -552,8 +559,8 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
           <p className="ai-scenarios-crossover">
             Under this variant, workers earning below{" "}
             <strong>${Math.round(crossover).toLocaleString("en-US")}</strong>{" "}
-            {variantKey === "expansive" ? "lose" : "gain"} wage income relative
-            to the proportional case.
+            {variantKey === "expansive" ? "lose" : "gain"} wage income against
+            the CBO baseline.
           </p>
         )}
 
@@ -601,11 +608,15 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
           </span>
         </div>
 
-        <p className="analysis-metadata">
-          {metadata.countryModelPackage} {metadata.countryModelVersion} ·{" "}
-          {dataBuildLabel && `${dataBuildLabel} · `}
-          <Link to="/budget-lab">read the full write-up</Link>
-        </p>
+        <RunLine
+          yearLabel={scenariosData.year}
+          metadata={metadata}
+          capital={SCENARIO_CAPITAL}
+          revenue={`${SCENARIO_REVENUE} · ${SCENARIO_INPUTS_VINTAGE}`}
+        >
+          {" "}
+          <Link to="/budget-lab">Read the full write-up</Link>.
+        </RunLine>
       </div>
     </div>
   );
