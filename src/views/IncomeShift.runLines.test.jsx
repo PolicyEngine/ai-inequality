@@ -195,3 +195,29 @@ test("the policy-analysis page names the run behind each part", () => {
   ).toContain(`Run: ${incomeDistributionData.year} · ${earlier}.`);
   expect(text).not.toContain("Results shown here come from");
 });
+
+test("both pages render and still flag the earlier run when the distribution export records no source", () => {
+  const saved = incomeDistributionData.source;
+  delete incomeDistributionData.source;
+  try {
+    const { unmount } = render(
+      <MemoryRouter initialEntries={["/policy-analysis"]}>
+        <PolicyAnalysis />
+      </MemoryRouter>,
+    );
+    const text = document.body.textContent;
+    expect(text).toContain(
+      "The current income distribution chart comes from an earlier run.",
+    );
+    expect(text).not.toContain("version unavailable");
+    unmount();
+    const income = renderUs();
+    if (sweepMeta.baseline_facts?.positive_capital_top_10_share == null) {
+      expect(income).toContain(
+        "The positive capital income column comes from an earlier run than the market and net income columns.",
+      );
+    }
+  } finally {
+    incomeDistributionData.source = saved;
+  }
+});

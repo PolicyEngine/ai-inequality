@@ -84,6 +84,21 @@ test("the scenario run counts no health coverage change in its revenue", () => {
       card.revenueChange,
     ]);
   }
+  // A zero health diagnostic alone can't show health stayed out of the
+  // totals. Rebuild each total as analysis/fiscal.py does (household taxes
+  // plus employer payroll, less refundable credits and benefits), and check
+  // that taxes less transfers equal the fall in market income net of net
+  // income, which leaves health coverage out in these runs.
+  for (const row of rows) {
+    const transfers = row.refundable_credits_change_b + row.benefits_change_b;
+    expect(
+      row.household_tax_change_b + row.employer_payroll_change_b - transfers,
+    ).toBeCloseTo(row.total_rev_change_b, 6);
+    expect(row.household_tax_change_b - transfers).toBeCloseTo(
+      row.market_income_change_b - row.net_income_change_b,
+      3,
+    );
+  }
 });
 
 test("the US sweep counts health coverage and says so; the UK line names neither basis", () => {

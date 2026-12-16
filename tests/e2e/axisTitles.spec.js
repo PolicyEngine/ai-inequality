@@ -260,7 +260,7 @@ for (const { width, phone } of WIDTHS) {
               ...(view.stateChart ? [["state chart", stateChart]] : []),
             ]) {
               const shifts = radiogroup(card, "Shift percentage");
-              for (const shift of await optionsOf(shifts, "radio", 5)) {
+              for (const shift of await optionsOf(shifts, "radio", 6)) {
                 await choose(shifts, "radio", shift);
                 await check(`${label}, ${name} at ${shift}`);
               }

@@ -126,8 +126,16 @@ function PolicyAnalysis() {
                     shift experiment come from <strong>{modelLabel}</strong>
                     {dataLabel(metadata) && <> on {dataLabel(metadata)}</>} for{" "}
                     <strong>{yearLabel}</strong>. The current income
-                    distribution chart comes from an earlier run,{" "}
-                    {policyEngineLabel(country.incomeDistributionData.source)}.{" "}
+                    distribution chart comes from an earlier run
+                    {country.incomeDistributionData.source && (
+                      <>
+                        ,{" "}
+                        {policyEngineLabel(
+                          country.incomeDistributionData.source,
+                        )}
+                      </>
+                    )}
+                    .{" "}
                   </>
                 ) : (
                   <>

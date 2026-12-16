@@ -367,10 +367,12 @@ function IncomeDistributionBreakdown() {
           </div>
 
           <CapitalBenchmarkDisclosure />
-          <RunLine
-            yearLabel={incomeDistributionData.year}
-            metadata={incomeDistributionData.source}
-          />
+          {incomeDistributionData.source && (
+            <RunLine
+              yearLabel={incomeDistributionData.year}
+              metadata={incomeDistributionData.source}
+            />
+          )}
         </div>
       </div>
     </section>
