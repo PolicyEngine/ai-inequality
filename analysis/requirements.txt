@@ -4,6 +4,7 @@ policyengine-us==1.691.3
 policyengine-uk==2.88.14
 policyengine-us-data==1.113.1
 pandas>=2.0.0
+openpyxl
 numpy
 plotly>=5.0.0
 pytest

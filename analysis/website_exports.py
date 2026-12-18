@@ -110,6 +110,8 @@ def _serialize_ai_scenario_row(row):
         "inequality": scenario.get("inequality"),
         "holdSharesFixed": scenario.get("hold_shares_fixed"),
         "realizationRate": scenario.get("realization_rate"),
+        "annualGdpGrowth": scenario.get("annual_gdp_growth"),
+        "targetLaborShare": scenario.get("target_labor_share"),
         "gdpGrowth": scenario.get("gdp_growth"),
         "capitalGrowth": scenario.get("capital_growth"),
         "laborGrowth": scenario.get("labor_growth"),
@@ -159,6 +161,21 @@ def ai_scenarios_website_payload(result):
         return serialized
 
     metadata = dict(result.get("metadata", {}))
+    version = metadata.get("budget_lab_version")
+    # The federal comparison adds the matching workbook's corporate wedge
+    # to both Rapid cells. Never attach the October wedge to an older run.
+    comparisons = {}
+    if version in ("v1.0.0", "v1.0.1"):
+        from . import reconcile_budget_lab as bridge
+
+        comparisons["budgetLabVersion"] = version
+        if bridge.our_row(result, "Rapid", "none", shares_fixed=True) and bridge.our_row(
+            result, "Rapid", "proportional"
+        ):
+            path = bridge.THEIRS_PATH if version == "v1.0.1" else bridge.JULY_WORKBOOK
+            fixed, forecast = bridge.matched_totals(result, bridge.load_theirs(path), "Rapid")
+            if fixed:
+                comparisons["rapidFederalKeptPct"] = round(100 * forecast / fixed)
     return {
         "year": result["year"],
         "baseline": {
@@ -176,6 +193,7 @@ def ai_scenarios_website_payload(result):
         },
         "metadata": {
             "year": result["year"],
+            **comparisons,
             "description": AI_SCENARIO_DESCRIPTION,
             "corporateTaxScopeNote": metadata.get("corporate_tax_scope_note"),
             "policyengineVersion": metadata.get("policyengine_version"),

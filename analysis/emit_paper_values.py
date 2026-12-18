@@ -3,20 +3,22 @@
 Every number that appears in the paper's prose or tables is generated here from
 the canonical result files — analysis/outputs/ai_scenarios.json (2030
 scenarios), src/data/shiftSweepData.json (2026 mechanism sweep) and
-analysis/outputs/yale_publishable_2030.xlsx (The Budget Lab's committed result
-grid) — so the text cannot drift from the results. Mirrors the
-emit-values pattern of the UK sister paper (PolicyEngine/uk-ai-study).
+analysis/outputs/yale_publishable_2030_v101.xlsx (the revised Budget Lab grid).
 
-Three committed comparison files feed the stability and correction values:
+Four archived files feed the stability and Head Start correction values:
 analysis/outputs/ai_scenarios_buildo.json (build o),
 analysis/outputs/ai_scenarios_buildp_published.json (build p as first
 published, with Head Start and Early Head Start still counted in household net
-income) and analysis/outputs/transfer_detail_buildp_published.json
+income), analysis/outputs/ai_scenarios_buildp_corrected.json (same inputs and
+labor shock with Head Start excluded) and
+analysis/outputs/transfer_detail_buildp_published.json
 (compute_transfer_detail.py on that published runtime: program-by-program
 benefit totals, including the two Head Start programs). The data-build
 comparison pairs the first two, because both count net income the same way;
 the correction values compare the published build-p run with the corrected
-one and take the Head Start amounts from the transfer detail.
+one and take the Head Start amounts from the transfer detail. The revision
+comparison uses a fresh July-inputs run on the headline run's runtime, with
+the same treatment of stored labor inputs.
 
 Usage:
     python analysis/emit_paper_values.py
@@ -27,15 +29,23 @@ import os
 
 import pandas as pd
 
+if __package__:
+    from . import reconcile_budget_lab as bridge
+else:  # python analysis/emit_paper_values.py
+    import reconcile_budget_lab as bridge
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "analysis", "outputs")
 PAPER = os.path.join(ROOT, "paper")
 
-#: CBO 2030 corporate income tax anchor, from their corporate_tax sheet.
-CBO_CIT_ANCHOR_B = 486.0
+XLSX_PATH = bridge.THEIRS_PATH
+JULY_WORKBOOK = bridge.JULY_WORKBOOK
+JULY_INPUTS_FILE = "ai_scenarios_v1_0_0_inputs.json"
+CORRECTED_FILE = "ai_scenarios_buildp_corrected.json"
 
-VARIANT = {"Slow": "S", "Moderate": "M", "Rapid": "R"}
-LABOR = {"proportional": "S0", "compressive": "S2", "expansive": "S3"}
+VARIANT = bridge.VARIANT
+LABOR = bridge.LABOR
+our_row = bridge.our_row
 
 STATE_NAMES = {
     "FL": "Florida",
@@ -46,28 +56,6 @@ STATE_NAMES = {
     "TX": "Texas",
     "WY": "Wyoming",
 }
-
-
-def our_row(data, name, variant, shares_fixed=False):
-    for row in data["scenarios"]:
-        s = row["scenario"]
-        if (
-            s["name"] == name
-            and bool(s.get("hold_shares_fixed")) == shares_fixed
-            and (shares_fixed or s["inequality"] == variant)
-        ):
-            return row
-    return None
-
-
-def our_side(row):
-    """Federal-only decomposition on their accounting basis, $B."""
-    fed_refundable = row["refundable_credits_change_b"] - row.get(
-        "state_refundable_credits_change_b", 0.0
-    )
-    iit_net = row["fed_income_tax_change_b"] - fed_refundable
-    payroll = row["payroll_change_b"]
-    return {"iit_net": iit_net, "payroll": payroll, "total": iit_net + payroll}
 
 
 def transfers(row):
@@ -96,6 +84,70 @@ def net_income_accounting(metadata):
         metadata.get("country_model_version"),
         tuple(sorted(metadata.get("net_income_excluded_benefits") or ())),
     )
+
+
+def realization_breakeven(grid):
+    """Interpolate the first break-even point on a sorted realization grid."""
+    for (x0, y0), (x1, y1) in zip(grid, grid[1:]):
+        if y0 == 0:
+            return x0
+        if y0 < 0 <= y1:
+            return x0 - y0 * (x1 - x0) / (y1 - y0)
+    return None
+
+
+def revision_values(current, july, current_workbook_path, july_workbook_path):
+    """Macros for the October 2026 revision note, using each run's own grid."""
+    out = {}
+    for tag, doc, workbook in (
+        ("Old", july, july_workbook_path),
+        ("New", current, current_workbook_path),
+    ):
+        for name, macro in (("Moderate", "Mod"), ("Rapid", "Rapid")):
+            s = our_row(doc, name, "proportional")["scenario"]
+            out[f"Rev{macro}LaborShare{tag}"] = fmt(100 * s["target_labor_share"], 1)
+            out[f"Rev{macro}CapGrowth{tag}"] = fmt(100 * s["capital_growth"], 2)
+            out[f"Rev{macro}LaborGrowth{tag}"] = sfmt(100 * s["labor_growth"], 2)
+        for variant, macro in (("proportional", "Prop"), ("expansive", "Exp")):
+            out[f"RevRapid{macro}Rev{tag}"] = sfmt(
+                our_row(doc, "Rapid", variant)["total_rev_change_b"]
+            )
+        fixed = our_row(doc, "Rapid", "none", shares_fixed=True)
+        prop = our_row(doc, "Rapid", "proportional")
+        out[f"RevKeptHouseholdRapid{tag}Pct"] = fmt(
+            100 * prop["total_rev_change_b"] / fixed["total_rev_change_b"], 0
+        )
+        out[f"RevRapidPropPovPp{tag}"] = sfmt(
+            100 * (prop["spm_poverty_rate"] - doc["baseline"]["spm_poverty_rate"]), 2
+        )
+        real = sorted(
+            (r["scenario"]["realization_rate"], r["total_rev_change_b"])
+            for r in doc["sensitivities"]["realization"]
+        )
+        out[f"RevRealZeroRev{tag}"] = sfmt(real[0][1])
+        breakeven = realization_breakeven(real)
+        if breakeven is not None:
+            out[f"RevRealBreakeven{tag}Pct"] = fmt(100 * breakeven, 1)
+        cell = bridge.load_theirs(workbook).loc["ai_R_R_S3_V1"]
+        ours = bridge.our_side(our_row(doc, "Rapid", "expansive"))
+        out[f"RevBridgeOurs{tag}"] = sfmt(ours["microsim_total"] + cell.macro_cit_delta)
+        out[f"RevBridgeTheirs{tag}"] = sfmt(cell.total_with_macro_cit)
+        out[f"RevTheirCitAnchor{tag}B"] = fmt(bridge.their_anchors(workbook)["cit_b"], 1)
+
+    # Cells the labor-share revision leaves alone (Slow and every shares-fixed
+    # counterfactual) move only through the CBO growth factor's last digits.
+    def key(row):
+        s = row["scenario"]
+        return (s["name"], s["inequality"], bool(s.get("hold_shares_fixed")))
+
+    july_rows = {key(r): r for r in july["scenarios"]}
+    untouched = [
+        abs(r["total_rev_change_b"] - july_rows[key(r)]["total_rev_change_b"])
+        for r in current["scenarios"]
+        if r["scenario"]["name"] == "Slow" or r["scenario"].get("hold_shares_fixed")
+    ]
+    out["RevUntouchedMaxMoveB"] = fmt(max(untouched), 2)
+    return out
 
 
 def fmt(x, nd=1):
@@ -144,25 +196,32 @@ def sweep_table(sw):
     return T
 
 
-def main():
+def main(paper_dir=None):
+    """Write values_generated.tex and tables_generated.tex into paper_dir."""
+    if paper_dir is None:
+        paper_dir = PAPER
     with open(os.path.join(OUT, "ai_scenarios.json")) as fh:
         sc = json.load(fh)
     with open(os.path.join(ROOT, "src", "data", "shiftSweepData.json")) as fh:
         sweep = json.load(fh)
-    xlsx = os.path.join(OUT, "yale_publishable_2030.xlsx")
-    theirs = pd.read_excel(
-        xlsx, sheet_name="revenue_grid_wide", engine="openpyxl"
-    ).set_index("scenario_id")
-    # Their committed anchors: CBO 2030 total revenue (revenue_to_gdp sheet)
-    # and their baseline realized taxable capital base (cell_params sheet).
-    rev_gdp = pd.read_excel(xlsx, sheet_name="revenue_to_gdp", engine="openpyxl")
-    their_cbo_rev = float(rev_gdp["baseline_revenue_B_cbo"].dropna().unique()[0])
+    xlsx = XLSX_PATH
+    theirs = bridge.load_theirs(xlsx)
+    anchors = bridge.their_anchors(xlsx)
+    their_cbo_rev = anchors["revenue_b"]
+    their_cit_anchor = anchors["cit_b"]
     cell_params = pd.read_excel(xlsx, sheet_name="cell_params", engine="openpyxl")
-    their_y0k = float(cell_params["y0_k_B"].dropna().unique()[0])
+    (their_y0k,) = cell_params["y0_k_B"].dropna().unique()
+    their_y0k = float(their_y0k)
 
     V = {}  # macro name -> string value
     base = sc["baseline"]
     meta = sc["metadata"]
+
+    # --- Scenario inputs, from the run itself ---
+    for name, macro in (("Slow", "Slow"), ("Moderate", "Mod"), ("Rapid", "Rapid")):
+        s = our_row(sc, name, "proportional")["scenario"]
+        V[f"Input{macro}GrowthPct"] = fmt(100 * s["annual_gdp_growth"], 1)
+        V[f"Input{macro}LaborSharePct"] = fmt(100 * s["target_labor_share"], 1)
 
     # --- Baseline (2030) ---
     V["BaselinePovertyPct"] = fmt(100 * base["spm_poverty_rate"], 2)
@@ -198,6 +257,13 @@ def main():
     )
     V["RapidExpPovPp"] = sfmt(
         100 * (re_["spm_poverty_rate"] - base["spm_poverty_rate"]), 2
+    )
+    # Share of shares-fixed growth's poverty change the forecast tilt keeps.
+    V["RapidPovGainKeptPct"] = fmt(
+        100
+        * (rp["spm_poverty_rate"] - base["spm_poverty_rate"])
+        / (rf["spm_poverty_rate"] - base["spm_poverty_rate"]),
+        0,
     )
     V["RapidPovSpanPp"] = fmt(
         100 * (re_["spm_poverty_rate"] - rc["spm_poverty_rate"]), 2
@@ -262,6 +328,9 @@ def main():
         re_["state_tax_change_b"] - re_["state_refundable_credits_change_b"]
     )
     V["RapidExpStateNet"] = sfmt(exp_state_net)
+    V["RapidStateSpanRatio"] = fmt(
+        re_["state_tax_change_b"] / rc["state_tax_change_b"], 2
+    )
     sn = state_net(rp["state_deltas"])
     top5 = sorted(sn.items(), key=lambda kv: kv[1], reverse=True)[:5]
     V["StateTopFiveSharePct"] = fmt(
@@ -293,13 +362,20 @@ def main():
     V["RealFullRev"] = sfmt(revs[1.0])
     # Linear interpolation for the breakeven realized share.
     grid = sorted(revs.items())
-    breakeven = None
-    for (x0, y0), (x1, y1) in zip(grid, grid[1:]):
-        if y0 <= 0 <= y1:
-            breakeven = x0 + (0 - y0) * (x1 - x0) / (y1 - y0)
-            break
-    V["RealBreakevenPct"] = fmt(100 * breakeven, 1)
+    breakeven = realization_breakeven(grid)
+    # Revenue may stay positive at every realized share, in which case there
+    # is no breakeven to report and the prose must not cite one.
+    if breakeven is not None:
+        V["RealBreakevenPct"] = fmt(100 * breakeven, 1)
     V["RealGridStepPct"] = fmt(100 * (grid[1][0] - grid[0][0]), 0)
+    # Largest gap between the sweep and the straight line through its ends, as
+    # a share of the revenue range: the "linear to within a percent" check.
+    (x_lo, y_lo), (x_hi, y_hi) = grid[0], grid[-1]
+    line_gap = max(
+        abs(y - (y_lo + (x - x_lo) * (y_hi - y_lo) / (x_hi - x_lo))) for x, y in grid
+    )
+    V["RealLineMaxGapPct"] = fmt(100 * line_gap / abs(y_hi - y_lo), 1)
+    V["RealFullLessZeroB"] = fmt(revs[1.0] - revs[0.0], 0)
     V["RealQuarterRev"] = sfmt(revs[0.25])
     povs = [r["spm_poverty_rate"] for r in real] + [rp["spm_poverty_rate"]]
     V["RealPovMinPct"] = fmt(100 * min(povs), 2)
@@ -307,13 +383,15 @@ def main():
     V["RealPovSpanPp"] = fmt(100 * (max(povs) - min(povs)), 2)
     their_rapid_cit = theirs.loc["ai_R_R_S0_V1", "macro_cit_delta"]
     V["TheirRapidCit"] = sfmt(their_rapid_cit)
-    # Their wedge equals g_K x $486B on every committed cell (the base cancels):
-    # verify against their own per-cell g_k rather than asserting it.
+    # Their wedge equals g_K times their CBO 2030 CIT level on every committed
+    # cell (the base cancels): verify against their own per-cell g_k rather
+    # than asserting it.
     n_cells = len(cell_params)
     cit_dev = max(
-        abs(row.delta_R_CIT_B - row.g_k * CBO_CIT_ANCHOR_B)
+        abs(row.delta_R_CIT_B - row.g_k * their_cit_anchor)
         for row in cell_params.itertuples()
     )
+    V["TheirCitAnchorB"] = fmt(their_cit_anchor, 1)
     V["CitWedgeMaxDevB"] = fmt(cit_dev, 3)
     V["TheirNCells"] = str(n_cells)
     V["RealZeroAllIn"] = sfmt(revs[0.0] + their_rapid_cit)
@@ -334,18 +412,51 @@ def main():
     )
     V["RapidScopeDiff"] = sfmt(scope_diff)
     V["RapidScopeDiffAbs"] = fmt(abs(scope_diff), 0)
+    V["RapidScopeCutPct"] = fmt(
+        100 * -scope_diff / rows[("Rapid", "proportional")]["total_rev_change_b"], 0
+    )
+    # The span between the Slow and Rapid headlines, against which the
+    # realization span (RealFullLessZeroB) is compared.
+    V["ScenarioSpanB"] = fmt(
+        rows[("Rapid", "proportional")]["total_rev_change_b"]
+        - rows[("Slow", "proportional")]["total_rev_change_b"],
+        0,
+    )
 
     # --- Average tax rate cross-check ---
     V["RapidPropMarketDelta"] = sfmt(rp["market_income_change_b"])
     V["RapidPropATRPct"] = fmt(
         100 * rp["total_rev_change_b"] / rp["market_income_change_b"], 1
     )
+    # Their report's Rapid band (21% to 32%) is federal revenue including
+    # their corporate wedge over the gross factor income the shock adds, the
+    # capital flow X plus the change in labor income. On the same numerator
+    # (our federal microsimulation total plus their wedge) over the market
+    # income our shock adds, per wage-spread variant.
+    rapid_cell = cell_params[
+        (cell_params["variant"] == "R")
+        & (cell_params["share_mode"] == "R")
+        & (cell_params["labor_scenario"] == "S0")
+    ].iloc[0]
+    their_gross = rapid_cell.X_B + rapid_cell.y1_l_B - rapid_cell.y0_l_B
+    V["TheirRapidGrossIncomeB"] = fmt(their_gross, 0)
+    atr_ours, atr_theirs = [], []
+    for var in ("compressive", "proportional", "expansive"):
+        row = rows[("Rapid", var)]
+        cell = theirs.loc[f"ai_R_R_{LABOR[var]}_V1"]
+        atr_ours.append(
+            100 * (bridge.our_side(row)["microsim_total"] + cell.macro_cit_delta)
+            / row["market_income_change_b"]
+        )
+        atr_theirs.append(100 * cell.total_with_macro_cit / their_gross)
+    V["AtrOursMatchedTriplet"] = "/".join(f"{x:.0f}" for x in atr_ours)
+    V["AtrTheirsTriplet"] = "/".join(f"{x:.0f}" for x in atr_theirs)
 
     # --- Reconciliation with their committed grid ---
-    us = our_side(re_)
+    us = bridge.our_side(re_)
     them_cell = theirs.loc["ai_R_R_S3_V1"]
     them_iit_net = them_cell.revenues_income_tax - them_cell.outlays_tax_credits
-    bridged = us["total"] + them_cell.macro_cit_delta
+    bridged = us["microsim_total"] + them_cell.macro_cit_delta
     V["BridgeOursIIT"] = sfmt(us["iit_net"])
     V["BridgeOursPayroll"] = sfmt(us["payroll"])
     V["BridgeWedge"] = sfmt(them_cell.macro_cit_delta)
@@ -364,14 +475,14 @@ def main():
         100 * (ctx["positive_capital_income_t"] * 1000 / their_y0k - 1), 0
     )
     V["IITRatio"] = fmt(us["iit_net"] / them_iit_net, 2)
-    prop_us = our_side(rp)
+    prop_us = bridge.our_side(rp)
     prop_cell = theirs.loc["ai_R_R_S0_V1"]
     prop_them_iit = prop_cell.revenues_income_tax - prop_cell.outlays_tax_credits
     V["IITRatioProp"] = fmt(prop_us["iit_net"] / prop_them_iit, 2)
 
     pay_ours, pay_theirs, iit_gaps = [], [], []
     for var in ("compressive", "proportional", "expansive"):
-        u = our_side(rows[("Rapid", var)])
+        u = bridge.our_side(rows[("Rapid", var)])
         cell = theirs.loc[f"ai_R_R_{LABOR[var]}_V1"]
         pay_ours.append(u["payroll"])
         pay_theirs.append(cell.revenues_payroll_tax)
@@ -384,13 +495,23 @@ def main():
     V["PayrollMaxCellGap"] = fmt(
         max(
             abs(
-                our_side(rows[(n, v)])["payroll"]
+                bridge.our_side(rows[(n, v)])["payroll"]
                 - theirs.loc[f"ai_{VARIANT[n]}_R_{LABOR[v]}_V1"].revenues_payroll_tax
             )
             for n in ("Slow", "Moderate", "Rapid")
             for v in ("compressive", "proportional", "expansive")
         ),
-        0,
+        1,
+    )
+
+    # Payroll in the shares-fixed counterfactuals, where labor income grows with
+    # output: the level response, which the as-forecast cells (small aggregate
+    # labor growth) do not test.
+    fixed_cell = theirs.loc["ai_R_F_S0_V1"]
+    V["PayrollFixedRapidOurs"] = sfmt(bridge.our_side(rf)["payroll"])
+    V["PayrollFixedRapidTheirs"] = sfmt(fixed_cell.revenues_payroll_tax)
+    V["PayrollFixedRapidRatio"] = fmt(
+        bridge.our_side(rf)["payroll"] / fixed_cell.revenues_payroll_tax, 1
     )
 
     # Market-income deltas behind the tilt (Section: national vs modelled shares).
@@ -403,15 +524,19 @@ def main():
         tf = theirs.loc[f"ai_{v}_F_S0_V1", "total_with_macro_cit"]
         tr = theirs.loc[f"ai_{v}_R_S0_V1", "total_with_macro_cit"]
         V[f"TiltTheirs{macro}"] = fmt(tf / tr, 2)
-        of_ = our_side(rows[(name, "fixed")])
-        or_ = our_side(rows[(name, "proportional")])
-        of_tot = of_["total"] + theirs.loc[f"ai_{v}_F_S0_V1", "macro_cit_delta"]
-        or_tot = or_["total"] + theirs.loc[f"ai_{v}_R_S0_V1", "macro_cit_delta"]
+        of_ = bridge.our_side(rows[(name, "fixed")])
+        or_ = bridge.our_side(rows[(name, "proportional")])
+        of_tot, or_tot = bridge.matched_totals(sc, theirs, name)
         V[f"TiltOursMatched{macro}"] = fmt(of_tot / or_tot, 2)
         V[f"TiltOursHousehold{macro}"] = fmt(
             rows[(name, "fixed")]["total_rev_change_b"]
             / rows[(name, "proportional")]["total_rev_change_b"],
             2,
+        )
+        # The federal microsimulation total without their wedge: separates the
+        # wedge's effect on the keep-rate from that of states and transfers.
+        V[f"KeptFederalNoWedge{macro}Pct"] = fmt(
+            100 * or_["microsim_total"] / of_["microsim_total"], 0
         )
         # Keep-rates (inverse tilt ratios), so the paper can state the basis.
         V[f"KeptMatched{macro}Pct"] = fmt(100 * or_tot / of_tot, 0)
@@ -498,7 +623,7 @@ def main():
     # accounting on both builds. Build o was run while Head Start and Early
     # Head Start were still counted in net income, so it is compared with
     # build p as published, which counted them the same way, rather than with
-    # the corrected build-p run in ai_scenarios.json.
+    # the archived corrected build-p run.
     with open(os.path.join(OUT, "ai_scenarios_buildo.json")) as fh:
         old = json.load(fh)
     with open(os.path.join(OUT, "ai_scenarios_buildp_published.json")) as fh:
@@ -506,8 +631,10 @@ def main():
     assert net_income_accounting(old["metadata"]) == net_income_accounting(
         pub["metadata"]
     ), "build-o and build-p stability runs count net income differently"
-    assert pub["metadata"]["certified_data_build_id"] == V["DataBuild"]
-    assert pub["metadata"]["country_model_version"] == V["ModelVersion"]
+    with open(os.path.join(OUT, CORRECTED_FILE)) as fh:
+        corrected = json.load(fh)
+    for field in ("certified_data_build_id", "country_model_version", "policyengine_version"):
+        assert pub["metadata"][field] == corrected["metadata"][field], field
 
     def skey(r):
         s = r["scenario"]
@@ -547,12 +674,24 @@ def main():
     V["StabNYOld"] = fmt(ny_old, 1)
     V["StabNYNew"] = fmt(ny_pub, 1)
 
-    # --- Head Start correction (build p as published vs this run) ---
+    # --- Head Start correction (build p as published vs the corrected run) ---
+    # Keep the original shock on both sides. A fresh July run also shocks
+    # *_before_lsr, changing the payments of programs other than Head Start.
+    jrows = {skey(r): r for r in corrected["scenarios"]}
     V["CorrMaxRevMoveB"] = fmt(
         max(
             abs(r["total_rev_change_b"] - prows[skey(r)]["total_rev_change_b"])
-            for r in sc["scenarios"]
+            for r in corrected["scenarios"]
         ),
+        0,
+    )
+    jtc = transfers(jrows[("Rapid", "compressive", False)])
+    jte = transfers(jrows[("Rapid", "expansive", False)])
+    V["CorrTransferSwing"] = fmt(jte["transfers"] - jtc["transfers"], 0)
+    V["CorrTransferAbsorbPct"] = fmt(
+        100
+        * (jte["transfers"] - jtc["transfers"])
+        / (jte["gross_tax"] - jtc["gross_tax"]),
         0,
     )
     ptc = transfers(prows[("Rapid", "compressive", False)])
@@ -574,7 +713,9 @@ def main():
     assert net_income_accounting(pub_detail["metadata"]) == net_income_accounting(
         pub["metadata"]
     ), "published transfer detail counts net income differently"
-    assert pub_detail["metadata"]["certified_data_build_id"] == V["DataBuild"]
+    assert pub_detail["metadata"]["certified_data_build_id"] == (
+        pub["metadata"]["certified_data_build_id"]
+    )
     for variant, detail in pub_detail["scenarios"].items():
         published_benefits = prows[("Rapid", variant, False)]["benefits_change_b"]
         assert (
@@ -584,16 +725,32 @@ def main():
     V["PubEarlyHeadStartB"] = fmt(pub_totals["early_head_start"] / 1e9, 0)
     V["PubHeadStartB"] = fmt(pub_totals["head_start"] / 1e9, 0)
 
+    # --- The Budget Lab's 2026-10-09 revision (July inputs vs this run) ---
+    with open(os.path.join(OUT, JULY_INPUTS_FILE)) as fh:
+        july = json.load(fh)
+    before = july["metadata"]
+    assert net_income_accounting(before) == net_income_accounting(meta)
+    assert before["runtime_fingerprint"]["digest"] == meta["runtime_fingerprint"]["digest"]
+    for field in ("certified_data_artifact_sha256", "shock_revision", "capital_income_vars"):
+        assert before[field] == meta[field], field
+    assert before["budget_lab_version"] == "v1.0.0"
+    assert meta["budget_lab_version"] == "v1.0.1"
+    V.update(revision_values(sc, july, xlsx, JULY_WORKBOOK))
+
     # ---------------- values_generated.tex ----------------
     lines = [
         "% values_generated.tex — machine-generated by analysis/emit_paper_values.py",
-        "% from analysis/outputs/ai_scenarios.json, src/data/shiftSweepData.json and",
-        "% analysis/outputs/yale_publishable_2030.xlsx. DO NOT EDIT BY HAND.",
+        "% from analysis/outputs/ai_scenarios.json, src/data/shiftSweepData.json,",
+        "% analysis/outputs/yale_publishable_2030_v101.xlsx and the comparison files",
+        "% ai_scenarios_v1_0_0_inputs.json, yale_publishable_2030.xlsx,",
+        "% ai_scenarios_buildo.json, ai_scenarios_buildp_published.json,",
+        "% ai_scenarios_buildp_corrected.json and",
+        "% transfer_detail_buildp_published.json. DO NOT EDIT BY HAND.",
     ]
     for k, v in V.items():
         lines.append(rf"\newcommand{{\gen{k}}}{{{v}}}")
-    os.makedirs(PAPER, exist_ok=True)
-    with open(os.path.join(PAPER, "values_generated.tex"), "w") as fh:
+    os.makedirs(paper_dir, exist_ok=True)
+    with open(os.path.join(paper_dir, "values_generated.tex"), "w") as fh:
         fh.write("\n".join(lines) + "\n")
 
     # ---------------- tables_generated.tex ----------------
@@ -699,7 +856,7 @@ def main():
     T.append(r"\midrule")
     for name in ("Slow", "Moderate", "Rapid"):
         for var in ("compressive", "proportional", "expansive"):
-            u = our_side(rows[(name, var)])
+            u = bridge.our_side(rows[(name, var)])
             cell = theirs.loc[f"ai_{VARIANT[name]}_R_{LABOR[var]}_V1"]
             t_iit = cell.revenues_income_tax - cell.outlays_tax_credits
             T.append(
@@ -731,10 +888,10 @@ def main():
     # Sweep table (every 10 points).
     T.extend(sweep_table(sw))
 
-    with open(os.path.join(PAPER, "tables_generated.tex"), "w") as fh:
+    with open(os.path.join(paper_dir, "tables_generated.tex"), "w") as fh:
         fh.write("\n".join(T) + "\n")
 
-    print(f"wrote {len(V)} macros and 8 tables to paper/")
+    print(f"wrote {len(V)} macros and 8 tables to {paper_dir}")
     for k in sorted(V):
         print(f"  \\gen{k} = {V[k]}")
 

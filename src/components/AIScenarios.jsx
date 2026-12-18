@@ -32,23 +32,13 @@ import {
 import BottomTitle from "../charts/BottomTitle";
 import {
   SCENARIO_CAPITAL,
-  SCENARIO_INPUTS_VINTAGE,
+  scenarioInputsVintage,
   SCENARIO_REVENUE,
 } from "../utils/runBasis";
 import RunLine from "./RunLine";
 import { useRovingRadioGroup } from "../utils/useRovingRadioGroup";
 
 const SCENARIO_NAMES = ["Slow", "Moderate", "Rapid"];
-
-// Survey inputs behind each scenario: annualised real GDP growth under AI and
-// the 2030 labor share of factor income. Karger et al. (2026) via The Budget
-// Lab, Table 1. Descriptive context only; every computed number on this page
-// comes from the payload.
-const SCENARIO_INPUTS = {
-  Slow: { annualGrowth: "2.0%", laborShare2030: "55.0%" },
-  Moderate: { annualGrowth: "2.6%", laborShare2030: "53.8%" },
-  Rapid: { annualGrowth: "3.3%", laborShare2030: "51.3%" },
-};
 
 const VARIANTS = [
   { key: "compressive", label: "Wages compress" },
@@ -350,6 +340,12 @@ function CapitalScopeTable({ scenarios, scopeRows }) {
     })
     .filter(Boolean);
   if (rows.length === 0) return null;
+  const rapid = rows.find((row) => row.name === "Rapid");
+  const slow = rows.find((row) => row.name === "Slow");
+  const rapidCutPct =
+    rapid && rapid.full
+      ? Math.round((100 * (rapid.full - rapid.excl)) / rapid.full)
+      : null;
 
   return (
     <div className="ai-scenarios-scope">
@@ -388,8 +384,13 @@ function CapitalScopeTable({ scenarios, scopeRows }) {
       </div>
       <p className="shift-sweep-description">
         Taxable pension and IRA distributions are taxed at ordinary rates, so
-        counting them as capital raises the measured revenue gain. Excluding
-        them halves the Rapid estimate and turns Slow negative.
+        counting them as capital raises the measured revenue gain.
+        {rapidCutPct != null &&
+          ` Excluding them cuts the Rapid estimate by ${rapidCutPct}%${
+            slow && slow.full > 0 && slow.excl < 0
+              ? " and turns Slow negative"
+              : ""
+          }.`}
       </p>
     </div>
   );
@@ -423,7 +424,12 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
 
   if (scenarios.length === 0 || !selected) return null;
 
-  const inputs = SCENARIO_INPUTS[scenarioName] ?? {};
+  const hasInputs =
+    Number.isFinite(selected.annualGdpGrowth) &&
+    Number.isFinite(selected.targetLaborShare);
+  const unrealizedRevenue = realizationRows.find(
+    (row) => row.realizationRate === 0,
+  )?.revenueChange;
   const povertyPp = (selected.povertyRateChange ?? 0) * 100;
   // The wage the variant's transform, C * Y ** lambda, leaves unchanged from
   // the CBO baseline (analysis/ai_scenarios.py, labor_crossover_income). The
@@ -452,6 +458,12 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
           calibrated by Yale&apos;s Budget Lab, run through PolicyEngine&apos;s
           full tax and benefit model for {scenariosData.year}.
         </p>
+        {metadata.budgetLabVersion === "v1.0.1" && (
+          <p className="analysis-subtitle">
+            The Budget Lab&apos;s 9 October 2026 revision raised the Moderate and
+            Rapid labor shares. See <Link to="/budget-lab">the write-up</Link>.
+          </p>
+        )}
       </div>
 
       <div className="analysis-card">
@@ -507,11 +519,17 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
             </div>
           </div>
           <p className="shift-sweep-description">
-            {scenarioName} adoption assumes {inputs.annualGrowth} annual real
-            GDP growth with the labor share falling to {inputs.laborShare2030}{" "}
-            by 2030 (survey inputs). Against the CBO baseline, that means
-            capital income {fmtPct1(selected.capitalGrowth)} higher and labor
-            income {fmtPct1(Math.abs(selected.laborGrowth))}{" "}
+            {hasInputs && (
+              <>
+                {scenarioName} adoption assumes{" "}
+                {fmtPct1(selected.annualGdpGrowth)} annual real GDP growth with
+                the labor share falling to {fmtPct1(selected.targetLaborShare)}{" "}
+                by 2030 (survey inputs).{" "}
+              </>
+            )}
+            Against the CBO baseline, that means capital income{" "}
+            {fmtPct1(selected.capitalGrowth)} higher and labor income{" "}
+            {fmtPct1(Math.abs(selected.laborGrowth))}{" "}
             {selected.laborGrowth >= 0 ? "higher" : "lower"}.
           </p>
         </div>
@@ -572,12 +590,16 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
             <>
               {" "}
               Under Rapid the tilt keeps {tiltKeptPct}% of the revenue gain on
-              this all-government basis, and 50% on the narrower federal basis
-              comparable to the Budget Lab&apos;s, which adds their
-              corporate-tax estimate. Most of the difference is that
-              corporate term: it grows with capital income, so it cushions the
-              as-forecast case. State taxes and transfers add to the
-              tilt&apos;s dollar cost but barely move the share kept.
+              this all-government basis.
+              {Number.isFinite(metadata.rapidFederalKeptPct) && (
+                <>
+                  {" "}
+                  On the narrower federal basis, which adds the Budget
+                  Lab&apos;s corporate-tax estimate, it keeps{" "}
+                  {metadata.rapidFederalKeptPct}%. The corporate estimate rises
+                  with capital income, cushioning the as-forecast case.
+                </>
+              )}
             </>
           )}
         </p>
@@ -594,8 +616,12 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
           The Budget Lab assumes the realized share of capital income is
           unchanged by AI (the 100% point). If less of the new capital income
           reaches tax returns — accruing instead as unrealized gains or inside
-          retirement accounts — the revenue gain shrinks linearly and turns
-          negative below the breakeven.
+          retirement accounts — the revenue gain shrinks linearly
+          {breakeven != null
+            ? " and turns negative below the breakeven."
+            : unrealizedRevenue != null
+              ? `, to ${fmtBillions(unrealizedRevenue)} if none of it does.`
+              : "."}
         </p>
 
         <CapitalScopeTable scenarios={scenarios} scopeRows={scopeRows} />
@@ -612,7 +638,7 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
           yearLabel={scenariosData.year}
           metadata={metadata}
           capital={SCENARIO_CAPITAL}
-          revenue={`${SCENARIO_REVENUE} · ${SCENARIO_INPUTS_VINTAGE}`}
+          revenue={`${SCENARIO_REVENUE} · ${scenarioInputsVintage(metadata)}`}
         >
           {" "}
           <Link to="/budget-lab">Read the full write-up</Link>.

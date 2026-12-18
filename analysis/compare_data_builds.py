@@ -3,8 +3,8 @@
 By default this compares build o with the published build p results. Both ran
 on policyengine-us 1.764.6 and count Head Start in net income, while the
 policyengine.py runner moved from 4.22.3 to 5.0.1 between them. The header
-warns when a pair differs in country model version or in the benefits it keeps
-out of net income.
+warns when the runs differ in country model version, benefits excluded from
+net income, or the scenario shocks applied.
 
 Usage:
     python analysis/compare_data_builds.py [old.json] [new.json]
@@ -52,6 +52,16 @@ def by_label(payload):
     return {row["scenario"]["label"]: row for row in payload.get("scenarios", [])}
 
 
+def scenario_inputs(payload):
+    return {
+        label: (
+            row["scenario"].get("target_labor_share"),
+            row["scenario"].get("gdp_growth"),
+        )
+        for label, row in by_label(payload).items()
+    }
+
+
 def main():
     with open(OLD) as handle:
         old = json.load(handle)
@@ -71,6 +81,12 @@ def main():
     if net_income_exclusions(old) != net_income_exclusions(new):
         print("  WARNING: the runs keep different benefits out of net income,")
         print("  so that accounting change mixes into these differences.")
+    if scenario_inputs(old) != scenario_inputs(new):
+        print("  WARNING: scenario inputs differ across these runs.")
+    if (old.get("metadata") or {}).get("shock_revision") != (
+        new.get("metadata") or {}
+    ).get("shock_revision"):
+        print("  WARNING: the runs use different shock implementations.")
     print("=" * 96)
 
     old_base, new_base = old["baseline"], new["baseline"]
