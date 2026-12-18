@@ -45,11 +45,10 @@ const ALLOWED_PHRASES = [];
 // Pages that show a retired name today. Remove an entry once its page stops.
 // A link to any other outside page passes, so read each new one by eye.
 const PAGES_SHOWING_RETIRED_NAMES = [
-  // The org page renders its profile README, which lists the earlier
-  // dataset's repository, and the org's repository list shows retired names
-  // in repository descriptions.
+  // The org's repository list, which the org page also shows, includes the
+  // earlier dataset's archived repository and an archived repository whose
+  // description names that dataset.
   /^https?:\/\/(?:www\.)?github\.com\/(?:orgs\/)?PolicyEngine(?:\/repositories)?\/?(?:[?#]|$)/i,
-  /^https?:\/\/(?:www\.)?github\.com\/PolicyEngine\/\.github\/(?:tree|blob)\/[^/?#]+\/profile(?:\/README\.md)?\/?(?:[?#]|$)/i,
   // Their READMEs print Microcosm's release ids, link its pre-August pages or
   // use its old name, which microcosm-dynamics' description also uses. The
   // repository's page, a branch's root and the README itself show them.
