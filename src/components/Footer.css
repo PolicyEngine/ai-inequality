@@ -1,7 +1,7 @@
 /* Footer - Dark, clean design */
 .footer {
   background: var(--color-gray-900);
-  color: white;
+  color: var(--text-inverse);
   padding: 0;
   margin-top: var(--space-16);
   position: relative;
@@ -45,7 +45,7 @@
 .footer-section p {
   line-height: 1.7;
   font-size: 0.95rem;
-  color: rgba(255, 255, 255, 0.85);
+  color: color-mix(in srgb, var(--text-inverse) 85%, transparent);
 }
 
 .footer-section ul {
@@ -59,7 +59,7 @@
 }
 
 .footer-section a {
-  color: rgba(255, 255, 255, 0.85);
+  color: color-mix(in srgb, var(--text-inverse) 85%, transparent);
   transition: all var(--transition-fast);
   font-size: 0.95rem;
   display: inline-flex;
@@ -89,7 +89,7 @@
   max-width: 1200px;
   margin: 0 auto;
   padding: var(--space-6) var(--space-8);
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  border-top: 1px solid color-mix(in srgb, var(--text-inverse) 10%, transparent);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -99,13 +99,13 @@
 .footer-bottom p {
   font-size: 0.85rem;
   margin: 0;
-  color: rgba(255, 255, 255, 0.6);
+  color: color-mix(in srgb, var(--text-inverse) 60%, transparent);
 }
 
 .footer-brand {
   font-weight: 700;
   font-size: 1rem;
-  color: white;
+  color: var(--text-inverse);
   letter-spacing: -0.01em;
 }
 

@@ -44,7 +44,7 @@
 
 .pipeline-step {
   position: relative;
-  background: white;
+  background: var(--card);
   border: 2px solid var(--color-teal-100);
   border-radius: var(--radius-xl);
   padding: var(--space-8) var(--space-6);
@@ -65,12 +65,13 @@
   width: 36px;
   height: 36px;
   background: linear-gradient(135deg, var(--color-teal-500), var(--primary));
-  color: white;
+  color: var(--primary-foreground);
   font-size: 0.9rem;
   font-weight: 700;
   border-radius: var(--radius-md);
   margin-bottom: var(--space-4);
-  box-shadow: 0 4px 12px rgba(57, 198, 192, 0.3);
+  box-shadow: 0 4px 12px
+    color-mix(in srgb, var(--color-teal-500) 30%, transparent);
 }
 
 .pipeline-step h3 {
@@ -111,7 +112,7 @@
   background: linear-gradient(
     135deg,
     var(--color-teal-50) 0%,
-    rgba(240, 249, 255, 0.5) 100%
+    color-mix(in srgb, var(--color-blue-50) 50%, transparent) 100%
   );
   border-radius: var(--radius-2xl);
   position: relative;
@@ -131,7 +132,7 @@
 }
 
 .capability-card {
-  background: white;
+  background: var(--card);
   border-radius: var(--radius-xl);
   padding: var(--space-8);
   border: 1px solid var(--border);
@@ -186,22 +187,27 @@
 .approach-section .uncertainty-box {
   margin-top: var(--space-16);
   padding: var(--space-8);
-  background: linear-gradient(135deg, var(--primary) 0%, #1a4a4a 100%);
+  background: linear-gradient(
+    135deg,
+    var(--primary) 0%,
+    var(--color-teal-800) 100%
+  );
   border-radius: var(--radius-2xl);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  border: 1px solid
+    color-mix(in srgb, var(--primary-foreground) 16%, transparent);
   text-align: center;
 }
 
 .approach-section .uncertainty-box h3 {
   font-size: 1.25rem;
-  color: white;
+  color: var(--primary-foreground);
   margin-bottom: var(--space-3);
   font-weight: 600;
 }
 
 .approach-section .uncertainty-box > p {
   font-size: 0.95rem;
-  color: rgba(255, 255, 255, 0.92);
+  color: color-mix(in srgb, var(--primary-foreground) 92%, transparent);
   line-height: 1.7;
   max-width: 700px;
   margin: 0 auto var(--space-8);
@@ -221,13 +227,13 @@
 .approach-section .uncertainty-value {
   font-size: 1.5rem;
   font-weight: 700;
-  color: white;
+  color: var(--primary-foreground);
   letter-spacing: -0.02em;
 }
 
 .approach-section .uncertainty-label {
   font-size: 0.85rem;
-  color: rgba(255, 255, 255, 0.9);
+  color: color-mix(in srgb, var(--primary-foreground) 90%, transparent);
   margin-top: var(--space-1);
 }
 

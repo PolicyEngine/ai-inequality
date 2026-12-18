@@ -1,5 +1,9 @@
 .capabilities-section {
-  background: linear-gradient(135deg, #f9fafb 0%, #ffffff 100%);
+  background: linear-gradient(
+    135deg,
+    var(--background-secondary) 0%,
+    var(--background) 100%
+  );
   padding: 6rem 3rem;
 }
 
@@ -15,13 +19,13 @@
 
 .capabilities-header h2 {
   font-size: 2.5rem;
-  color: #319795;
+  color: var(--color-teal-500);
   margin-bottom: 1rem;
 }
 
 .capabilities-header p {
   font-size: 1.2rem;
-  color: #5a5a5a;
+  color: var(--text-secondary);
   max-width: 800px;
   margin: 0 auto;
   line-height: 1.6;
@@ -35,17 +39,18 @@
 }
 
 .capability-card {
-  background: white;
+  background: var(--card);
   padding: 2rem;
   border-radius: 12px;
-  border: 2px solid #e2e8f0;
+  border: 2px solid var(--border);
   text-align: center;
   transition: all 0.3s ease;
 }
 
 .capability-card:hover {
-  border-color: #319795;
-  box-shadow: 0 8px 24px rgba(49, 151, 149, 0.15);
+  border-color: var(--color-teal-500);
+  box-shadow: 0 8px 24px
+    color-mix(in srgb, var(--color-teal-500) 15%, transparent);
   transform: translateY(-4px);
 }
 
@@ -59,18 +64,18 @@
 
 .capability-card h3 {
   font-size: 1.2rem;
-  color: #285e61;
+  color: var(--color-teal-700);
   margin-bottom: 0.75rem;
 }
 
 .capability-card p {
   font-size: 0.95rem;
-  color: #5a5a5a;
+  color: var(--text-secondary);
   line-height: 1.6;
 }
 
 .open-source-box {
-  background: white;
+  background: var(--card);
   padding: 3rem;
   border-radius: 16px;
   border: 2px solid var(--border);
