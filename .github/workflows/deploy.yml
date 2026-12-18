@@ -13,16 +13,15 @@ permissions:
   pages: write
   id-token: write
 
-# Each pull request has its own group, and so does main, so a pull request run
-# of this file can't cancel a main run waiting to deploy. Any new run for a
-# pull request, a rerun of an older run included, cancels the one in progress.
-# Main's runs never cancel a running one, and a newer main push replaces an
-# older run that is still waiting. GitHub doesn't promise to admit waiting runs
-# in the order they were created, and a rerun deploys its own commit, so an
-# older commit can still deploy after a newer one. Rerun only main's newest run.
+# Main's runs keep the "pages" group they have always used, so the rollout of
+# this file changes nothing for them: one main run at a time, and a main run
+# that arrives while another waits replaces it. Each pull request's runs use a
+# group of their own, so they can no longer replace a main run that is waiting
+# to deploy. Nothing cancels a run in progress. Runs started under the earlier
+# version of this file, pull request runs included, keep "pages" until they end.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.ref) || 'pages' }}
+  cancel-in-progress: false
 
 jobs:
   lint-and-test:
@@ -81,13 +80,6 @@ jobs:
     runs-on: ubuntu-24.04
     needs: lint-and-test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    # One Pages deploy at a time. GitHub's docs don't say whether a job that its
-    # `if` skips still joins its concurrency group, so a run that doesn't deploy
-    # (a pull request's) gets a group of its own and can't take the place of a
-    # deploy waiting in "pages-deploy".
-    concurrency:
-      group: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'pages-deploy' || format('pages-deploy-skip-{0}', github.run_id) }}
-      cancel-in-progress: false
     steps:
       - name: Checkout
         uses: actions/checkout@v6
