@@ -1,11 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
-  "rewrites": [
+  "routes": [
     {
-      "source": "/us/ai-inequality/policy-analysis",
+      "src": "/us/ai-inequality/policy-analysis",
       "has": [{ "type": "query", "key": "country", "value": "uk" }],
-      "destination": "/us/ai-inequality/uk/policy-analysis"
+      "dest": "/us/ai-inequality/uk/policy-analysis"
     }
   ]
 }
