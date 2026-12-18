@@ -163,20 +163,20 @@ class TestWordingClaims(TestSensitivityClaims):
             with self.assertRaisesRegex(AssertionError, "health must be most of the states' loss"):
                 paper.prose_values(*self.inputs)
 
-    def test_texas_illustration_counts_only_matched_spending(self):
-        # Federal matching applies to Medicaid, CHIP and the Medicare Savings
-        # Programs. Spending only the federal government pays, such as
-        # Medicare's Extra Help, must leave the illustration alone. The fixtures
-        # are written out, so the test holds whichever schema the published
-        # sweep has.
+    def test_texas_illustration_leaves_out_extra_help(self):
+        # The illustration counts Medicaid, CHIP and the Medicare Savings
+        # Programs, less coverage no government pays for. Medicare's Extra
+        # Help sits outside those programs and must leave it alone. The
+        # fixtures are written out, so the test holds whichever schema the
+        # published sweep has.
         states = self.scenarios[10]["state_deltas"]
         legacy = {k: v for k, v in states["TX"].items() if not k.endswith("_health_split_change_b")}
         current = {
             **legacy,
             "federal_health_split_change_b": 2.0,
             "state_health_split_change_b": 1.5,
-            "unfunded_federal_coverage_change_b": 0.25,
-            "unfunded_state_coverage_change_b": 0.25,
+            "unfunded_federal_coverage_change_b": 0.5,
+            "unfunded_state_coverage_change_b": 1.0,
         }
         drop = 0.5983 - 0.5854
         metadata = self.inputs[0]
@@ -198,7 +198,11 @@ class TestWordingClaims(TestSensitivityClaims):
 
         # A sweep with the split: Medicaid, CHIP and the Medicare Savings
         # Programs, less coverage no government pays for.
-        split = f"{1000 * (2.0 + 1.5 - 0.25 - 0.25) * drop / 4:.0f}"
+        split = f"{1000 * (2.0 + 1.5 - 0.5 - 1.0) * drop / 4:.0f}"
+        # Leaving out either deduction, or taking one twice, rounds elsewhere.
+        assert split not in {
+            f"{1000 * x * drop / 4:.0f}" for x in (2.0 + 1.5 - 1.0, 2.0 + 1.5 - 0.5, 2.0 + 1.5 - 2.0)
+        }
         assert illustration(current, with_extra_help) == split
         more_extra_help = {**current, "health_change_b": current["health_change_b"] + 1.0}
         assert illustration(more_extra_help, with_extra_help) == split

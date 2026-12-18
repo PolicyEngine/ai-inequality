@@ -422,9 +422,27 @@ test("the data comes from the model the method copy describes", () => {
 test("the revenue description names the state programs the run counts and leaves out", () => {
   // At policyengine-us 2.201.4, the sweep counts Healthier Oregon and state
   // premium programs that have no display name yet, and leaves out OmniSalud.
-  const published = revenueDescriptionUsHealthTanf(
-    sweepData.metadata.health_tanf_programs,
-  );
+  // The lists are written out from that run's metadata, so the test holds
+  // after the published sweep moves to a later release.
+  const published = revenueDescriptionUsHealthTanf({
+    state: [
+      "assigned_ca_premium_subsidy",
+      "assigned_co_premium_assistance",
+      "md_premium_assistance",
+      "assigned_nm_premium_assistance",
+      "or_healthier_oregon_cost",
+      "ct_covered_connecticut",
+      "ma_connector_care",
+      "nj_njhps",
+      "vt_premium_assistance",
+      "wa_cascade_care_savings",
+      "assigned_ct_temporary_premium_assistance",
+      "assigned_nm_puente_health_premium_assistance",
+      "assigned_ri_rimap",
+    ],
+    excluded: ["co_omnisalud"],
+    federal: ["assigned_aca_ptc", "basic_health_program"],
+  });
   expect(published).toMatch(
     /We count what governments spend on Medicaid, CHIP, the Medicare Savings Programs, ACA premium tax credits, the Basic Health Program, Oregon's Healthier Oregon program and other health programs that states run on their own\. We don't yet model Colorado's OmniSalud program for the people it covers, so we leave it out\. PolicyEngine-US prices each Medicaid enrollee from MACPAC's spending per enrollee in their state and cost group, such as children or adults under 65 who aren't disabled\. It prices enrollees whose Medicare or employer coverage pays first at less, and scales most enrollees' price by their ACA benchmark premium against others in their state and group/,
   );

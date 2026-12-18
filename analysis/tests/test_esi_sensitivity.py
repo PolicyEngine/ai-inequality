@@ -94,6 +94,16 @@ def with_split(row):
     return row
 
 
+def without_split(row):
+    """``row`` as a sweep from before 86ef861 writes it: no Medicaid split."""
+
+    row = copy.deepcopy(row)
+    for s in row["state_deltas"].values():
+        s.pop("federal_health_split_change_b", None)
+        s.pop("state_health_split_change_b", None)
+    return row
+
+
 def _set(run, path, value=None, delta=None, remove=False, pct=esi.SHIFT_PCT):
     run = copy.deepcopy(run)
     node = esi.row_at(run, pct)
@@ -122,14 +132,22 @@ def problems(*runs):
 
 def _move_health(run, state, amount, federal_share):
     """Add ``amount`` of health spending to a state, split federal/state,
-    with its net moving by minus the state part: every identity still holds."""
+    with its net moving by minus the state part: every identity still holds.
+    A row with the Medicaid split moves it by the same shares, as
+    ``result`` does."""
 
-    for field, delta in (
+    moves = [
         ("health_change_b", amount),
         ("federal_health_change_b", federal_share * amount),
         ("state_health_change_b", (1 - federal_share) * amount),
         ("state_net_change_b", -(1 - federal_share) * amount),
-    ):
+    ]
+    if "federal_health_split_change_b" in esi.row_at(run)["state_deltas"][state]:
+        moves += [
+            ("federal_health_split_change_b", federal_share * amount),
+            ("state_health_split_change_b", (1 - federal_share) * amount),
+        ]
+    for field, delta in moves:
         run = _set(run, f"state_deltas.{state}.{field}", delta=delta)
     return run
 
@@ -244,7 +262,7 @@ def test_the_medicaid_split_moves_with_the_price():
     # A control with the split doesn't match a published sweep without it.
     assert any(
         p == "state_deltas.TX.federal_health_split_change_b is on one side only"
-        for p in esi.check_control(published(), runs[0])
+        for p in esi.check_control(published(without_split(ROW)), runs[0])
     )
 
 

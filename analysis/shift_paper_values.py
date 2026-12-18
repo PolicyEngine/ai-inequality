@@ -359,8 +359,9 @@ def prose_values(metadata, scenarios, lines, summary, full, midpoint, payroll):
     else:
         # A sweep from before the split fields: Texas has no state health
         # program or Basic Health Program, so its health spending less premium
-        # tax credits is its matched spending, unless the model also prices
-        # Medicare's Extra Help, which no state matches.
+        # tax credits is the same gross Medicaid, CHIP and Medicare Savings
+        # Programs spending less unfunded coverage, unless the model also
+        # prices Medicare's Extra Help, which sits outside those programs.
         federal = (metadata.get("health_tanf_programs") or {}).get("federal", [])
         assert "part_d_lis" not in federal, "a sweep that prices Extra Help needs the split fields"
         tx_health = tx["health_change_b"] - tx["premium_tax_credit_change_b"]
