@@ -48,7 +48,11 @@ import {
   baselineYearLabel,
   predatesHeadStartCorrection,
 } from "../utils/modelMetadata";
-import { sweepCapitalBasis, sweepRevenueBasis } from "../utils/runBasis";
+import {
+  sweepCapitalBasis,
+  sweepRevenueBasis,
+  UK_SWEEP_RUN_NOTE,
+} from "../utils/runBasis";
 import RunLine from "./RunLine";
 import { useRovingRadioGroup } from "../utils/useRovingRadioGroup";
 
@@ -1786,6 +1790,7 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
               include Head Start and Early Head Start.
             </>
           )}
+          {metadata.country_id === "uk" && <> {UK_SWEEP_RUN_NOTE}</>}
         </RunLine>
       </div>
     </div>

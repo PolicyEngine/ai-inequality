@@ -20,9 +20,17 @@ export const SCENARIO_REVENUE = "net revenue leaves out health coverage";
 
 // The scenarios take their GDP growth and 2030 labor shares from the Budget
 // Lab's July 2026 calibration of the Karger et al. (2026) survey (the labor
-// shares in AIScenarios' SCENARIO_INPUTS).
+// shares in AIScenarios' SCENARIO_INPUTS). aiScenariosData.json's figures come
+// from the 26 September 2026 run (dd16fee). The Budget Lab revised those
+// inputs on 9 October 2026 (AI-Fiscal v1.0.1, CHANGELOG.md); the rerun on the
+// revision is draft PR #108.
 export const SCENARIO_INPUTS_VINTAGE =
-  "inputs from the Budget Lab's July 2026 calibration";
+  "inputs from the Budget Lab's July 2026 calibration, run in September 2026, before the Budget Lab revised those inputs on 9 October 2026";
+
+// The UK sweep's figures come from export 1688248 (13 May 2026), on
+// policyengine-uk 2.88.14. The run line names the model; this dates the run.
+export const UK_SWEEP_RUN_NOTE =
+  "These results come from a May 2026 run, and the model has changed since.";
 
 // The US sweep's metadata records no country_id; the UK sweep's does.
 export function sweepCapitalBasis(sweepData) {
