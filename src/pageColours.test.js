@@ -164,6 +164,45 @@ const foreignColour = (name) =>
   !KIT_COLOURS.has(name) &&
   !SITE_COLOURS.has(name);
 
+// Every custom property a stylesheet defines, and those its @theme blocks
+// define, which are all Tailwind's theme() and utilities read.
+const propertyNames = (css) =>
+  new Set([...css.matchAll(/(?<![\w-])(--[\w-]+)\s*:/g)].map(([, n]) => n));
+function themeNames(css) {
+  const names = new Set();
+  postcss
+    .parse(css)
+    .walkAtRules("theme", (rule) =>
+      rule.walkDecls((decl) => names.add(decl.prop)),
+    );
+  return names;
+}
+// Tailwind's stock shadows, such as --shadow-2xl, draw black at an alpha
+// (tailwindcss/theme.css). The site's own neutral shadows sit on the
+// allowlist one declaration at a time, so a stock one counts as a literal
+// unless the kit or the site defines it: anywhere for var(), and in @theme
+// for theme() and the shadow utilities, which read only the theme.
+const STOCK_SHADOWS = new Set(
+  [
+    ...read("node_modules/tailwindcss/theme.css").matchAll(
+      /(?<![\w-])(--(?:inset-|drop-|text-)?shadow(?:-[\w-]+)?)\s*:/g,
+    ),
+  ].map(([, n]) => n),
+);
+const KIT_NAMES = propertyNames(
+  read("node_modules/@policyengine/ui-kit/src/theme/tokens.css"),
+);
+const SITE_NAMES = new Set(
+  STYLESHEETS.flatMap((file) => [...propertyNames(read(file))]),
+);
+const SITE_THEME_NAMES = new Set(
+  STYLESHEETS.flatMap((file) => [...themeNames(read(file))]),
+);
+const foreignShadow = (name, inTheme) =>
+  STOCK_SHADOWS.has(name) &&
+  !KIT_NAMES.has(name) &&
+  !(inTheme ? SITE_THEME_NAMES : SITE_NAMES).has(name);
+
 // ---------------------------------------------------------------------------
 // CSS values
 
@@ -284,6 +323,18 @@ function closingParen(text, open) {
   return text.length;
 }
 
+// The index of the parenthesis that closes the one at open, or -1 if none
+// does.
+function matchingParen(text, open) {
+  const close = closingParen(text, open);
+  let depth = 0;
+  for (let i = open; i < close; i++) {
+    if (text[i] === "(") depth++;
+    else if (text[i] === ")") depth--;
+  }
+  return depth === 0 ? close - 1 : -1;
+}
+
 // text split where sep matches outside parentheses.
 function splitTop(text, sep) {
   const parts = [];
@@ -330,13 +381,13 @@ function tokenColour(expr) {
   }
   if (name === "color-mix") {
     const [space, ...colours] = splitTop(inner, /,/);
-    // A colour may carry an amount: 40%; a calc(), min(), max() or clamp()
-    // that names no colour, as in calc(var(--k) * 1%); or var(--k), whose
+    // A colour may carry an amount: 40%; a calc(), min(), max(), clamp() or
+    // round() that names no colour, as in calc(var(--k) * 1%); or var(--k), whose
     // fallback is an amount too, as in var(--k, 30%). Each must be the whole
     // amount, so var(--k, calc(80%), white) slips in no second colour.
     const amount = (part) => {
       if (/^[\d.]+%$/.test(part)) return true;
-      const fn = /^(calc|min|max|clamp|var)\(/i.exec(part);
+      const fn = /^(calc|min|max|clamp|round|var)\(/i.exec(part);
       if (!fn || closingParen(part, fn[0].length - 1) !== part.length)
         return false;
       if (fn[1].toLowerCase() !== "var")
@@ -399,53 +450,93 @@ const THEME_COLOUR_KEYS = new Set(
   ringOffsetColor stroke textColor textDecorationColor`.split(/\s+/),
 );
 
-// The theme variable a theme() path names, as Tailwind reads it: --color-red-500
-// for --color-red-500, colors.red.500, "colors.red.500", colors[red][500],
-// backgroundColor.red.500 or color-red-500, with an opacity modifier (/ 50%)
-// dropped. Null for a path it can't read. The path comes with comments
-// blanked, escapes decoded, --theme()'s inline dropped and spaces removed.
+// Tailwind's names for its other legacy keys, as in theme(boxShadow.2xl),
+// which reads --shadow-2xl (Uo in tailwindcss/dist/lib.js).
+const THEME_KEY_NAMES = {
+  animation: "animate",
+  aspectRatio: "aspect",
+  borderRadius: "radius",
+  boxShadow: "shadow",
+  containers: "container",
+  fontFamily: "font",
+  fontSize: "text",
+  letterSpacing: "tracking",
+  lineHeight: "leading",
+  maxWidth: "container",
+  screens: "breakpoint",
+  transitionTimingFunction: "ease",
+};
+// Legacy keys whose bare name, or DEFAULT, is currentColor.
+const CURRENT_COLOUR_KEYS = new Set([
+  "borderColor",
+  "divideColor",
+  "ringColor",
+]);
+
+// The theme variable a theme() path names, as Tailwind 4.3 reads it:
+// --color-red-500 for --color-red-500, colors.red.500, "colors.red.500",
+// colors[red][500], backgroundColor.red.500, colorRed.500 or color-red-500,
+// with an opacity modifier (/ 50%) and a last DEFAULT dropped, so
+// colors.primary.DEFAULT reads --color-primary. A legacy colour key such as
+// borderColor reads the palette; borderColor, divideColor and ringColor on
+// their own are currentColor, as is stroke.none none, and read as a keyword.
+// Any other key reads as Tailwind names it, its first word in kebab case.
+// Null for a path it can't read. The path comes with comments blanked,
+// escapes decoded, --theme()'s inline dropped and spaces removed.
 function themeVariable(path) {
   const bare = (/^(["'])(.*)\1$/.exec(path)?.[2] ?? path).replace(/\/.*$/, "");
   if (bare.startsWith("--")) return /^--[\w-]+$/.test(bare) ? bare : null;
-  const dotted = bare.replace(/\[(["']?)([\w.-]+)\1\]/g, ".$2");
-  if (!/^[\w-]+(\.[\w-]+)*$/.test(dotted)) return null;
-  const [key, ...rest] = dotted.split(".");
-  if (!THEME_COLOUR_KEYS.has(key)) return `--${[key, ...rest].join("-")}`;
-  // borderColor.DEFAULT is currentColor and stroke.none is none.
-  if (/^(DEFAULT|none)$/.test(rest.join("."))) return "--theme-keyword";
-  return rest.length ? `--color-${rest.join("-")}` : null;
+  const dotted = bare.replace(/\[(["']?)([\w.%-]+)\1\]/g, ".$2");
+  if (!/^[\w%-]+(\.[\w%-]+)*$/.test(dotted)) return null;
+  const [key, ...segments] = dotted.split(".");
+  const rest = segments.at(-1) === "DEFAULT" ? segments.slice(0, -1) : segments;
+  if (THEME_COLOUR_KEYS.has(key)) {
+    if (!rest.length) return CURRENT_COLOUR_KEYS.has(key) ? "--keyword" : null;
+    if (key === "stroke" && rest.join(".") === "none") return "--keyword";
+    return `--color-${rest.join("-")}`;
+  }
+  const first = (THEME_KEY_NAMES[key] ?? key).replace(
+    /([a-z])([A-Z])/g,
+    (_, a, b) => `${a}-${b.toLowerCase()}`,
+  );
+  return `--${[first, ...rest].join("-")}`;
 }
 
 // Tailwind's theme() and --theme(), read at build time. Each call whose path
-// reaches a colour the kit doesn't define, or that can't be read, adds a
-// literal to found. The value comes back with each call rewritten, at the
+// reaches a colour the kit doesn't define or a stock shadow, or that can't
+// be read, adds a literal to found. In prose, as for a string in a component,
+// a call it can't read is left alone, so "ggplot2::theme()" and a bare
+// "theme(" pass. Calls are found inside strings too, so a class in an HTML
+// string counts. The value comes back with each call rewritten, at the
 // same length, as var(--…) with its fallback kept: the theme value then
 // reads as a token, and the fallback, which paints when the theme value is
 // missing, goes through the scans like any other value.
-function readTheme(raw, found) {
-  const { text: plain } = blankNonColour(raw);
-  const commentless = blankComments(raw);
+function readTheme(raw, found, prose) {
+  const text = blankComments(raw);
   let out = raw;
   let rewritten = 0;
-  for (const match of plain.matchAll(/(?<![\w-])(?:--)?theme\(/gi)) {
+  for (const match of text.matchAll(/(?<![\w-])(?:--)?theme\(/gi)) {
     // A call inside a path already rewritten went with that path.
     if (match.index < rewritten) continue;
     const open = match.index + match[0].length - 1;
-    const end = closingParen(plain, open) - 1;
+    const close = matchingParen(text, open);
+    // CSS closes a call left open at the end of a value.
+    const end = close === -1 ? text.length : close;
     let comma = end;
     for (let i = open + 1, depth = 0; i < end; i++) {
-      if (plain[i] === "(") depth++;
-      else if (plain[i] === ")") depth--;
-      else if (depth === 0 && plain[i] === ",") {
+      if (text[i] === "(") depth++;
+      else if (text[i] === ")") depth--;
+      else if (depth === 0 && text[i] === ",") {
         comma = i;
         break;
       }
     }
-    const path = unescapeCss(commentless.slice(open + 1, comma))
+    const path = unescapeCss(text.slice(open + 1, comma))
       .replace(/\s+inline\s*$/i, "")
       .replace(/\s+/g, "");
     const name = themeVariable(path);
-    if (name === null || (name.startsWith("--color-") && foreignColour(name)))
+    if (name === null && prose) continue;
+    if (name === null || foreignColour(name) || foreignShadow(name, true))
       found.push([
         match.index,
         `theme(${path.replace(/^(["'])(.*)\1$/, "$2")})`,
@@ -470,7 +561,11 @@ export function valueLiterals(value, property, { forcedColors = false } = {}) {
   const prop = property?.toLowerCase();
   const found = [];
   // theme(colors.teal.500) reads as a token from here on; see readTheme().
-  const raw = readTheme(value.replace(/\r\n?|\f/g, "\n"), found);
+  const raw = readTheme(
+    value.replace(/\r\n?|\f/g, "\n"),
+    found,
+    prop === undefined,
+  );
   const { text: blanked, urls } = blankNonColour(raw);
   const text = unescapeCss(blanked);
   const taken = [];
@@ -490,7 +585,10 @@ export function valueLiterals(value, property, { forcedColors = false } = {}) {
     if (!tokenColour(fn)) found.push([start, fn.replace(/\s+/g, " ")]);
   }
   for (const match of text.matchAll(/(?<![\w-])var\(\s*(--[\w-]+)/gi)) {
-    if (outside(match.index) && foreignColour(match[1]))
+    if (
+      outside(match.index) &&
+      (foreignColour(match[1]) || foreignShadow(match[1], false))
+    )
       found.push([match.index, `var(${match[1]})`]);
   }
   // attr() typed as a colour takes its colour from markup.
@@ -558,14 +656,59 @@ export function valueLiterals(value, property, { forcedColors = false } = {}) {
 
 // A Tailwind utility that sets a colour from outside the kit: bg-red-500,
 // hover:text-white/80, bg-red-500!, border-x-[#fff], text-[color:#db2777],
-// fill-(--color-white), text-(color:--color-red-500), a gradient such as
-// bg-linear-[to_bottom,#fff,transparent], a mask stop such as
-// mask-linear-to-[#fafafa] or mask-[linear-gradient(#fff,transparent)], or an
-// arbitrary property such as
+// fill-(--color-white), bg-(--tag,#db2777), text-(color:--color-red-500), a
+// gradient such as bg-linear-[to_bottom,#fff,transparent], a mask stop such
+// as mask-linear-to-[#fafafa] or mask-[linear-gradient(#fff,transparent)],
+// a stock shadow such as shadow-2xl, or an arbitrary property such as
 // [color:rebeccapurple]. The kit's own names (bg-primary, text-teal-700)
 // pass.
-const UTILITY =
-  /^(?:bg|text|border(?:-[xyserbtl])?|outline|ring(?:-offset)?|inset-ring|shadow|inset-shadow|drop-shadow|text-shadow|decoration|fill|stroke|accent|caret|divide|placeholder|from|via|to|mask-(?:linear|radial|conic|[xytrbl])-(?:from|to)|mask)-(.+)$/;
+//
+// COLOUR_UTILITIES lists Tailwind 4.3's utilities that take a palette
+// colour; a self-test checks it against Tailwind's own list. mask, filter
+// and backdrop-filter take colours only in an arbitrary value.
+const COLOUR_UTILITIES = `accent bg border border-b border-be border-bs
+  border-e border-l border-r border-s border-t border-x border-y caret
+  decoration divide drop-shadow fill from inset-ring inset-shadow mask-b-from
+  mask-b-to mask-conic-from mask-conic-to mask-l-from mask-l-to
+  mask-linear-from mask-linear-to mask-r-from mask-r-to mask-radial-from
+  mask-radial-to mask-t-from mask-t-to mask-x-from mask-x-to mask-y-from
+  mask-y-to outline placeholder ring ring-offset scrollbar-thumb
+  scrollbar-track shadow stroke text text-shadow to via`.split(/\s+/);
+// Longest first, so text-shadow-lg isn't read as text- and shadow-lg.
+const UTILITY = new RegExp(
+  `^(${[...COLOUR_UTILITIES, "mask", "filter", "backdrop-filter"]
+    .sort((a, b) => b.length - a.length)
+    .join("|")})-(.+)$`,
+);
+// The property a utility's colour lands in, for reading an arbitrary value.
+function utilityProperty(utility) {
+  if (utility === "bg") return "background-color";
+  if (/^(text|placeholder)$/.test(utility)) return "color";
+  if (/^(border|divide)/.test(utility)) return "border-color";
+  if (utility === "outline") return "outline-color";
+  if (/^(ring|ring-offset|inset-ring|shadow|inset-shadow)$/.test(utility))
+    return "box-shadow";
+  if (utility === "text-shadow") return "text-shadow";
+  if (/^(drop-shadow|filter|backdrop-filter)$/.test(utility)) return "filter";
+  if (utility === "decoration") return "text-decoration-color";
+  if (/^(accent|caret)$/.test(utility)) return `${utility}-color`;
+  if (/^(fill|stroke)$/.test(utility)) return utility;
+  if (/^(from|via|to)$/.test(utility)) return "background-image";
+  if (utility.startsWith("mask")) return "mask-image";
+  return "scrollbar-color";
+}
+// Tailwind's type hints, as in text-[length:var(--size)]. A hint other than
+// color, image or url says the value isn't a colour.
+const TYPE_HINTS = new Set(
+  `color length percentage number integer url position bg-size line-width
+  image family-name generic-name absolute-size relative-size vector angle`.split(
+    /\s+/,
+  ),
+);
+// A shadow utility's stock theme variable: shadow-2xl reads --shadow-2xl,
+// and shadow alone reads --shadow.
+const SHADOW_UTILITY =
+  /^(shadow|inset-shadow|drop-shadow|text-shadow)(?:-([\w.-]+))?$/;
 // The utility after any variants: md:hover:text-white is text-white, and
 // [&:hover]:text-[color:red] is text-[color:red]. Colons inside brackets or
 // parentheses belong to the utility.
@@ -591,23 +734,51 @@ export function utilityLiterals(text) {
         found.push(token);
       continue;
     }
+    const shadow = SHADOW_UTILITY.exec(utility.replace(/\/[\w.%-]+$/, ""));
+    if (shadow) {
+      const name = `--${shadow[1]}${shadow[2] ? `-${shadow[2]}` : ""}`;
+      if (foreignShadow(name, true)) {
+        found.push(token);
+        continue;
+      }
+    }
     const match = UTILITY.exec(utility);
     if (!match) continue;
-    const arbitrary = /^\[(.*)\](?:\/\S+)?$/.exec(match[1]);
-    const variable = /^\((?:[a-z-]+:)?(--[\w-]+)\)(?:\/\S+)?$/.exec(match[1]);
+    const prop = utilityProperty(match[1]);
+    const arbitrary = /^\[(.*)\](?:\/\S+)?$/.exec(match[2]);
+    const variable = /^\((?:([a-z-]+):)?(--[\w-]+)(?:,(.*))?\)(?:\/\S+)?$/.exec(
+      match[2],
+    );
     const gradient = /^(?:linear|radial|conic)-\[(.*)\](?:\/\S+)?$/.exec(
-      match[1],
+      match[2],
     );
     if (gradient) {
       const css = gradient[1].replace(/_/g, " ");
       if (valueLiterals(css, "background-image").length) found.push(token);
     } else if (arbitrary) {
-      const css = arbitrary[1].replace(/_/g, " ").replace(/^[a-z-]+:/i, "");
-      if (valueLiterals(css, "color").length) found.push(token);
+      let css = arbitrary[1].replace(/_/g, " ");
+      let into = prop;
+      const hint = /^([a-z-]+):([\s\S]*)$/i.exec(css);
+      if (hint) {
+        const type = hint[1].toLowerCase();
+        css = hint[2];
+        if (type === "image" || type === "url") into = "background-image";
+        else if (type !== "color" && TYPE_HINTS.has(type)) continue;
+      }
+      if (valueLiterals(css, into).length) found.push(token);
     } else if (variable) {
-      if (foreignColour(variable[1])) found.push(token);
+      const [, type, name, fallback] = variable;
+      if (type && type.toLowerCase() !== "color") {
+        if (foreignColour(name)) found.push(token);
+        continue;
+      }
+      const css =
+        fallback === undefined
+          ? `var(${name})`
+          : `var(${name}, ${fallback.replace(/_/g, " ")})`;
+      if (valueLiterals(css, prop).length) found.push(token);
     } else {
-      const name = `--color-${match[1].replace(/\/\S+$/, "")}`;
+      const name = `--color-${match[2].replace(/\/\S+$/, "")}`;
       if (TAILWIND_COLOURS.has(name) && !KIT_COLOURS.has(name))
         found.push(token);
     }
@@ -1989,6 +2160,86 @@ test("theme() reads each path as Tailwind does, and amounts, fallbacks and route
     "3: #e53e3e",
     "4: #fed",
   ]);
+});
+
+test("theme() paths, utilities and stock shadows read as Tailwind 4.3 reads them", () => {
+  const css = `
+    .u1 { border-color: theme(borderColor); outline-color: theme(ringColor); column-rule-color: theme(divideColor); color: theme(colors.primary.DEFAULT); fill: theme(colorTeal.500); stroke: theme(stroke.none); }
+    .u2 { color: color-mix(in srgb, theme(colorRed.500) 25%, transparent); background: light-dark(theme(colorWhite), var(--foreground)); fill: theme(colors.DEFAULT); stroke: theme(fill.none); }
+    .u3 { box-shadow: theme(--shadow-2xl); filter: theme(dropShadow.md); text-shadow: var(--shadow-2xl); outline-color: theme(boxShadow.2xl); }
+    .u4 { @apply text-shadow-[#db2777] scrollbar-thumb-slate-400 border-bs-red-500 filter-[drop-shadow(0_1px_2px_red)] bg-(--tag,#db2777) shadow-2xl; }
+    .u5 { @apply bg-(--tag,var(--primary)) shadow-(--shadow-md) shadow-none shadow-teal-700 text-shadow-none border-bs-2; box-shadow: var(--shadow-md); background: linear-gradient(var(--primary) theme(gradientColorStopPositions.50%), transparent); color: color-mix(in srgb, var(--primary) round(var(--k, 50%), 10%), transparent); }
+  `;
+  expect(
+    cssColourLiterals(css).map(
+      ({ selector, property, literals }) =>
+        `${selector} ${property}: ${literals.join(" ")}`,
+    ),
+  ).toEqual([
+    ".u2 color: theme(colorRed.500)",
+    ".u2 background: theme(colorWhite)",
+    ".u2 fill: theme(colors.DEFAULT)",
+    ".u2 stroke: theme(fill.none)",
+    ".u3 box-shadow: theme(--shadow-2xl)",
+    ".u3 filter: theme(dropShadow.md)",
+    ".u3 text-shadow: var(--shadow-2xl)",
+    ".u3 outline-color: theme(boxShadow.2xl)",
+    ".u4 @apply: text-shadow-[#db2777] scrollbar-thumb-slate-400 border-bs-red-500 filter-[drop-shadow(0_1px_2px_red)] bg-(--tag,#db2777) shadow-2xl",
+  ]);
+  const jsx = [
+    'let c = ""; c += ` <em class="text-[theme(colors.slate.500)]">x</em>`;',
+    'export const unresolved = (css) => css.includes("theme(");',
+    'const memo = "The script uses ggplot2::theme() and theme(nonsense!) to style plots.";',
+    'const x = <span className="text-[length:var(--size,initial)] bg-[var(--bg,initial)] shadow-[0_0_4px_var(--primary)] font-black" />;',
+    'const y = <div className="scrollbar-thumb-slate-500" />; const z = <div className="shadow-md" />; const w = <div className="text-[var(--ink,initial)]" />;',
+  ].join("\n");
+  expect(jsColourLiterals(jsx)).toEqual([
+    "1: theme(colors.slate.500)",
+    "5: scrollbar-thumb-slate-500",
+    "5: shadow-md",
+    "5: text-[var(--ink,initial)]",
+  ]);
+  expect(
+    dataColourLiterals(
+      JSON.stringify({
+        needle: "theme(",
+        note: "ggplot2::theme()",
+        html: "<em class='text-[theme(colors.slate.500)]'>x</em>",
+      }),
+    ),
+  ).toEqual(["theme(colors.slate.500)"]);
+  // In CSS, a call left open still reads, and an empty one is reported.
+  expect(valueLiterals("theme(", "color")).toEqual(["theme()"]);
+  expect(valueLiterals("theme(colors.red.500", "color")).toEqual([
+    "theme(colors.red.500)",
+  ]);
+});
+
+test("Tailwind doesn't build this file's sample classes into the site's CSS", () => {
+  // Tailwind scans every source file for class names, so without this the
+  // samples above, such as bg-red-500, would ship as rules.
+  expect(read("app/globals.css")).toMatch(
+    /^@source not "\.\.\/src\/pageColours\.test\.js";$/m,
+  );
+});
+
+test("COLOUR_UTILITIES lists every Tailwind utility that takes a palette colour", async () => {
+  const { __unstable__loadDesignSystem } = await import("tailwindcss");
+  const theme = read("node_modules/tailwindcss/theme.css");
+  const system = await __unstable__loadDesignSystem(
+    '@import "tailwindcss/theme.css";',
+    {
+      base: ROOT,
+      loadStylesheet: async (id, base) => ({ path: id, base, content: theme }),
+    },
+  );
+  const takesColour = [...system.utilities.keys("functional")].filter(
+    (utility) =>
+      system
+        .candidatesToCss([`${utility}-red-500`])[0]
+        ?.includes("--color-red-500"),
+  );
+  expect(takesColour.sort()).toEqual([...COLOUR_UTILITIES].sort());
 });
 
 test("an allowlist entry covers one declaration, as written", () => {
