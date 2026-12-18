@@ -300,14 +300,16 @@ describe("routeMetadata", () => {
 
   it("sends the UK policy-analysis page to a copy without the US figures", async () => {
     // policyengine.org asks for /us/ai-inequality/policy-analysis?country=uk.
-    const { rewrites } = JSON.parse(
+    // A route, not a rewrite: Vercel checks the filesystem before rewrites,
+    // so a rewrite never reaches the existing policy-analysis page.
+    const { routes } = JSON.parse(
       readFileSync(join(process.cwd(), "vercel.json"), "utf8"),
     );
-    expect(rewrites).toEqual([
+    expect(routes).toEqual([
       {
-        source: "/us/ai-inequality/policy-analysis",
+        src: "/us/ai-inequality/policy-analysis",
         has: [{ type: "query", key: "country", value: "uk" }],
-        destination: "/us/ai-inequality/uk/policy-analysis",
+        dest: "/us/ai-inequality/uk/policy-analysis",
       },
     ]);
     const slugs = catchAllPage

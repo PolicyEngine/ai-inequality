@@ -879,7 +879,8 @@ const routes = [
 
 // policyengine.org serves /uk/ai-inequality/<route> from these pages with
 // ?country=uk. For a route whose tags name US figures, vercel.json sends that
-// request to a copy under uk/, which keeps the layout's tags.
+// request to a copy under uk/ (a route, which runs before the filesystem),
+// and that copy keeps the layout's tags.
 const ukCopies = ["policy-analysis"];
 
 export function generateStaticParams() {
@@ -2988,7 +2989,9 @@ describe("retired dataset names", () => {
     expect(
       paths
         .filter((path) => path.startsWith("/uk/"))
-        .filter((path) => !ROUTES.some((route) => route.path === path.slice(3))),
+        .filter(
+          (path) => !ROUTES.some((route) => route.path === path.slice(3)),
+        ),
     ).toEqual([]);
     // At least one route builds tags of its own, so the check reads something.
     expect(tags.some(([, metadata]) => Object.keys(metadata).length)).toBe(
