@@ -38,8 +38,9 @@ run under "sweep". Neither method shocks `sstb_self_employment_income`, which
 
 The run reruns the study's Slow / Moderate / Rapid proportional scenarios, and
 Rapid without retirement income, under both methods, and refuses to start
-unless the runtime fingerprint, and the dataset checksum Microcosm's release
-manifest declares, match the committed `analysis/outputs/ai_scenarios.json`.
+unless the runtime fingerprint and the dataset checksum Microcosm's release
+manifest declares match the archived July run in
+`analysis/outputs/ai_scenarios_buildp_corrected.json`.
 The check on the loaded data itself is `--merge`'s: it refuses to write unless
 the baseline and the reruns using the committed labor method reproduce that
 output.
@@ -148,14 +149,14 @@ HEALTH_FIELDS = (
 #: The study's committed run. Its runtime fingerprint and dataset checksum are
 #: what "the pinned runtime and data" means here; its proportional rows are
 #: what the reruns must reproduce.
-COMMITTED_RUN_PATH = os.path.join(HERE, "outputs", "ai_scenarios.json")
+COMMITTED_RUN_PATH = os.path.join(HERE, "outputs", "ai_scenarios_buildp_corrected.json")
 
 BASELINE_KEY = "baseline"
 
 #: How a unit applies the labor shock.
 METHODS = {
     "study": (
-        "as the original study: the shock sets the built employment_income and "
+        "as the committed study: the shock sets the built employment_income and "
         "self_employment_income only"
     ),
     "sweep": (
@@ -219,7 +220,7 @@ def check_runtime(metadata, expected):
     }
     if mismatched:
         raise SystemExit(
-            "Runtime does not match the committed ai_scenarios.json "
+            "Runtime does not match the committed run "
             f"(found, expected): {mismatched}"
         )
 

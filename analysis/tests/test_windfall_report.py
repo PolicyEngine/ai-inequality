@@ -173,14 +173,18 @@ RERUN_CHECK_FIELDS = (
 )
 
 
+JULY_RUN = "ai_scenarios_buildp_corrected.json"
+
+
 def _committed():
-    with open(os.path.join(os.path.dirname(OUTPUT_PATH), "ai_scenarios.json")) as f:
+    with open(os.path.join(os.path.dirname(OUTPUT_PATH), JULY_RUN)) as f:
         return json.load(f)
 
 
 def test_reruns_and_baseline_reproduce_the_committed_run(data):
     """The recorded check covers the four reruns and the baseline, and the
     figures themselves match the committed run, not just the record."""
+    assert data["metadata"]["committed_run"] == f"analysis/outputs/{JULY_RUN}"
     checks = data["metadata"]["rerun_check"]
     suffix = "-sweep" if _committed()["metadata"].get("shock_revision", 0) >= 1 else ""
     assert set(checks) == {
@@ -569,7 +573,7 @@ def test_slow_uptake_can_fall_below_cbo_and_cuts_the_share_more(data, prose):
     )
     assert (
         "Its labor share falls 1 to 3 points, against 0.5 points in the study's Slow "
-        "and 1.5 in Moderate." in prose
+        "and 1.7 in Moderate." in prose
     )
     assert _scenario(cell_row(data, "Slow Uptake", "low", "mid"))["gdp_growth"] < 0
     falls = {
@@ -581,7 +585,7 @@ def test_slow_uptake_can_fall_below_cbo_and_cuts_the_share_more(data, prose):
         for r in grid_rows(data, "Slow Uptake")
     }
     assert (min(falls), max(falls)) == (1.0, 3.0)
-    for name, fall in (("Slow", 0.5), ("Moderate", 1.5)):
+    for name, fall in (("Slow", 0.5), ("Moderate", 1.7)):
         scenario = study_row(data, name)["scenario"]
         assert (
             round(

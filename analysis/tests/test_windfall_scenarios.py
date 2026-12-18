@@ -23,7 +23,7 @@ from analysis.ai_scenarios import (
     BASELINE_LABOR_SHARE,
     CAPITAL_INCOME_VARS,
     CAPITAL_INCOME_VARS_EXCL_RETIREMENT,
-    CBO_CUMULATIVE_GROWTH_FACTOR,
+    JULY_CBO_GROWTH_FACTOR,
     SCENARIO_INPUTS,
     default_scenario_grid,
 )
@@ -44,6 +44,7 @@ from analysis.windfall_scenarios import (
     labor_share_change,
     mapped_labor_share,
     range_point,
+    study_scenarios,
     windfall_cells,
     windfall_total_growth,
 )
@@ -68,12 +69,10 @@ def test_five_year_plug_in_overshoots_windfalls_top_total():
 
 
 def test_cbos_2026_rate_splits_the_study_factor_along_cbos_path():
-    """CBO: 2.2% in 2026, then about 1.8% a year, compounds to the study's G."""
-    assert (1 + CBO_GROWTH_2026) * 1.018**4 == pytest.approx(
-        CBO_CUMULATIVE_GROWTH_FACTOR, abs=1e-15
-    )
+    """The July study rounded the five-year CBO factor to four decimals."""
+    assert round((1 + CBO_GROWTH_2026) * 1.018**4, 4) == JULY_CBO_GROWTH_FACTOR
     assert (1 + CBO_GROWTH_2026) * CBO_GROWTH_2026_2030 == pytest.approx(
-        CBO_CUMULATIVE_GROWTH_FACTOR
+        JULY_CBO_GROWTH_FACTOR, abs=1e-15
     )
 
 
@@ -84,14 +83,14 @@ def test_cbo_four_year_factor_sits_between_cbos_quarterly_alignments():
 
 @given(GROWTH)
 def test_windfall_total_mapping_is_four_years_over_cbo(rate):
-    expected = (1 + rate) ** 4 / (CBO_CUMULATIVE_GROWTH_FACTOR / 1.022) - 1
+    expected = (1 + rate) ** 4 / (JULY_CBO_GROWTH_FACTOR / 1.022) - 1
     assert excess_growth(rate) == pytest.approx(expected, abs=1e-12)
 
 
 @given(GROWTH, st.sampled_from(["windfall_total", "plug_in"]))
 def test_equivalent_rate_round_trips_through_the_study_formula(rate, mapping):
     equivalent = equivalent_annual_growth(rate, mapping)
-    via_study = (1 + equivalent) ** 5 / CBO_CUMULATIVE_GROWTH_FACTOR - 1
+    via_study = (1 + equivalent) ** 5 / JULY_CBO_GROWTH_FACTOR - 1
     assert via_study == pytest.approx(excess_growth(rate, mapping), abs=1e-12)
 
 
@@ -140,7 +139,9 @@ def test_few_winners_centre_inputs():
     assert cell.windfall_labor_share == pytest.approx(0.44)
     scenario = cell.ai_scenario()
     assert scenario.target_labor_share == pytest.approx(0.465)
-    assert scenario.gdp_growth == pytest.approx(1.05**4 / 1.018**4 - 1, abs=1e-12)
+    assert scenario.gdp_growth == pytest.approx(
+        1.05**4 / (1.0976 / 1.022) - 1, abs=1e-12
+    )
 
 
 @pytest.mark.parametrize("cell", windfall_cells(), ids=lambda cell: cell.key)
@@ -203,6 +204,28 @@ def test_the_sites_scenario_set_is_untouched():
     windfall_cells()
     assert list(SCENARIO_INPUTS) == ["Slow", "Moderate", "Rapid"]
     assert len(default_scenario_grid()) == 12
+
+
+def test_windfall_keeps_july_inputs_when_the_main_study_changes(monkeypatch):
+    study = study_scenarios()
+    cells = windfall_cells()
+    scenarios = [cell.ai_scenario() for cell in cells]
+    assert {s.name: s.target_labor_share for s in study} == {
+        "Slow": 0.550,
+        "Moderate": 0.538,
+        "Rapid": 0.513,
+    }
+    for cell, scenario in zip(cells, scenarios):
+        assert scenario.target_labor_share == pytest.approx(
+            0.555 + (cell.windfall_labor_share - 0.530)
+        )
+    assert all(s.cbo_growth_factor == 1.0976 for s in study + scenarios)
+
+    for inputs in SCENARIO_INPUTS.values():
+        monkeypatch.setitem(inputs, "annual_gdp_growth", 0.08)
+        monkeypatch.setitem(inputs, "target_labor_share", 0.45)
+    assert study_scenarios() == study
+    assert [cell.ai_scenario() for cell in windfall_cells()] == scenarios
 
 
 # ---------------------------------------------------------------------------
@@ -506,7 +529,7 @@ def _write_checkpoint(path, records, fingerprint, fingerprints=None):
                 "payload": payload,
                 "fingerprint": (fingerprints or {}).get(key, fingerprint),
             }
-            handle.write(json.dumps(record) + "\n")
+            handle.write(json.dumps(record, separators=(",", ":")) + "\n")
 
 
 @pytest.fixture(scope="module")

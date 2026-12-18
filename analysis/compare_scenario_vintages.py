@@ -22,15 +22,11 @@ import json
 import os
 import sys
 
+from .ai_scenarios import JULY_CBO_GROWTH_FACTOR, JULY_TARGET_LABOR_SHARES
+
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "outputs")
 BEFORE_PATH = os.path.join(OUT, "ai_scenarios_v1_0_0_inputs.json")
 AFTER_PATH = os.path.join(OUT, "ai_scenarios.json")
-
-#: The July (v1.0.0) labor shares the revision replaced. Slow did not move.
-JULY_TARGET_LABOR_SHARES = {"Slow": 0.550, "Moderate": 0.538, "Rapid": 0.513}
-
-#: The four-decimal CBO growth factor this module used before the revision.
-JULY_CBO_GROWTH_FACTOR = 1.0976
 
 
 def load(path):

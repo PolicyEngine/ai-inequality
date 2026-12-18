@@ -90,6 +90,9 @@ CBO_GROWTH_2027_ON = 0.018
 #: 15.5949%, which rounds to 15.59% rather than the published 15.60%.
 CBO_CUMULATIVE_GROWTH_FACTOR = (1 + CBO_GROWTH_2026) * (1 + CBO_GROWTH_2027_ON) ** 4
 
+#: The July study used the CBO growth factor rounded to four decimal places.
+JULY_CBO_GROWTH_FACTOR = 1.0976
+
 #: Pre-shock labor share of factor income, AI-Fiscal's
 #: `shock.baseline_labor_share`. Their v1.0.1 config sources it to Karger et
 #: al. (2026) Sec. 3, the 2025 nonfarm-business labor share baseline (55.48%),
@@ -279,6 +282,9 @@ class AIScenario:
             "inequality_lambda": self.inequality_lambda,
         }
 
+
+#: The July (AI-Fiscal v1.0.0) labor shares came from the pooled Total column.
+JULY_TARGET_LABOR_SHARES = {"Slow": 0.550, "Moderate": 0.538, "Rapid": 0.513}
 
 #: The three survey scenarios, before choosing an inequality variant. Median
 #: forecasts from the Economists column of Karger et al. (2026): Table 19 for
