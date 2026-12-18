@@ -1949,6 +1949,7 @@ test("theme() reads each path as Tailwind does, and amounts, fallbacks and route
     .t4 { color: color-mix(in srgb, var(--primary) var(--k, var(--color-red-500)), transparent); border-color: color-mix(in srgb, var(--primary) var(--k, red), transparent); }
     .t5 { color: theme(backgroundColor.teal.500); fill: theme(textColor.gray.700); stroke: theme("backgroundColor.red.500"); stop-color: theme(backgroundColor[red][500]); flood-color: theme(textColor.slate.900); outline-color: theme(color-red-500); caret-color: theme(--color-/* old */red-500); }
     .t6 { color: theme(--badge, color-mix(in srgb, theme(colors.teal.500) 20%, transparent)); background: theme(--badge, light-dark(theme(colors.gray.700), theme(colors.gray.100))); fill: theme(--badge, initial); stop-color: var(--x, unset); border-color: --theme(--color-teal-500 inline); outline-color: theme(borderColor.DEFAULT); }
+    .t8 { color: theme("colors.teal.500"); fill: theme('colors.blue.500 / 75%'); stroke: theme("--color-teal-500"); }
     .t7 { color: color-mix(in srgb, var(--primary) var(--mix, calc(100% - var(--weight, 20%)), var(--color-red-500))); background: color-mix(in srgb, currentColor var(--mix, calc(80%), white)); fill: color-mix(in srgb, var(--primary) clamp(0%, var(--opacity, 75%), 100%), transparent); stroke: color-mix(in srgb, var(--primary) calc(var(--color-red-500) * 1%), transparent); }
   `;
   expect(
