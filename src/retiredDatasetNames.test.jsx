@@ -877,17 +877,24 @@ const routes = [
   "budget-lab",
 ];
 
+// policyengine.org serves /uk/ai-inequality/<route> from these pages with
+// ?country=uk. For a route whose tags name US figures, vercel.json sends that
+// request to a copy under uk/ (a route, which runs before the filesystem),
+// and that copy keeps the layout's tags.
+const ukCopies = ["policy-analysis"];
+
 export function generateStaticParams() {
-  return routes.map((route) => ({
-    slug: route ? [route] : [],
-  }));
+  return [
+    ...routes.map((route) => ({ slug: route ? [route] : [] })),
+    ...ukCopies.map((route) => ({ slug: ["uk", route] })),
+  ];
 }
 
 // Link-preview tags, built at export time. Reading searchParams here would
 // stop the static export, so the tags can't follow ?country=.
 export async function generateMetadata({ params }) {
   const { slug } = await params;
-  return routeMetadata(slug?.[0] ?? "");
+  return routeMetadata(slug?.join("/") ?? "");
 }
 
 export default function Page() {
@@ -2840,9 +2847,9 @@ describe("retired dataset names", () => {
     const deferred = (count) => Array(count).fill("defers rendering (async)");
     const [{ file: LISTED }] = EXPORT_TIME_ASYNC;
     const METADATA =
-      'export async function generateMetadata({ params }) {\n  const { slug } = await params;\n  return routeMetadata(slug?.[0] ?? "");\n}';
+      'export async function generateMetadata({ params }) {\n  const { slug } = await params;\n  return routeMetadata(slug?.join("/") ?? "");\n}';
     const ONE_LINE =
-      'export async function generateMetadata({ params }) { const { slug } = await params; return routeMetadata(slug?.[0] ?? ""); }';
+      'export async function generateMetadata({ params }) { const { slug } = await params; return routeMetadata(slug?.join("/") ?? ""); }';
     const IMPORT =
       'import { routeMetadata } from "../../src/utils/routeMetadata";';
     expect(LISTED).toContain(METADATA);
@@ -2973,9 +2980,19 @@ describe("retired dataset names", () => {
           }),
         ]),
     );
-    expect(tags.map(([path]) => path).sort()).toEqual(
+    // Every app route, plus UK copies of some (app/[[...slug]]/page.jsx),
+    // each of an app route.
+    const paths = tags.map(([path]) => path);
+    expect(paths.filter((path) => !path.startsWith("/uk/")).sort()).toEqual(
       ROUTES.map(({ path }) => path).sort(),
     );
+    expect(
+      paths
+        .filter((path) => path.startsWith("/uk/"))
+        .filter(
+          (path) => !ROUTES.some((route) => route.path === path.slice(3)),
+        ),
+    ).toEqual([]);
     // At least one route builds tags of its own, so the check reads something.
     expect(tags.some(([, metadata]) => Object.keys(metadata).length)).toBe(
       true,
