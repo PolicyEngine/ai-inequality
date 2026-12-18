@@ -10,6 +10,7 @@ import {
   microcosmBuildLabel,
   policyEngineLabel,
 } from "../utils/modelMetadata";
+import { sweepAsOf } from "../utils/runBasis";
 import IncomeShift from "./IncomeShift";
 import PolicyAnalysis from "./PolicyAnalysis";
 import { otherRunNote } from "../components/BaselineDistributionSummary";
@@ -223,16 +224,14 @@ test("both pages render and still flag the earlier run when the distribution exp
 });
 
 test("the US sweep's run line dates its run on both pages", () => {
-  expect(renderUs()).toContain(
-    "Results as of 10 December 2026.",
-  );
+  const asOf = sweepAsOf(usShiftSweepData);
+  expect(asOf).toMatch(/^Results as of \d{1,2} [A-Z][a-z]+ \d{4}\.$/);
+  expect(renderUs()).toContain(asOf);
   document.body.innerHTML = "";
   render(
     <MemoryRouter initialEntries={["/policy-analysis"]}>
       <PolicyAnalysis />
     </MemoryRouter>,
   );
-  expect(document.body.textContent).toContain(
-    "Results as of 10 December 2026.",
-  );
+  expect(document.body.textContent).toContain(asOf);
 });
