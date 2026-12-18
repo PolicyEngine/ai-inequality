@@ -1,6 +1,7 @@
 import React from "react";
 import defaultIncomeDistributionData from "../data/incomeDistributionData.json";
 import defaultSweepData from "../data/shiftSweepData.json";
+import { dataLabel, policyEngineLabel } from "../utils/modelMetadata";
 
 function formatPercent(value) {
   return value == null ? "-" : `${(value * 100).toFixed(1)}%`;
@@ -13,6 +14,7 @@ function positiveCapitalShares(sweepData, incomeDistributionData) {
       top10: baselineFacts.positive_capital_top_10_share,
       top1: baselineFacts.positive_capital_top_1_share,
       top01: baselineFacts.positive_capital_top_0_1_share,
+      fromOtherRun: false,
     };
   }
 
@@ -25,7 +27,30 @@ function positiveCapitalShares(sweepData, incomeDistributionData) {
     top10: positiveCapitalBenchmark?.shares?.top10?.share,
     top1: positiveCapitalBenchmark?.shares?.top1?.share,
     top01: positiveCapitalBenchmark?.shares?.top01?.share,
+    fromOtherRun: positiveCapitalBenchmark != null,
   };
+}
+
+// When the sweep records no positive capital income shares, the column comes
+// from incomeDistributionData's run, so the table names both runs.
+export function otherRunNote(sweepData, incomeDistributionData) {
+  if (!positiveCapitalShares(sweepData, incomeDistributionData).fromOtherRun) {
+    return null;
+  }
+  const source = incomeDistributionData?.source;
+  if (!source) {
+    return "The positive capital income column comes from an earlier run than the market and net income columns.";
+  }
+  const sweepMetadata = sweepData.metadata ?? {};
+  const sweepRun = [policyEngineLabel(sweepMetadata), dataLabel(sweepMetadata)]
+    .filter(Boolean)
+    .join(" on ");
+  // The earlier run's data has no label a page may show.
+  const otherRun = [
+    policyEngineLabel(source),
+    dataLabel(source) ?? "PolicyEngine's earlier US microdata",
+  ].join(" on ");
+  return `The market and net income columns come from the shift experiment's run, ${sweepRun}. The positive capital income column comes from an earlier run, ${otherRun}.`;
 }
 
 function groupsForSweep(sweepData, incomeDistributionData) {
@@ -64,6 +89,7 @@ function BaselineDistributionSummary({
   incomeDistributionData = defaultIncomeDistributionData,
 }) {
   const topGroups = groupsForSweep(sweepData, incomeDistributionData);
+  const runNote = otherRunNote(sweepData, incomeDistributionData);
 
   return (
     <div
@@ -80,6 +106,7 @@ function BaselineDistributionSummary({
           income sets losses to zero to match the amount shifted in the
           experiment.
         </p>
+        {runNote && <p className="analysis-metadata">{runNote}</p>}
       </div>
 
       <div className="baseline-distribution-table-wrap">

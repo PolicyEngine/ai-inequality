@@ -317,6 +317,16 @@ def test_shift_sweep_uses_fresh_simulation_for_each_shift_level(monkeypatch):
             assert sim.kind == "baseline"
             return {"state": ["co_omnisalud"]}
 
+        # A 1.764.6-style model: no federal immigration tests of its own and
+        # no Medicaid relative cost index, so the rows carry neither record.
+        @staticmethod
+        def model_applies_federal_test(sim):
+            return False
+
+        @staticmethod
+        def relative_index_drift(root, branch, year):
+            return None
+
     monkeypatch.setattr(sweep, "_apply_shift", fake_apply_shift)
     monkeypatch.setattr(sweep, "_extract_results", fake_extract_results)
     monkeypatch.setattr(sweep, "revenue_components", fake_revenue_components)
@@ -345,7 +355,13 @@ def test_shift_sweep_uses_fresh_simulation_for_each_shift_level(monkeypatch):
     assert result["metadata"]["model_url"] == sweep.MODEL_URL
     assert result["metadata"]["policyengine_version"]
     assert result["metadata"]["policyengine_us_version"]
-    assert result["metadata"]["branch_arrays"] == {"shared_until_first_read": False}
+    # Without the port, the record says what the installed policyengine-core
+    # does: no sharing, or (from 3.47.0) its own sharing.
+    from analysis import branch_arrays
+
+    assert result["metadata"]["branch_arrays"] == branch_arrays.metadata()
+    if not branch_arrays.core_shares_natively():
+        assert result["metadata"]["branch_arrays"] == {"shared_until_first_read": False}
     # The record names the programs the health lines count.
     assert result["metadata"]["health_tanf_programs"] == {"state": ["co_omnisalud"]}
     assert result["scenarios"][0]["total_rev_change_b"] == pytest.approx(0.0)

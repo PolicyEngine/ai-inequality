@@ -76,6 +76,39 @@ describe("AIScenarios", () => {
     expect(screen.getByText(/workers earning below/i)).toBeTruthy();
   });
 
+  it("measures the crossover against the CBO baseline, where the transform leaves pay unchanged", () => {
+    // The run exports T = C ** (1 / (1 - lambda)), the wage C * Y ** lambda
+    // leaves unchanged. Below it, spreading pays less than the baseline and
+    // compressing pays more. Against proportional growth the crossover would
+    // sit elsewhere, so the sentence must not name the proportional case.
+    const variants = scenariosData.scenarios.filter(
+      (r) => r.inequality !== "proportional" && !r.holdSharesFixed,
+    );
+    expect(variants.length).toBe(6);
+    for (const row of variants) {
+      const lambda = row.inequalityLambda;
+      const c = row.laborCrossoverIncome ** (1 - lambda);
+      const ratio = (y) => (c * y ** lambda) / y;
+      expect(ratio(row.laborCrossoverIncome)).toBeCloseTo(1, 9);
+      const below = ratio(0.8 * row.laborCrossoverIncome);
+      expect(row.inequality === "expansive" ? below < 1 : below > 1).toBe(true);
+    }
+    render(
+      <MemoryRouter>
+        <AIScenarios />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("radio", { name: "Wages spread" }));
+    const rapid = variants.find(
+      (r) => r.name === "Rapid" && r.inequality === "expansive",
+    );
+    const shown = Math.round(rapid.laborCrossoverIncome);
+    expect(document.body.textContent).toContain(
+      `workers earning below $${shown.toLocaleString("en-US")} lose wage income against the CBO baseline.`,
+    );
+    expect(document.body.textContent).not.toContain("relative to the proportional case");
+  });
+
   it("names the selected wage variant in the state tax note", () => {
     render(
       <MemoryRouter>
@@ -119,6 +152,20 @@ describe("AIScenarios", () => {
     expect(document.body.textContent).toContain(
       "Net government revenue = federal, state and local income and payroll taxes + state use taxes − refundable credits such as the EITC and refundable CTC − benefits such as SNAP, SSI, TANF, WIC and school meals. We count no sales, property or excise taxes, and we leave out health coverage such as Medicaid, CHIP and ACA premium tax credits.",
     );
+  });
+
+  it("puts the capital-scope table in a named box a keyboard can scroll", () => {
+    render(
+      <MemoryRouter>
+        <AIScenarios />
+      </MemoryRouter>,
+    );
+    const box = screen.getByRole("region", {
+      name: /^What counts as capital/,
+    });
+    expect(box).toHaveClass("ai-scenarios-scope-table-wrap");
+    expect(box.tabIndex).toBe(0);
+    expect(box.querySelector("table.ai-scenarios-scope-table")).not.toBeNull();
   });
 
   it("carries the corporate-tax scope note from the payload", () => {
