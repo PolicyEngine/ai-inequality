@@ -8,12 +8,17 @@ stores, for each shift from 0% to 100% in 10-point steps:
 * all governments, counting (``total_rev_change_b``) and not counting
   (``total_rev_change_excluding_health_b``) health coverage. The paper's
   total without health coverage is the sweep's
-  ``total_rev_change_published_definition_b`` instead: -129.19 at 10%,
-  against -129.01 here. The gap is TANF in state benefits, which
-  ``fiscal.net_fiscal_impact`` adds back so this total counts TANF once;
+  ``total_rev_change_published_definition_b`` instead. The two differ by
+  TANF in state benefits, which ``fiscal.net_fiscal_impact`` adds back so
+  this total counts TANF once (-129.19 against -129.01 at 10% on
+  policyengine-us 1.764.6, where Massachusetts's TAFDC sat in state
+  benefits; equal on 2.201.4, where no state's benefits list TANF);
 * the taxes outside both lines (``taxes_outside_charts_change_b``) and its
-  parts: the Additional Medicare Tax, workers' state payroll taxes and local
-  taxes on occupations;
+  parts: the Additional Medicare Tax, workers' state payroll taxes, local
+  taxes on occupations and, on policyengine-us 2.x, local income taxes
+  (``fiscal.OUTSIDE_CHART_TAXES`` also lists the flat tax, which the page
+  never names); and the local refundable credits and benefits outside both
+  (``local_transfers_change_b``);
 * health spending by payer (``federal_health_change_b`` and
   ``state_health_change_b``);
 * California's income and use tax after refundable credits, and its net
@@ -94,6 +99,25 @@ FEDERAL_FIELDS = (
 )
 
 
+#: Row fields federalRow(scenario, true) also reads, which rows from runs
+#: before policyengine-us 2.x lack. A missing one reads as zero, as in the
+#: JavaScript; a present one is read strictly.
+OPTIONAL_FEDERAL_FIELDS = (
+    "dependent_income_tax_change_b",
+    "local_refundable_credits_change_b",
+    "local_benefits_change_b",
+)
+
+#: Row fields copied as they are where the sweep has them, and left out where
+#: not. Runs before policyengine-us 2.x lack local_transfers_change_b and carry
+#: local_income_tax_before_refundable_credits_change_b at zero, so their lines
+#: now include that field as 0.0.
+OPTIONAL_COPIED_FIELDS = (
+    "local_income_tax_before_refundable_credits_change_b",
+    "local_transfers_change_b",
+)
+
+
 class SweepError(ValueError):
     """The sweep lacks a field the lines need, or holds one they can't use."""
 
@@ -110,6 +134,13 @@ def field(record, key, where):
     return float(value)
 
 
+def optional_field(record, key, where):
+    """``field``, or 0.0 where ``record`` has no ``key``."""
+    if isinstance(record, dict) and key not in record:
+        return 0.0
+    return field(record, key, where)
+
+
 def total(bands):
     """Add bands from zero in order, as sweepRevenue.js's withTotal does."""
     out = 0.0
@@ -121,8 +152,15 @@ def total(bands):
 def federal_counting(row, where):
     """federalRow(row, true).revenue in sweepRevenue.js, in $B."""
     f = {key: field(row, key, where) for key in FEDERAL_FIELDS}
-    income_tax = f["fed_income_tax_before_refundable_credits_change_b"] - (
-        f["refundable_credits_change_b"] - f["state_refundable_credits_change_b"]
+    f.update({key: optional_field(row, key, where) for key in OPTIONAL_FEDERAL_FIELDS})
+    income_tax = (
+        f["fed_income_tax_before_refundable_credits_change_b"]
+        + f["dependent_income_tax_change_b"]
+        - (
+            f["refundable_credits_change_b"]
+            - f["state_refundable_credits_change_b"]
+            - f["local_refundable_credits_change_b"]
+        )
     )
     payroll = (
         f["employer_payroll_change_b"]
@@ -131,7 +169,10 @@ def federal_counting(row, where):
         + f["self_employment_tax_change_b"]
     )
     benefits = (
-        f["benefits_change_b"] - f["state_benefits_change_b"] - f["tanf_change_b"]
+        f["benefits_change_b"]
+        - f["state_benefits_change_b"]
+        - f["local_benefits_change_b"]
+        - f["tanf_change_b"]
     )
     return total([income_tax, payroll, -benefits, -f["federal_health_change_b"]])
 
@@ -177,7 +218,11 @@ def baseline_line(row):
     for key in FEDERAL_FIELDS + COPIED_FIELDS:
         if field(row, key, where) != 0.0:
             raise SweepError(f"{where}: {key} is {row[key]!r}, expected 0.0")
+    for key in OPTIONAL_FEDERAL_FIELDS + OPTIONAL_COPIED_FIELDS:
+        if optional_field(row, key, where) != 0.0:
+            raise SweepError(f"{where}: {key} is {row[key]!r}, expected 0.0")
     line = {key: 0.0 for key in COPIED_FIELDS}
+    line.update({key: 0.0 for key in OPTIONAL_COPIED_FIELDS if key in row})
     line.update(
         {
             "california_income_and_use_tax_change_b": 0.0,
@@ -210,6 +255,7 @@ def shift_line(row):
         states_health += field(delta, "state_health_change_b", f"{where} {code}")
     california = deltas[CALIFORNIA]
     line = {key: field(row, key, where) for key in COPIED_FIELDS}
+    line.update({key: field(row, key, where) for key in OPTIONAL_COPIED_FIELDS if key in row})
     line.update(
         {
             "california_income_and_use_tax_change_b": state_income_tax(

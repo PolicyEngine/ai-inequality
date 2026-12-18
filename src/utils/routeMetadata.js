@@ -66,8 +66,26 @@ export function policyAnalysisCardAlt(data = sweepData) {
     return { shift, value, verb };
   });
   const [ten, fifty, hundred] = amounts;
+  // The card draws every shift, so a fall that bottoms out between 50% and
+  // 100% shows on it as a dip. Take the last shift at the deepest amount as
+  // printed, as the page's revenue summary does, so a flat bottom runs to its
+  // end. Only a line that falls at 10%, 50% and 100% and bottoms out between
+  // 50% and 100% names its low point here; the page's summary words the other
+  // shapes.
+  const shown = (value) => Math.sign(value) * wholeBillions(value);
+  const low = data.scenarios
+    .map(({ shift_pct: shift }) => ({ shift, value: revenueAt(data, shift) }))
+    .reduce((found, point) =>
+      shown(point.value) <= shown(found.value) ? point : found,
+    );
   let list;
-  if (ten.verb !== "stays" && amounts.every(({ verb }) => verb === ten.verb)) {
+  const allFall = amounts.every(({ verb }) => verb === "falls");
+  if (allFall && low.shift > 50 && low.shift < 100) {
+    list = `falls ${billions(ten.value)} at a 10% shift, ${billions(fifty.value)} at 50% and ${billions(low.value)} at ${low.shift}%, its low point. At 100%, the fall narrows to ${billions(hundred.value)}`;
+  } else if (
+    ten.verb !== "stays" &&
+    amounts.every(({ verb }) => verb === ten.verb)
+  ) {
     list = `${ten.verb} ${billions(ten.value)} at a 10% shift, ${billions(fifty.value)} at 50% and ${billions(hundred.value)} at 100%`;
   } else {
     const clauses = amounts.map(({ shift, value, verb }) =>

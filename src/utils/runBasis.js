@@ -1,0 +1,37 @@
+import { countsHealthTanf } from "./sweepRevenue";
+
+// What each US run counts as capital income and as net revenue, for the run
+// lines. runBasis.test.js checks each phrase against the run's own record:
+// the sweep's metadata.description and the scenarios' capitalIncomeVars.
+
+// analysis/constants.py CAPITAL_INCOME_VARS: long- and short-term capital
+// gains, taxable interest, qualified and non-qualified dividends, and rental
+// income.
+export const SWEEP_CAPITAL_US =
+  "capital income: capital gains, interest, dividends and rent";
+
+// analysis/ai_scenarios.py CAPITAL_INCOME_VARS adds taxable pensions, IRA
+// distributions and partnership and S corporation income, of which
+// PASSTHROUGH_CAPITAL_SHARE (a quarter) counts as capital.
+export const SCENARIO_CAPITAL =
+  "capital income: capital gains, interest, dividends, rent, taxable pensions, IRA distributions and a quarter of partnership and S corporation income";
+
+export const SCENARIO_REVENUE = "net revenue leaves out health coverage";
+
+// The scenarios take their GDP growth and 2030 labor shares from the Budget
+// Lab's July 2026 calibration of the Karger et al. (2026) survey (the labor
+// shares in AIScenarios' SCENARIO_INPUTS).
+export const SCENARIO_INPUTS_VINTAGE =
+  "inputs from the Budget Lab's July 2026 calibration";
+
+// The US sweep's metadata records no country_id; the UK sweep's does.
+export function sweepCapitalBasis(sweepData) {
+  return sweepData?.metadata?.country_id === "uk" ? null : SWEEP_CAPITAL_US;
+}
+
+export function sweepRevenueBasis(sweepData) {
+  if (sweepData?.metadata?.country_id === "uk") return null;
+  return countsHealthTanf(sweepData)
+    ? "net revenue counts health coverage"
+    : "net revenue leaves out health coverage";
+}

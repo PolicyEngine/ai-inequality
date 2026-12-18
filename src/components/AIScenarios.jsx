@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useId, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Bar,
@@ -10,10 +10,10 @@ import {
   LineChart,
   ReferenceLine,
   ResponsiveContainer,
-  Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
+import { Tooltip } from "../charts/Tooltip";
 import { IconInfoCircle, IconTimeline } from "@tabler/icons-react";
 import defaultScenariosData from "../data/aiScenariosData.json";
 import {
@@ -26,11 +26,16 @@ import {
   LINE,
   SERIES,
   TEXT,
-  TOOLTIP_PROPS,
   ZERO_LINE,
+  fitTooltipProps,
 } from "../charts/kitTheme";
 import BottomTitle from "../charts/BottomTitle";
-import { microcosmBuildLabel } from "../utils/modelMetadata";
+import {
+  SCENARIO_CAPITAL,
+  SCENARIO_INPUTS_VINTAGE,
+  SCENARIO_REVENUE,
+} from "../utils/runBasis";
+import RunLine from "./RunLine";
 import { useRovingRadioGroup } from "../utils/useRovingRadioGroup";
 
 const SCENARIO_NAMES = ["Slow", "Moderate", "Rapid"];
@@ -70,6 +75,12 @@ const SMALL_TICK = { ...AXIS_STYLE, fontSize: 11 };
 const COLOR_GOOD = FALL_IS_GOOD.fall;
 const COLOR_BAD = FALL_IS_GOOD.rise;
 const COLOR_BREAKEVEN = LINE.comparison;
+
+// Each chart's margin, which its tooltip's cap reads too. The y-axes keep
+// Recharts' default width, which fitTooltipProps assumes when given none.
+const TILT_COST_MARGIN = { left: 20, right: 30, top: 10 };
+const VARIANT_MARGIN = { left: 12, right: 12, top: 10 };
+const REALIZATION_MARGIN = { left: 20, right: 30, top: 10, bottom: 30 };
 
 const fmtBillions = (value) =>
   `${value >= 0 ? "+" : "−"}$${Math.abs(value).toFixed(0)}B`;
@@ -138,7 +149,7 @@ function TiltCostChart({ scenarios }) {
         Revenue gain, with and without the tilt toward capital
       </h3>
       <ResponsiveContainer id="chart-tilt-cost" width="100%" height={320}>
-        <BarChart data={data} margin={{ left: 20, right: 30, top: 10 }}>
+        <BarChart data={data} margin={TILT_COST_MARGIN}>
           <CartesianGrid stroke={COLOR_GRID} strokeDasharray="3 3" />
           <XAxis {...AXIS_PROPS} dataKey="name" />
           <YAxis
@@ -154,7 +165,7 @@ function TiltCostChart({ scenarios }) {
             }}
           />
           <Tooltip
-            {...TOOLTIP_PROPS}
+            {...fitTooltipProps(TILT_COST_MARGIN)}
             formatter={(value, seriesName) => [fmtBillions(value), seriesName]}
           />
           <Legend {...LEGEND_PROPS} />
@@ -197,12 +208,12 @@ function VariantPairCharts({ scenarios, scenarioName }) {
           width="100%"
           height={260}
         >
-          <BarChart data={rows} margin={{ left: 12, right: 12, top: 10 }}>
+          <BarChart data={rows} margin={VARIANT_MARGIN}>
             <CartesianGrid stroke={COLOR_GRID} strokeDasharray="3 3" />
             <XAxis {...AXIS_PROPS} dataKey="variant" tick={SMALL_TICK} />
             <YAxis {...AXIS_PROPS} tickFormatter={(v) => `$${v}B`} />
             <Tooltip
-              {...TOOLTIP_PROPS}
+              {...fitTooltipProps(VARIANT_MARGIN)}
               formatter={(value) => [fmtBillions(value), "Revenue change"]}
             />
             <Bar
@@ -220,7 +231,7 @@ function VariantPairCharts({ scenarios, scenarioName }) {
           width="100%"
           height={260}
         >
-          <BarChart data={rows} margin={{ left: 12, right: 12, top: 10 }}>
+          <BarChart data={rows} margin={VARIANT_MARGIN}>
             <CartesianGrid stroke={COLOR_GRID} strokeDasharray="3 3" />
             <XAxis {...AXIS_PROPS} dataKey="variant" tick={SMALL_TICK} />
             <YAxis
@@ -229,7 +240,7 @@ function VariantPairCharts({ scenarios, scenarioName }) {
             />
             <ReferenceLine y={0} {...ZERO_LINE} />
             <Tooltip
-              {...TOOLTIP_PROPS}
+              {...fitTooltipProps(VARIANT_MARGIN)}
               formatter={(value) => [fmtPp(value), "Poverty change"]}
             />
             <Bar dataKey="povertyPp" isAnimationActive={false}>
@@ -263,10 +274,7 @@ function RealizationChart({ rows, breakeven }) {
         realized
       </h3>
       <ResponsiveContainer id="chart-realization" width="100%" height={300}>
-        <LineChart
-          data={data}
-          margin={{ left: 20, right: 30, top: 10, bottom: 30 }}
-        >
+        <LineChart data={data} margin={REALIZATION_MARGIN}>
           <CartesianGrid stroke={COLOR_GRID} strokeDasharray="3 3" />
           <XAxis
             {...AXIS_PROPS}
@@ -310,7 +318,7 @@ function RealizationChart({ rows, breakeven }) {
             />
           )}
           <Tooltip
-            {...TOOLTIP_PROPS}
+            {...fitTooltipProps(REALIZATION_MARGIN)}
             formatter={(value) => [fmtBillions(value), "Revenue change"]}
             labelFormatter={(value) => `${value}% realized`}
           />
@@ -329,6 +337,7 @@ function RealizationChart({ rows, breakeven }) {
 }
 
 function CapitalScopeTable({ scenarios, scopeRows }) {
+  const headingId = useId();
   const rows = (scopeRows ?? [])
     .map((row) => {
       const full = findRow(scenarios, row.name, "proportional");
@@ -344,30 +353,39 @@ function CapitalScopeTable({ scenarios, scopeRows }) {
 
   return (
     <div className="ai-scenarios-scope">
-      <h3 className="analysis-chart-title">
+      <h3 className="analysis-chart-title" id={headingId}>
         What counts as capital: revenue with and without retirement
         distributions
       </h3>
-      <table className="ai-scenarios-scope-table">
-        <thead>
-          <tr>
-            <th scope="col">Scenario</th>
-            <th scope="col">Full capital set</th>
-            <th scope="col">Excl. pensions and IRAs</th>
-            <th scope="col">Difference</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row.name}>
-              <th scope="row">{row.name}</th>
-              <td>{fmtBillions(row.full)}</td>
-              <td>{fmtBillions(row.excl)}</td>
-              <td>{fmtBillions(row.excl - row.full)}</td>
+      {/* On a phone the table scrolls inside this box instead of widening the
+          page. The box takes focus so a keyboard can scroll it too. */}
+      <div
+        className="ai-scenarios-scope-table-wrap"
+        role="region"
+        aria-labelledby={headingId}
+        tabIndex={0}
+      >
+        <table className="ai-scenarios-scope-table">
+          <thead>
+            <tr>
+              <th scope="col">Scenario</th>
+              <th scope="col">Full capital set</th>
+              <th scope="col">Excl. pensions and IRAs</th>
+              <th scope="col">Difference</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.name}>
+                <th scope="row">{row.name}</th>
+                <td>{fmtBillions(row.full)}</td>
+                <td>{fmtBillions(row.excl)}</td>
+                <td>{fmtBillions(row.excl - row.full)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       <p className="shift-sweep-description">
         Taxable pension and IRA distributions are taxed at ordinary rates, so
         counting them as capital raises the measured revenue gain. Excluding
@@ -393,7 +411,6 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
   const scenarios = scenariosData?.scenarios ?? [];
   const baseline = scenariosData?.baseline ?? {};
   const metadata = scenariosData?.metadata ?? {};
-  const dataBuildLabel = microcosmBuildLabel(metadata.certifiedDataBuildId);
   const realizationRows = scenariosData?.sensitivities?.realization ?? [];
   const scopeRows =
     scenariosData?.sensitivities?.capital_scope_excluding_retirement ?? [];
@@ -408,6 +425,9 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
 
   const inputs = SCENARIO_INPUTS[scenarioName] ?? {};
   const povertyPp = (selected.povertyRateChange ?? 0) * 100;
+  // The wage the variant's transform, C * Y ** lambda, leaves unchanged from
+  // the CBO baseline (analysis/ai_scenarios.py, labor_crossover_income). The
+  // /budget-lab memo measures it the same way.
   const crossover = selected.laborCrossoverIncome;
 
   // Share of the shares-fixed revenue gain the forecast tilt keeps, on the
@@ -539,8 +559,8 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
           <p className="ai-scenarios-crossover">
             Under this variant, workers earning below{" "}
             <strong>${Math.round(crossover).toLocaleString("en-US")}</strong>{" "}
-            {variantKey === "expansive" ? "lose" : "gain"} wage income relative
-            to the proportional case.
+            {variantKey === "expansive" ? "lose" : "gain"} wage income against
+            the CBO baseline.
           </p>
         )}
 
@@ -588,11 +608,15 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
           </span>
         </div>
 
-        <p className="analysis-metadata">
-          {metadata.countryModelPackage} {metadata.countryModelVersion} ·{" "}
-          {dataBuildLabel && `${dataBuildLabel} · `}
-          <Link to="/budget-lab">read the full write-up</Link>
-        </p>
+        <RunLine
+          yearLabel={scenariosData.year}
+          metadata={metadata}
+          capital={SCENARIO_CAPITAL}
+          revenue={`${SCENARIO_REVENUE} · ${SCENARIO_INPUTS_VINTAGE}`}
+        >
+          {" "}
+          <Link to="/budget-lab">Read the full write-up</Link>.
+        </RunLine>
       </div>
     </div>
   );
