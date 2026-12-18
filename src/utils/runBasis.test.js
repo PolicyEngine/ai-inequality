@@ -10,6 +10,8 @@ import {
   SWEEP_CAPITAL_US,
   sweepCapitalBasis,
   sweepRevenueBasis,
+  sweepRunNote,
+  US_SWEEP_RUN_DATES,
 } from "./runBasis";
 
 // The run lines' phrases are claims about each run. These tests check them
@@ -112,4 +114,13 @@ test("the US sweep counts health coverage and says so; the UK line names neither
   );
   expect(sweepCapitalBasis(ukShiftSweepData)).toBeNull();
   expect(sweepRevenueBasis(ukShiftSweepData)).toBeNull();
+});
+
+test("the live US sweep's run line dates its run", () => {
+  // A rerun records a new code commit; add its run date to US_SWEEP_RUN_DATES.
+  expect(US_SWEEP_RUN_DATES[usShiftSweepData.metadata.code_commit]).toBeTruthy();
+  expect(sweepRunNote(usShiftSweepData)).toBe(
+    "These results come from a 10 December 2026 run.",
+  );
+  expect(sweepRunNote(ukShiftSweepData)).toBeNull();
 });

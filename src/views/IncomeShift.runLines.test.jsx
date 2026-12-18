@@ -221,3 +221,18 @@ test("both pages render and still flag the earlier run when the distribution exp
     incomeDistributionData.source = saved;
   }
 });
+
+test("the US sweep's run line dates its run on both pages", () => {
+  expect(renderUs()).toContain(
+    "These results come from a 10 December 2026 run.",
+  );
+  document.body.innerHTML = "";
+  render(
+    <MemoryRouter initialEntries={["/policy-analysis"]}>
+      <PolicyAnalysis />
+    </MemoryRouter>,
+  );
+  expect(document.body.textContent).toContain(
+    "These results come from a 10 December 2026 run.",
+  );
+});

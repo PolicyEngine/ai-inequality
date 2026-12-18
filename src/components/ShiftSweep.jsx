@@ -52,6 +52,7 @@ import {
   sweepCapitalBasis,
   sweepRevenueBasis,
   UK_SWEEP_RUN_NOTE,
+  sweepRunNote,
 } from "../utils/runBasis";
 import RunLine from "./RunLine";
 import { useRovingRadioGroup } from "../utils/useRovingRadioGroup";
@@ -1791,6 +1792,7 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
             </>
           )}
           {metadata.country_id === "uk" && <> {UK_SWEEP_RUN_NOTE}</>}
+          {sweepRunNote(sweepData) && <> {sweepRunNote(sweepData)}</>}
         </RunLine>
       </div>
     </div>

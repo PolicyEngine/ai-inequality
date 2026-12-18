@@ -32,6 +32,20 @@ export const SCENARIO_INPUTS_VINTAGE =
 export const UK_SWEEP_RUN_NOTE =
   "These results come from a May 2026 run, and the model has changed since.";
 
+// The date each published US sweep ran, keyed by the code commit its metadata
+// records (#97's sweep ran at 0d41e3a on 10 December 2026). runBasis.test.js
+// fails when the live sweep's commit has no date here, so a rerun adds its own.
+export const US_SWEEP_RUN_DATES = {
+  "0d41e3a17491ab62b971c3e9462aaa75d199bbf1": "10 December 2026",
+};
+
+export function sweepRunNote(sweepData) {
+  const metadata = sweepData?.metadata;
+  if (!metadata || metadata.country_id === "uk") return null;
+  const date = US_SWEEP_RUN_DATES[metadata.code_commit];
+  return date ? `These results come from a ${date} run.` : null;
+}
+
 // The US sweep's metadata records no country_id; the UK sweep's does.
 export function sweepCapitalBasis(sweepData) {
   return sweepData?.metadata?.country_id === "uk" ? null : SWEEP_CAPITAL_US;
