@@ -298,6 +298,30 @@ describe("routeMetadata", () => {
     );
   });
 
+  it("sends the UK policy-analysis page to a copy without the US figures", async () => {
+    // policyengine.org asks for /us/ai-inequality/policy-analysis?country=uk.
+    const { rewrites } = JSON.parse(
+      readFileSync(join(process.cwd(), "vercel.json"), "utf8"),
+    );
+    expect(rewrites).toEqual([
+      {
+        source: "/us/ai-inequality/policy-analysis",
+        has: [{ type: "query", key: "country", value: "uk" }],
+        destination: "/us/ai-inequality/uk/policy-analysis",
+      },
+    ]);
+    const slugs = catchAllPage
+      .generateStaticParams()
+      .map(({ slug }) => slug.join("/"));
+    expect(slugs).toContain("uk/policy-analysis");
+    const metadata = await catchAllPage.generateMetadata({
+      params: Promise.resolve({ slug: ["uk", "policy-analysis"] }),
+    });
+    // No tags of its own, so the layout's title and description stand.
+    expect(metadata).toEqual({});
+    expect(routeMetadata("policy-analysis").description).toContain("US");
+  });
+
   it("rounds halves away from zero, as the card script does", () => {
     expect([-194.5, 194.5, -0.4, 2010.79].map(wholeBillions)).toEqual([
       195, 195, 0, 2011,
