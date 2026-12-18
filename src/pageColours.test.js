@@ -330,12 +330,22 @@ function tokenColour(expr) {
   }
   if (name === "color-mix") {
     const [space, ...colours] = splitTop(inner, /,/);
-    // A colour may carry an amount: 40%, calc(var(--k) * 1%) or var(--k),
-    // whose fallback is an amount too, as in var(--k, 30%).
+    // A colour may carry an amount: 40%; a calc(), min(), max() or clamp()
+    // that names no colour, as in calc(var(--k) * 1%); or var(--k), whose
+    // fallback is an amount too, as in var(--k, 30%). Each must be the whole
+    // amount, so var(--k, calc(80%), white) slips in no second colour.
     const amount = (part) => {
-      if (/^[\d.]+%$/.test(part) || /^calc\(/i.test(part)) return true;
-      if (!/^var\(/i.test(part) || closingParen(part, 3) !== part.length)
+      if (/^[\d.]+%$/.test(part)) return true;
+      const fn = /^(calc|min|max|clamp|var)\(/i.exec(part);
+      if (!fn || closingParen(part, fn[0].length - 1) !== part.length)
         return false;
+      if (fn[1].toLowerCase() !== "var")
+        return (
+          !part.includes("#") &&
+          [...part.matchAll(/var\(\s*(--[\w-]+)/gi)].every(
+            ([, name]) => !foreignColour(name),
+          )
+        );
       const [property, ...fallback] = splitTop(part.slice(4, -1), /,/);
       return (
         /^--[\w-]+$/.test(property ?? "") &&
@@ -381,62 +391,95 @@ function tokenColour(expr) {
   return false;
 }
 
+// Tailwind's legacy theme keys that read the palette, as in
+// theme(backgroundColor.red.500) (tailwindcss/dist/default-theme.js).
+const THEME_COLOUR_KEYS = new Set(
+  `colors accentColor backgroundColor borderColor boxShadowColor caretColor
+  divideColor fill gradientColorStops outlineColor placeholderColor ringColor
+  ringOffsetColor stroke textColor textDecorationColor`.split(/\s+/),
+);
+
+// The theme variable a theme() path names, as Tailwind reads it: --color-red-500
+// for --color-red-500, colors.red.500, "colors.red.500", colors[red][500],
+// backgroundColor.red.500 or color-red-500, with an opacity modifier (/ 50%)
+// dropped. Null for a path it can't read. The path comes with comments
+// blanked, escapes decoded, --theme()'s inline dropped and spaces removed.
+function themeVariable(path) {
+  const bare = (/^(["'])(.*)\1$/.exec(path)?.[2] ?? path).replace(/\/.*$/, "");
+  if (bare.startsWith("--")) return /^--[\w-]+$/.test(bare) ? bare : null;
+  const dotted = bare.replace(/\[(["']?)([\w.-]+)\1\]/g, ".$2");
+  if (!/^[\w-]+(\.[\w-]+)*$/.test(dotted)) return null;
+  const [key, ...rest] = dotted.split(".");
+  if (!THEME_COLOUR_KEYS.has(key)) return `--${[key, ...rest].join("-")}`;
+  // borderColor.DEFAULT is currentColor and stroke.none is none.
+  if (/^(DEFAULT|none)$/.test(rest.join("."))) return "--theme-keyword";
+  return rest.length ? `--color-${rest.join("-")}` : null;
+}
+
+// Tailwind's theme() and --theme(), read at build time. Each call whose path
+// reaches a colour the kit doesn't define, or that can't be read, adds a
+// literal to found. The value comes back with each call rewritten, at the
+// same length, as var(--…) with its fallback kept: the theme value then
+// reads as a token, and the fallback, which paints when the theme value is
+// missing, goes through the scans like any other value.
+function readTheme(raw, found) {
+  const { text: plain } = blankNonColour(raw);
+  const commentless = blankComments(raw);
+  let out = raw;
+  let rewritten = 0;
+  for (const match of plain.matchAll(/(?<![\w-])(?:--)?theme\(/gi)) {
+    // A call inside a path already rewritten went with that path.
+    if (match.index < rewritten) continue;
+    const open = match.index + match[0].length - 1;
+    const end = closingParen(plain, open) - 1;
+    let comma = end;
+    for (let i = open + 1, depth = 0; i < end; i++) {
+      if (plain[i] === "(") depth++;
+      else if (plain[i] === ")") depth--;
+      else if (depth === 0 && plain[i] === ",") {
+        comma = i;
+        break;
+      }
+    }
+    const path = unescapeCss(commentless.slice(open + 1, comma))
+      .replace(/\s+inline\s*$/i, "")
+      .replace(/\s+/g, "");
+    const name = themeVariable(path);
+    if (name === null || (name.startsWith("--color-") && foreignColour(name)))
+      found.push([
+        match.index,
+        `theme(${path.replace(/^(["'])(.*)\1$/, "$2")})`,
+      ]);
+    if (comma === open + 1) continue;
+    out =
+      out.slice(0, match.index) +
+      " ".repeat(match[0].length - 6) +
+      "var(--" +
+      "_".repeat(comma - open - 1) +
+      out.slice(comma);
+    rewritten = comma;
+  }
+  return out;
+}
+
 // Every colour literal in a CSS value, in order. With a property, hex values
 // and colour words count too (white, Canvas), unless the property only holds
 // names. Without one, as for a string in a component that may be prose, only
 // colour functions, --color-* names, theme() and data: URLs do.
 export function valueLiterals(value, property, { forcedColors = false } = {}) {
   const prop = property?.toLowerCase();
-  const raw = value.replace(/\r\n?|\f/g, "\n");
+  const found = [];
+  // theme(colors.teal.500) reads as a token from here on; see readTheme().
+  const raw = readTheme(value.replace(/\r\n?|\f/g, "\n"), found);
   const { text: blanked, urls } = blankNonColour(raw);
   const text = unescapeCss(blanked);
-  const found = [];
   const taken = [];
   const outside = (i) => !taken.some(([a, b]) => i >= a && i < b);
 
-  // Tailwind's theme(), read at build time: theme(--color-white),
-  // theme("colors.red.500"), theme(colors[red][500]). Comments are blanked
-  // and escapes decoded first, so theme(colors[teal][500/* kit */]) reads as
-  // teal-500 and theme(colors./* x */red.500) as red-500.
-  const themeName = (written) =>
-    written.startsWith("--")
-      ? written
-      : `--color-${written
-          .slice("colors".length)
-          .replace(/\[\s*["']?([\w.-]+)["']?\s*\]/g, ".$1")
-          .slice(1)
-          .replace(/\./g, "-")}`;
-  const judged = [];
-  for (const match of unescapeCss(blankComments(raw)).matchAll(
-    /(?<![\w-])(?:--)?theme\(\s*["']?\s*(--color-[\w-]+|colors(?:\s*(?:\.\s*[\w-]+|\[\s*["']?[\w.-]+["']?\s*\]))+)/gi,
-  )) {
-    const written = match[1].replace(/\s+/g, "");
-    const name = themeName(written);
-    judged.push(name);
-    if (foreignColour(name)) found.push([match.index, `theme(${written})`]);
-  }
   // A data: SVG or stylesheet paints colours that no token reaches.
   for (const url of urls) {
     const data = /^\s*["']?\s*data:(image\/svg\+xml|text\/css)/i.exec(url);
     if (data) found.push([0, `url(data:${data[1].toLowerCase()}…)`]);
-  }
-  // The theme() scan above judges the paths it recognises, so the words in
-  // one, such as teal in theme(colors.teal.500), aren't named colours. Only a
-  // path it judged is passed over here; any other path, such as
-  // theme(backgroundColor.red.500), and every fallback, as in
-  // theme(--spacing, #e53e3e), go through the scans below. A quoted path is
-  // blank here already.
-  const THEME_PATH =
-    /\s*(--color-[\w-]+|colors(?:\s*(?:\.\s*[\w-]+|\[\s*[\w.-]+\s*\]))+)/y;
-  for (const match of text.matchAll(/(?<![\w-])(?:--)?theme\(/gi)) {
-    THEME_PATH.lastIndex = match.index + match[0].length;
-    const path = THEME_PATH.exec(text);
-    const at = path
-      ? judged.indexOf(themeName(path[1].replace(/\s+/g, "")))
-      : -1;
-    if (at === -1) continue;
-    judged.splice(at, 1);
-    taken.push([match.index, THEME_PATH.lastIndex]);
   }
   for (const match of text.matchAll(COLOUR_FUNCTION)) {
     const start = match.index;
@@ -490,13 +533,25 @@ export function valueLiterals(value, property, { forcedColors = false } = {}) {
         }
       }
     }
-    const keyword = text.trim().toLowerCase();
-    if (
-      BROWSER_DEFAULT.test(prop) &&
-      (/^(initial|revert|revert-layer)$/.test(keyword) ||
-        (NOT_INHERITED.test(prop) && keyword === "unset"))
-    )
-      found.push([0, keyword]);
+    // The keyword may stand alone or as a var() or theme() fallback, as in
+    // var(--x, initial), which paints it when --x is missing.
+    const reset = (keyword) =>
+      /^(initial|revert|revert-layer)$/.test(keyword) ||
+      (NOT_INHERITED.test(prop) && keyword === "unset");
+    if (BROWSER_DEFAULT.test(prop)) {
+      const keyword = text.trim().toLowerCase();
+      if (reset(keyword)) found.push([0, keyword]);
+      for (const match of text.matchAll(/(?<![\w-])var\(/gi)) {
+        if (!outside(match.index)) continue;
+        const end = closingParen(text, match.index + 3);
+        const [, ...fallback] = splitTop(
+          text.slice(match.index + 4, end - 1),
+          /,/,
+        );
+        const word = fallback.join(",").trim().toLowerCase();
+        if (reset(word)) found.push([match.index, word]);
+      }
+    }
   }
   return found.sort(([a], [b]) => a - b).map(([, literal]) => literal);
 }
@@ -826,31 +881,64 @@ export function jsColourLiterals(source) {
   // RouterLink } from "react-router-dom" or { HashLink } from
   // "react-router-hash-link". A file of the site's own (./LinkSwatch) isn't
   // a package.
-  const routerNames = new Set(
-    ast.body
-      .filter(
-        (node) =>
-          node.type === "ImportDeclaration" &&
-          !/^[./]/.test(node.source.value) &&
-          /router|(^|[/-])link($|[/-])/i.test(node.source.value),
-      )
-      .flatMap((node) => node.specifiers.map((s) => s.local.name)),
+  const routerImports = ast.body
+    .filter(
+      (node) =>
+        node.type === "ImportDeclaration" &&
+        !/^[./]/.test(node.source.value) &&
+        /router|(^|[/-])link($|[/-])/i.test(node.source.value),
+    )
+    .flatMap((node) => node.specifiers);
+  const routerNames = new Set(routerImports.map((s) => s.local.name));
+  const routerSpaces = new Set(
+    routerImports
+      .filter((s) => s.type === "ImportNamespaceSpecifier")
+      .map((s) => s.local.name),
   );
+  // A name the file binds again, as in const R = … or function f(R),
+  // shadows the import somewhere, so it no longer counts as the router's.
+  const declared = new Set();
+  const patternNames = (p) =>
+    !p
+      ? []
+      : p.type === "Identifier"
+        ? [p.name]
+        : p.type === "ObjectPattern"
+          ? p.properties.flatMap((q) =>
+              patternNames(q.type === "RestElement" ? q.argument : q.value),
+            )
+          : p.type === "ArrayPattern"
+            ? p.elements.flatMap(patternNames)
+            : p.type === "RestElement"
+              ? patternNames(p.argument)
+              : p.type === "AssignmentPattern"
+                ? patternNames(p.left)
+                : [];
+  const fromRouter = (names, name) => names.has(name) && !declared.has(name);
   // A router's link: Link, NavLink, HashLink, NavHashLink, a member such as
-  // Nav.Link or Router.NavLink (import * as Router from "react-router-dom"),
-  // or a name imported from a router or link package.
+  // Nav.Link, one of those names on a router package's namespace
+  // (Router.NavLink after import * as Router from "react-router-dom"), or a
+  // name imported from a router or link package.
   const LINK_NAME = /^(?:Nav)?(?:Hash)?Link$/;
   const linkTag = (element) =>
     element?.type === "JSXMemberExpression"
       ? element.property.name === "Link" ||
-        (routerNames.has(element.object?.name) &&
+        (fromRouter(routerSpaces, element.object?.name) &&
           LINK_NAME.test(element.property.name))
-      : LINK_NAME.test(element?.name ?? "") || routerNames.has(element?.name);
+      : LINK_NAME.test(element?.name ?? "") ||
+        fromRouter(routerNames, element?.name);
   const bound = new Map();
   const bind = (name, node) =>
     bound.set(name, [...(bound.get(name) ?? []), node]);
   walk(ast, (node, parent) => {
     parents.set(node, parent);
+    for (const name of [
+      ...(node.type === "VariableDeclarator" ? patternNames(node.id) : []),
+      ...(node.type === "CatchClause" ? patternNames(node.param) : []),
+      ...(/Function|Class/.test(node.type) && node.id ? [node.id.name] : []),
+      ...(/Function/.test(node.type) ? node.params.flatMap(patternNames) : []),
+    ])
+      declared.add(name);
     if (
       node.type === "VariableDeclarator" &&
       node.id.type === "Identifier" &&
@@ -1853,12 +1941,15 @@ test("the data scan reads whole hex values and colour functions only", () => {
   ]);
 });
 
-test("theme() hides only the path it judges, and amounts and router namespaces read as written", () => {
+test("theme() reads each path as Tailwind does, and amounts, fallbacks and router namespaces as written", () => {
   const css = `
     .t1 { color: theme(--review74sample, #e53e3e); background-color: theme(backgroundColor.red.500); border-color: theme(colors./* old palette */red.500); }
     .t2 { fill: theme(colors.teal.500, var(--primary)); stroke: theme(colors.teal.500, rgb(255 0 0)); outline-color: theme(colors.\\72 ed.500); caret-color: theme("x" colors.red.500); }
     .t3 { color: color-mix(in srgb, var(--primary) var(--review74amount, 30%), transparent); background: color-mix(in srgb, var(--primary) var(--k, var(--j, 5%)), transparent); }
     .t4 { color: color-mix(in srgb, var(--primary) var(--k, var(--color-red-500)), transparent); border-color: color-mix(in srgb, var(--primary) var(--k, red), transparent); }
+    .t5 { color: theme(backgroundColor.teal.500); fill: theme(textColor.gray.700); stroke: theme("backgroundColor.red.500"); stop-color: theme(backgroundColor[red][500]); flood-color: theme(textColor.slate.900); outline-color: theme(color-red-500); caret-color: theme(--color-/* old */red-500); }
+    .t6 { color: theme(--badge, color-mix(in srgb, theme(colors.teal.500) 20%, transparent)); background: theme(--badge, light-dark(theme(colors.gray.700), theme(colors.gray.100))); fill: theme(--badge, initial); stop-color: var(--x, unset); border-color: --theme(--color-teal-500 inline); outline-color: theme(borderColor.DEFAULT); }
+    .t7 { color: color-mix(in srgb, var(--primary) var(--mix, calc(100% - var(--weight, 20%)), var(--color-red-500))); background: color-mix(in srgb, currentColor var(--mix, calc(80%), white)); fill: color-mix(in srgb, var(--primary) clamp(0%, var(--opacity, 75%), 100%), transparent); stroke: color-mix(in srgb, var(--primary) calc(var(--color-red-500) * 1%), transparent); }
   `;
   expect(
     cssColourLiterals(css).map(
@@ -1867,19 +1958,36 @@ test("theme() hides only the path it judges, and amounts and router namespaces r
     ),
   ).toEqual([
     ".t1 color: #e53e3e",
-    ".t1 background-color: red",
+    ".t1 background-color: theme(backgroundColor.red.500)",
     ".t1 border-color: theme(colors.red.500)",
     ".t2 stroke: rgb(255 0 0)",
     ".t2 outline-color: theme(colors.red.500)",
-    ".t2 caret-color: red",
+    '.t2 caret-color: theme("x"colors.red.500)',
     ".t4 color: color-mix(in srgb, var(--primary) var(--k, var(--color-red-500)), transparent)",
     ".t4 border-color: color-mix(in srgb, var(--primary) var(--k, red), transparent)",
+    ".t5 stroke: theme(backgroundColor.red.500)",
+    ".t5 stop-color: theme(backgroundColor[red][500])",
+    ".t5 flood-color: theme(textColor.slate.900)",
+    ".t5 outline-color: theme(color-red-500)",
+    ".t5 caret-color: theme(--color-red-500)",
+    ".t6 fill: initial",
+    ".t6 stop-color: unset",
+    ".t7 color: color-mix(in srgb, var(--primary) var(--mix, calc(100% - var(--weight, 20%)), var(--color-red-500)))",
+    ".t7 background: color-mix(in srgb, currentColor var(--mix, calc(80%), white))",
+    ".t7 stroke: color-mix(in srgb, var(--primary) calc(var(--color-red-500) * 1%), transparent)",
   ]);
   const jsx = [
     'import * as R74 from "react-router-dom"; const a = <R74.NavLink to="#2030">x</R74.NavLink>; const h = "#2030"; const b = <R74.HashLink to={h}>x</R74.HashLink>;',
     'import * as Ui from "./ui"; const c = <Ui.NavLink to="#e53e3e" />; const d = <R74.Swatch to="#fed" />;',
+    'import * as R from "react-router"; function Preview() { const R = { NavLink: () => null }; return <R.NavLink to="#e53e3e" />; }',
+    'import Rd from "react-router-dom"; const e = <Rd.NavLink to="#fed" />;',
   ].join("\n");
-  expect(jsColourLiterals(jsx)).toEqual(["2: #e53e3e", "2: #fed"]);
+  expect(jsColourLiterals(jsx)).toEqual([
+    "2: #e53e3e",
+    "2: #fed",
+    "3: #e53e3e",
+    "4: #fed",
+  ]);
 });
 
 test("an allowlist entry covers one declaration, as written", () => {
