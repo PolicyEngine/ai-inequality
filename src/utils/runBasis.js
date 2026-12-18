@@ -18,11 +18,12 @@ export const SCENARIO_CAPITAL =
 
 export const SCENARIO_REVENUE = "net revenue leaves out health coverage";
 
-// The scenarios take their GDP growth and 2030 labor shares from the Budget
-// Lab's July 2026 calibration of the Karger et al. (2026) survey (the labor
-// shares in AIScenarios' SCENARIO_INPUTS).
-export const SCENARIO_INPUTS_VINTAGE =
-  "inputs from the Budget Lab's July 2026 calibration";
+// The original July payload predates the budgetLabVersion field.
+export function scenarioInputsVintage(metadata) {
+  const vintage =
+    metadata?.budgetLabVersion === "v1.0.1" ? "October 2026" : "July 2026";
+  return `inputs from the Budget Lab's ${vintage} calibration`;
+}
 
 // The US sweep's metadata records no country_id; the UK sweep's does.
 export function sweepCapitalBasis(sweepData) {

@@ -579,3 +579,33 @@ def test_transfer_detail_resumes_one_simulation_at_a_time(monkeypatch, tmp_path)
     assert detail.main(args) == 0
     assert len(runs) == 4
     assert output.exists()
+
+
+@pytest.mark.parametrize("version", ["v1.0.0", "v1.0.1"])
+def test_site_compares_rapid_on_the_matching_federal_basis(monkeypatch, version):
+    import pandas as pd
+    from analysis import reconcile_budget_lab as bridge
+
+    expected = bridge.THEIRS_PATH if version == "v1.0.1" else bridge.JULY_WORKBOOK
+
+    def grid(path):
+        assert path == expected
+        return pd.DataFrame(
+            {"macro_cit_delta": [15.0, 35.0]},
+            index=["ai_R_F_S0_V1", "ai_R_R_S0_V1"],
+        )
+
+    monkeypatch.setattr(bridge, "load_theirs", grid)
+    fixed, forecast = _scenario_row(), _scenario_row()
+    fixed["scenario"].update(hold_shares_fixed=True, inequality="none")
+    for row, tax in ((fixed, 180), (forecast, 80)):
+        row.update(
+            fed_income_tax_change_b=tax,
+            payroll_change_b=10,
+            refundable_credits_change_b=8,
+            state_refundable_credits_change_b=3,
+        )
+    result = _result(scenarios=[fixed, forecast], metadata={"budget_lab_version": version})
+    metadata = ai_scenarios_website_payload(result)["metadata"]
+    assert metadata["budgetLabVersion"] == version
+    assert metadata["rapidFederalKeptPct"] == 60  # (80 + 5 + 35) / (180 + 5 + 15)

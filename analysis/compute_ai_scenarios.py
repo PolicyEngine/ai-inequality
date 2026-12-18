@@ -841,10 +841,9 @@ def main(argv=None):
         website_dir = os.path.dirname(args.website_output)
         if website_dir:
             os.makedirs(website_dir, exist_ok=True)
+        payload = ai_scenarios_website_payload(result)
         with open(args.website_output, "w") as handle:
-            json.dump(
-                ai_scenarios_website_payload(result), handle, indent=2, default=float
-            )
+            json.dump(payload, handle, indent=2, default=float)
         print(f"Saved website payload to {args.website_output}")
 
     print()
