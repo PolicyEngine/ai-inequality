@@ -48,7 +48,10 @@ LABOR = {"proportional": "S0", "compressive": "S2", "expansive": "S3"}
 
 def load_theirs(path):
     df = pd.read_excel(path, sheet_name="revenue_grid_wide", engine="openpyxl")
-    return df.set_index("scenario_id", verify_integrity=True)
+    grid = df.set_index("scenario_id")
+    if not grid.index.is_unique:
+        raise ValueError(f"{path}: duplicate scenario_id in revenue_grid_wide")
+    return grid
 
 
 def their_anchors(path):
