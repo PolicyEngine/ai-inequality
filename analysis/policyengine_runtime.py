@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import importlib.metadata
 import json
+import sys
+import threading
 
 #: Stored input columns that policyengine-us has since renamed, mapped to the
 #: live input. policyengine-us 1.777.0 replaced ``would_claim_wic`` with
@@ -41,6 +43,100 @@ NET_INCOME_EXCLUDED_BENEFITS = ("head_start", "early_head_start")
 #: ``net_income_exclusion_system``); revision 3 applies it through the
 #: tax-benefit system instead.
 RUNTIME_REVISION = 3
+
+
+#: How deep a run's stack may go. On policyengine-us 2.x a shifted branch's
+#: first Medicaid read evaluates the cold baseline's Medicaid chain (through
+#: TANF, SSI and more) inside the branch's own stack, past Python's default
+#: limit of 1,000 frames.
+DEEP_RECURSION_LIMIT = 20_000
+DEEP_STACK_BYTES = 512 * 2**20
+
+
+_deep_stack = threading.local()
+_deep_stack_lock = threading.Lock()
+_deep_stack_users = 0
+_deep_stack_previous_limit = None
+
+
+def _set_recursion_limit(limit):
+    sys.setrecursionlimit(limit)
+
+
+def _reserve_deep_limit():
+    """Raise the process's recursion limit for one more worker."""
+    global _deep_stack_users, _deep_stack_previous_limit
+    with _deep_stack_lock:
+        if _deep_stack_users == 0:
+            _deep_stack_previous_limit = sys.getrecursionlimit()
+            _set_recursion_limit(max(_deep_stack_previous_limit, DEEP_RECURSION_LIMIT))
+        _deep_stack_users += 1
+
+
+def _release_deep_limit():
+    """Drop one worker's reservation; the last restores the earlier limit."""
+    global _deep_stack_users
+    with _deep_stack_lock:
+        _deep_stack_users -= 1
+        if _deep_stack_users == 0:
+            _set_recursion_limit(_deep_stack_previous_limit)
+
+
+def run_with_deep_stack(fn, *args, **kwargs):
+    """``fn(*args, **kwargs)`` on a thread with a deep stack and recursion limit.
+
+    policyengine-us evaluates some dependency chains, such as a branch's first
+    Medicaid read on a fresh simulation, deeper than Python's default limit of
+    1,000 frames. Returns what ``fn`` returns and raises what it raises.
+    Called from inside such a thread, it runs ``fn`` there. The recursion
+    limit is process-wide, so overlapping calls share it. Each worker raises
+    it on starting and releases it on finishing, so only a running worker
+    holds it, however its caller stops waiting; the last to finish restores
+    the earlier limit, and a restore that fails reaches the caller. The stack
+    size applies only to the thread started while it is set, under the lock.
+    """
+    if getattr(_deep_stack, "active", False):
+        return fn(*args, **kwargs)
+
+    outcome = {}
+
+    def target():
+        _deep_stack.active = True
+        try:
+            _reserve_deep_limit()
+        except BaseException as error:  # re-raised on the calling thread
+            outcome["error"] = error
+            return
+        try:
+            outcome["value"] = fn(*args, **kwargs)
+        except BaseException as error:
+            outcome["error"] = error
+        finally:
+            try:
+                _release_deep_limit()
+            except BaseException as error:
+                outcome["cleanup_error"] = error
+
+    with _deep_stack_lock:
+        previous_size = threading.stack_size(DEEP_STACK_BYTES)
+        try:
+            thread = threading.Thread(target=target, name="deep-stack")
+            thread.start()
+        finally:
+            threading.stack_size(previous_size)
+    thread.join()
+    if "error" in outcome:
+        if "cleanup_error" in outcome:
+            outcome["error"].add_note(
+                "The deep-stack worker also couldn't restore the recursion limit: "
+                f"{outcome['cleanup_error']!r}"
+            )
+        raise outcome["error"]
+    if "cleanup_error" in outcome:
+        raise RuntimeError(
+            "the deep-stack worker couldn't restore the recursion limit"
+        ) from outcome["cleanup_error"]
+    return outcome["value"]
 
 
 def drop_excluded_benefits(parameters, removed: set[str]):
@@ -102,13 +198,46 @@ def listed_excluded_benefits(system) -> set[str]:
     return listed & set(NET_INCOME_EXCLUDED_BENEFITS)
 
 
-def net_income_exclusion_system(removed: set[str] | None = None):
+def parameter_override_reform(overrides: dict[str, float]):
+    """A reform that sets each dotted parameter path to its value in every year.
+
+    For sensitivity runs of a calibrated assumption, such as Medicaid's
+    secondary-payer multiplier for enrollees with employer coverage
+    (``calibration.gov.hhs.medicaid.secondary_payer.esi_cost_multiplier``).
+    """
+
+    from policyengine_core.reforms import Reform
+
+    return Reform.from_dict(
+        {path: {"2000-01-01.2100-12-31": value} for path, value in overrides.items()},
+        country_id="us",
+    )
+
+
+def parameter_value(system, path: str, instant: str):
+    """The value a tax-benefit system's parameter ``path`` takes at ``instant``.
+
+    Resolves ``path`` with policyengine-core's ``get_child``, the resolver
+    ``Reform.from_dict`` uses, so bracket paths such as
+    ``gov.states.ca.tax.income.rates.single[0].rate`` read back too.
+    """
+
+    return system.parameters.get_child(path)(instant)
+
+
+def net_income_exclusion_system(
+    removed: set[str] | None = None,
+    parameter_overrides: dict[str, float] | None = None,
+):
     """A policyengine-us tax-benefit system with the exclusion applied.
 
     Returns None when the installed engine lists none of
-    ``NET_INCOME_EXCLUDED_BENEFITS`` (policyengine-us 2.x), so nothing is
-    applied there. Otherwise the system is built with the reform and passed to
-    the simulation as ``tax_benefit_system``, never as ``reform=``:
+    ``NET_INCOME_EXCLUDED_BENEFITS`` (policyengine-us 2.x) and the caller sets
+    no ``parameter_overrides``, so nothing is applied there. Otherwise the
+    system is built with the exclusion reform where the engine lists an
+    excluded name, and with ``parameter_override_reform(parameter_overrides)``
+    where the caller sets any, and passed to the simulation as
+    ``tax_benefit_system``, never as ``reform=``:
     policyengine-core's ``Simulation.__init__`` puts a simulation given
     ``reform=`` into reform mode (``simulation.baseline`` is a cloned baseline
     branch), every branch cloned from it inherits that, and policyengine-us's
@@ -119,11 +248,19 @@ def net_income_exclusion_system(removed: set[str] | None = None):
 
     from policyengine_us.system import system as default_system
 
-    if not listed_excluded_benefits(default_system):
+    listed = listed_excluded_benefits(default_system)
+    if not listed and not parameter_overrides:
         return None
     from policyengine_us import CountryTaxBenefitSystem
 
-    return CountryTaxBenefitSystem(reform=net_income_exclusion_reform(removed))
+    reforms = []
+    if listed:
+        reforms.append(net_income_exclusion_reform(removed))
+    if parameter_overrides:
+        reforms.append(parameter_override_reform(parameter_overrides))
+    return CountryTaxBenefitSystem(
+        reform=reforms[0] if len(reforms) == 1 else tuple(reforms)
+    )
 
 
 def apply_legacy_input_renames(sim) -> dict[str, str]:
@@ -211,6 +348,7 @@ def managed_us_microsimulation(
     *,
     dataset: str | None = None,
     allow_unmanaged: bool = False,
+    parameter_overrides: dict[str, float] | None = None,
     **kwargs,
 ):
     """Construct a US Microsimulation pinned to the current PolicyEngine bundle.
@@ -219,6 +357,11 @@ def managed_us_microsimulation(
     ``LEGACY_INPUT_RENAMES``), and household benefits leave out
     ``NET_INCOME_EXCLUDED_BENEFITS``. The bundle metadata that every output
     carries records the renames applied and the benefit names removed.
+
+    ``parameter_overrides`` maps dotted parameter paths to values set in every
+    year, for sensitivity runs. Each must read back from the simulation's own
+    system in the analysis year, and the bundle records them as
+    ``parameter_overrides``; without any, the bundle is unchanged.
     """
 
     from policyengine.tax_benefit_models.us import managed_microsimulation
@@ -231,7 +374,8 @@ def managed_us_microsimulation(
             "tax_benefit_system=."
         )
     removed: set[str] = set()
-    system = net_income_exclusion_system(removed)
+    overrides = {path: float(value) for path, value in (parameter_overrides or {}).items()}
+    system = net_income_exclusion_system(removed, overrides)
     if system is not None:
         kwargs["tax_benefit_system"] = system
     sim = managed_microsimulation(
@@ -245,11 +389,27 @@ def managed_us_microsimulation(
             "(simulation.baseline is set); scenario branches would read the "
             "unshocked baseline's Medicaid denominator."
         )
-    applied = apply_legacy_input_renames(sim)
     bundle = getattr(sim, "policyengine_bundle", None)
+    # policyengine 6.x maps the same renames itself and records them in the
+    # bundle; map them here only where it didn't.
+    recorded = bundle.get("legacy_input_renames") if isinstance(bundle, dict) else None
+    applied = dict(recorded) if recorded else apply_legacy_input_renames(sim)
     if isinstance(bundle, dict):
         bundle["legacy_input_renames"] = applied
         bundle["net_income_excluded_benefits"] = sorted(removed)
+    if overrides:
+        from .constants import YEAR
+
+        instant = f"{YEAR}-01-01"
+        for path, value in overrides.items():
+            got = parameter_value(sim.tax_benefit_system, path, instant)
+            if got != value:
+                raise RuntimeError(
+                    f"the simulation reads {path}={got!r} at {instant}, not the "
+                    f"override {value!r}"
+                )
+        if isinstance(bundle, dict):
+            bundle["parameter_overrides"] = dict(sorted(overrides.items()))
     return sim
 
 

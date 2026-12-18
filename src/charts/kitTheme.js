@@ -69,10 +69,11 @@ export const TEXT = {
   muted: "var(--muted-foreground)",
 };
 
-// Spread onto every Recharts Legend and Tooltip. Recharts otherwise writes
-// legend names and tooltip rows in each series' colour, and var(--chart-1) on
-// white falls below the 4.5:1 that text this size needs. The swatch beside
-// each name still carries the series colour.
+// Spread onto every Recharts Legend, and onto every Tooltip through
+// fitTooltipProps below. Recharts otherwise writes legend names and tooltip
+// rows in each series' colour, and var(--chart-1) on white falls below the
+// 4.5:1 that text this size needs. The swatch beside each name still carries
+// the series colour.
 export const LEGEND_PROPS = {
   ...LEGEND_STYLE,
   labelStyle: { color: TEXT.muted },
@@ -82,6 +83,61 @@ export const TOOLTIP_PROPS = {
   labelStyle: TOOLTIP_LABEL_STYLE,
   itemStyle: TOOLTIP_ITEM_STYLE,
 };
+
+// Recharts' default margin, which a chart keeps when it passes no margin, and
+// the width a YAxis takes when it sets none.
+const RECHARTS_DEFAULT_MARGIN = { top: 5, right: 5, bottom: 5, left: 5 };
+const RECHARTS_Y_AXIS_WIDTH = 60;
+
+// Spread onto every Recharts Tooltip: the kit's styles, text that wraps, and
+// a box no wider than the room between the plot's left edge and the chart's
+// right edge. Recharts' default tooltip content sets white-space: nowrap, so
+// each row stays on one line however long its series name runs. Recharts puts
+// that content in a wrapper, .recharts-tooltip-wrapper, which it positions
+// absolutely inside the chart and gives no width, so with rows that never wrap
+// it grows as wide as its longest row. Recharts pins a box wider than the
+// plot at the plot's left edge, so on a phone a long name runs past the
+// chart's right edge and widens the page. These props let the rows wrap,
+// break any word too long for a line, and cap the wrapper.
+//
+// Recharts 3.8 measures the wrapper's box and places it beside the pointer:
+// to the right if the box fits before the plot's right edge, otherwise to the
+// left, but never left of the plot's left edge. A box no wider than the chart
+// less the plot's left offset therefore ends at or before the chart's right
+// edge wherever Recharts puts it by its current size. The cap leaves the
+// right margin to the box, so the rows wrap less and the box stays shorter.
+// Recharts can still draw the box past the chart's edge: for a moment as a
+// tooltip reopens or slides back from where it closed, and after a resize,
+// where a tooltip keeps its old place. So Figure.css clips each chart
+// sideways, and the kit's Tooltip (Tooltip.jsx) hides a tooltip left open
+// across a resize until the reader moves it. On phones Figure.css also sets
+// the tooltip's lines closer, so the tallest tooltips stay within their
+// charts at 320px and up.
+//
+// Pass the margin the chart takes and the total width of its y-axes, from the
+// same constants the chart reads. A margin prop replaces Recharts' default
+// margin as a whole, and Recharts counts any side the margin leaves out as 0.
+// A YAxis that sets no width takes Recharts' 60px. A Legend that Recharts
+// draws beside the plot (align "left" or "right", with layout "vertical" or
+// verticalAlign "middle") takes its own width from the plot, which this cap
+// doesn't count, so the charts draw their legends below the plot or in a
+// portal. A reverseDirection prop would let the box pass the chart's right
+// edge, so no chart sets one.
+export function fitTooltipProps(
+  margin = RECHARTS_DEFAULT_MARGIN,
+  yAxisWidth = RECHARTS_Y_AXIS_WIDTH,
+) {
+  const { left = 0 } = margin;
+  return {
+    ...TOOLTIP_PROPS,
+    contentStyle: {
+      ...TOOLTIP_CONTENT_STYLE,
+      whiteSpace: "normal",
+      overflowWrap: "anywhere",
+    },
+    wrapperStyle: { maxWidth: `calc(100% - ${left + yAxisWidth}px)` },
+  };
+}
 
 // Spread onto every XAxis and YAxis, as the kit's own charts set them: tick
 // text in the kit's axis style, the axis line in the grid's colour and no
@@ -125,6 +181,7 @@ export function tokensUsed() {
     TEXT,
     LEGEND_PROPS,
     TOOLTIP_PROPS,
+    fitTooltipProps(),
     AXIS_PROPS,
     AXIS_LABEL_STYLE,
   ]);

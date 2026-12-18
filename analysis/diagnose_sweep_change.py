@@ -15,6 +15,11 @@ results, before this branch counted TANF once and counted health coverage:
   ``self_employment_income``, so the formulas that read their stored
   ``*_before_lsr`` inputs saw pre-shift earnings (see ``labor_inputs``).
 
+It needs that runtime: from policyengine-us 2.180.1 the model prices each
+branch's Medicaid enrollees at the baseline itself, so no configuration here
+can put back the published pricing. The December 2026 rerun on 2.201.4 has its
+own decomposition.
+
 From the repository root, on the pinned runtime:
 
     python -m analysis.diagnose_sweep_change run published OUT.json

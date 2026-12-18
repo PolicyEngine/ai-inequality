@@ -14,10 +14,10 @@ import {
   ReferenceArea,
   ReferenceLine,
   ResponsiveContainer,
-  Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
+import { Tooltip } from "../charts/Tooltip";
 import { IconArrowsExchange, IconInfoCircle } from "@tabler/icons-react";
 import defaultSweepData from "../data/shiftSweepData.json";
 import {
@@ -32,12 +32,11 @@ import {
   LOSS,
   SERIES,
   TEXT,
-  TOOLTIP_ITEM_STYLE,
-  TOOLTIP_LABEL_STYLE,
   ZERO_LINE,
+  fitTooltipProps,
 } from "../charts/kitTheme";
+import { billions } from "../charts/billions";
 import BottomTitle from "../charts/BottomTitle";
-import { TOOLTIP_STYLE } from "../utils/chartStyles";
 import { niceTicks } from "../utils/chartTicks";
 import {
   countsHealthTanf,
@@ -47,9 +46,10 @@ import {
 } from "../utils/sweepRevenue";
 import {
   baselineYearLabel,
-  policyEngineLabel,
   predatesHeadStartCorrection,
 } from "../utils/modelMetadata";
+import { sweepCapitalBasis, sweepRevenueBasis } from "../utils/runBasis";
+import RunLine from "./RunLine";
 import { useRovingRadioGroup } from "../utils/useRovingRadioGroup";
 
 const FEDERAL_BUCKETS_US = [
@@ -100,7 +100,7 @@ const FEDERAL_BUCKETS_US_HEALTH_TANF = [
 // than taking the all-government total less the states, so some taxes that
 // the total counts sit in no chart's bands.
 const OUTSIDE_CHART_TAXES_NOTE =
-  "We count three groups of taxes only in the net government revenue total: workers' state payroll taxes such as California's SDI, the Additional Medicare Tax, and local taxes on income and occupations. We put New York City's and Maryland's local income taxes in those states' charts instead.";
+  "We count some taxes, credits and benefits only in the net government revenue total: workers' state payroll taxes such as California's SDI, the Additional Medicare Tax, local taxes on income and occupations, among them New York City's and Maryland's county income taxes, local refundable credits, and Denver's property tax relief.";
 
 const FEDERAL_LINE_NOTE_US = `The payroll band includes employers' state unemployment insurance and other state and local payroll taxes, and the benefits band includes TANF. ${OUTSIDE_CHART_TAXES_NOTE}`;
 
@@ -154,7 +154,7 @@ export function stateLineNoteHealthTanf(stateCode, statePrograms = []) {
   } else if (own.length > 0) {
     ownClause = ", and on health programs it runs on its own";
   }
-  return `The health band includes what the state spends on its matching share of Medicaid, CHIP and the Medicare Savings Programs${ownClause}. Where the state covers people whose immigration status bars federal matching, we charge it the federal share as well. Congress sets each state's TANF block grant at a fixed amount, so we charge the state every change in its TANF benefits.`;
+  return `The health band includes what the state spends on its matching share of Medicaid, CHIP and the Medicare Savings Programs${ownClause}. Where the state covers people whose immigration status bars federal matching, PolicyEngine-US charges it the federal share as well. Congress sets each state's TANF block grant at a fixed amount, so we charge the state every change in its TANF benefits.`;
 }
 
 function federalBuckets(countryId, withHealthTanf = false) {
@@ -234,10 +234,24 @@ function BandLegend(props) {
   return <DefaultLegendContent {...props} payload={payload} />;
 }
 
-const billionFmt = (value, { precision = 0, currencySymbol = "$" } = {}) => {
-  const sign = value >= 0 ? "+" : "";
-  return `${currencySymbol}${sign}${value.toFixed(precision)}B`;
-};
+// Every signed amount in billions on the sweep's axes and tooltips: "-$172B",
+// "+$5.3B", with the sign before the currency symbol as the health-coverage
+// figures print it. Each chart keeps the decimals it has always printed, and
+// amounts keep no thousands separator. A value that isn't a finite number,
+// such as one a regenerated data file left out, prints as a dash: billions()
+// throws on it, and a throw in a tooltip would empty the page.
+export const signedBillions = (
+  value,
+  { precision = 0, currencySymbol = "$" } = {},
+) =>
+  Number.isFinite(value)
+    ? billions(value, {
+        sign: true,
+        precision,
+        currencySymbol,
+        grouping: false,
+      })
+    : "—";
 const axisPctFmt = (value) => {
   const pct = value * 100;
   if (Math.abs(pct) >= 10 || pct === 0) {
@@ -283,7 +297,7 @@ const CORPORATION_TAX_NOTE_UK =
   "These estimates count Income Tax, Capital Gains Tax, National Insurance and household benefits, so they leave out any change in Corporation Tax revenue.";
 
 const REVENUE_DESCRIPTION_US_HEALTH_TANF_REST =
-  "We price each new Medicaid enrollee at the baseline cost of an enrollee in their state with the same ACA benchmark premium. The federal and state charts add up to the total, apart from three groups of taxes. We count workers' state payroll taxes such as California's SDI, the Additional Medicare Tax, and local taxes on income and occupations only in the total. We put New York City's and Maryland's local income taxes in those states' charts instead.";
+  "PolicyEngine-US prices each Medicaid enrollee from MACPAC's spending per enrollee in their state and cost group, such as children or adults under 65 who aren't disabled. It prices enrollees whose Medicare or employer coverage pays first at less, and scales most enrollees' price by their ACA benchmark premium against others in their state and group, so each new enrollee adds cost. The federal and state charts add up to the total, apart from some taxes, credits and benefits. We count workers' state payroll taxes such as California's SDI, the Additional Medicare Tax, local taxes on income and occupations, among them New York City's and Maryland's county income taxes, local refundable credits, and Denver's property tax relief only in the total.";
 
 // The revenue description once health coverage and TANF count, naming the
 // state health programs the run's metadata.health_tanf_programs counts and
@@ -381,9 +395,9 @@ function measuresForMetadata(metadata, withHealthTanf = false) {
       axisLabel:
         metadata.revenue_axis_label ??
         `Change vs baseline (${currencySymbol}B)`,
-      valueFormatter: (value) => billionFmt(value, { currencySymbol }),
+      valueFormatter: (value) => signedBillions(value, { currencySymbol }),
       tooltipFormatter: (value) =>
-        billionFmt(value, { precision: 1, currencySymbol }),
+        signedBillions(value, { precision: 1, currencySymbol }),
       description:
         metadata.revenue_description ??
         (withHealthTanf
@@ -754,6 +768,10 @@ function summaryForMetric(
   );
 }
 
+// The chart's margin, which its tooltip's cap reads too. The y-axis keeps
+// Recharts' default width, which fitTooltipProps assumes when given none.
+const DECOMPOSITION_MARGIN = { left: 20, right: 30, top: 10, bottom: 40 };
+
 function RevenueDecompositionChart({
   id,
   chartData,
@@ -803,11 +821,11 @@ function RevenueDecompositionChart({
   const tickFormatter = (v) =>
     unit === "share"
       ? `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`
-      : `${currencySymbol}${v >= 0 ? "+" : ""}${v.toFixed(0)}B`;
+      : signedBillions(v, { currencySymbol });
   const tooltipFormatter = (v) =>
     unit === "share"
       ? `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`
-      : `${currencySymbol}${v >= 0 ? "+" : ""}${v.toFixed(1)}B`;
+      : signedBillions(v, { precision: 1, currencySymbol });
   // The units toggle names the taxes in full. The axis keeps a short title,
   // centred on the axis, so it fits the chart in either country.
   const resolvedAxisLabel =
@@ -819,7 +837,7 @@ function RevenueDecompositionChart({
       <ResponsiveContainer id={id} width="100%" height={420}>
         <ComposedChart
           data={scaledData}
-          margin={{ left: 20, right: 30, top: 10, bottom: 40 }}
+          margin={DECOMPOSITION_MARGIN}
           stackOffset="sign"
         >
           <CartesianGrid {...GRID_STYLE} />
@@ -851,9 +869,7 @@ function RevenueDecompositionChart({
           />
           <ReferenceLine y={0} {...ZERO_LINE} />
           <Tooltip
-            contentStyle={TOOLTIP_STYLE}
-            labelStyle={TOOLTIP_LABEL_STYLE}
-            itemStyle={TOOLTIP_ITEM_STYLE}
+            {...fitTooltipProps(DECOMPOSITION_MARGIN)}
             formatter={(value, name) => [tooltipFormatter(value), name]}
             labelFormatter={(value) =>
               scaledData.find((row) => row.shift === value)?.label ??
@@ -905,12 +921,17 @@ function RevenueDecompositionChart({
   );
 }
 
+// The chart's margin, which its tooltip's cap reads too. The y-axis keeps
+// Recharts' default width, which fitTooltipProps assumes when given none.
+const DECILE_MARGIN = { left: 20, right: 30, top: 10, bottom: 40 };
+
 function DecileImpactChart({
   sweepData,
   unit = "dollars",
   currencySymbol = "$",
 }) {
-  const [selectedShift, setSelectedShift] = useState(50);
+  // Opens at 10%, the shift the paper leads with, which the buttons offer.
+  const [selectedShift, setSelectedShift] = useState(10);
   const decileImpacts =
     sweepData?.metadata?.baseline_facts?.decile_impacts ?? null;
   const availableShifts = useMemo(
@@ -973,7 +994,7 @@ function DecileImpactChart({
           aria-label="Shift percentage"
         >
           {availableShifts
-            .filter((pct) => pct % 20 === 0 && pct > 0)
+            .filter((pct) => pct === 10 || (pct % 20 === 0 && pct > 0))
             .map((pct) => (
               <button
                 key={pct}
@@ -999,10 +1020,7 @@ function DecileImpactChart({
           ` We leave out ${omitted.slice(0, -1).join(", ")}${omitted.length > 1 ? " and " : ""}${omitted[omitted.length - 1]}, whose baseline mean net ${omitted.length > 1 ? "incomes don't" : "income doesn't"} exceed zero.`}
       </p>
       <ResponsiveContainer id="chart-decile-impact" width="100%" height={360}>
-        <BarChart
-          data={rows}
-          margin={{ left: 20, right: 30, top: 10, bottom: 40 }}
-        >
+        <BarChart data={rows} margin={DECILE_MARGIN}>
           <CartesianGrid {...GRID_STYLE} />
           <XAxis
             {...AXIS_PROPS}
@@ -1023,7 +1041,7 @@ function DecileImpactChart({
             tickFormatter={(v) =>
               unit === "share"
                 ? `${v >= 0 ? "+" : ""}${v.toFixed(0)}%`
-                : billionFmt(v, { currencySymbol })
+                : signedBillions(v, { currencySymbol })
             }
             label={{
               value:
@@ -1039,13 +1057,11 @@ function DecileImpactChart({
           />
           <ReferenceLine y={0} {...ZERO_LINE} />
           <Tooltip
-            contentStyle={TOOLTIP_STYLE}
-            labelStyle={TOOLTIP_LABEL_STYLE}
-            itemStyle={TOOLTIP_ITEM_STYLE}
+            {...fitTooltipProps(DECILE_MARGIN)}
             formatter={(value, name) => [
               unit === "share"
                 ? `${value >= 0 ? "+" : ""}${value.toFixed(1)}%`
-                : billionFmt(value, { precision: 1, currencySymbol }),
+                : signedBillions(value, { precision: 1, currencySymbol }),
               name,
             ]}
             labelFormatter={(label) => label}
@@ -1065,8 +1081,14 @@ function DecileImpactChart({
   );
 }
 
+// The chart's margin and the width of its state-code axis, which its
+// tooltip's cap reads too.
+const STATE_EXPOSURE_MARGIN = { left: 10, right: 30, top: 10, bottom: 30 };
+const STATE_AXIS_WIDTH = 40;
+
 function StateExposureChart({ sweepData, currencySymbol, unit = "dollars" }) {
-  const [selectedShift, setSelectedShift] = useState(50);
+  // Opens at 10%, the shift the paper leads with, which the buttons offer.
+  const [selectedShift, setSelectedShift] = useState(10);
   const baselineTotals = sweepData?.metadata?.baseline_facts?.totals;
   const withHealthTanf = countsHealthTanf(sweepData);
 
@@ -1138,7 +1160,7 @@ function StateExposureChart({ sweepData, currencySymbol, unit = "dollars" }) {
           aria-label="Shift percentage"
         >
           {availableShifts
-            .filter((pct) => pct % 20 === 0 && pct > 0)
+            .filter((pct) => pct === 10 || (pct % 20 === 0 && pct > 0))
             .map((pct) => (
               <button
                 key={pct}
@@ -1166,12 +1188,13 @@ function StateExposureChart({ sweepData, currencySymbol, unit = "dollars" }) {
             relief, as state-paid. For health coverage, we count the programs
             the state runs on its own and its matching share of Medicaid, CHIP
             and the Medicare Savings Programs. Where a state covers people whose
-            immigration status bars federal matching, we charge it the federal
-            share as well. The federal government still matches their emergency
-            care, so we likely overstate the state&apos;s cost. In states that
-            cover unborn children through CHIP, the federal government also
-            matches a pregnant woman&apos;s prenatal care whatever her
-            immigration status, so we leave her federal share in place. For
+            immigration status bars federal matching, PolicyEngine-US charges it
+            the federal share as well. The federal government still matches
+            their emergency care, so we likely overstate the state&apos;s cost.
+            In states that cover unborn children through CHIP, the federal
+            government also matches a pregnant woman&apos;s prenatal care
+            whatever her immigration status, so PolicyEngine-US keeps that
+            federal share. For
             children a state covers through Medicaid with CHIP funds, the
             federal government pays CHIP&apos;s higher rate, and we use
             Medicaid&apos;s regular rate. That overstates the state&apos;s share
@@ -1188,11 +1211,10 @@ function StateExposureChart({ sweepData, currencySymbol, unit = "dollars" }) {
             TAFDC.
           </>
         )}{" "}
-        New York&apos;s and Maryland&apos;s figures include New York City&apos;s
-        income tax and refundable credits, Maryland&apos;s county income taxes
-        and Montgomery County&apos;s earned income credit. California&apos;s
-        include San Francisco&apos;s Working Families Tax Credit. Teal gains,
-        gray loses.
+        No state&apos;s figures include local income taxes or refundable
+        credits, such as New York City&apos;s income tax, Maryland&apos;s county
+        income taxes and Montgomery County&apos;s earned income credit. Teal
+        gains, gray loses.
         {unit === "share"
           ? " In share mode, we divide each state's change by its own baseline net state revenue and leave out states whose baseline doesn't exceed zero."
           : ""}
@@ -1205,7 +1227,7 @@ function StateExposureChart({ sweepData, currencySymbol, unit = "dollars" }) {
         <BarChart
           data={display}
           layout="vertical"
-          margin={{ left: 10, right: 30, top: 10, bottom: 30 }}
+          margin={STATE_EXPOSURE_MARGIN}
         >
           <CartesianGrid {...GRID_STYLE} />
           <XAxis
@@ -1216,7 +1238,7 @@ function StateExposureChart({ sweepData, currencySymbol, unit = "dollars" }) {
             tickFormatter={(v) =>
               unit === "share"
                 ? `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`
-                : `${currencySymbol}${v >= 0 ? "+" : ""}${v.toFixed(0)}B`
+                : signedBillions(v, { currencySymbol })
             }
             label={{
               value:
@@ -1233,19 +1255,17 @@ function StateExposureChart({ sweepData, currencySymbol, unit = "dollars" }) {
             {...AXIS_PROPS}
             type="category"
             dataKey="state"
-            width={40}
+            width={STATE_AXIS_WIDTH}
             interval={0}
             tick={{ ...AXIS_STYLE, fontSize: 11, fontWeight: 600 }}
           />
           <ReferenceLine x={0} {...ZERO_LINE} />
           <Tooltip
-            contentStyle={TOOLTIP_STYLE}
-            labelStyle={TOOLTIP_LABEL_STYLE}
-            itemStyle={TOOLTIP_ITEM_STYLE}
+            {...fitTooltipProps(STATE_EXPOSURE_MARGIN, STATE_AXIS_WIDTH)}
             formatter={(value, name) => [
               unit === "share"
                 ? `${value >= 0 ? "+" : ""}${value.toFixed(1)}%`
-                : `${currencySymbol}${value >= 0 ? "+" : ""}${value.toFixed(2)}B`,
+                : signedBillions(value, { precision: 2, currencySymbol }),
               name,
             ]}
             labelFormatter={(label) => `State: ${label}`}
@@ -1305,6 +1325,35 @@ function stateBaseDenominator(totals, code) {
   return own > 0 ? own : null;
 }
 
+// The sweep chart's margin, which its tooltip's cap reads too. The y-axis
+// keeps Recharts' default width, which fitTooltipProps assumes when given none.
+const SWEEP_MARGIN = { left: 20, right: 30, top: 10, bottom: 35 };
+
+// Why the forecast cards' revenue and this sweep's don't compare dollar for
+// dollar, in the cards' own numbers: the sliver matches the labor side only.
+function TiltComparison({ tilt }) {
+  const dollars = (value) => `$${Math.abs(value).toFixed(0)}B`;
+  return (
+    <>
+      {" "}
+      The match covers labor income only. The forecast scenarios above also add
+      growth, and they raise households&apos; capital income at the economy-wide
+      capital rate rather than by the labor income households lose. Take{" "}
+      {tilt.name}{" "}
+      with proportional wage changes and all new capital income realized, the
+      cards&apos; default. Against the same growth with factor
+      shares held fixed, the tilt lowers household market income by{" "}
+      {dollars(tilt.marketIncomeCostB)}{" "}
+      and net revenue by {dollars(tilt.revenueCostB)} in {tilt.year}, leaving
+      revenue {tilt.tiltedRevenueB >= 0 ? "up" : "down"}{" "}
+      {dollars(tilt.tiltedRevenueB)}{" "}
+      on a basis that leaves out health coverage. This sweep holds household
+      market income fixed, so its dollar figures
+      don&apos;t compare with the scenarios&apos;.
+    </>
+  );
+}
+
 function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
   const [selectedMeasure, setSelectedMeasure] = useState("gini");
   const [selectedConcept, setSelectedConcept] = useState("net");
@@ -1313,7 +1362,6 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
   const metadata = useMemo(() => sweepData.metadata ?? {}, [sweepData]);
   const docsUrl =
     metadata.model_url ?? "https://policyengine.github.io/policyengine-us/";
-  const modelLabel = policyEngineLabel(metadata);
   const laborTerm = metadata.labor_label ?? "labor";
   const laborTitle = metadata.labor_title ?? "Labor";
   const withHealthTanf = useMemo(
@@ -1525,15 +1573,17 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
           <p className="shift-sweep-description">{config.description}</p>
           {forecastBand && (
             <p className="shift-sweep-description">
-              For scale: the tilt forecasters actually expect by 2030 is
-              equivalent to shifting{" "}
+              For scale: compared with the same growth at fixed factor shares,
+              the tilt forecasters expect by 2030 lowers labor income by the
+              same share as shifting{" "}
               {forecastBand.markers
                 .map(
                   (marker) => `${marker.shiftPct.toFixed(1)}% (${marker.name})`,
                 )
                 .join(", ")}{" "}
-              of labor income — the shaded sliver at the left edge. Everything
-              beyond it is stress test, not forecast.
+              of it here{isRevenue ? "" : " — the shaded sliver at the left edge"}.
+              Everything beyond it is stress test, not forecast.
+              {forecastBand.tilt && <TiltComparison tilt={forecastBand.tilt} />}
             </p>
           )}
         </div>
@@ -1584,10 +1634,7 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
               width="100%"
               height={400}
             >
-              <LineChart
-                data={chartData}
-                margin={{ left: 20, right: 30, top: 10, bottom: 35 }}
-              >
+              <LineChart data={chartData} margin={SWEEP_MARGIN}>
                 <CartesianGrid {...GRID_STYLE} />
                 <XAxis
                   {...AXIS_PROPS}
@@ -1634,9 +1681,7 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
                   />
                 )}
                 <Tooltip
-                  contentStyle={TOOLTIP_STYLE}
-                  labelStyle={TOOLTIP_LABEL_STYLE}
-                  itemStyle={TOOLTIP_ITEM_STYLE}
+                  {...fitTooltipProps(SWEEP_MARGIN)}
                   formatter={(value) => [
                     config.tooltipFormatter(value),
                     config.label,
@@ -1711,10 +1756,16 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
           </div>
         </div>
 
-        <p className="analysis-metadata">
-          {modelLabel},{" "}
-          {baselineYearLabel(metadata, metadata.year ?? sweepData.year)}{" "}
-          baseline.{" "}
+        <RunLine
+          yearLabel={baselineYearLabel(
+            metadata,
+            metadata.year ?? sweepData.year,
+          )}
+          metadata={metadata}
+          capital={sweepCapitalBasis(sweepData)}
+          revenue={sweepRevenueBasis(sweepData)}
+        >
+          {" "}
           <a
             className="shift-sweep-link"
             href={docsUrl}
@@ -1735,7 +1786,7 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
               include Head Start and Early Head Start.
             </>
           )}
-        </p>
+        </RunLine>
       </div>
     </div>
   );

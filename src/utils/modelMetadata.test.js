@@ -65,14 +65,16 @@ describe("microcosmBuildLabel", () => {
 
 describe("predatesHeadStartCorrection", () => {
   test("does not flag the committed US sweep, which reran after the correction", () => {
-    // The sweep reran through managed_us_microsimulation on the same model
-    // version, so its bundle records the programs it keeps out of net income
-    // and the on-page note stays off.
-    expect(usShiftSweepData.metadata.country_model_version).toBe("1.764.6");
+    // The sweep ran through managed_us_microsimulation, so its bundle records
+    // the programs it keeps out of net income: none on policyengine-us
+    // 2.201.4, whose household_head_start_benefits is zero unless
+    // gov.simulation.include_head_start_benefits_in_net_income is on (off by
+    // default). The on-page note stays off.
+    expect(usShiftSweepData.metadata.country_model_version).toBe("2.201.4");
     expect(
       usShiftSweepData.metadata.policyengine_bundle
         .net_income_excluded_benefits,
-    ).toEqual(["early_head_start", "head_start"]);
+    ).toEqual([]);
     expect(predatesHeadStartCorrection(usShiftSweepData.metadata)).toBe(false);
   });
 
