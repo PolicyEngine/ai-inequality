@@ -33,12 +33,36 @@ export const SCENARIO_INPUTS_VINTAGE =
 // on policyengine-uk 2.88.14.
 export const UK_SWEEP_AS_OF = "May 2026";
 
-// US sweeps are keyed by the code commit their metadata records (#97's sweep
-// ran at 0d41e3a on 10 December 2026). runBasis.test.js fails when the live
-// sweep's commit has no date here, so a rerun adds its own.
+// A US sweep dates itself when its metadata records `run_date` (an ISO date,
+// "2026-12-20"). #97's sweep predates that field, so its date is keyed by the
+// code commit its metadata records (it ran at 0d41e3a on 10 December 2026).
+// runBasis.test.js fails when the live sweep has neither.
 export const US_SWEEP_RUN_DATES = {
   "0d41e3a17491ab62b971c3e9462aaa75d199bbf1": "10 December 2026",
 };
+
+const MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+
+// "2026-12-20" -> "20 December 2026"; anything else -> null.
+export function longDate(isoDate) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate ?? "");
+  if (!match) return null;
+  const month = MONTHS[Number(match[2]) - 1];
+  return month ? `${Number(match[3])} ${month} ${match[1]}` : null;
+}
 
 export function sweepAsOf(sweepData) {
   const metadata = sweepData?.metadata;
@@ -46,7 +70,8 @@ export function sweepAsOf(sweepData) {
   const date =
     metadata.country_id === "uk"
       ? UK_SWEEP_AS_OF
-      : US_SWEEP_RUN_DATES[metadata.code_commit];
+      : (longDate(metadata.run_date) ??
+        US_SWEEP_RUN_DATES[metadata.code_commit]);
   return date ? `Results as of ${date}.` : null;
 }
 
