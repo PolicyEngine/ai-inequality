@@ -26,7 +26,7 @@ over the same four years, and leaves 2026 itself on CBO's path:
 
 CBO's February 2026 projections put real GDP growth at 2.2% in 2026 (fourth
 quarter to fourth quarter) and about 1.8% a year after, and
-1.022 x 1.018^4 = 1.0976 reproduces the study's G_CBO. The g_Y is then
+1.022 x 1.018^4 reproduces the study's G_CBO. The g_Y is then
 expressed as the equivalent five-year `annual_gdp_growth`, so no constant in
 `ai_scenarios.py` changes.
 
@@ -49,6 +49,7 @@ from .ai_scenarios import (
     CAPITAL_INCOME_VARS,
     CAPITAL_INCOME_VARS_EXCL_RETIREMENT,
     CBO_CUMULATIVE_GROWTH_FACTOR,
+    CBO_GROWTH_2026,
     HORIZON_YEARS,
     AIScenario,
     build_scenario,
@@ -64,13 +65,6 @@ WINDFALL_RETRIEVED = "2026-12-01"
 #: 2026-2030 are cumulative changes over the four-year period, calculated by
 #: compounding the average annual rate."
 WINDFALL_HORIZON_YEARS = 4
-
-#: CBO's projected real GDP growth in 2026, fourth quarter to fourth quarter,
-#: from "The Budget and Economic Outlook: 2026 to 2036" (February 2026),
-#: https://www.cbo.gov/data/budget-economic-data (2.23% unrounded). With about
-#: 1.8% a year after, 1.022 x 1.018^4 = 1.0976, the study's
-#: `CBO_CUMULATIVE_GROWTH_FACTOR`, so this splits that factor along CBO's path.
-CBO_GROWTH_2026 = 0.022
 
 #: CBO's growth over Windfall's four years, 2026 to 2030, on the study's
 #: five-year factor. CBO's quarterly path gives 1.0744 from Q2 2026 to Q2 2030

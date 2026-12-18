@@ -70,7 +70,7 @@ def test_five_year_plug_in_overshoots_windfalls_top_total():
 def test_cbos_2026_rate_splits_the_study_factor_along_cbos_path():
     """CBO: 2.2% in 2026, then about 1.8% a year, compounds to the study's G."""
     assert (1 + CBO_GROWTH_2026) * 1.018**4 == pytest.approx(
-        CBO_CUMULATIVE_GROWTH_FACTOR, abs=1e-4
+        CBO_CUMULATIVE_GROWTH_FACTOR, abs=1e-15
     )
     assert (1 + CBO_GROWTH_2026) * CBO_GROWTH_2026_2030 == pytest.approx(
         CBO_CUMULATIVE_GROWTH_FACTOR
@@ -140,7 +140,7 @@ def test_few_winners_centre_inputs():
     assert cell.windfall_labor_share == pytest.approx(0.44)
     scenario = cell.ai_scenario()
     assert scenario.target_labor_share == pytest.approx(0.465)
-    assert scenario.gdp_growth == pytest.approx(1.05**4 / (1.0976 / 1.022) - 1)
+    assert scenario.gdp_growth == pytest.approx(1.05**4 / 1.018**4 - 1, abs=1e-12)
 
 
 @pytest.mark.parametrize("cell", windfall_cells(), ids=lambda cell: cell.key)
