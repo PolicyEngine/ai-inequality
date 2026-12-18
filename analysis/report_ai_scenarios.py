@@ -85,7 +85,7 @@ for name in ("Slow", "Moderate", "Rapid"):
     print(f"{name:12s} {a:>+13,.0f} {b:>+12,.0f} {b / a:>6.0%} {b - a:>+9,.0f}")
 print("\nIn the Budget Lab's 2026-10-09 revision, Rapid / proportional keeps")
 print("56% of the revenue gain with shares fixed (a ratio of 1.79 to 1).")
-print("The loss is largest in Slow / compressive, at 82%.")
+print("Slow / compressive is 84% below Slow / shares fixed in their grid.")
 
 for name in ("Slow", "Moderate", "Rapid"):
     print(f"\n\nTHE LABOR INEQUALITY CHANNEL ({name})")
