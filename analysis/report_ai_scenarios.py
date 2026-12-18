@@ -1,12 +1,13 @@
 """Turn ai_scenarios.json into the tables that go in the write-up."""
 
 import json
+import os
 import sys
 
 PATH = (
     sys.argv[1]
     if len(sys.argv) > 1
-    else "/Users/maxghenis/PolicyEngine/ai-inequality/analysis/outputs/ai_scenarios.json"
+    else os.path.join(os.path.dirname(__file__), "outputs", "ai_scenarios.json")
 )
 
 with open(PATH) as handle:
@@ -19,6 +20,8 @@ meta = data["metadata"]
 
 print("=" * 100)
 print(f"AI SCENARIOS - PolicyEngine-US, {data['year']}")
+if meta.get("budget_lab_version"):
+    print(f"Budget Lab inputs {meta['budget_lab_version']}")
 print(
     f"{meta['country_model_package']} {meta['country_model_version']} | "
     f"policyengine {meta['policyengine_version']} | "
@@ -80,9 +83,9 @@ for name in ("Slow", "Moderate", "Rapid"):
         continue
     a, b = fixed["total_rev_change_b"], tilted["total_rev_change_b"]
     print(f"{name:12s} {a:>+13,.0f} {b:>+12,.0f} {b / a:>6.0%} {b - a:>+9,.0f}")
-print("\nThe Budget Lab reports revenue gains roughly twice as large under Rapid")
-print("with capital and labor shares held at 2026 levels (i.e. 'kept' ~50%),")
-print("and 82% lower in their most extreme case (Slow, compressive).")
+print("\nIn the Budget Lab's 2026-10-09 revision, Rapid / proportional keeps")
+print("56% of the revenue gain with shares fixed (a ratio of 1.79 to 1).")
+print("The loss is largest in Slow / compressive, at 82%.")
 
 for name in ("Slow", "Moderate", "Rapid"):
     print(f"\n\nTHE LABOR INEQUALITY CHANNEL ({name})")
@@ -155,8 +158,9 @@ if rapid:
             f"{rapid['total_rev_change_b']:+,.0f}B = "
             f"{rapid['total_rev_change_b'] / gross:.1%} of the increment"
         )
-        print("The Budget Lab reports 21%-34% for Rapid on gross factor income,")
-        print("including corporate tax, which is outside this model.")
+        print("The revised Budget Lab grid reports 21%-32% for Rapid, using federal")
+        print("revenue including the corporate wedge over gross factor income.")
+        print("emit_paper_values.py states both on a matched numerator.")
 
     print("\n\nSTATE FISCAL IMPACT, Rapid / proportional (top and bottom 8, $B)")
     states = sorted(
