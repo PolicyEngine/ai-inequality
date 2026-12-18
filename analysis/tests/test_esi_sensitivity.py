@@ -64,6 +64,9 @@ def result(m, k=SLOPE, *, overrides="esi", bend=0.01, source=ROW):
         s["federal_health_change_b"] += share * federal_share * d
         s["state_health_change_b"] += share * (1 - federal_share) * d
         s["state_net_change_b"] -= share * (1 - federal_share) * d
+        if "federal_health_split_change_b" in s:
+            s["federal_health_split_change_b"] += share * federal_share * d
+            s["state_health_split_change_b"] += share * (1 - federal_share) * d
     bundle = {"model_version": "2.201.4"}
     if overrides == "esi":
         bundle["parameter_overrides"] = {PARAM: m}
@@ -76,8 +79,19 @@ def result(m, k=SLOPE, *, overrides="esi", bend=0.01, source=ROW):
     }
 
 
-def published():
-    return result(0.22, overrides=None)
+def published(source=ROW):
+    return result(0.22, overrides=None, source=source)
+
+
+def with_split(row):
+    """``row`` with each state's Medicaid, CHIP and Medicare Savings Programs
+    split, which sweeps write from 86ef861 (made-up shares of its health)."""
+
+    row = copy.deepcopy(row)
+    for s in row["state_deltas"].values():
+        s["federal_health_split_change_b"] = 0.7 * s["federal_health_change_b"]
+        s["state_health_split_change_b"] = 0.9 * s["state_health_change_b"]
+    return row
 
 
 def _set(run, path, value=None, delta=None, remove=False, pct=esi.SHIFT_PCT):
@@ -212,6 +226,26 @@ def test_linear_runs_pass(k, others):
     health = next(line for line in summary["table"] if line["field"] == "health_change_b")
     expected = [ROW["health_change_b"] + k * (m - 0.22) for m in summary["multipliers"]]
     assert health["values"] == pytest.approx(expected)
+
+
+def test_the_medicaid_split_moves_with_the_price():
+    # The Medicaid price moves each state's split of Medicaid, CHIP and the
+    # Medicare Savings Programs as it moves the state's health spending.
+    source = with_split(ROW)
+    runs = [result(m, source=source) for m in (0.22, 0.5, 1.0)]
+    assert esi.check_control(published(source), runs[0]) == []
+    summary = esi.summarize(published(source), runs)
+    assert summary["problems"] == []
+    moved = set(summary["fields_moved"])
+    assert {
+        "state_deltas.TX.federal_health_split_change_b",
+        "state_deltas.TX.state_health_split_change_b",
+    } <= moved
+    # A control with the split doesn't match a published sweep without it.
+    assert any(
+        p == "state_deltas.TX.federal_health_split_change_b is on one side only"
+        for p in esi.check_control(published(), runs[0])
+    )
 
 
 def test_reports_what_moved():

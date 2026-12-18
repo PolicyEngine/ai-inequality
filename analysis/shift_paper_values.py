@@ -341,9 +341,13 @@ def prose_values(metadata, scenarios, lines, summary, full, midpoint, payroll):
     put("tx100", final["TX"], -1, 1)
     # Texas's regular matching rate falls from 59.83% to 58.54% on 1 October
     # 2026 (fiscal year 2027). An illustration, not a bound: a quarter of its
-    # added matched spending (Medicaid, CHIP and the Medicare Savings
-    # Programs, less coverage no government pays for) at that drop, which
-    # raises Texas's share of the cost.
+    # added Medicaid, CHIP and Medicare Savings Programs spending, less
+    # coverage no government pays for, at that drop, which raises Texas's share
+    # of the cost. Those programs' split holds gross shares, so it would also
+    # count coverage Texas paid for alone (policyengine-us 2.238.11 gives it no
+    # state-funded immigrant coverage) and the small Qualifying Individual
+    # program, which the federal government pays in full. Extra Help and
+    # premium tax credits sit outside it.
     tx = ten["state_deltas"]["TX"]
     if "federal_health_split_change_b" in tx:
         tx_health = (

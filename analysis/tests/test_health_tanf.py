@@ -688,6 +688,8 @@ STATE_ROW_COMPONENTS = {
     "unfunded_federal_coverage_change_b": "unfunded_federal",
     "unfunded_state_coverage_change_b": "unfunded_state",
     "excluded_health_programs_change_b": "excluded_health_programs",
+    "federal_health_split_change_b": "federal_health_split",
+    "state_health_split_change_b": "state_health_split",
     "tanf_change_b": "tanf",
     "tanf_state_charge_change_b": "tanf_charge",
     "tanf_in_state_benefits_change_b": "tanf_in_state_benefits",

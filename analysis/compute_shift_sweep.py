@@ -198,8 +198,11 @@ _STATE_HEALTH_TANF_FIELDS = (
     ("excluded_health_programs_change_b", "excluded_health_programs"),
     ("premium_tax_credit_change_b", "premium_tax_credit"),
     ("ptc_value_not_in_force_change_b", "ptc_value_not_in_force"),
-    # Medicaid, CHIP and the Medicare Savings Programs as the model splits
-    # them: the spending federal matching rates apply to.
+    # Medicaid, CHIP and the Medicare Savings Programs, each split by the payer
+    # shares policyengine-us books. These are gross program shares, not
+    # matched spending alone: coverage a state pays for by itself stays in the
+    # state's part, and the Qualifying Individual program, which the federal
+    # government pays in full, in the federal part.
     ("federal_health_split_change_b", "federal_health_split"),
     ("state_health_split_change_b", "state_health_split"),
     ("tanf_change_b", "tanf"),

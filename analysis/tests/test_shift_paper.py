@@ -166,28 +166,49 @@ class TestWordingClaims(TestSensitivityClaims):
     def test_texas_illustration_counts_only_matched_spending(self):
         # Federal matching applies to Medicaid, CHIP and the Medicare Savings
         # Programs. Spending only the federal government pays, such as
-        # Medicare's Extra Help, must leave the illustration alone.
-        tx = self.scenarios[10]["state_deltas"]["TX"]
-        before = paper.prose_values(*self.inputs)["tx_fmap10"]
-        # Texas has no state health program or Basic Health Program, so before
-        # Extra Help its matched spending is its health spending less premium
-        # tax credits.
-        split = {
-            "federal_health_split_change_b": tx["health_change_b"]
-            - tx["premium_tax_credit_change_b"]
-            + tx["unfunded_federal_coverage_change_b"],
-            "state_health_split_change_b": tx["unfunded_state_coverage_change_b"],
+        # Medicare's Extra Help, must leave the illustration alone. The fixtures
+        # are written out, so the test holds whichever schema the published
+        # sweep has.
+        states = self.scenarios[10]["state_deltas"]
+        legacy = {k: v for k, v in states["TX"].items() if not k.endswith("_health_split_change_b")}
+        current = {
+            **legacy,
+            "federal_health_split_change_b": 2.0,
+            "state_health_split_change_b": 1.5,
+            "unfunded_federal_coverage_change_b": 0.25,
+            "unfunded_state_coverage_change_b": 0.25,
         }
-        with patch.dict(tx, split):
-            assert paper.prose_values(*self.inputs)["tx_fmap10"] == before
-            with patch.dict(tx, {"health_change_b": tx["health_change_b"] + 1.0}):
-                assert paper.prose_values(*self.inputs)["tx_fmap10"] == before
-        # An older sweep without the split fields can't use Extra Help's.
-        programs = dict(self.inputs[0].get("health_tanf_programs") or {})
-        programs["federal"] = list(programs.get("federal", [])) + ["part_d_lis"]
-        with patch.dict(self.inputs[0], {"health_tanf_programs": programs}):
-            with self.assertRaisesRegex(AssertionError, "needs the split fields"):
-                paper.prose_values(*self.inputs)
+        drop = 0.5983 - 0.5854
+        metadata = self.inputs[0]
+        programs = dict(metadata.get("health_tanf_programs") or {})
+        without_extra_help = {
+            **programs,
+            "federal": [f for f in programs.get("federal", []) if f != "part_d_lis"],
+        }
+        with_extra_help = {
+            **programs,
+            "federal": [*without_extra_help["federal"], "part_d_lis"],
+        }
+
+        def illustration(row, federal_programs):
+            with patch.dict(states, {"TX": row}), patch.dict(
+                metadata, {"health_tanf_programs": federal_programs}
+            ):
+                return paper.prose_values(*self.inputs)["tx_fmap10"]
+
+        # A sweep with the split: Medicaid, CHIP and the Medicare Savings
+        # Programs, less coverage no government pays for.
+        split = f"{1000 * (2.0 + 1.5 - 0.25 - 0.25) * drop / 4:.0f}"
+        assert illustration(current, with_extra_help) == split
+        more_extra_help = {**current, "health_change_b": current["health_change_b"] + 1.0}
+        assert illustration(more_extra_help, with_extra_help) == split
+        # A sweep from before the split, on a model without Extra Help: Texas's
+        # health spending less premium tax credits.
+        old = legacy["health_change_b"] - legacy["premium_tax_credit_change_b"]
+        assert illustration(legacy, without_extra_help) == f"{1000 * old * drop / 4:.0f}"
+        # Such a sweep can't separate Extra Help out.
+        with self.assertRaisesRegex(AssertionError, "needs the split fields"):
+            illustration(legacy, with_extra_help)
 
     def test_poverty_rates_must_be_shares(self):
         # A rate above 100% once passed every check.

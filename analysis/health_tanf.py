@@ -76,18 +76,21 @@ the household's state:
 * The federal government pays ACA premium tax credits, the Basic Health
   Program and, where the release prices it, Medicare Part D's low-income
   subsidy (Extra Help). policyengine-us values Extra Help at the Medicare
-  Trustees' average payment per enrollee (prorated for a first award after
-  January, which the data don't report) for each enrollee its rules enroll.
-  Its take-up inputs, ``takes_up_medicare_part_d_if_eligible`` and
+  Trustees' average payment per enrollee for each enrollee its rules enroll.
+  It prorates a first award made on application from the application month,
+  which the data don't report, so it takes January and pays the full year, as
+  it does for automatic enrollment and carryover. Its take-up inputs,
+  ``takes_up_medicare_part_d_if_eligible`` and
   ``takes_up_part_d_lis_if_eligible``, default to true, and the data we run
   set neither, so every Medicare enrollee counts as in a Part D plan and every
-  eligible one as enrolled: we overstate Extra Help's level and likely its
-  change. States pay Medicare a phased-down contribution for full-benefit dual
-  eligibles enrolled in Part D (42 USC 1396u-5(c)), which moves with that
-  enrollment rather than with Extra Help. We don't model it, so when dual
-  enrollment rises we overstate the state's net revenue and understate the
-  federal government's by the same amount, and the reverse when it falls;
-  the combined line doesn't change.
+  eligible one as enrolled. That overstates Extra Help's level; its effect on
+  the change between scenarios depends on who becomes eligible and who stops
+  being eligible, so its sign is uncertain. States pay Medicare a phased-down
+  contribution for full-benefit dual eligibles enrolled in Part D (42 USC
+  1396u-5(c)), which moves with that enrollment rather than with Extra Help.
+  We don't model it, so when dual enrollment rises we overstate the state's
+  net revenue and understate the federal government's by the same amount, and
+  the reverse when it falls; the combined line doesn't change.
   Where policyengine-us counts the premium tax credit in
   ``household_refundable_tax_credits`` (PolicyEngine/policyengine-us#10773),
   the federal line counts the credit in force (``PTC_IN_FORCE``), the credit

@@ -78,7 +78,8 @@ RESIDUAL_LIMIT = 1e-3
 STATE = "CA"
 
 #: Dollar fields (by leaf name) that the Medicaid price reaches: Medicaid and
-#: CHIP spending, its value to households, and the totals that net it in.
+#: CHIP spending, its federal and state split, its value to households, and the
+#: totals that net it in.
 #: These may move with the multiplier, linearly. The coverage lines priced
 #: apart from it (state-only coverage, the Healthier Oregon overlap, the
 #: excluded programs, unfunded coverage) and the federal match flags may not.
@@ -87,6 +88,8 @@ MOVES_WITH_PRICE = frozenset(
         "health_change_b",
         "federal_health_change_b",
         "state_health_change_b",
+        "federal_health_split_change_b",
+        "state_health_split_change_b",
         "health_value_change_b",
         "total_rev_change_b",
         "revenue_change_b",

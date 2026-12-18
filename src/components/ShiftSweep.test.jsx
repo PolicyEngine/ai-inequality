@@ -468,8 +468,11 @@ test("the descriptions name Extra Help only when the run counts it", () => {
   expect(federalLineNoteUsHealthTanf(withExtraHelp)).toContain(
     "spends on ACA premium tax credits, the Basic Health Program, Medicare's Extra Help with Part D drug costs, and its matching share",
   );
-  const without = sweepData.metadata.health_tanf_programs;
-  expect(without.federal ?? []).not.toContain("part_d_lis");
+  const without = {
+    state: [],
+    excluded: [],
+    federal: ["assigned_aca_ptc", "basic_health_program"],
+  };
   expect(revenueDescriptionUsHealthTanf(without)).not.toMatch(/Extra Help/);
   expect(federalLineNoteUsHealthTanf(without)).toBe(
     "The payroll band includes employers' state unemployment insurance and other state and local payroll taxes. The health band includes what the federal government spends on ACA premium tax credits, the Basic Health Program, and its matching share of Medicaid, CHIP and the Medicare Savings Programs. Congress sets each state's TANF block grant at a fixed amount, so we charge every change in TANF benefits to the states.",
