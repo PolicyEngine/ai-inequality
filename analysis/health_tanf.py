@@ -73,8 +73,15 @@ the household's state:
   reports, for each run, the weighted costs the model books for people its
   own tests bar, by route and flagged for review, so a reader can tell a
   route federal law matches (a pregnant woman's CHIP, say) from an error.
-* The federal government pays ACA premium tax credits and the Basic Health
-  Program. Where policyengine-us counts the premium tax credit in
+* The federal government pays ACA premium tax credits, the Basic Health
+  Program and, where the release prices it, Medicare Part D's low-income
+  subsidy (Extra Help). policyengine-us values Extra Help at the Medicare
+  Trustees' average payment per enrollee for each enrollee its eligibility and
+  take-up rules enroll. States pay Medicare a phased-down contribution for
+  full-benefit dual eligibles' drug coverage (42 USC 1396u-5(c)), which moves
+  with dual enrollment rather than with Extra Help; we don't model it, so a
+  change in dual enrollment leaves that state payment out of the state lines.
+  Where policyengine-us counts the premium tax credit in
   ``household_refundable_tax_credits`` (PolicyEngine/policyengine-us#10773),
   the federal line counts the credit in force (``PTC_IN_FORCE``), the credit
   the tax unit uses, and the refundable credit lines net it out, so it counts
@@ -121,10 +128,15 @@ HEALTH_VALUE_VARIABLE = "healthcare_benefit_value"
 #: Programs whose cost ``federal_benefit_cost`` and ``state_benefit_cost``
 #: split between the federal government and the states.
 FMAP_SPLIT_HEALTH = ("medicaid_cost", "chip", "msp_cost")
-#: Federal programs: ACA premium tax credits, and the Basic Health Program,
-#: which federal pass-through funds (95% of the credits enrollees would have
-#: received) mostly pay for.
-FEDERAL_HEALTH = ("assigned_aca_ptc", "basic_health_program")
+#: Federal programs: ACA premium tax credits, the Basic Health Program, which
+#: federal pass-through funds (95% of the credits enrollees would have
+#: received) mostly pay for, and, from the policyengine-us release that adds it
+#: to ``healthcare_benefit_value``, Medicare Part D's low-income subsidy (Extra
+#: Help, ``part_d_lis``), which Medicare pays (42 USC 1395w-114).
+FEDERAL_HEALTH = ("assigned_aca_ptc", "basic_health_program", "part_d_lis")
+#: Federal programs that ``healthcare_benefit_value`` adds at every release the
+#: study runs; the others in ``FEDERAL_HEALTH`` count where a release adds them.
+REQUIRED_FEDERAL_HEALTH = ("assigned_aca_ptc", "basic_health_program")
 #: State health programs across policyengine-us releases. 1.764.6 models
 #: Healthier Oregon; later releases add the premium subsidies.
 STATE_HEALTH = (
@@ -347,7 +359,7 @@ def classify_health_programs(
             f"{HEALTH_VALUE_VARIABLE} adds programs this accounting doesn't "
             f"classify: {sorted(unknown)}"
         )
-    missing = (set(FMAP_SPLIT_HEALTH) | set(FEDERAL_HEALTH)) - value
+    missing = (set(FMAP_SPLIT_HEALTH) | set(REQUIRED_FEDERAL_HEALTH)) - value
     if missing:
         raise ValueError(f"{HEALTH_VALUE_VARIABLE} no longer adds {sorted(missing)}")
     listed = {HEALTH_LIST_ALIASES.get(name, name) for name in listed_health}
