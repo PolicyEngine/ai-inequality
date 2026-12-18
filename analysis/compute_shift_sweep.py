@@ -26,6 +26,7 @@ import gc
 import json
 import math
 import os
+from datetime import datetime, timezone
 from importlib.metadata import PackageNotFoundError, version
 
 import numpy as np
@@ -481,6 +482,10 @@ def _metadata(baseline):
         )
     return {
         "year": YEAR,
+        # The UTC date the run started, so the page and the paper can say when
+        # their figures are from (results carry their model version, data
+        # build and date).
+        "run_date": datetime.now(timezone.utc).date().isoformat(),
         "description": SHIFT_SWEEP_DESCRIPTION,
         "model_url": MODEL_URL,
         "policyengine_package": POLICYENGINE_PACKAGE,

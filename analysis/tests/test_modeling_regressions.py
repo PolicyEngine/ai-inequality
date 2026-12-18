@@ -1,6 +1,7 @@
 """Regression tests for analysis helpers that previously mis-modeled scenarios."""
 
 import importlib
+import re
 import sys
 import types
 
@@ -361,6 +362,8 @@ def test_shift_sweep_uses_fresh_simulation_for_each_shift_level(monkeypatch):
     )
     assert result["metadata"]["year"] == sweep.YEAR
     assert result["metadata"]["model_url"] == sweep.MODEL_URL
+    run_date = result["metadata"]["run_date"]
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", run_date)
     assert result["metadata"]["policyengine_version"]
     assert result["metadata"]["policyengine_us_version"]
     # Without the port, the record says what the installed policyengine-core
