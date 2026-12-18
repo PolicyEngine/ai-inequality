@@ -17,9 +17,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 try:
-    from analysis.emit_paper_values import sweep_net_revenue
+    from analysis.emit_paper_values import XLSX_PATH, realization_breakeven, sweep_net_revenue
 except ModuleNotFoundError:  # run as python analysis/paper_figures.py
-    from emit_paper_values import sweep_net_revenue
+    from emit_paper_values import XLSX_PATH, realization_breakeven, sweep_net_revenue
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "analysis", "outputs")
@@ -188,14 +188,17 @@ def main():
         key=lambda r: r["scenario"]["realization_rate"],
     )
     rp = srow("Rapid", "proportional")
-    rates = [r["scenario"]["realization_rate"] for r in real] + [1.0]
-    revs = [r["total_rev_change_b"] for r in real] + [rp["total_rev_change_b"]]
-    # Their committed Rapid corporate wedge (g_K x $486B; realization-independent).
+    points = {r["scenario"]["realization_rate"]: r["total_rev_change_b"] for r in real}
+    points[1.0] = rp["total_rev_change_b"]
+    grid = sorted(points.items())
+    rates, revs = zip(*grid)
+    # Their committed Rapid corporate wedge (g_K times their CBO 2030 CIT level;
+    # realization-independent).
     import pandas as pd
 
     wedge = float(
         pd.read_excel(
-            os.path.join(OUT, "yale_publishable_2030.xlsx"),
+            XLSX_PATH,
             sheet_name="revenue_grid_wide",
             engine="openpyxl",
         )
@@ -217,18 +220,17 @@ def main():
         label=f"Plus their corporate wedge (+${wedge:.0f}B)",
     )
     # Breakeven.
-    grid = sorted(zip(rates, revs))
-    for (x0, y0), (x1, y1) in zip(grid, grid[1:]):
-        if y0 <= 0 <= y1:
-            bx = 100 * (x0 + (0 - y0) * (x1 - x0) / (y1 - y0))
-            ax.plot([bx], [0], marker="D", color=BAD, ms=5)
-            ax.annotate(
-                f"breakeven {bx:.1f}%",
-                xy=(bx, 0),
-                xytext=(bx + 4, -38),
-                fontsize=8,
-                color=BAD,
-            )
+    breakeven = realization_breakeven(grid)
+    if breakeven is not None:
+        bx = 100 * breakeven
+        ax.plot([bx], [0], marker="D", color=BAD, ms=5)
+        ax.annotate(
+            f"breakeven {bx:.1f}%",
+            xy=(bx, 0),
+            xytext=(bx + 4, -38),
+            fontsize=8,
+            color=BAD,
+        )
     ax.set_xlabel("Realized share of the incremental capital flow (%)")
     ax.set_ylabel("Revenue change ($B, 2030)")
     ax.grid(axis="y")
@@ -276,14 +278,15 @@ def main():
             f"{v:+.1f}", xy=(v, c), xytext=(3, -2), textcoords="offset points",
             fontsize=7.5, color=GRAY,
         )
-    ax.annotate(
-        "WA has no income tax; its take is the\ncapital gains excise tax",
-        xy=(0.98, 0.05),
-        xycoords="axes fraction",
-        ha="right",
-        fontsize=7.5,
-        color=NAVY,
-    )
+    if "WA" in codes:
+        ax.annotate(
+            "WA includes the capital gains excise\nand the tax on millionaires",
+            xy=(0.98, 0.05),
+            xycoords="axes fraction",
+            ha="right",
+            fontsize=7.5,
+            color=NAVY,
+        )
     save(fig, "states.pdf")
 
 
