@@ -198,6 +198,10 @@ _STATE_HEALTH_TANF_FIELDS = (
     ("excluded_health_programs_change_b", "excluded_health_programs"),
     ("premium_tax_credit_change_b", "premium_tax_credit"),
     ("ptc_value_not_in_force_change_b", "ptc_value_not_in_force"),
+    # Medicaid, CHIP and the Medicare Savings Programs as the model splits
+    # them: the spending federal matching rates apply to.
+    ("federal_health_split_change_b", "federal_health_split"),
+    ("state_health_split_change_b", "state_health_split"),
     ("tanf_change_b", "tanf"),
     ("tanf_state_charge_change_b", "tanf_charge"),
     ("tanf_in_state_benefits_change_b", "tanf_in_state_benefits"),
