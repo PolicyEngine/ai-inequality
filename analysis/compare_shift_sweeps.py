@@ -33,7 +33,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
+import re
 import subprocess
 import sys
 
@@ -100,6 +102,14 @@ STATE_SUMS = (
     "unfunded_federal_coverage_change_b",
     "unfunded_state_coverage_change_b",
     "excluded_health_programs_change_b",
+)
+
+#: State fields the national row must equal the sum of where it has them:
+#: from policyengine-us 2.x, the premium tax credit in force and the assigned
+#: credit's value beyond it.
+OPTIONAL_STATE_SUMS = (
+    "premium_tax_credit_change_b",
+    "ptc_value_not_in_force_change_b",
 )
 
 #: Largest chart identity residual check_sweep accepts, in $B. policyengine-us
@@ -198,18 +208,22 @@ def _check_row(row):
             )
     # policyengine-us adds healthcare_benefit_value in float32, so this one
     # holds to float32 rounding of the aggregates, as the chart identity does.
+    # The assigned premium tax credit's value beyond the credit in force
+    # (health_tanf.household_frame) leaves it too; zero before policyengine-us 2.x.
     priced = (
         row["health_value_change_b"]
         - row["healthier_oregon_overlap_change_b"]
         - row["excluded_health_programs_change_b"]
         - row["unfunded_federal_coverage_change_b"]
         - row["unfunded_state_coverage_change_b"]
+        - row.get("ptc_value_not_in_force_change_b", 0.0)
     )
     if abs(row["health_change_b"] - priced) >= CHART_RESIDUAL_LIMIT_B:
         problems.append(
             f"{label}: health_change_b {row['health_change_b']:.6f} differs from "
             "healthcare_benefit_value less the Healthier Oregon overlap, the excluded "
-            f"programs and the unfunded coverage, {priced:.6f}"
+            "programs, the unfunded coverage and the premium tax credit's value "
+            f"beyond the credit in force, {priced:.6f}"
         )
     residual = row["chart_identity_residual_b"]
     if abs(residual) >= CHART_RESIDUAL_LIMIT_B:
@@ -222,7 +236,8 @@ def _check_row(row):
         return problems + [f"{label}: no state rows"]
     for code, d in states.items():
         problems.extend(_check_state(label, code, d))
-    for field in STATE_SUMS:
+    optional = tuple(field for field in OPTIONAL_STATE_SUMS if field in row)
+    for field in STATE_SUMS + optional:
         value = row.get(field)
         if value is None:
             problems.append(f"{label}: no {field}")
@@ -236,6 +251,49 @@ def _check_row(row):
     return problems
 
 
+#: Largest gap between a branch's Medicaid relative cost index and the
+#: baseline's that check_sweep accepts: the branch reads it from its root.
+INDEX_DRIFT_LIMIT = 1e-9
+#: The first policyengine-us whose branches read Medicaid's relative cost
+#: index from their root; a run on it or later must declare that it does.
+INDEX_FROM_ROOT_MODEL = (2, 180, 1)
+
+
+def _model_version(metadata):
+    """The run's policyengine-us version as (major, minor, patch), or None."""
+    text = metadata.get("policyengine_us_version") or (
+        metadata.get("policyengine_bundle") or {}
+    ).get("model_version")
+    parts = re.findall(r"\d+", str(text or ""))[:3]
+    return tuple(int(part) for part in parts) if len(parts) == 3 else None
+
+
+def _check_index_drift(row, required):
+    """A row's ``medicaid_relative_index_max_abs_diff`` problems.
+
+    ``required`` where the run's model prices Medicaid from its root's
+    relative cost index (``metadata.health_tanf_programs
+    .medicaid_priced_from_root_index``): then every row, the baseline's
+    included, must carry it. Wherever it appears it must be a finite number
+    (not a boolean or null) in [0, INDEX_DRIFT_LIMIT].
+    """
+    label = f"{row.get('shift_pct')}%"
+    field = "medicaid_relative_index_max_abs_diff"
+    if field not in row:
+        return [f"{label}: no {field}"] if required else []
+    drift = row[field]
+    if drift is None:
+        return [f"{label}: {field} is null"]
+    if isinstance(drift, bool) or not isinstance(drift, (int, float)) or not math.isfinite(drift):
+        return [f"{label}: {field} {drift!r} isn't a finite number"]
+    if not 0.0 <= drift <= INDEX_DRIFT_LIMIT:
+        return [
+            f"{label}: the branch's Medicaid relative cost index differs from the "
+            f"baseline's by {drift:.3g}, outside [0, {INDEX_DRIFT_LIMIT:g}]"
+        ]
+    return []
+
+
 def check_sweep(payload, expect_commit=None):
     """Every identity ``payload`` breaks, as messages; an empty list if none."""
     problems = []
@@ -243,9 +301,23 @@ def check_sweep(payload, expect_commit=None):
     shifts = [row.get("shift_pct") for row in rows]
     if shifts != SHIFT_GRID:
         problems.append(f"shift grid {shifts}, expected {SHIFT_GRID}")
+    metadata = payload.get("metadata") or {}
+    priced_from_root = (metadata.get("health_tanf_programs") or {}).get(
+        "medicaid_priced_from_root_index"
+    )
+    model = _model_version(metadata)
+    from_root_model = model is not None and model >= INDEX_FROM_ROOT_MODEL
+    if from_root_model and priced_from_root is not True:
+        problems.append(
+            "metadata.health_tanf_programs.medicaid_priced_from_root_index is "
+            f"{priced_from_root!r} for policyengine-us {'.'.join(map(str, model))}, "
+            "whose branches read Medicaid's index from their root"
+        )
     for row in rows:
         problems.extend(_check_row(row))
-    metadata = payload.get("metadata") or {}
+        problems.extend(
+            _check_index_drift(row, required=priced_from_root is True or from_root_model)
+        )
     bundle = metadata.get("policyengine_bundle") or {}
     if "net_income_excluded_benefits" not in bundle:
         problems.append(
@@ -334,21 +406,28 @@ def decompose_state(new, old, code):
 
 
 def chart_totals(row):
-    """The federal chart, the state charts and the taxes outside them, in $B.
+    """The federal chart, the state charts, the taxes outside them and local transfers, in $B.
 
     The state charts add up each state's ``state_net_change_b``; the federal
-    chart is what the total leaves after them, the taxes outside the charts and
-    the chart identity residual. ``src/utils/sweepRevenue.test.js`` checks the
-    federal chart's bands against the same total.
+    chart is what the total leaves after them, the taxes outside the charts,
+    the local refundable credits and benefits outside them too (which lower
+    the total; zero in rows from before policyengine-us 2.x) and the chart
+    identity residual. ``src/utils/sweepRevenue.test.js`` checks the federal
+    chart's bands against the same total.
     """
     states = sum(
         d["state_net_change_b"] for d in (row.get("state_deltas") or {}).values()
     )
     outside = row["taxes_outside_charts_change_b"]
+    local = row.get("local_transfers_change_b", 0.0)
     federal = (
-        row["total_rev_change_b"] - states - outside - row["chart_identity_residual_b"]
+        row["total_rev_change_b"]
+        - states
+        - outside
+        + local
+        - row["chart_identity_residual_b"]
     )
-    return {"federal": federal, "states": states, "outside": outside}
+    return {"federal": federal, "states": states, "outside": outside, "local_transfers": local}
 
 
 #: Metadata entries that hold results or nested records rather than run facts.
@@ -470,14 +549,16 @@ def report(new, old, state="CA"):
     ]
     lines.append(
         "| Shift | Total | Federal chart | State charts | Taxes outside the charts "
-        "| Federal health | State health | TANF | Without health | Earlier definition |"
+        "| Local credits and benefits | Federal health | State health | TANF "
+        "| Without health | Earlier definition |"
     )
-    lines.append("|" + "---:|" * 10)
+    lines.append("|" + "---:|" * 11)
     for row in new["scenarios"]:
         charts = chart_totals(row)
         lines.append(
             f"| {row['shift_pct']}% | {_b(row['total_rev_change_b'])} "
             f"| {_b(charts['federal'])} | {_b(charts['states'])} | {_b(charts['outside'])} "
+            f"| {_b(-charts['local_transfers'])} "
             f"| {_b(-row['federal_health_change_b'])} | {_b(-row['state_health_change_b'])} "
             f"| {_b(-row['tanf_change_b'])} | {_b(row['total_rev_change_excluding_health_b'])} "
             f"| {_b(row['total_rev_change_published_definition_b'])} |"

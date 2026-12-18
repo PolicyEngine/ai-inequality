@@ -13,7 +13,11 @@ import {
   EXPERIMENT_LIMITS,
   incomeShiftUrl,
 } from "../utils/countryConfig";
-import { baselineYearLabel, policyEngineLabel } from "../utils/modelMetadata";
+import {
+  baselineYearLabel,
+  dataLabel,
+  policyEngineLabel,
+} from "../utils/modelMetadata";
 import { showsHealthCoverageFigures } from "../utils/sweepRevenue";
 
 function formatTrillions(value, currencySymbol) {
@@ -67,7 +71,7 @@ function PolicyAnalysis() {
     <>
       <div className="section section-alt policy-analysis-hero">
         <div className="policy-analysis-hero-card">
-          <div className="policy-analysis-kicker">Prototype analysis</div>
+          <div className="policy-analysis-kicker">Policy analysis</div>
           <h1>What if income shifts from {laborTerm} to capital?</h1>
           <p className="policy-analysis-subtitle">
             This page is a concrete example of the kind of work we want to do
@@ -116,9 +120,30 @@ function PolicyAnalysis() {
             <div className="policy-analysis-brief-card">
               <h2>Model</h2>
               <p>
-                Results shown here come from <strong>{modelLabel}</strong> on a{" "}
-                <strong>{yearLabel}</strong> baseline. For the model structure
-                and variable definitions, see the{" "}
+                {country.incomeDistributionData ? (
+                  <>
+                    The baseline facts, the health coverage figures and the
+                    shift experiment come from <strong>{modelLabel}</strong>
+                    {dataLabel(metadata) && <> on {dataLabel(metadata)}</>} for{" "}
+                    <strong>{yearLabel}</strong>. The current income
+                    distribution chart comes from an earlier run
+                    {country.incomeDistributionData.source && (
+                      <>
+                        ,{" "}
+                        {policyEngineLabel(
+                          country.incomeDistributionData.source,
+                        )}
+                      </>
+                    )}
+                    .{" "}
+                  </>
+                ) : (
+                  <>
+                    Results shown here come from <strong>{modelLabel}</strong>{" "}
+                    on a <strong>{yearLabel}</strong> baseline.{" "}
+                  </>
+                )}
+                For the model structure and variable definitions, see the{" "}
                 <a href={docsUrl} target="_blank" rel="noreferrer">
                   PolicyEngine model documentation
                 </a>
