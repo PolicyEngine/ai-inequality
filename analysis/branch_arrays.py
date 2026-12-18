@@ -445,9 +445,59 @@ def shared_branch_arrays(freeze_sources: bool = True):
             uninstall()
 
 
+#: The first policyengine-core release that ships #556 itself.
+NATIVE_SHARING_CORE = (3, 32, 12)
+
+
+def _at_least(version: str, minimum: tuple[int, ...]) -> bool:
+    """Whether ``version`` is a release at or after ``minimum``, by PEP 440.
+
+    A pre-release of ``minimum`` (``3.32.12rc1``) comes before it, and an
+    unparseable version counts as earlier.
+    """
+    from packaging.version import InvalidVersion, Version
+
+    try:
+        return Version(version) >= Version(".".join(map(str, minimum)))
+    except InvalidVersion:
+        return False
+
+
+def _installed_core() -> str | None:
+    """The installed policyengine-core's version, or None where it isn't installed."""
+    try:
+        return importlib.metadata.version("policyengine-core")
+    except importlib.metadata.PackageNotFoundError:
+        return None
+
+
+def core_shares_natively(version: str | None = None) -> bool:
+    """Whether policyengine-core ``version`` (default: installed) ships #556 itself.
+
+    False where no policyengine-core is installed.
+    """
+    if version is None:
+        version = _installed_core()
+    return version is not None and _at_least(version, NATIVE_SHARING_CORE)
+
+
+def port_applies(version: str | None = None) -> bool:
+    """Whether ``install`` supports policyengine-core ``version`` (default: installed)."""
+    if version is None:
+        version = _installed_core()
+    return version == CORE_VERSION
+
+
 def metadata() -> dict:
     """What a run's output records about how its branches held arrays."""
     if not installed():
+        version = _installed_core()
+        if version is not None and core_shares_natively(version):
+            return {
+                "shared_until_first_read": True,
+                "by": f"policyengine-core {version}, which ships {UPSTREAM}",
+                "policyengine_core_version": version,
+            }
         return {"shared_until_first_read": False}
     return {
         "shared_until_first_read": True,

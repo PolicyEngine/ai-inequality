@@ -12,17 +12,18 @@ records:
 * California's change split by within-state market-income group, with the
   labor income each group gives up and the capital income it receives.
 * Federal net revenue: the all-government total less every state's net
-  change and less the state payroll taxes (``STATE_PAYROLL_TAXES``) and local
-  taxes (``LOCAL_TAXES``) that the all-government total counts but no state's
-  line holds. ``federal_net_published_definition_change_b`` keeps those
+  change, less the state payroll taxes (``STATE_PAYROLL_TAXES``) and local
+  taxes (``LOCAL_TAXES``), and plus the local refundable credits and benefits
+  (``local_transfers_change_b``), that the all-government total counts but no
+  state's line holds. ``federal_net_published_definition_change_b`` keeps those
   taxes: it is the all-government total less every state's net change, the
   split ``california_summary`` applies to the published sweep. The site's
   federal chart instead adds up its own bands, so its payroll band holds
   employers' state and local payroll taxes, and it leaves out workers' state
   payroll taxes, the Additional Medicare Tax,
   ``local_income_tax_before_refundable_credits`` and ``local_occupational_tax``.
-  New York City's and Maryland's local income taxes sit in those states'
-  income tax.
+  In policyengine-us 2.201.4 the local income tax holds New York City's and
+  Maryland's county income taxes, so no state's line holds them.
 * A within-state variant of the shift. The sweep scales every positive
   capital-income dollar in the country by one factor, so a state whose share of
   national capital income exceeds its share of labor income gains market
@@ -49,8 +50,11 @@ records:
   charge the state its TANF change beyond the copy its line holds. Where a
   state rule covers people whose immigration status rules out federal
   matching, we also charge the state the federal share policyengine-us books
-  for them (``health_tanf.state_only_accounting``). Federal funds still match
-  their emergency care, so we likely overstate the state's cost. We add every
+  for them (``health_tanf.state_only_accounting``). A model that applies the
+  federal immigration tests itself (policyengine-us 2.x) books those shares to
+  the state already, and ``state_only_accounting`` moves nothing after checking
+  it. Federal funds still match their emergency care, so we likely overstate
+  the state's cost. We add every
   program in ``healthcare_benefit_value`` to the all-government total, apart
   from the coverage ``health_tanf`` leaves out, and count TANF once, as
   ``tanf`` pays it. We again book what the states and localities leave as
@@ -60,7 +64,10 @@ records:
   (``medicaid_slcsp_state_denominator``), so on its own a shifted branch that
   adds enrollees cuts every enrollee's cost and keeps the state's total. Each
   branch here takes the baseline's denominator, as policyengine-us's reform
-  branches do, so a new enrollee adds cost.
+  branches do, so a new enrollee adds cost. From policyengine-us 2.180.1 the
+  model prices each enrollee from fixed per-enrollee amounts that a branch
+  reads at the baseline itself, and ``health_tanf.price_medicaid_at_baseline``
+  does nothing.
 
 Both shifts set each labor variable's stored ``*_before_lsr`` input along with
 the variable (``labor_inputs.set_labor_income``), so the formulas that read the
@@ -141,13 +148,15 @@ RUN_DESCRIPTION = (
     "child care subsidies, CVRP, CARE, FERA and three Los Angeles "
     "programs; no Medi-Cal or CalWORKs); California's employee SDI "
     "contribution is reported separately. Federal net revenue is the "
-    "all-government change less every state's net change and less state "
-    "payroll taxes (employee and employer) and local taxes, which the "
-    "all-government total counts but no state's line holds; "
+    "all-government change less every state's net change, less state "
+    "payroll taxes (employee and employer) and local taxes, and plus local "
+    "refundable credits and benefits, which the all-government total counts "
+    "but no state's line holds; "
     "federal_net_published_definition_change_b keeps them (all governments "
     "less the states). Each shifted branch prices Medicaid enrollees at "
     "the baseline's cost per enrollee (the baseline's "
-    "medicaid_slcsp_state_denominator), so state Medicaid totals move with "
+    "medicaid_slcsp_state_denominator, or from policyengine-us 2.180.1 the "
+    "model's own per-enrollee amounts), so state Medicaid totals move with "
     "enrollment. In the *_with_health_tanf fields, we also charge each "
     "state its share of Medicaid, CHIP and Medicare Savings Program costs "
     "under the matching shares policyengine-us builds "
@@ -489,7 +498,7 @@ def _other_tax_components_b(base, scen):
     }
 
 
-def _health_tanf_accounting(base, scen, state_net, all_government):
+def _health_tanf_accounting(base, scen, state_net, all_government, local_transfers=0.0):
     """Each government's change once health spending and TANF count, $B.
 
     ``state_net`` ($B by state) and ``all_government`` ($B) follow the sweep:
@@ -502,7 +511,9 @@ def _health_tanf_accounting(base, scen, state_net, all_government):
     line holds, the all-government total pays every health dollar and counts
     TANF once, as ``tanf`` pays it, and federal net revenue is
     what the states and localities leave, so TANF moves from the federal line to
-    the states'.
+    the states'. Local refundable credits and benefits (``local_transfers``,
+    $B) lower the all-government total, and localities pay them, so the
+    federal residual adds them back.
     """
     assert np.array_equal(base["state"], scen["state"]), "household order changed"
     w = base["weight"]
@@ -542,7 +553,8 @@ def _health_tanf_accounting(base, scen, state_net, all_government):
         "federal_net_with_health_tanf_change_b": all_government_with_health
         - all_states
         - outside["state_payroll_tax_change_b"]
-        - outside["local_tax_change_b"],
+        - outside["local_tax_change_b"]
+        + local_transfers,
         "other_states_net_with_health_tanf_change_b": all_states - states.get(STATE, 0.0),
         "states_losing_with_health_tanf_count": sum(1 for v in states.values() if v < -0.005),
         "state_net_with_health_tanf_change_b": dict(sorted(states.items())),
@@ -565,8 +577,13 @@ def _level_row(branch, freed, pct, base, base_rev, base_states, allocation):
     )
     losers = [c for c, v in state_net.items() if v < -0.005]
     all_government = delta["total_change"] / 1e9
+    # Local refundable credits and benefits: localities pay them (zero before
+    # policyengine-us 2.x).
+    local_transfers = delta.get("local_transfers_change", 0.0) / 1e9
     outside = _outside_state_measure(base, scen)
-    health_tanf = _health_tanf_accounting(base, scen, state_net, all_government)
+    health_tanf = _health_tanf_accounting(
+        base, scen, state_net, all_government, local_transfers
+    )
     components = {k: v / 1e9 for k, v in sorted(delta.items()) if isinstance(v, (int, float))}
     components.update(_other_tax_components_b(base, scen))
     return health_tanf | outside | {
@@ -578,7 +595,9 @@ def _level_row(branch, freed, pct, base, base_rev, base_states, allocation):
         "federal_net_change_b": all_government
         - all_states
         - outside["state_payroll_tax_change_b"]
-        - outside["local_tax_change_b"],
+        - outside["local_tax_change_b"]
+        + local_transfers,
+        "local_transfers_change_b": local_transfers,
         # All governments less the states, the split california_summary
         # applies to the published sweep.
         "federal_net_published_definition_change_b": all_government - all_states,

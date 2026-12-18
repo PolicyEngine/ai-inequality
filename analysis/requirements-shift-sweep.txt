@@ -1,0 +1,23 @@
+# The runtime of the income-shift sweep in src/data/shiftSweepData.json
+# (December 2026 rerun). Python 3.12.
+#
+# policyengine 6.25.0's release bundle certifies policyengine-us 2.2.2, so the
+# sweep runs policyengine-us 2.201.4 unmanaged, on an explicit local copy of
+# that bundle's certified dataset (populace-us-2024-spm-20260915, sha256
+# 6496cc43...), and the output's policyengine_bundle records the pairing as
+# unverified:
+#   python -m analysis.compute_shift_sweep --allow-unmanaged --dataset PATH.h5
+# policyengine 6.25.0 is installed without its [us] extra, which would pin
+# policyengine-us 2.2.2. Other scripts keep requirements.txt's runtime.
+policyengine==6.25.0
+policyengine-us==2.201.4
+policyengine-core==3.47.0
+spm-calculator==1.1.0
+microdf-python==1.3.10
+pandas==3.1.2
+numpy==2.5.5
+h5py==3.16.0
+tables==3.11.1
+pydantic==2.14.4
+pytest
+hypothesis

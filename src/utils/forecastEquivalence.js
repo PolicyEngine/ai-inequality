@@ -40,9 +40,63 @@ export function forecastMarkers(aiScenariosData) {
   return markers.sort((a, b) => a.shiftPct - b.shiftPct);
 }
 
-/** The band from 0 to the largest forecast-equivalent shift, or null. */
+/**
+ * What one scenario's tilt does in the scenario run itself: its proportional
+ * variant against growth with factor shares held fixed, in $B for the
+ * scenario year. The match to the sweep axis covers labor income only. The
+ * scenarios grow households' capital income at the economy-wide capital rate,
+ * not by the labor income households lose, so household market income falls
+ * with the tilt, while the sweep holds it fixed. Null when either row is
+ * missing.
+ */
+export function tiltInScenarioRun(aiScenariosData, name) {
+  const rows = aiScenariosData?.scenarios ?? [];
+  const tilted = rows.find(
+    (row) =>
+      row.name === name &&
+      row.inequality === "proportional" &&
+      !row.holdSharesFixed &&
+      (row.realizationRate ?? 1) === 1,
+  );
+  const sharesFixed = rows.find(
+    (row) =>
+      row.name === name &&
+      row.holdSharesFixed &&
+      (row.realizationRate ?? 1) === 1,
+  );
+  const fields = ["revenueChange", "marketIncomeChange"];
+  if (
+    !tilted ||
+    !sharesFixed ||
+    fields.some(
+      (field) =>
+        !Number.isFinite(tilted[field]) || !Number.isFinite(sharesFixed[field]),
+    )
+  ) {
+    return null;
+  }
+  return {
+    name,
+    year: aiScenariosData.year,
+    sharesFixedRevenueB: sharesFixed.revenueChange,
+    tiltedRevenueB: tilted.revenueChange,
+    revenueCostB: sharesFixed.revenueChange - tilted.revenueChange,
+    marketIncomeCostB:
+      sharesFixed.marketIncomeChange - tilted.marketIncomeChange,
+  };
+}
+
+/**
+ * The band from 0 to the largest forecast-equivalent shift, or null, with the
+ * largest scenario's tilt in its own run for the sweep's "For scale" note.
+ */
 export function forecastBand(aiScenariosData) {
   const markers = forecastMarkers(aiScenariosData);
   if (markers.length === 0) return null;
-  return { markers, maxPct: markers[markers.length - 1].shiftPct };
+  const largest = markers[markers.length - 1];
+  return {
+    markers,
+    maxPct: largest.shiftPct,
+    tilt: tiltInScenarioRun(aiScenariosData, largest.name),
+  };
 }
