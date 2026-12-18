@@ -871,17 +871,36 @@ def test_labor_income_leaves_an_unused_stored_input_alone():
 # --- Against policyengine-us ------------------------------------------------------
 
 
+#: A county for each state the fixtures use, outside every county with a local
+#: program in policyengine-us (Los Angeles, New York City, Harris and the
+#: rest). From policyengine-us 2.x, SPM thresholds need a county: without one,
+#: a dataset's poverty measures raise. Earlier models get none, so their
+#: fixtures keep the inputs their tests were written for.
+FIXTURE_COUNTIES = {6: "06019", 25: "25025", 36: "36001", 48: "48029"}
+
+
+def _model_needs_county():
+    from importlib.metadata import PackageNotFoundError, version
+
+    try:
+        return int(version("policyengine-us").split(".")[0]) >= 2
+    except (PackageNotFoundError, ValueError):
+        return False
+
+
 def _people_dataset(people):
     """A flat dataset, one row per person, as a DataFrame.
 
     ``people`` holds (household, state FIPS, age, columns) for each person; each
     household is one tax unit, SPM unit, family and marital unit, and its first
-    person heads the tax unit.
+    person heads the tax unit. On policyengine-us 2.x each household gets its
+    state's ``FIXTURE_COUNTIES`` county.
     """
     import pandas as pd
 
     rows = []
     heads = set()
+    with_county = _model_needs_county()
     for i, (household, fips, age, columns) in enumerate(people):
         row = {
             "person_id__2026": i,
@@ -896,6 +915,8 @@ def _people_dataset(people):
             "is_tax_unit_head__2026": household not in heads,
             "is_tax_unit_dependent__2026": household in heads and age < 18,
         }
+        if with_county:
+            row["county_fips__2026"] = FIXTURE_COUNTIES[fips]
         heads.add(household)
         row.update({f"{k}__2026": v for k, v in columns.items()})
         rows.append(row)
@@ -985,6 +1006,70 @@ def test_classification_matches_the_installed_engine():
     assert set(record["tanf_states_in_state_benefits"]) <= {"MA"}
 
 
+def test_a_new_medicaid_enrollee_costs_their_baseline_price():
+    # From policyengine-us 2.180.1 a branch reads Medicaid's relative cost
+    # index from its root. Someone a branch's lower earnings make eligible
+    # costs what the baseline prices them at if enrolled, never zero.
+    pytest.importorskip("policyengine_us")
+    from policyengine_us import Simulation
+
+    sim = Simulation(
+        situation={
+            "people": {"p": {"age": {2026: 30}, "employment_income": {2026: 80_000}}},
+            "households": {"h": {"members": ["p"], "state_code": {2026: "CA"}}},
+        }
+    )
+    if health_tanf.MEDICAID_RELATIVE_INDEX not in sim.tax_benefit_system.variables:
+        pytest.skip("this model prices Medicaid from a baseline denominator instead")
+    assert not sim.calculate("medicaid_enrolled", 2026)[0]
+    price = float(sim.calculate("medicaid_cost_if_enrolled", 2026)[0])
+    assert price > 0
+    branch = sim.get_branch("lower_earnings")
+    set_labor_income(sim, branch, "employment_income", 2026, [5_000.0])
+    assert branch.calculate("medicaid_enrolled", 2026)[0]
+    assert float(branch.calculate("medicaid_cost", 2026)[0]) == pytest.approx(price)
+    assert float(branch.calculate("medicaid_federal_cost", 2026)[0]) > 0
+    assert health_tanf.relative_index_drift(sim, branch, 2026) == 0.0
+
+
+def test_a_dataset_branch_reads_the_medicaid_index_from_its_root():
+    # Dataset mode, where the index is relative to the cell's enrollees. A
+    # 30-year-old enrolls in the baseline; the branch cuts a 60-year-old's
+    # earnings so they enroll too. Computed afresh, the cell's mean index would
+    # rise with the older enrollee and the 30-year-old's relative index fall;
+    # read from the root, nobody's changes.
+    pytest.importorskip("policyengine_us")
+    from policyengine_us import Microsimulation
+
+    def people(older_earnings):
+        return [
+            (0, 6, 30, {"employment_income_before_lsr": 9_000.0, **TAKE_UP}),
+            (1, 6, 60, {"employment_income_before_lsr": older_earnings, **TAKE_UP}),
+        ]
+
+    base = Microsimulation(dataset=_people_dataset(people(200_000.0)))
+    index = health_tanf.MEDICAID_RELATIVE_INDEX
+    if index not in base.tax_benefit_system.variables:
+        pytest.skip("this model prices Medicaid from a baseline denominator instead")
+
+    def person(sim, variable):
+        return np.asarray(sim.calculate(variable, 2026).values)
+
+    assert person(base, "medicaid_enrolled").tolist() == [True, False]
+    branch = base.get_branch("lower_earnings")
+    set_labor_income(base, branch, "employment_income", 2026, [9_000.0, 5_000.0])
+    assert person(branch, "medicaid_enrolled").tolist() == [True, True]
+    assert health_tanf.relative_index_drift(base, branch, 2026) == 0.0
+    # The fixture is sensitive: the same people as their own baseline.
+    own = Microsimulation(dataset=_people_dataset(people(5_000.0)))
+    assert person(own, "medicaid_enrolled").tolist() == [True, True]
+    assert abs(person(own, index)[0] - person(base, index)[0]) > 1e-3
+    # The new enrollee costs their baseline price.
+    price = person(base, "medicaid_cost_if_enrolled")[1]
+    assert price > 0
+    assert person(branch, "medicaid_cost")[1] == pytest.approx(price)
+
+
 def test_chart_identity_and_labor_inputs_on_policyengine():
     from analysis.labor_capital_shift import _apply_shift
 
@@ -1069,21 +1154,45 @@ def test_two_level_sweep_rows_add_up():
     )
     baseline, half = result["scenarios"]
     assert baseline["total_rev_change_b"] == 0.0
-    assert result["metadata"]["branch_arrays"]["shared_until_first_read"]
-    assert result["metadata"]["branch_arrays"]["sources_frozen"]
+    branch_metadata = result["metadata"]["branch_arrays"]
+    assert branch_metadata["shared_until_first_read"]
+    # Only the port freezes sources; a native policyengine-core records its version.
+    if "port_of" in branch_metadata:
+        assert branch_metadata["sources_frozen"]
+    else:
+        assert "policyengine_core_version" in branch_metadata
     states = half["state_deltas"]
+    # sweepRevenue.js federalRow: dependents' tax counts, and local credits
+    # and benefits come out of the credit and benefit lines (zero before 2.x).
+    local_credits = half.get("local_refundable_credits_change_b", 0.0)
+    local_benefits = half.get("local_benefits_change_b", 0.0)
     federal_chart = (
         half["fed_income_tax_before_refundable_credits_change_b"]
-        - (half["refundable_credits_change_b"] - half["state_refundable_credits_change_b"])
+        + half.get("dependent_income_tax_change_b", 0.0)
+        - (
+            half["refundable_credits_change_b"]
+            - half["state_refundable_credits_change_b"]
+            - local_credits
+        )
         + half["employer_payroll_change_b"]
         + half["employee_ss_tax_change_b"]
         + half["employee_medicare_tax_change_b"]
         + half["self_employment_tax_change_b"]
-        - (half["benefits_change_b"] - half["state_benefits_change_b"] - half["tanf_change_b"])
+        - (
+            half["benefits_change_b"]
+            - half["state_benefits_change_b"]
+            - local_benefits
+            - half["tanf_change_b"]
+        )
         - half["federal_health_change_b"]
     )
     all_states = sum(row["state_net_change_b"] for row in states.values())
-    rows_total = federal_chart + all_states + half["taxes_outside_charts_change_b"]
+    rows_total = (
+        federal_chart
+        + all_states
+        + half["taxes_outside_charts_change_b"]
+        - half.get("local_transfers_change_b", 0.0)
+    )
     # The rows the site reads leave the residual the sweep reports, to the
     # dollar (in $B, so 1e-9 is a dollar): the per-state rows hold the
     # national state lines.

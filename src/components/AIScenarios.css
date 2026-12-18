@@ -1,6 +1,6 @@
 /* Stat tiles, crossover note, and capital-scope table for the AI scenarios
- * section. Layout-only additions; palette and radii come from the shared
- * PolicyEngine tokens in index.css. */
+ * section. Layout-only additions; colours come from @policyengine/ui-kit
+ * and radii from index.css. */
 
 .ai-scenarios-stats {
   display: grid;
@@ -10,8 +10,8 @@
 }
 
 .ai-scenarios-stat {
-  background: var(--pe-gray-50);
-  border: 1px solid var(--pe-gray-200);
+  background: var(--background-secondary);
+  border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   padding: var(--space-4);
 }
@@ -21,30 +21,30 @@
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: var(--pe-gray-500);
+  color: var(--muted-foreground);
   margin-bottom: var(--space-1);
 }
 
 .ai-scenarios-stat-value {
   font-size: 1.5rem;
   font-weight: 700;
-  color: var(--pe-gray-900);
+  color: var(--foreground);
   font-variant-numeric: tabular-nums;
   line-height: 1.2;
 }
 
 .ai-scenarios-stat-delta {
   font-size: 0.8rem;
-  color: var(--pe-gray-500);
+  color: var(--muted-foreground);
   margin-top: var(--space-1);
   font-variant-numeric: tabular-nums;
 }
 
 .ai-scenarios-crossover {
   font-size: 0.9rem;
-  color: var(--pe-gray-700);
-  background: var(--pe-teal-50);
-  border: 1px solid var(--pe-teal-100);
+  color: var(--color-gray-700);
+  background: var(--color-teal-50);
+  border: 1px solid var(--color-teal-100);
   border-radius: var(--radius-md);
   padding: var(--space-3) var(--space-4);
   margin: 0 0 var(--space-6);
@@ -55,8 +55,8 @@
 .ai-scenarios-stat-note {
   font-size: 0.85rem;
   line-height: 1.55;
-  color: var(--pe-gray-600);
-  border-left: 2px solid var(--pe-gray-200);
+  color: var(--muted-foreground);
+  border-left: 2px solid var(--border);
   padding-left: var(--space-4);
   margin: var(--space-4) 0 var(--space-6);
 }
@@ -69,6 +69,12 @@
   margin-top: var(--space-8);
 }
 
+/* The table's four columns need about 340px, more than a 375px phone's card
+   gives them, so the table scrolls inside this box there. */
+.ai-scenarios-scope-table-wrap {
+  overflow-x: auto;
+}
+
 .ai-scenarios-scope-table {
   width: 100%;
   border-collapse: collapse;
@@ -79,7 +85,7 @@
 .ai-scenarios-scope-table th,
 .ai-scenarios-scope-table td {
   padding: var(--space-2) var(--space-3);
-  border-bottom: 1px solid var(--pe-gray-200);
+  border-bottom: 1px solid var(--border);
   text-align: right;
 }
 
@@ -89,13 +95,29 @@
 }
 
 .ai-scenarios-scope-table thead th {
-  color: var(--pe-gray-500);
+  color: var(--muted-foreground);
   font-weight: 600;
   font-size: 0.8rem;
 }
 
+/* minmax(0, 1fr) lets the columns shrink below the tiles' content, so the
+   grid never draws wider than its card. On a phone the tiles' padding
+   narrows so that two still fit side by side at 375px; on narrower phones
+   they stack. */
 @media (max-width: 768px) {
   .ai-scenarios-stats {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .ai-scenarios-stat {
+    padding: var(--space-3);
+  }
+}
+
+@media (max-width: 374px) {
+  .ai-scenarios-stats {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

@@ -2,8 +2,48 @@ export function policyEngineVersion(metadata) {
   return metadata.policyengine_version ?? "version unavailable";
 }
 
+// The model a run used, named by its country package: "policyengine-us
+// 2.201.4". policyengine_version is the policyengine.py wrapper's version,
+// which says nothing about the tax and benefit rules, so it names the run only
+// when the country package goes unrecorded. Sweep exports spell the fields in
+// snake case and the scenario export in camel case.
 export function policyEngineLabel(metadata) {
+  const modelPackage =
+    metadata.country_model_package ?? metadata.countryModelPackage;
+  const modelVersion =
+    metadata.country_model_version ?? metadata.countryModelVersion;
+  if (modelPackage && modelVersion) return `${modelPackage} ${modelVersion}`;
   return `PolicyEngine ${policyEngineVersion(metadata)}`;
+}
+
+const MICROCOSM_US_NATIONAL_RELEASE =
+  /\/releases\/microcosm-us-(\d{4})-national\//;
+
+// The Microcosm national release a dataset path points into, as a page names
+// it, or null for any other path.
+export function microcosmReleaseLabel(datasetUri) {
+  const release = MICROCOSM_US_NATIONAL_RELEASE.exec(datasetUri ?? "");
+  return release ? `Microcosm US ${release[1]} (national release)` : null;
+}
+
+// The microdata a run used, as a page names it, or null for data with no such
+// label. Each key that holds a frozen id appears only inside the call that
+// labels it (retiredDatasetNames.test.jsx, ALLOWED_READS), so a page never
+// prints the id.
+export function dataLabel(metadata) {
+  return (
+    microcosmBuildLabel(metadata.certifiedDataBuildId) ??
+    microcosmReleaseLabel(metadata.dataset_uri)
+  );
+}
+
+// The baseline year as a reader names it. policyengine-uk's year 2026 is the
+// 2026-27 tax year, April 2026 to March 2027.
+export function baselineYearLabel(metadata, year = metadata.year) {
+  if (year == null) return year;
+  return metadata.country_id === "uk"
+    ? `${year}-${String(year + 1).slice(-2)}`
+    : `${year}`;
 }
 
 const MICROCOSM_US_BUILD_ID =

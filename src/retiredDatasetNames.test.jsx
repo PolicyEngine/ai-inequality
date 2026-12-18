@@ -1,12 +1,20 @@
-import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, lstatSync, readFileSync, readdirSync } from "node:fs";
+import { dirname, join, posix } from "node:path";
 
 import { PolicyEngineShell } from "@policyengine/ui-kit/layout";
 import { fireEvent, render } from "@testing-library/react";
 import { parse } from "espree";
 import { useMemo, useState } from "react";
 import { MemoryRouter } from "react-router-dom";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 
 import { memoMarkdown } from "./data/memoContent";
 import { COUNTRIES, countryFromSearchParams } from "./utils/countryConfig";
@@ -37,11 +45,10 @@ const ALLOWED_PHRASES = [];
 // Pages that show a retired name today. Remove an entry once its page stops.
 // A link to any other outside page passes, so read each new one by eye.
 const PAGES_SHOWING_RETIRED_NAMES = [
-  // The org page renders its profile README, which lists the earlier
-  // dataset's repository, and the org's repository list shows retired names
-  // in repository descriptions.
+  // The org's repository list, which the org page also shows, includes the
+  // earlier dataset's archived repository and an archived repository whose
+  // description names that dataset.
   /^https?:\/\/(?:www\.)?github\.com\/(?:orgs\/)?PolicyEngine(?:\/repositories)?\/?(?:[?#]|$)/i,
-  /^https?:\/\/(?:www\.)?github\.com\/PolicyEngine\/\.github\/(?:tree|blob)\/[^/?#]+\/profile(?:\/README\.md)?\/?(?:[?#]|$)/i,
   // Their READMEs print Microcosm's release ids, link its pre-August pages or
   // use its old name, which microcosm-dynamics' description also uses. The
   // repository's page, a branch's root and the README itself show them.
@@ -69,6 +76,11 @@ const SHELL_LINKS_TO_RETIRED_PAGES = [
 // Where policyengine.org serves the study, so links resolve as they do there.
 const STUDY_URL = "https://policyengine.org/us/ai-inequality";
 const STUDY_PATH = new URL(STUDY_URL).pathname;
+// policyengine.org also serves the study at the UK address, by rewriting it to
+// the US one with ?country=uk. The browser keeps the UK path, and the pages
+// take the UK as their country from it.
+const UK_STUDY_URL = "https://policyengine.org/uk/ai-inequality";
+const STUDY_URLS = [STUDY_URL, UK_STUDY_URL];
 
 const ROOT = process.cwd();
 
@@ -197,14 +209,21 @@ const BUILT_PAGES = existsSync(join(ROOT, OUT))
     )
   : null;
 
-// Each route in each country, written as a visitor reaches it.
-const DEFAULT_COUNTRY = countryFromSearchParams(new URLSearchParams());
-const PAGES = ROUTES.flatMap(({ path, View }) =>
-  Object.keys(COUNTRIES).map((country) => [
-    country === DEFAULT_COUNTRY ? path : `${path}?country=${country}`,
-    View,
-  ]),
-);
+// Each route in each country at each of the study's addresses, written as a
+// visitor reaches it: with no query for the country the address implies, and
+// with ?country= for the other.
+const PAGES = STUDY_URLS.flatMap((study) => {
+  const studyPath = new URL(study).pathname;
+  const ownCountry = countryFromSearchParams(new URLSearchParams(), studyPath);
+  return ROUTES.flatMap(({ path, View }) =>
+    Object.keys(COUNTRIES).map((country) => {
+      const entry =
+        country === ownCountry ? path : `${path}?country=${country}`;
+      const label = study === STUDY_URL ? entry : `${studyPath}${entry}`;
+      return { label, entry, View, study };
+    }),
+  );
+});
 
 // The one module that recognizes the frozen release-id prefix, and the one
 // token in it that may spell the old name.
@@ -238,10 +257,13 @@ function opensUnrenderedPage(url) {
   );
 }
 
-// True for a request for a file public/ serves at the study's address.
+// True for a request for a file public/ serves at either of the study's
+// addresses. The UK address serves each file the US one does.
 function servesFile(url) {
-  const prefix = `${STUDY_URL}/`;
-  if (!url.startsWith(prefix)) return false;
+  const prefix = STUDY_URLS.map((study) => `${study}/`).find((start) =>
+    url.startsWith(start),
+  );
+  if (!prefix) return false;
   const path = url.slice(prefix.length).replace(/[?#].*$/, "");
   return publicFiles.includes(`public/${decodeURIComponent(path)}`);
 }
@@ -346,20 +368,372 @@ function linksIn(path) {
   ].map((url) => url.replace(/[.,;:!?]+$/, ""));
 }
 
-// Every way site code can ask the network for something, and the one form the
-// site uses: a fetch of a file that public/ serves, named in the call or in a
-// string constant that site code defines.
+// Every way site code can ask the network for something. The fetch check
+// counts these words in each module's code, comments aside, and requires as
+// many calls of the one form the site uses, which servedFetches finds. It
+// reads only site modules, each parsed as module code, so it can't see:
+// - a request through an API this list leaves out, such as an image, a
+//   worker, a service worker, caches.add, import() of a URL, or a
+//   stylesheet's url() or @import;
+// - code a module loads from outside the modules the check reads, such as a
+//   file outside src/ and app/, a test-named file, a data: URI, the files
+//   require.context finds, or a file an import's loader attributes turn into
+//   code;
+// - code that Next bundles from the repo's root, such as
+//   instrumentation-client.js or pages/;
+// - code in a file that the bundler reads as a script, where <!-- starts a
+//   comment that a module parse doesn't see;
+// - a global that code rewrites through a computed key, as in
+//   globalThis["fe" + "tch"], or a built-in prototype that code patches;
+// - a resolution that package.json's browser, imports or exports fields, or
+//   next.config's or jsconfig's settings, change.
+// main's check couldn't see those either.
 const REQUESTS =
   /\b(?:fetch|XMLHttpRequest|EventSource|WebSocket|sendBeacon|axios)\b/g;
-const SERVED_FETCH = /\bfetch\(withBasePath\((?:"([^"]+)"|(\w+))\)\)/g;
-const STRING_CONSTANT = /\bconst (\w+) = "([^"]*)";/g;
+// The module that declares withBasePath, the helper each served fetch calls.
+const BASE_PATH_MODULE = "src/utils/basePath.js";
 
-// The file a served fetch asks for, or null when it names a constant that site
-// code never defines or defines with more than one value.
-function fetchedFile([, literal, name], constants) {
-  if (literal) return literal;
-  const values = constants.get(name) ?? new Set();
-  return values.size === 1 ? [...values][0] : null;
+// Each call in a module's syntax tree of the one form the site uses to fetch a
+// file that public/ serves: fetch(withBasePath(FILE)), where FILE is a string
+// or a name, with any name appended, as in fetch(withBasePath(FILE) + QUERY).
+// Both callees must be plain names, so a call such as api.fetch(...) isn't
+// one, and the call may pass nothing else.
+function servedFetches(tree) {
+  const calls = [];
+  const named = (node, name) =>
+    node?.type === "Identifier" && node.name === name;
+  walk(tree, (node) => {
+    if (node.type !== "CallExpression" || !named(node.callee, "fetch")) return;
+    if (node.arguments.length !== 1) return;
+    let [argument] = node.arguments;
+    let suffix = null;
+    if (
+      argument.type === "BinaryExpression" &&
+      argument.operator === "+" &&
+      argument.right.type === "Identifier"
+    ) {
+      suffix = argument.right.name;
+      argument = argument.left;
+    }
+    if (
+      argument.type !== "CallExpression" ||
+      !named(argument.callee, "withBasePath") ||
+      argument.arguments.length !== 1
+    ) {
+      return;
+    }
+    const [file] = argument.arguments;
+    if (file.type === "Literal" && typeof file.value === "string") {
+      calls.push({ literal: file.value, name: null, suffix });
+    } else if (file.type === "Identifier") {
+      calls.push({ literal: null, name: file.name, suffix });
+    }
+  });
+  return calls;
+}
+
+// The names a binding pattern binds, such as a, c and d in `{ a, b: [c], ...d }`.
+// A member expression, as in `window.a = x`, binds none.
+function patternNames(pattern) {
+  switch (pattern?.type) {
+    case "Identifier":
+      return [pattern.name];
+    case "ObjectPattern":
+      return pattern.properties.flatMap((property) =>
+        patternNames(
+          property.type === "RestElement" ? property.argument : property.value,
+        ),
+      );
+    case "ArrayPattern":
+      return pattern.elements.flatMap(patternNames);
+    case "AssignmentPattern":
+      return patternNames(pattern.left);
+    case "RestElement":
+      return patternNames(pattern.argument);
+    default:
+      return [];
+  }
+}
+
+// True for a source that webpack reads as a relative path: ".", ".." or one
+// starting with "./" or "../". It reads ".cfg/x" as a package.
+const isRelative = (source) => /^\.\.?(?:\/|$)/.test(source);
+
+// The site module that a relative import names, or null for any other import.
+// Bundlers try the bare path, file endings in different orders, a
+// directory's package.json and its index files, so the import gives a module
+// only when exactly one of those exists, as a site module or as a file or
+// link on disk, and it is a site module. An import that ends in a slash,
+// which webpack reads only as a directory, or that holds a query, a hash or a
+// backslash gives null too.
+function importedPath(from, source, modules) {
+  if (!isRelative(source) || /\/$|[?#\\]/.test(source)) return null;
+  const base = posix.join(posix.dirname(from), source);
+  const endings = [
+    ".js",
+    ".jsx",
+    ".mjs",
+    ".cjs",
+    ".ts",
+    ".tsx",
+    ".mts",
+    ".cts",
+    ".json",
+    ".wasm",
+  ];
+  const onDisk = (path) => {
+    try {
+      const file = lstatSync(join(ROOT, path));
+      return file.isFile() || file.isSymbolicLink();
+    } catch {
+      return false;
+    }
+  };
+  const found = [
+    "",
+    ...endings,
+    "/package.json",
+    "/index",
+    ...endings.map((ending) => `/index${ending}`),
+  ]
+    .map((ending) => base + ending)
+    .filter((path) => modules.has(path) || onDisk(path));
+  return found.length === 1 && modules.has(found[0]) ? found[0] : null;
+}
+
+// Every way site code binds or writes a name, read from each module's syntax
+// tree: each declaration (by const, let, var or a function declaration), with
+// its module, its kind and whether it sits at the module's top level; each
+// module that imports the name as itself, with the module it imports from;
+// each module that exports its own binding as the name; and whether anything
+// else binds or writes it: a pattern, a parameter, a function or class
+// expression's name, a class, a catch clause, an assignment, an update, a
+// for-in or for-of loop, a renamed, default or namespace import, an import
+// with attributes, which Turbopack can run through a loader, a re-export, or
+// an export of another binding under the name. Null when espree can't parse a
+// module, whose bindings would go unread.
+function bindingsOf(name, modules) {
+  const found = {
+    declarations: [],
+    importers: [],
+    exporters: [],
+    other: false,
+  };
+  const binds = (...patterns) => patterns.flatMap(patternNames).includes(name);
+  const topLevel = (parent) =>
+    parent?.type === "Program" || parent?.type === "ExportNamedDeclaration";
+  for (const [path, { tree }] of modules) {
+    if (!tree) return null;
+    const declare = (kind, init, parent) => {
+      found.declarations.push({ path, kind, init, topLevel: topLevel(parent) });
+      if (parent?.type === "ExportNamedDeclaration") found.exporters.push(path);
+    };
+    walk(tree, (node, parent) => {
+      switch (node.type) {
+        case "VariableDeclaration":
+          for (const { id, init } of node.declarations) {
+            if (id.type === "Identifier" && id.name === name) {
+              declare(node.kind, init, parent);
+            } else if (binds(id)) found.other = true;
+          }
+          break;
+        case "FunctionDeclaration":
+          if (node.id?.name === name) declare("function", node, parent);
+          if (binds(...node.params)) found.other = true;
+          break;
+        case "FunctionExpression":
+        case "ArrowFunctionExpression":
+          if (binds(node.id, ...node.params)) found.other = true;
+          break;
+        case "ClassDeclaration":
+        case "ClassExpression":
+        case "CatchClause":
+          if (binds(node.id ?? node.param)) found.other = true;
+          break;
+        case "AssignmentExpression":
+        case "ForInStatement":
+        case "ForOfStatement":
+          if (binds(node.left)) found.other = true;
+          break;
+        case "UpdateExpression":
+          if (binds(node.argument)) found.other = true;
+          break;
+        case "ImportDeclaration":
+          for (const specifier of node.specifiers) {
+            if (specifier.local.name !== name) continue;
+            const imported =
+              specifier.imported?.name ?? specifier.imported?.value;
+            if (
+              specifier.type === "ImportSpecifier" &&
+              imported === name &&
+              !node.attributes?.length
+            ) {
+              found.importers.push({
+                path,
+                from: importedPath(path, node.source.value, modules),
+              });
+            } else found.other = true;
+          }
+          break;
+        case "ExportNamedDeclaration":
+        case "ExportAllDeclaration":
+          for (const specifier of node.specifiers ?? [node]) {
+            const as = specifier.exported?.name ?? specifier.exported?.value;
+            if (as !== name) continue;
+            if (node.source || specifier.local?.name !== name) {
+              found.other = true;
+            } else found.exporters.push(path);
+          }
+          break;
+      }
+    });
+  }
+  return found;
+}
+
+// The one declaration that site code gives a name, at a module's top level
+// and of a kind in `kinds`, with whether its module exports it as itself and
+// each module that imports it. Null when site code declares the name anywhere
+// else, binds or writes it any other way, or imports it from another module.
+function soleBinding(name, modules, kinds) {
+  const found = bindingsOf(name, modules);
+  if (!found || found.other || found.declarations.length !== 1) return null;
+  const [declaration] = found.declarations;
+  if (!declaration.topLevel || !kinds.includes(declaration.kind)) return null;
+  if (found.importers.some(({ from }) => from !== declaration.path)) {
+    return null;
+  }
+  return {
+    ...declaration,
+    exported: found.exporters.includes(declaration.path),
+    importers: found.importers,
+  };
+}
+
+// True when module `path` reads that binding: it declares it, or it imports
+// it by name, once, from the module that declares and exports it.
+function reaches(binding, path) {
+  const imports = binding.importers.filter((entry) => entry.path === path);
+  return binding.path === path
+    ? imports.length === 0
+    : binding.exported && imports.length === 1;
+}
+
+// True when a served fetch in module `path` calls what the site means by both
+// names: fetch is the browser's own, since site code never binds or writes
+// the name, and withBasePath is the function BASE_PATH_MODULE declares.
+function callsSiteHelpers(path, modules) {
+  const fetches = bindingsOf("fetch", modules);
+  const helper = soleBinding("withBasePath", modules, ["function"]);
+  return (
+    fetches !== null &&
+    !fetches.other &&
+    fetches.declarations.length === 0 &&
+    fetches.importers.length === 0 &&
+    helper?.path === BASE_PATH_MODULE &&
+    reaches(helper, path)
+  );
+}
+
+// The value a name holds where module `path` reads it, as the text of the
+// string or template literal that its one top-level `const` sets: in that
+// module, or exported as itself and imported by name there. A template gives
+// its text up to its first interpolation, and `whole` says whether it has
+// none. Null when the binding is ambiguous, when `path` neither declares nor
+// imports the name, or when the value is anything else.
+function constantText(name, path, modules) {
+  const binding = soleBinding(name, modules, ["const"]);
+  if (!binding || !reaches(binding, path)) return null;
+  const { init } = binding;
+  if (init?.type === "Literal" && typeof init.value === "string") {
+    return { text: init.value, whole: true };
+  }
+  if (init?.type === "TemplateLiteral") {
+    return {
+      text: init.quasis[0].value.cooked,
+      whole: init.expressions.length === 0,
+    };
+  }
+  return null;
+}
+
+// The file a served fetch in module `path` asks for: one named in the call, or
+// the whole text of a constant that the module declares or imports. A fetch
+// may append only a query, from a constant whose text starts with "?", so an
+// interpolation after it stays in the query. Any other suffix could change the
+// path the fetch asks for, so that fetch gets null, as does a fetch whose
+// callees, constant binding or value the check can't pin down.
+function fetchedFile({ literal, name, suffix }, path, modules) {
+  if (!callsSiteHelpers(path, modules)) return null;
+  if (suffix) {
+    const query = constantText(suffix, path, modules);
+    if (!query?.text.startsWith("?")) return null;
+  }
+  if (literal !== null) return literal;
+  const file = constantText(name, path, modules);
+  return file?.whole ? file.text : null;
+}
+
+// How many request words a module's syntax tree holds, read from each name,
+// string, template, regular expression and JSX text as espree decodes it. An
+// escape such as f\u0065tch hides a word from the count of the code's text
+// but not from this one. A name that the tree holds twice, as an import or
+// export without "as" or a shorthand property does, counts once.
+function decodedRequests(tree) {
+  const words = new Map();
+  walk(tree, (node) => {
+    let text = null;
+    if (/^(?:Identifier|PrivateIdentifier|JSXIdentifier)$/.test(node.type)) {
+      text = node.name;
+    } else if (node.type === "Literal") {
+      text = typeof node.value === "string" ? node.value : node.regex?.pattern;
+    } else if (node.type === "TemplateElement") {
+      text = node.value.cooked ?? node.value.raw;
+    } else if (node.type === "JSXText") text = node.value;
+    if (text) words.set(node.start, (text.match(REQUESTS) ?? []).length);
+  });
+  return [...words.values()].reduce((sum, count) => sum + count, 0);
+}
+
+// What keeps the fetch check from vouching for each module in `sources`, a
+// map from each site module's path to its code: a module espree can't parse;
+// a request word that an escape hides from the count of the code's text,
+// where a served call could otherwise stand in for it; or a request that
+// isn't a served fetch of a file in `served`, public/'s files by default. A
+// file counts only when the URL parser keeps its path as written, since it
+// reads a backslash as a slash and resolves "." and "..".
+function fetchProblems(sources, served = publicFiles) {
+  const modules = new Map(
+    [...sources].map(([path, code]) => [path, { tree: parseModule(code) }]),
+  );
+  return [...sources].flatMap(([path, code]) => {
+    const { tree } = modules.get(path);
+    if (!tree) {
+      return [`${path}: espree can't parse it, so its requests go unread`];
+    }
+    const problems = [];
+    const requests = (withoutComments(code).match(REQUESTS) ?? []).length;
+    const decoded = decodedRequests(tree);
+    if (decoded !== requests) {
+      problems.push(
+        `${path}: request words: ${requests} in its text, ${decoded} as espree decodes them`,
+      );
+    }
+    const calls = servedFetches(tree).filter((call) => {
+      const file = fetchedFile(call, path, modules);
+      return (
+        file !== null &&
+        new URL(file, "https://site.invalid").pathname === file &&
+        served.includes(`public${file}`)
+      );
+    }).length;
+    if (requests !== calls) {
+      problems.push(
+        `${path}: ${requests} requests, ${calls} for files public/ serves`,
+      );
+    }
+    return problems;
+  });
 }
 
 // Code with its comments blanked out, so the fetch check reads none. espree,
@@ -454,6 +828,26 @@ const CODE_FROM_STRINGS = new Set(["eval", "Function"]);
 // the page, and the sweep renders App's views directly.
 const ALLOWED_IMPORTS = [{ path: "src/ClientAppRouter.jsx", source: "./App" }];
 
+// The findings a running module may have, each listed in full. The kit's
+// Tooltip (src/charts/Tooltip.jsx) holds Recharts' tooltip shut after its
+// chart changes width, and lets it show again two frames after unchanged-
+// coordinate on-plot pointer input or after Recharts gives it a new in-plot
+// place. It passes Recharts `active={false}` while it holds the tooltip shut,
+// then `isAnimationActive={false}` until the tooltip next moves, which
+// changes only whether Recharts slides the box, and the chart's own `active`
+// and `isAnimationActive` otherwise. So what shows then is what Recharts
+// shows a reader on that input without it, and Recharts shows its tooltips
+// only on pointer and keyboard input the sweep never gives. A module's
+// findings must match its entry exactly, line numbers aside, so a new way to
+// defer, a new listener, or a stale allowance entry still fails.
+const ALLOWED_UNSWEPT = {
+  "src/charts/Tooltip.jsx": [
+    "defers rendering (requestAnimationFrame)",
+    "defers rendering (requestAnimationFrame)",
+    "reacts to input the sweep never gives (addEventListener)",
+  ],
+};
+
 // The async functions site code may export: Next.js runs generateMetadata
 // only at export time, to write a page's head tags (its tab title and link
 // previews), so it renders nothing into the page body. The sweep never sees
@@ -538,7 +932,10 @@ function isPlainData(value) {
   if (typeof value === "function" || typeof value === "symbol") return false;
   if (value === null || typeof value !== "object") return true;
   const array = Array.isArray(value);
-  if (Object.getPrototypeOf(value) !== (array ? Array.prototype : Object.prototype)) {
+  if (
+    Object.getPrototypeOf(value) !==
+    (array ? Array.prototype : Object.prototype)
+  ) {
     return false;
   }
   // A key that a library adds to a standard prototype, enumerable, reaches
@@ -841,14 +1238,19 @@ function runningModules() {
 }
 
 // A frozen id can reach a page only through code that names the data key
-// holding it. AIScenarios names this one only inside the call below, which
-// turns the id into a label. Any other mention of such a key fails until
-// someone confirms that it prints no id.
+// holding it. modelMetadata's dataLabel names these only inside the calls
+// below, which turn each id into a label. Any other mention of such a key
+// fails until someone confirms that it prints no id.
 const ALLOWED_READS = [
   {
-    path: "src/components/AIScenarios.jsx",
+    path: "src/utils/modelMetadata.js",
     key: "certifiedDataBuildId",
     call: "microcosmBuildLabel(metadata.certifiedDataBuildId)",
+  },
+  {
+    path: "src/utils/modelMetadata.js",
+    key: "dataset_uri",
+    call: "microcosmReleaseLabel(metadata.dataset_uri)",
   },
 ];
 
@@ -1020,14 +1422,11 @@ function noteAnchor(anchor) {
 // Each base a link on a page can resolve against. policyengine.org drops a
 // trailing slash, so the home page sits at the study's address with none,
 // while other hosts keep one, so the test resolves against both forms.
-function pageUrls(entry) {
+function pageUrls(entry, study = STUDY_URL) {
   const [path, query] = entry.split("?");
   const search = query === undefined ? "" : `?${query}`;
   const trimmed = path.replace(/\/+$/, "");
-  return [
-    `${STUDY_URL}${trimmed}${search}`,
-    `${STUDY_URL}${trimmed}/${search}`,
-  ];
+  return [`${study}${trimmed}${search}`, `${study}${trimmed}/${search}`];
 }
 
 // The data: and blob: addresses in an attribute value: the whole value, or a
@@ -1055,9 +1454,10 @@ const breathe = async (signal) => {
 // loop a turn before each render, so a long sweep never holds up Vitest's
 // messages to its workers past their 60-second timeout, and it stops when the
 // test's signal aborts.
-async function sweep(entry, View, signal) {
+async function sweep(entry, View, signal, study = STUDY_URL) {
   const body = document.body;
-  const [page, slashed] = pageUrls(entry);
+  const studyPath = new URL(study).pathname;
+  const [page, slashed] = pageUrls(entry, study);
   requested.length = 0;
   opened.length = 0;
   handed.length = 0;
@@ -1076,8 +1476,8 @@ async function sweep(entry, View, signal) {
   const mount = () => {
     const { unmount, container } = render(
       <MemoryRouter
-        basename={STUDY_PATH}
-        initialEntries={[`${STUDY_PATH}${entry}`]}
+        basename={studyPath}
+        initialEntries={[`${studyPath}${entry}`]}
       >
         <View />
       </MemoryRouter>,
@@ -1687,19 +2087,427 @@ describe("retired dataset names", () => {
     ]);
   });
 
-  it("reads a fetch's file from the call or from a string constant", () => {
-    const constants = new Map([
-      ["TABLE", new Set(["/data/table.csv"])],
-      ["SPLIT", new Set(["/data/a.csv", "/data/b.csv"])],
-    ]);
-    const file = (call) =>
-      fetchedFile([...call.matchAll(SERVED_FETCH)][0], constants);
-    expect([
-      file('fetch(withBasePath("/data/x.csv"))'),
-      file("fetch(withBasePath(TABLE))"),
-      file("fetch(withBasePath(SPLIT))"),
-      file("fetch(withBasePath(MISSING))"),
-    ]).toEqual(["/data/x.csv", "/data/table.csv", null, null]);
+  it("reads a fetch's file from the call or one constant, and allows only a query after it", () => {
+    // Each case's modules, as site code would hold them. src/load.js makes
+    // the fetch, src/table.js holds the constants it imports, and
+    // src/utils/basePath.js holds withBasePath, which load.js imports first
+    // unless a case writes load.js with `own`.
+    const helper = {
+      "src/utils/basePath.js":
+        "export function withBasePath(path) {\n  return path;\n}",
+    };
+    const imports = 'import { withBasePath } from "./utils/basePath";\n';
+    const load = (code) => ({ "src/load.js": imports + code });
+    const own = (code) => ({ "src/load.js": code });
+    const table = [
+      'export const TABLE = "/data/table.csv";',
+      "export const QUERY = `?commit=${SNAPSHOT.commit}`;",
+    ].join("\n");
+    const local = 'const TABLE = "/data/table.csv";\n';
+    const fetchWithQuery = "fetch(withBasePath(TABLE) + QUERY);";
+    const fromTable = `import { TABLE, QUERY } from "./table";\n${fetchWithQuery}`;
+    const cases = [
+      [
+        "a file named in the call",
+        load('fetch(withBasePath("/data/x.csv"));'),
+        "/data/x.csv",
+      ],
+      [
+        "a file named in a call with a comment inside it",
+        load('fetch(/* the table */ withBasePath("/data/x.csv"));'),
+        "/data/x.csv",
+      ],
+      [
+        "a constant in the same module",
+        load(`${local}fetch(withBasePath(TABLE));`),
+        "/data/table.csv",
+      ],
+      [
+        "an imported constant with an imported template query",
+        { "src/table.js": table, ...load(fromTable) },
+        "/data/table.csv",
+      ],
+      [
+        "a single-quoted query",
+        load(`${local}const QUERY = '?ok';\n${fetchWithQuery}`),
+        "/data/table.csv",
+      ],
+      [
+        "a query that another module imports and re-exports",
+        {
+          "src/table.js": table,
+          "src/barrel.js":
+            'import { QUERY } from "./table";\nexport { QUERY };',
+          ...load(fromTable),
+        },
+        "/data/table.csv",
+      ],
+      [
+        "a constant that nothing declares",
+        load("fetch(withBasePath(MISSING));"),
+        null,
+      ],
+      [
+        "a constant that two modules declare",
+        {
+          "src/other.js": 'export const TABLE = "/data/other.csv";',
+          ...load(`${local}fetch(withBasePath(TABLE));`),
+        },
+        null,
+      ],
+      [
+        "a path with an interpolation",
+        load("const TABLE = `/data/${name}.csv`;\nfetch(withBasePath(TABLE));"),
+        null,
+      ],
+      [
+        "a suffix that changes the path",
+        load(`${local}const QUERY = ".missing";\n${fetchWithQuery}`),
+        null,
+      ],
+      [
+        "a suffix after a file named in the call",
+        load(
+          'const QUERY = ".missing";\nfetch(withBasePath("/data/x.csv") + QUERY);',
+        ),
+        null,
+      ],
+      [
+        "a query that a compact inner const shadows",
+        load(
+          `${local}const QUERY = "?ok";\nfunction load() {\n  const QUERY =".missing";\n  return ${fetchWithQuery}\n}`,
+        ),
+        null,
+      ],
+      [
+        "a query that a parameter shadows",
+        load(
+          `${local}const QUERY = "?ok";\nfunction load(QUERY) {\n  return ${fetchWithQuery}\n}\nload(".missing");`,
+        ),
+        null,
+      ],
+      [
+        "a query that a pattern parameter shadows",
+        load(
+          `${local}const QUERY = "?ok";\nconst load = ({ QUERY }) => ${fetchWithQuery}`,
+        ),
+        null,
+      ],
+      [
+        "a query declared with let and reassigned",
+        load(
+          `${local}let QUERY = "?ok";\nQUERY = ".missing";\n${fetchWithQuery}`,
+        ),
+        null,
+      ],
+      [
+        "a const query written to",
+        load(
+          `${local}const QUERY = "?ok";\nQUERY += ".missing";\n${fetchWithQuery}`,
+        ),
+        null,
+      ],
+      [
+        "a const query a loop writes to",
+        load(
+          `${local}const QUERY = "?ok";\nfor (QUERY of [".missing"]) ${fetchWithQuery}`,
+        ),
+        null,
+      ],
+      [
+        "a query declared in a block",
+        load(
+          `${local}if (ready) {\n  const QUERY = "?ok";\n}\n${fetchWithQuery}`,
+        ),
+        null,
+      ],
+      [
+        "a query from a call",
+        load(`${local}const QUERY = makeQuery();\n${fetchWithQuery}`),
+        null,
+      ],
+      [
+        "a renamed import",
+        {
+          "src/table.js": `${table}\nexport const OTHER = ".missing";`,
+          ...load(
+            `import { TABLE, OTHER as QUERY } from "./table";\n${fetchWithQuery}`,
+          ),
+        },
+        null,
+      ],
+      [
+        "a query imported from a package",
+        {
+          "src/table.js": table,
+          ...load(
+            `import { TABLE } from "./table";\nimport { QUERY } from "query-package";\n${fetchWithQuery}`,
+          ),
+        },
+        null,
+      ],
+      [
+        "a query the fetching module never imports",
+        {
+          "src/table.js": table,
+          ...load(`import { TABLE } from "./table";\n${fetchWithQuery}`),
+        },
+        null,
+      ],
+      [
+        "a query its module keeps to itself behind a star export",
+        {
+          "src/table.js":
+            'export const TABLE = "/data/table.csv";\nconst QUERY = "?ok";\nexport * from "query-package";',
+          ...load(fromTable),
+        },
+        null,
+      ],
+      [
+        "a query its module re-exports from a package",
+        {
+          "src/table.js":
+            'export const TABLE = "/data/table.csv";\nconst QUERY = "?ok";\nexport { QUERY } from "query-package";',
+          ...load(fromTable),
+        },
+        null,
+      ],
+      [
+        "another binding exported under the query's name",
+        {
+          "src/table.js":
+            'export const TABLE = "/data/table.csv";\nconst OTHER = ".missing";\nconst QUERY = "?ok";\nexport { OTHER as QUERY };',
+          ...load(fromTable),
+        },
+        null,
+      ],
+      [
+        "an import that two files could answer",
+        {
+          "src/table.js": table,
+          "src/table/index.js": 'export const OTHER = "x";',
+          ...load(fromTable),
+        },
+        null,
+      ],
+      [
+        "a directory's index module",
+        { "src/table/index.js": table, ...load(fromTable) },
+        "/data/table.csv",
+      ],
+      [
+        "an import whose name only starts with a dot, which webpack reads as a package",
+        {
+          "src/.cfg/table.js": table,
+          ...load(
+            `import { TABLE, QUERY } from ".cfg/table";\n${fetchWithQuery}`,
+          ),
+        },
+        null,
+      ],
+      [
+        "an import ending in a slash",
+        {
+          "src/table/index.js": table,
+          ...load(
+            `import { TABLE, QUERY } from "./table/";\n${fetchWithQuery}`,
+          ),
+        },
+        null,
+      ],
+      [
+        "an import that a JSON file answers before the directory's index",
+        {
+          // package.json exists, so webpack loads it for this import.
+          "package/index.js": table,
+          ...load(
+            `import { TABLE, QUERY } from "../package";\n${fetchWithQuery}`,
+          ),
+        },
+        null,
+      ],
+      [
+        "an import that a test-named file answers before the directory's index",
+        {
+          // src/setupTests.js exists, and the bundlers load it for this import.
+          "src/setupTests/index.js": table,
+          ...load(
+            `import { TABLE, QUERY } from "./setupTests";\n${fetchWithQuery}`,
+          ),
+        },
+        null,
+      ],
+      [
+        "an import with a query",
+        {
+          "src/table.js": table,
+          ...load(
+            `import { TABLE, QUERY } from "./table.js?raw";\n${fetchWithQuery}`,
+          ),
+        },
+        null,
+      ],
+      [
+        "an import whose attributes could run it through a loader",
+        {
+          "src/table.js": table,
+          ...load(
+            `import { TABLE, QUERY } from "./table" with { turbopackLoader: "./pass.cjs" };\n${fetchWithQuery}`,
+          ),
+        },
+        null,
+      ],
+      [
+        "a module espree can't parse",
+        {
+          "src/types.ts": 'export const OTHER: string = "x";',
+          ...load(`${local}const QUERY = "?ok";\n${fetchWithQuery}`),
+        },
+        null,
+      ],
+      [
+        "a withBasePath the fetching module defines",
+        own(
+          'const withBasePath = (path) => "/elsewhere" + path;\nfetch(withBasePath("/data/x.csv"));',
+        ),
+        null,
+      ],
+      [
+        "a withBasePath imported from a package",
+        own(
+          'import { withBasePath } from "path-package";\nfetch(withBasePath("/data/x.csv"));',
+        ),
+        null,
+      ],
+      [
+        "a withBasePath another site module declares",
+        {
+          "src/other.js":
+            "export function withBasePath(path) {\n  return path;\n}",
+          ...own(
+            'import { withBasePath } from "./other";\nfetch(withBasePath("/data/x.csv"));',
+          ),
+        },
+        null,
+      ],
+      [
+        "a withBasePath that a parameter shadows",
+        load(
+          'function load(withBasePath) {\n  return fetch(withBasePath("/data/x.csv"));\n}',
+        ),
+        null,
+      ],
+      [
+        "a fetch that site code declares under an escaped name",
+        load(
+          'const f\\u0065tch = (url) => url;\nfetch(withBasePath("/data/x.csv"));',
+        ),
+        null,
+      ],
+      [
+        "a method named fetch",
+        load('api.fetch(withBasePath("/data/x.csv"));'),
+        "no served fetch",
+      ],
+    ];
+    // Two cases rely on files the repo keeps on disk.
+    for (const file of ["package.json", "src/setupTests.js"]) {
+      expect(existsSync(join(ROOT, file)), `${file} is on disk`).toBe(true);
+    }
+    const resolve = (files) => {
+      const modules = new Map(
+        Object.entries({ ...helper, ...files }).map(([path, code]) => [
+          path,
+          { tree: parseModule(code) },
+        ]),
+      );
+      const [call] = servedFetches(modules.get("src/load.js").tree);
+      return call
+        ? fetchedFile(call, "src/load.js", modules)
+        : "no served fetch";
+    };
+    expect(cases.map(([label, files]) => [label, resolve(files)])).toEqual(
+      cases.map(([label, , expected]) => [label, expected]),
+    );
+  });
+
+  it("fails a module whose request words the fetch check can't count", () => {
+    const helper = "export function withBasePath(path) {\n  return path;\n}";
+    const served =
+      'import { withBasePath } from "./utils/basePath";\nfetch(withBasePath("/data/uprating_analysis.csv"));\n';
+    const problems = (files, more = []) =>
+      fetchProblems(
+        new Map(Object.entries({ "src/utils/basePath.js": helper, ...files })),
+        [...publicFiles, ...more],
+      );
+    const cases = [
+      ["a served fetch, as the site writes it", { "src/load.js": served }, []],
+      [
+        "a served fetch beside a plain one",
+        { "src/load.js": `${served}fetch("https://x.invalid/a");` },
+        ["src/load.js: 2 requests, 1 for files public/ serves"],
+      ],
+      [
+        "an escaped served fetch beside a plain one",
+        {
+          "src/load.js": `${served.replace("fetch(with", "f\\u0065tch(with")}fetch("https://x.invalid/a");`,
+        },
+        ["src/load.js: request words: 1 in its text, 2 as espree decodes them"],
+      ],
+      [
+        "an escaped served fetch beside an XMLHttpRequest",
+        {
+          "src/load.js": `${served.replace("fetch(with", "f\\u0065tch(with")}new XMLHttpRequest();`,
+        },
+        ["src/load.js: request words: 1 in its text, 2 as espree decodes them"],
+      ],
+      [
+        "an escaped fetch and nothing else",
+        { "src/load.js": '\\u{66}etch("https://x.invalid/a");' },
+        ["src/load.js: request words: 0 in its text, 1 as espree decodes them"],
+      ],
+      [
+        "an escaped fetch in a string and in copy",
+        {
+          "src/load.js":
+            'window["f\\u0065tch"]("https://x.invalid/a");\nconst Note = () => <p>We f&#101;tch it.</p>;',
+        },
+        ["src/load.js: request words: 0 in its text, 2 as espree decodes them"],
+      ],
+      [
+        'a word that an import without "as" or a shorthand property names once',
+        {
+          "src/load.js":
+            'import { fetch } from "./utils/basePath";\nconst fetchers = { fetch };',
+        },
+        ["src/load.js: 2 requests, 0 for files public/ serves"],
+      ],
+      [
+        "a module espree can't parse",
+        {
+          "src/types.ts": 'export const A: string = "x";',
+          "src/load.js": served,
+        },
+        [
+          "src/types.ts: espree can't parse it, so its requests go unread",
+          "src/load.js: 1 requests, 0 for files public/ serves",
+        ],
+      ],
+      [
+        "a file whose path the URL parser changes, beside a public file of that name",
+        {
+          "src/load.js": served.replace(
+            "/data/uprating_analysis.csv",
+            "/data\\\\..\\\\other.json",
+          ),
+        },
+        ["src/load.js: 1 requests, 0 for files public/ serves"],
+        ["public/data\\..\\other.json"],
+      ],
+    ];
+    expect(
+      cases.map(([label, files, , more]) => [label, problems(files, more)]),
+    ).toEqual(cases.map(([label, , expected]) => [label, expected]));
   });
 
   it("counts a request word in code, strings and copy but not in comments", () => {
@@ -2035,7 +2843,8 @@ describe("retired dataset names", () => {
       'export async function generateMetadata({ params }) {\n  const { slug } = await params;\n  return routeMetadata(slug?.[0] ?? "");\n}';
     const ONE_LINE =
       'export async function generateMetadata({ params }) { const { slug } = await params; return routeMetadata(slug?.[0] ?? ""); }';
-    const IMPORT = 'import { routeMetadata } from "../../src/utils/routeMetadata";';
+    const IMPORT =
+      'import { routeMetadata } from "../../src/utils/routeMetadata";';
     expect(LISTED).toContain(METADATA);
     expect(LISTED).toContain(IMPORT);
     // The listed page with its export replaced.
@@ -2114,7 +2923,9 @@ describe("retired dataset names", () => {
   });
 
   it("knows plain data from objects that hide keys", () => {
-    const hidden = Object.assign(Object.create({ abstract: "x" }), { title: "t" });
+    const hidden = Object.assign(Object.create({ abstract: "x" }), {
+      title: "t",
+    });
     const getter = Object.defineProperty({}, "title", {
       enumerable: true,
       get: () => "t",
@@ -2153,10 +2964,14 @@ describe("retired dataset names", () => {
   it("keeps retired names out of every route's head tags", async () => {
     // The page's own export, for every route the page exports.
     const tags = await Promise.all(
-      catchAllPage.generateStaticParams().map(async (params) => [
-        `/${params.slug.join("/")}`,
-        await catchAllPage.generateMetadata({ params: Promise.resolve(params) }),
-      ]),
+      catchAllPage
+        .generateStaticParams()
+        .map(async (params) => [
+          `/${params.slug.join("/")}`,
+          await catchAllPage.generateMetadata({
+            params: Promise.resolve(params),
+          }),
+        ]),
     );
     expect(tags.map(([path]) => path).sort()).toEqual(
       ROUTES.map(({ path }) => path).sort(),
@@ -2167,16 +2982,18 @@ describe("retired dataset names", () => {
     );
     // So JSON.stringify sees every key Next.js reads.
     expect(
-      tags.filter(([, metadata]) => !isPlainData(metadata)).map(([path]) => path),
+      tags
+        .filter(([, metadata]) => !isPlainData(metadata))
+        .map(([path]) => path),
     ).toEqual([]);
     expect(
       tags
         .filter(([, metadata]) => showsRetiredName(JSON.stringify(metadata)))
         .map(([path]) => path),
     ).toEqual([]);
-    expect(showsRetiredName(JSON.stringify({ title: "Built on Populace" }))).toBe(
-      true,
-    );
+    expect(
+      showsRetiredName(JSON.stringify({ title: "Built on Populace" })),
+    ).toBe(true);
   });
 
   // The pages and page payloads next build writes, read as the build wrote
@@ -2189,14 +3006,19 @@ describe("retired dataset names", () => {
   it.skipIf(!BUILT_PAGES && !process.env.CI)(
     "keeps retired names out of every page the export writes",
     () => {
-      expect(BUILT_PAGES, "build the export (bun run build) first").not.toBeNull();
+      expect(
+        BUILT_PAGES,
+        "build the export (bun run build) first",
+      ).not.toBeNull();
       // Every route's page is there, and the build is one with link previews.
       expect(
         ROUTES.map(
           ({ path }) => `${OUT}/${path.replace(/^\//, "") || "index"}.html`,
         ).filter((path) => !BUILT_PAGES.includes(path)),
       ).toEqual([]);
-      expect(read(`${OUT}/policy-analysis.html`)).toContain('property="og:image"');
+      expect(read(`${OUT}/policy-analysis.html`)).toContain(
+        'property="og:image"',
+      );
       expect(
         BUILT_PAGES.filter((path) => {
           const text = read(path);
@@ -2212,12 +3034,25 @@ describe("retired dataset names", () => {
   // The longest sweeps take about 30 seconds alone and several minutes on a
   // loaded machine.
   it.for(PAGES)(
-    "%s shows none in any state and links no page that does",
-    async ([entry, View], { signal }) => {
+    "$label shows none in any state and links no page that does",
+    async ({ entry, View, study }, { signal }) => {
+      // Pages take their country and the base of the files they ask for from
+      // the browser's path, so a sweep at the UK address puts the browser
+      // there.
+      if (study !== STUDY_URL) {
+        const before = window.location.href;
+        window.history.replaceState(
+          null,
+          "",
+          `${new URL(study).pathname}${entry}`,
+        );
+        onTestFinished(() => window.history.replaceState(null, "", before));
+      }
       const { text, shown, links, studyLinks, requests, fields } = await sweep(
         entry,
         View,
         signal,
+        study,
       );
       expect(text.length).toBeGreaterThan(200);
       expect([...shown]).toEqual([]);
@@ -2318,29 +3153,8 @@ describe("retired dataset names", () => {
   // A page shows only what the bundle holds or what it fetches, and the tests
   // above read both.
   it("fetches only files that public/ serves", () => {
-    const codeByPath = siteCode.map((path) => [
-      path,
-      withoutComments(read(path)),
-    ]);
-    const constants = new Map();
-    for (const [, code] of codeByPath) {
-      for (const [, name, value] of code.matchAll(STRING_CONSTANT)) {
-        constants.set(name, (constants.get(name) ?? new Set()).add(value));
-      }
-    }
     expect(
-      codeByPath.flatMap(([path, code]) => {
-        const requests = (code.match(REQUESTS) ?? []).length;
-        const served = [...code.matchAll(SERVED_FETCH)].filter((match) => {
-          const file = fetchedFile(match, constants);
-          return file !== null && publicFiles.includes(`public${file}`);
-        }).length;
-        return requests === served
-          ? []
-          : [
-              `${path}: ${requests} requests, ${served} for files public/ serves`,
-            ];
-      }),
+      fetchProblems(new Map(siteCode.map((path) => [path, read(path)]))),
     ).toEqual([]);
   });
 
@@ -2361,7 +3175,23 @@ describe("retired dataset names", () => {
       ].filter((path) => !running.has(path)),
     ).toEqual([]);
     expect(
-      [...running].flatMap((path) => unsweptBehavior(path, read(path))),
+      Object.keys(ALLOWED_UNSWEPT).filter((path) => !running.has(path)),
+    ).toEqual([]);
+    const kinds = (findings) =>
+      findings.map((finding) => finding.replace(/^[^:]+:\d+: /, "")).sort();
+    expect(
+      [...running].flatMap((path) => {
+        const found = unsweptBehavior(path, read(path));
+        const allowed = ALLOWED_UNSWEPT[path];
+        if (!allowed) return found;
+        const expected = [...allowed].sort();
+        const actual = kinds(found);
+        return JSON.stringify(actual) === JSON.stringify(expected)
+          ? []
+          : [
+              `${path}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`,
+            ];
+      }),
     ).toEqual([]);
   });
 

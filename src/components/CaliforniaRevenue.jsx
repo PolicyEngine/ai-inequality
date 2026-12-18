@@ -40,6 +40,7 @@ export default function CaliforniaRevenue({ revenueLines, metadata, year }) {
     >
       <div className="study-figure-panel" data-panel="california">
         <LinePanel
+          id="chart-california-revenue"
           data={revenueLines.lines}
           ticks={californiaTicks(revenueLines.lines)}
           label={copy.title}

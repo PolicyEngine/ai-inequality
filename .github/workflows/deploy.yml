@@ -13,8 +13,15 @@ permissions:
   pages: write
   id-token: write
 
+# Main's runs keep the "pages" group they have always used, so the rollout of
+# this file changes nothing for them: one main run at a time, and a main run
+# that arrives while another waits replaces it. Each pull request's runs use a
+# group of their own, so they can no longer replace a main run that is waiting
+# to deploy. Nothing cancels a run in progress. Runs that use the earlier
+# version of this file, later reruns of pull request runs included, still share
+# "pages" and can replace a waiting main run.
 concurrency:
-  group: "pages"
+  group: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.ref) || 'pages' }}
   cancel-in-progress: false
 
 jobs:
@@ -65,8 +72,10 @@ jobs:
       - name: Install Playwright browsers
         run: bunx playwright install chromium
 
-      - name: Run E2E image and health-figure tests
-        run: bunx playwright test tests/e2e/images.spec.js tests/e2e/healthFigures.spec.js --project=chromium
+      # Playwright finds every spec in tests/e2e, apart from the two that
+      # playwright.config.js leaves out in CI, so a new spec needs no edit here.
+      - name: Run E2E tests
+        run: bunx playwright test --project=chromium
 
   build-and-deploy:
     runs-on: ubuntu-24.04

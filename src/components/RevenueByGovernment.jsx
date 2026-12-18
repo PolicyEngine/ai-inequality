@@ -61,6 +61,7 @@ export default function RevenueByGovernment({ revenueLines, metadata, year }) {
               {copy.panels[panel.id]}
             </h4>
             <LinePanel
+              id={`chart-government-revenue-${panel.id}`}
               data={revenueLines.lines}
               ticks={ticks}
               label={copy.panels[panel.id]}

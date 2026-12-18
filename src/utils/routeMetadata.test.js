@@ -28,6 +28,17 @@ const revenueAt = (data, shift) =>
 const billions = (value) =>
   `$${Math.round(Math.abs(value)).toLocaleString("en-US")} billion`;
 
+// A copy of the site's sweep with every shift's revenue change from fn.
+function withRevenue(fn) {
+  return {
+    ...sweepData,
+    scenarios: sweepData.scenarios.map((scenario) => ({
+      ...scenario,
+      revenue_change_b: fn(scenario.shift_pct),
+    })),
+  };
+}
+
 // A copy of the site's sweep with the 10% revenue change replaced.
 function withTenPercent(value) {
   return {
@@ -48,7 +59,10 @@ function isPlainData(value) {
   if (typeof value === "function" || typeof value === "symbol") return false;
   if (value === null || typeof value !== "object") return true;
   const array = Array.isArray(value);
-  if (Object.getPrototypeOf(value) !== (array ? Array.prototype : Object.prototype)) {
+  if (
+    Object.getPrototypeOf(value) !==
+    (array ? Array.prototype : Object.prototype)
+  ) {
     return false;
   }
   // A key that a library adds to a standard prototype, enumerable, reaches
@@ -86,7 +100,11 @@ function pngText(path) {
     }
     offset += 12 + length;
   }
-  return { chunks, width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
+  return {
+    chunks,
+    width: bytes.readUInt32BE(16),
+    height: bytes.readUInt32BE(20),
+  };
 }
 
 // Vitest runs from the repo root.
@@ -193,6 +211,24 @@ describe("routeMetadata", () => {
     expect(policyAnalysisCardAlt(withTenPercent(0.3))).toContain(
       "We estimate it changes by less than $0.5 billion at 10%, falls ",
     );
+    // A fall that deepens to the last shift names no low point.
+    expect(policyAnalysisCardAlt(withRevenue((shift) => -10 * shift))).toMatch(
+      /We estimate it falls \$100 billion at a 10% shift, \$500 billion at 50% and \$1,000 billion at 100%\.$/,
+    );
+    // A fall that bottoms out at 90% names it, as the card shows a dip there.
+    expect(
+      policyAnalysisCardAlt(
+        withRevenue((shift) => (shift === 100 ? -800 : -10 * shift)),
+      ),
+    ).toMatch(
+      /We estimate it falls \$100 billion at a 10% shift, \$500 billion at 50% and \$900 billion at 90%, its low point\. At 100%, the fall narrows to \$800 billion\.$/,
+    );
+    // A flat bottom that runs to 100% names no earlier low point.
+    expect(
+      policyAnalysisCardAlt(
+        withRevenue((shift) => (shift === 100 ? -900.2 : -10 * shift)),
+      ),
+    ).toMatch(/\$500 billion at 50% and \$900 billion at 100%\.$/);
     expect(policyAnalysisCardAlt(withTenPercent(12))).toMatch(
       /We estimate it rises \$12 billion at 10%, falls \$[\d,]+ billion at 50% and falls \$[\d,]+ billion at 100%\.$/,
     );
@@ -206,6 +242,14 @@ describe("routeMetadata", () => {
       revenueAt(sweepData, shift),
     );
     expect([ten, fifty, hundred].every((value) => value <= -0.5)).toBe(true);
+    // The card's line bottoms out at 90% and narrows by 100%.
+    const ninety = revenueAt(sweepData, 90);
+    expect(
+      sweepData.scenarios.every(
+        (scenario) => scenario.revenue_change_b >= ninety,
+      ),
+    ).toBe(true);
+    expect(Math.round(-ninety)).toBeGreaterThan(Math.round(-hundred));
     expect(
       sweepData.scenarios.every((scenario) =>
         Number.isFinite(scenario.federal_health_change_b),
@@ -217,7 +261,7 @@ describe("routeMetadata", () => {
       url: "https://www.policyengine.org/us/ai-inequality/images/og/policy-analysis.png",
       width: 1200,
       height: 630,
-      alt: `Line chart of the change in US federal, state and local net revenue in ${year} by share of labor income shifted to capital income, counting health coverage and excluding corporate taxes. We estimate it falls ${billions(ten)} at a 10% shift, ${billions(fifty)} at 50% and ${billions(hundred)} at 100%.`,
+      alt: `Line chart of the change in US federal, state and local net revenue in ${year} by share of labor income shifted to capital income, counting health coverage and excluding corporate taxes. We estimate it falls ${billions(ten)} at a 10% shift, ${billions(fifty)} at 50% and ${billions(ninety)} at 90%, its low point. At 100%, the fall narrows to ${billions(hundred)}.`,
     };
     const expected = {
       "policy-analysis": {
