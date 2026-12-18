@@ -14,7 +14,7 @@ from policyengine_core.reforms import Reform
 
 from .constants import YEAR, CAPITAL_INCOME_VARS
 from .fiscal import compute_ubi_amount, net_fiscal_impact, revenue_components
-from .labor_inputs import set_labor_income
+from .labor_inputs import cut_labor
 from .metrics import extract_results as _extract_results
 
 SHIFT_LEVELS = [0.10, 0.25, 0.50]
@@ -23,9 +23,10 @@ SHIFT_LEVELS = [0.10, 0.25, 0.50]
 def _apply_shift(baseline, branch_name, shift_pct):
     """Create a branch with labor income shifted to capital income.
 
-    Reduces positive employment_income and self_employment_income by shift_pct
-    and adds the freed amount to positive capital income, scaling every
-    positive amount of each capital income variable by one common factor.
+    Reduces positive labor income (``labor_inputs.LABOR_VARS``: wages and both
+    kinds of nonfarm self-employment income) by shift_pct and adds the freed
+    amount to positive capital income, scaling every positive amount of each
+    capital income variable by one common factor.
 
     Redistributes only the positive labor income removed from wages and
     self-employment income. Negative self-employment income is left unchanged.
@@ -36,6 +37,9 @@ def _apply_shift(baseline, branch_name, shift_pct):
     Each labor variable's stored ``*_before_lsr`` input takes the shifted
     values too (``labor_inputs.set_labor_income``), so formulas that read the
     stored input, such as the default TANF earned-income list, see the cut.
+    Tips, the FLSA overtime premium and elective deferrals fall by the same
+    share as each worker's wages, and pass-through businesses' W-2 wages by the
+    shift's share (``labor_inputs.cut_labor``).
 
     Create the branch before calculating anything on ``baseline``: a branch
     copies the values its parent has already calculated.
@@ -43,27 +47,8 @@ def _apply_shift(baseline, branch_name, shift_pct):
     branch = baseline.get_branch(branch_name)
 
     # Cut only positive labor income. Losses are not "freed" income.
-    emp_income = baseline.calculate("employment_income", period=YEAR)
-    emp_raw = np.asarray(emp_income, dtype=float)
-    emp_weights = np.asarray(emp_income.weights, dtype=float)
-    wage_reduction = np.where(emp_raw > 0, emp_raw * shift_pct, 0)
-    set_labor_income(
-        baseline, branch, "employment_income", YEAR, emp_raw - wage_reduction
-    )
-
-    se_income = baseline.calculate("self_employment_income", period=YEAR)
-    se_raw = np.asarray(se_income, dtype=float)
-    se_weights = np.asarray(se_income.weights, dtype=float)
-    se_reduction = np.where(se_raw > 0, se_raw * shift_pct, 0)
-    set_labor_income(
-        baseline, branch, "self_employment_income", YEAR, se_raw - se_reduction
-    )
-
-    # Total labor income freed (weighted aggregate).
-    total_freed = float(
-        (wage_reduction * emp_weights).sum()
-        + (se_reduction * se_weights).sum()
-    )
+    cuts = cut_labor(baseline, branch, YEAR, shift_pct)
+    total_freed = float(sum((cut * weights).sum() for cut, weights in cuts.values()))
 
     # Compute POSITIVE-ONLY weighted totals for redistribution.
     # Using positive totals for both shares and scale factors ensures
@@ -76,6 +61,11 @@ def _apply_shift(baseline, branch_name, shift_pct):
         cap_positive_totals[var] = float((np.where(raw > 0, raw, 0) * w).sum())
 
     total_positive_cap = sum(cap_positive_totals.values())
+    if total_freed > 0 and total_positive_cap <= 0:
+        raise ValueError(
+            f"the shift frees ${total_freed:,.0f} of labor income but there is no "
+            "positive capital income to receive it"
+        )
 
     for var in CAPITAL_INCOME_VARS:
         original = baseline.calculate(var, period=YEAR)

@@ -1745,6 +1745,13 @@ const MASK =
 // this list says why.
 const ALLOWED = [
   {
+    file: "src/views/Paper.css",
+    selector: ".paper-reader iframe",
+    property: "background",
+    value: "#fff",
+    why: "The embedded manuscript renders in a light theme only, so its frame stays white in dark mode too (the paper-embed pattern).",
+  },
+  {
     file: "src/App.css",
     selector: ".card::before",
     property: "-webkit-mask",

@@ -1,6 +1,8 @@
 import React from "react";
 
-function Footer() {
+function Footer({ children, className }) {
+  if (children) return <footer className={className}>{children}</footer>;
+
   return (
     <footer className="footer">
       <div className="footer-content">

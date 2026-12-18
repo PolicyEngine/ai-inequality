@@ -78,6 +78,26 @@ Or:
 npm run build
 ```
 
+### Income-shift working paper
+
+The `/paper` route reads the standalone HTML and PDF from `public/paper/web/`.
+To check the saved Medicaid sensitivity runs and regenerate both files from
+`income-shift-paper/index.qmd`, use Python 3.11 or later with Matplotlib,
+Quarto and XeLaTeX. The build reads the saved JSON results directly.
+
+```bash
+python -m analysis.esi_sensitivity --check-full-sweep \
+  src/data/shiftSweepData.json \
+  analysis/outputs/esi_sensitivity/sweep_full_esi_1.00.json \
+  analysis/outputs/esi_sensitivity/sweep_10pct_esi_1.00.json
+make shift-paper PYTHON=python
+```
+
+The target also regenerates `_values.yml`, the Markdown tables in `_generated/`
+and the SVG and PDF files in `figures/`. Set `PAPER_VERSION` in
+`src/data/paperVersion.js` to the revision and publication date for a new
+release. The iframe and download links all use that version.
+
 ### Testing
 
 ```bash

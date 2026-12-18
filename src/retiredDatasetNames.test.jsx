@@ -73,6 +73,15 @@ const SHELL_LINKS_TO_RETIRED_PAGES = [
   "https://policyengine.org/us/research",
 ];
 
+// The paper cites the software and the dataset at their canonical URLs.
+// Their READMEs retain old names. Only these two bibliography entries may
+// link there. The paper itself still gets every text and markup check.
+const PAPER_HTML = "public/paper/web/index.html";
+const PAPER_CITATIONS = {
+  microcosm: "https://github.com/PolicyEngine/microcosm",
+  policyengineus: "https://github.com/PolicyEngine/policyengine-us",
+};
+
 // Where policyengine.org serves the study, so links resolve as they do there.
 const STUDY_URL = "https://policyengine.org/us/ai-inequality";
 const STUDY_PATH = new URL(STUDY_URL).pathname;
@@ -252,8 +261,10 @@ function opensUnrenderedPage(url) {
       keys[0] === "country" &&
       Object.hasOwn(COUNTRIES, query.get("country")));
   if (knownQuery && ROUTES.some((route) => route.path === path)) return false;
-  return ![`public${path}`, `public${path}.html`].some((file) =>
-    publicFiles.includes(file),
+  // Vercel serves a folder's index.html at the folder's path, as it does the
+  // paper's manuscript at /paper/web.
+  return ![`public${path}`, `public${path}.html`, `public${path}/index.html`].some(
+    (file) => publicFiles.includes(file),
   );
 }
 
@@ -302,7 +313,7 @@ const isUnreadable = (path) =>
   (MEDIA.test(path) ? startsLikeDocument(path) : !isText(path));
 // Documents in public/, src/ or app/ that someone has read in full and found
 // clean.
-const CHECKED_DOCUMENTS = [];
+const CHECKED_DOCUMENTS = ["public/paper/web/index.pdf"];
 const MARKUP = /\.(?:html?|svg|xml)$/i;
 
 // Tests and the test setup, which Vitest loads and the site never ships.
@@ -358,8 +369,12 @@ function linksIn(path) {
   const base = served
     ? `${STUDY_URL}/${path.slice("public/".length)}`
     : `${STUDY_URL}/`;
+  // Quarto embeds entire SVGs and scripts in data URLs. They are already
+  // absolute, so avoid parsing their payloads through jsdom's URL constructor.
   const targets = (pattern) =>
-    [...text.matchAll(pattern)].map(([, target]) => resolve(target, base));
+    [...text.matchAll(pattern)].map(([, target]) =>
+      /^data:/i.test(target) ? target : resolve(target, base),
+    );
   return [
     ...(text.match(ABSOLUTE_URL) ?? []),
     ...targets(SITE_PATH),
@@ -871,6 +886,7 @@ import { routeMetadata } from "../../src/utils/routeMetadata";
 const routes = [
   "",
   "research",
+  "paper",
   "policy-analysis",
   "income-shift",
   "references",
@@ -3036,6 +3052,9 @@ describe("retired dataset names", () => {
       expect(read(`${OUT}/policy-analysis.html`)).toContain(
         'property="og:image"',
       );
+      const exportedPaper = `${OUT}/paper/web/index.html`;
+      expect(BUILT_PAGES).toContain(exportedPaper);
+      expect(read(exportedPaper)).toBe(read(PAPER_HTML));
       expect(
         BUILT_PAGES.filter((path) => {
           const text = read(path);
@@ -3156,15 +3175,29 @@ describe("retired dataset names", () => {
     ).toEqual([]);
   });
 
-  it("links no page that shows one from code, data or public files", () => {
+  it("links only the two cited repositories that show one, only in the paper's bibliography", () => {
     const sources = new Set([
       ...siteText,
       ...pathsUnder("src/data"),
       ...publicText,
     ]);
-    expect(
-      [...new Set([...sources].flatMap(linksIn))].filter(linksRetiredPage),
-    ).toEqual([]);
+    const found = {};
+    for (const path of sources) {
+      const urls = [...new Set(linksIn(path))].filter(linksRetiredPage);
+      if (urls.length) found[path] = urls.sort();
+    }
+    expect(found).toEqual({
+      [PAPER_HTML]: Object.values(PAPER_CITATIONS).sort(),
+    });
+    const paper = new DOMParser().parseFromString(read(PAPER_HTML), "text/html");
+    const citations = [...paper.querySelectorAll("a[href]")]
+      .filter((link) => linksRetiredPage(link.href))
+      .map((link) => [link.closest(".csl-entry")?.id, link.href]);
+    expect(citations.sort()).toEqual(
+      Object.entries(PAPER_CITATIONS)
+        .map(([key, url]) => [`ref-${key}`, url])
+        .sort(),
+    );
   });
 
   // A page shows only what the bundle holds or what it fetches, and the tests

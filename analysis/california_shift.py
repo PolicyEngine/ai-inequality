@@ -101,14 +101,13 @@ from .fiscal import (
     state_revenue_components,
     state_revenue_delta,
 )
-from .labor_inputs import set_labor_income
+from .labor_inputs import LABOR_VARS, cut_labor
 from .policyengine_runtime import managed_us_microsimulation, policyengine_bundle
 
 DEFAULT_LEVELS = [0.10, 0.20, 0.50, 1.00]
 DEFAULT_WITHIN_STATE_LEVELS = [0.10, 0.50]
 STATE = "CA"
 SDI_VARIABLE = "ca_employee_state_disability_insurance_contribution"
-LABOR_VARS = ["employment_income", "self_employment_income"]
 
 #: Taxes the all-government total counts that go to states and localities but
 #: sit outside the sweep's state measure: payroll taxes such as California's
@@ -184,8 +183,10 @@ RUN_DESCRIPTION = (
     "healthcare_benefit_value to the all-government total, apart from the "
     "Healthier Oregon overlap, OmniSalud and the coverage no government "
     "pays for, and count TANF once. The shift sets employment_income and "
-    "self_employment_income and their stored *_before_lsr inputs, so the "
-    "TANF and SNAP formulas that read the stored inputs see the wage cut. "
+    "both kinds of self-employment income and their stored *_before_lsr "
+    "inputs, so the TANF and SNAP formulas that read the stored inputs see "
+    "the cut, and cuts tips, overtime premium and elective deferrals with "
+    "each worker's wages and pass-through businesses' W-2 wages by the share. "
     "'levels' allocate the new capital income across the country, as the "
     "published sweep does; 'within_state_levels' give each state's freed "
     "labor income to that state's own capital holders."
@@ -313,9 +314,10 @@ def _states_for(sim, variable):
 def _apply_within_state_shift(baseline, branch_name, shift_pct):
     """Branch with each state's freed labor income added to its own capital income.
 
-    The labor cut matches ``labor_capital_shift._apply_shift``: positive
-    employment and self-employment income fall by ``shift_pct``, in the
-    variables and their stored ``*_before_lsr`` inputs. Each state's
+    The labor cut is ``labor_capital_shift._apply_shift``'s
+    (``labor_inputs.cut_labor``): positive labor income falls by
+    ``shift_pct``, in the variables and their stored ``*_before_lsr`` inputs,
+    with tips, overtime premium, elective deferrals and business wage bills. Each state's
     freed total then scales that state's positive capital income, in every
     capital variable by the same factor, so each state's capital income rises by
     exactly what its residents gave up in labor income.
@@ -326,12 +328,9 @@ def _apply_within_state_shift(baseline, branch_name, shift_pct):
 
     freed_by_state = {}
     total_freed = 0.0
-    for var in LABOR_VARS:
-        result = baseline.calculate(var, period=YEAR)
-        raw = np.asarray(result, dtype=float)
-        weights = np.asarray(result.weights, dtype=float)
-        cut = _freed_labor(raw, shift_pct)
-        set_labor_income(baseline, branch, var, YEAR, raw - cut)
+    # The same cut as the national shift, so the two differ only in where the
+    # new capital income goes.
+    for var, (cut, weights) in cut_labor(baseline, branch, YEAR, shift_pct).items():
         for state, freed in _weighted_sum_by(_states_for(baseline, var), cut, weights).items():
             freed_by_state[state] = freed_by_state.get(state, 0.0) + freed
         total_freed += float((cut * weights).sum())

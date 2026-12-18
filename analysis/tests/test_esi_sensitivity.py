@@ -45,8 +45,8 @@ BASELINE = esi.row_at(PUBLISHED, 0)
 SLOPE = 20.25
 
 
-def result(m, k=SLOPE, *, overrides="esi", bend=0.01):
-    row = copy.deepcopy(ROW)
+def result(m, k=SLOPE, *, overrides="esi", bend=0.01, source=ROW):
+    row = copy.deepcopy(source)
     d = k * (m - 0.22)
     federal_share = row["federal_health_change_b"] / row["health_change_b"]
     row["health_change_b"] += d
@@ -64,6 +64,9 @@ def result(m, k=SLOPE, *, overrides="esi", bend=0.01):
         s["federal_health_change_b"] += share * federal_share * d
         s["state_health_change_b"] += share * (1 - federal_share) * d
         s["state_net_change_b"] -= share * (1 - federal_share) * d
+        if "federal_health_split_change_b" in s:
+            s["federal_health_split_change_b"] += share * federal_share * d
+            s["state_health_split_change_b"] += share * (1 - federal_share) * d
     bundle = {"model_version": "2.201.4"}
     if overrides == "esi":
         bundle["parameter_overrides"] = {PARAM: m}
@@ -76,13 +79,34 @@ def result(m, k=SLOPE, *, overrides="esi", bend=0.01):
     }
 
 
-def published():
-    return result(0.22, overrides=None)
+def published(source=ROW):
+    return result(0.22, overrides=None, source=source)
 
 
-def _set(run, path, value=None, delta=None, remove=False):
+def with_split(row):
+    """``row`` with each state's Medicaid, CHIP and Medicare Savings Programs
+    split, which sweeps write from 86ef861 (made-up shares of its health)."""
+
+    row = copy.deepcopy(row)
+    for s in row["state_deltas"].values():
+        s["federal_health_split_change_b"] = 0.7 * s["federal_health_change_b"]
+        s["state_health_split_change_b"] = 0.9 * s["state_health_change_b"]
+    return row
+
+
+def without_split(row):
+    """``row`` as a sweep from before 86ef861 writes it: no Medicaid split."""
+
+    row = copy.deepcopy(row)
+    for s in row["state_deltas"].values():
+        s.pop("federal_health_split_change_b", None)
+        s.pop("state_health_split_change_b", None)
+    return row
+
+
+def _set(run, path, value=None, delta=None, remove=False, pct=esi.SHIFT_PCT):
     run = copy.deepcopy(run)
-    node = run["scenarios"][1]
+    node = esi.row_at(run, pct)
     *parents, leaf = path.split(".")
     for part in parents:
         node = node[part]
@@ -108,14 +132,22 @@ def problems(*runs):
 
 def _move_health(run, state, amount, federal_share):
     """Add ``amount`` of health spending to a state, split federal/state,
-    with its net moving by minus the state part: every identity still holds."""
+    with its net moving by minus the state part: every identity still holds.
+    A row with the Medicaid split moves it by the same shares, as
+    ``result`` does."""
 
-    for field, delta in (
+    moves = [
         ("health_change_b", amount),
         ("federal_health_change_b", federal_share * amount),
         ("state_health_change_b", (1 - federal_share) * amount),
         ("state_net_change_b", -(1 - federal_share) * amount),
-    ):
+    ]
+    if "federal_health_split_change_b" in esi.row_at(run)["state_deltas"][state]:
+        moves += [
+            ("federal_health_split_change_b", federal_share * amount),
+            ("state_health_split_change_b", (1 - federal_share) * amount),
+        ]
+    for field, delta in moves:
         run = _set(run, f"state_deltas.{state}.{field}", delta=delta)
     return run
 
@@ -212,6 +244,26 @@ def test_linear_runs_pass(k, others):
     health = next(line for line in summary["table"] if line["field"] == "health_change_b")
     expected = [ROW["health_change_b"] + k * (m - 0.22) for m in summary["multipliers"]]
     assert health["values"] == pytest.approx(expected)
+
+
+def test_the_medicaid_split_moves_with_the_price():
+    # The Medicaid price moves each state's split of Medicaid, CHIP and the
+    # Medicare Savings Programs as it moves the state's health spending.
+    source = with_split(ROW)
+    runs = [result(m, source=source) for m in (0.22, 0.5, 1.0)]
+    assert esi.check_control(published(source), runs[0]) == []
+    summary = esi.summarize(published(source), runs)
+    assert summary["problems"] == []
+    moved = set(summary["fields_moved"])
+    assert {
+        "state_deltas.TX.federal_health_split_change_b",
+        "state_deltas.TX.state_health_split_change_b",
+    } <= moved
+    # A control with the split doesn't match a published sweep without it.
+    assert any(
+        p == "state_deltas.TX.federal_health_split_change_b is on one side only"
+        for p in esi.check_control(published(without_split(ROW)), runs[0])
+    )
 
 
 def test_reports_what_moved():
@@ -630,3 +682,154 @@ def test_main_exit_codes_and_summary_file(tmp_path, capsys):
     summary = json.loads(out.read_text())
     assert summary["multipliers"] == [0.22, 0.5, 1.0]
     assert summary["problems"] == []
+
+
+# Full sweep at 1.0. Preserve the real metadata and move each nonzero row's
+# health lines in the same way as the independent 10% fixture.
+
+
+def test_paper_full_sweep_matches_published_and_ten_percent_runs():
+    outputs = Path(__file__).resolve().parents[1] / "outputs" / "esi_sensitivity"
+    full = json.loads((outputs / "sweep_full_esi_1.00.json").read_text())
+    ten = json.loads((outputs / "sweep_10pct_esi_1.00.json").read_text())
+    assert esi.check_full_sweep(PUBLISHED, full, ten) == []
+
+
+@pytest.fixture
+def full_run():
+    run = copy.deepcopy(PUBLISHED)
+    run["metadata"]["policyengine_bundle"]["parameter_overrides"] = {PARAM: 1.0}
+    run["scenarios"][0]["net_gini_including_health_benefits"] -= 0.004
+    for index, row in enumerate(PUBLISHED["scenarios"][1:], start=1):
+        run["scenarios"][index] = esi.row_at(result(1.0, source=row), row["shift_pct"])
+    return run
+
+
+def test_full_sweep_allows_health_and_small_rounding_changes(full_run):
+    esi.row_at(full_run, 50)["fed_revenue_b"] += 0.9 * esi.TOLERANCE
+    esi.row_at(full_run, 80)["identity_residual_b"] += 1e-5
+    esi.row_at(full_run)["health_value_change_b"] += 0.9 * esi.TOLERANCE
+    assert esi.check_full_sweep(PUBLISHED, full_run, result(1.0)) == []
+
+
+@pytest.mark.parametrize(
+    "pct, path",
+    [
+        (20, "fed_revenue_b"),
+        (70, "federal_match_flags.medicaid"),
+        (100, "state_deltas.TX.household_weight"),
+    ],
+)
+def test_full_sweep_rejects_movement_outside_the_list(full_run, pct, path):
+    full_run = _set(full_run, path, delta=1.1 * esi.TOLERANCE, pct=pct)
+    found = esi.check_full_sweep(PUBLISHED, full_run, result(1.0))
+    assert any(p.startswith(f"{pct}%: {path}: published") for p in found), found
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "health_value_change_b",
+        "net_gini_including_health_benefits",
+        "identity_residual_b",
+        "state_deltas.CA.state_net_change_b",
+    ],
+)
+def test_full_sweep_checks_even_allowed_fields_against_the_independent_run(full_run, path):
+    ten = _set(result(1.0), path, delta=1.1 * esi.TOLERANCE)
+    found = esi.check_full_sweep(PUBLISHED, full_run, ten)
+    assert any(p.startswith(f"10%: {path}: independent run") for p in found), found
+
+
+@pytest.mark.parametrize(
+    "change, expected",
+    [
+        (lambda ten: ten["scenarios"].pop(), "independent run: expected one 10% row"),
+        (lambda ten: esi.row_at(ten).update(health_change_b=True), "health_change_b is on one side only"),
+        (lambda ten: esi.row_at(ten).update(health_change_b=math.nan), "health_change_b: independent run nan"),
+        (
+            lambda ten: esi.row_at(ten)["state_deltas"].update(XX=None),
+            "unexpected state_deltas.XX in independent run",
+        ),
+    ],
+)
+def test_full_sweep_reports_malformed_independent_run(full_run, change, expected):
+    ten = result(1.0)
+    change(ten)
+    found = esi.check_full_sweep(PUBLISHED, full_run, ten)
+    assert any(expected in p for p in found), found
+
+
+@pytest.mark.parametrize("overrides", [None, {PARAM: 0.5}, {PARAM: True}, {PARAM: 1.0, "extra": 2}])
+def test_full_sweep_requires_exactly_the_one_override(full_run, overrides):
+    full_run["metadata"]["policyengine_bundle"]["parameter_overrides"] = overrides
+    found = esi.check_full_sweep(PUBLISHED, full_run, result(1.0))
+    assert any(f"override only {PARAM}=1.0" in p for p in found), found
+
+
+@pytest.mark.parametrize(
+    "change, expected",
+    [
+        (lambda run: run.pop("metadata"), "missing or malformed metadata.policyengine_bundle"),
+        (lambda run: run["scenarios"].append(None), "expected a list of scenario rows"),
+        (lambda run: run.update(year=2027), "year 2027"),
+        (lambda run: run["metadata"].update(dataset_name="other"), "metadata.dataset_name differs"),
+        (lambda run: run["metadata"].update(health_tanf_programs={}), "metadata.health_tanf_programs differs"),
+        (
+            lambda run: run["metadata"]["policyengine_bundle"].update(model_version="other"),
+            "metadata.policyengine_bundle differs",
+        ),
+        (lambda run: esi.row_at(run, 0).update(health_value_change_b=1), "baseline health_value_change_b"),
+        (lambda run: run["scenarios"].pop(6), "expected one 60% row"),
+        (lambda run: run["scenarios"].append(esi.row_at(run, 40)), "expected one 40% row"),
+        (lambda run: run["scenarios"].append({"shift_pct": 15}), "expected 11 shifts"),
+        (lambda run: esi.row_at(run, 80).update(revenue_change_b=1), "differs from total_rev_change_b"),
+        (
+            lambda run: esi.row_at(run, 90).update(medicaid_relative_index_max_abs_diff=1e-7),
+            "90%: the branch's Medicaid relative cost index differs",
+        ),
+        (
+            lambda run: esi.row_at(run, 30).update(chart_identity_residual_b=0.01),
+            "30%: chart_identity_residual_b reaches",
+        ),
+        (
+            lambda run: esi.row_at(run, 50).update(net_gini_including_health_benefits=-0.1),
+            "outside [0, 1]",
+        ),
+        (lambda run: esi.row_at(run, 60).pop("health_change_b"), "60%: health_change_b is missing"),
+        (
+            lambda run: esi.row_at(run, 70)["state_deltas"]["CA"].update(state_net_change_b="0"),
+            "70%: state_deltas.CA.state_net_change_b is missing or not a number",
+        ),
+        (
+            lambda run: esi.row_at(run, 80).update(health_value_change_b=math.nan),
+            "80%: health_value_change_b is not finite",
+        ),
+        (
+            lambda run: esi.row_at(run, 90)["state_deltas"].update(XX=None),
+            "90%: state_deltas.XX is not in the published row",
+        ),
+        (
+            lambda run: esi.row_at(run, 100)["state_deltas"].update(XX=1),
+            "100%: state_deltas.XX is not in the published row",
+        ),
+    ],
+)
+def test_full_sweep_reports_each_defect(full_run, change, expected):
+    change(full_run)
+    found = esi.check_full_sweep(PUBLISHED, full_run, result(1.0))
+    assert any(expected in p for p in found), found
+
+
+def test_full_sweep_cli(tmp_path, capsys, full_run):
+    args = ["--check-full-sweep"]
+    for name, data in (("published", PUBLISHED), ("full", full_run), ("ten", result(1.0))):
+        path = tmp_path / f"{name}.json"
+        path.write_text(json.dumps(data))
+        args.append(str(path))
+    assert esi.main(args) == 0
+    assert "FULL SWEEP OK" in capsys.readouterr().out
+    bad_ten = _set(result(1.0), "health_change_b", remove=True)
+    (tmp_path / "ten.json").write_text(json.dumps(bad_ten))
+    assert esi.main(args) == 1
+    assert "health_change_b is on one side only" in capsys.readouterr().out

@@ -28,6 +28,7 @@ def test_scenario_household_microdata_includes_distribution_columns():
         "household_net_income_including_health_benefits": [9.0, 18.0],
         "employment_income": [5.0, 10.0],
         "self_employment_income": [0.0, 2.0],
+        "sstb_self_employment_income": [0.0, 1.0],
         "long_term_capital_gains": [1.0, -2.0],
         "short_term_capital_gains": [0.0, 3.0],
         "taxable_interest_income": [0.5, 0.0],
@@ -45,6 +46,8 @@ def test_scenario_household_microdata_includes_distribution_columns():
     assert list(frame["has_positive_capital_income"]) == [True, True]
     for variable in CAPITAL_INCOME_VARS:
         assert variable in frame.columns
+    # The shift cuts service-business income too, so the export carries it.
+    assert list(frame["sstb_self_employment_income"]) == [0.0, 1.0]
 
 
 def test_write_microdata_manifest_preserves_release_bundle_metadata(tmp_path):

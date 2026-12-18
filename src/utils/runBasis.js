@@ -39,6 +39,8 @@ export const UK_SWEEP_AS_OF = "May 2026";
 // runBasis.test.js fails when the live sweep has neither.
 export const US_SWEEP_RUN_DATES = {
   "0d41e3a17491ab62b971c3e9462aaa75d199bbf1": "10 December 2026",
+  // The 14 December rerun behind the income-shift paper (#104).
+  "439fca4401c0c08be4c5cf42c7578fdf6ecfbf9b": "14 December 2026",
 };
 
 const MONTHS = [

@@ -13,7 +13,9 @@ results, before this branch counted TANF once and counted health coverage:
   ``policyengine_runtime.NET_INCOME_EXCLUDED_BENEFITS`` now leaves out;
 - its shift set only the built labor variables, ``employment_income`` and
   ``self_employment_income``, so the formulas that read their stored
-  ``*_before_lsr`` inputs saw pre-shift earnings (see ``labor_inputs``).
+  ``*_before_lsr`` inputs saw pre-shift earnings (see ``labor_inputs``); it
+  also left service-business income and the inputs that move with wages
+  uncut (``labor_inputs.cut_labor``), which this diagnostic puts back too.
 
 It needs that runtime: from policyengine-us 2.180.1 the model prices each
 branch's Medicaid enrollees at the baseline itself, so no configuration here
@@ -109,6 +111,25 @@ def _set_built_labor_income_only(baseline, branch, variable, year, values):
     return None
 
 
+def _published_cut_labor(baseline, branch, year, shift_pct):
+    """The published shift's labor cut, in ``labor_inputs.cut_labor``'s form.
+
+    It cut positive wages and ``self_employment_income`` alone, in the built
+    variables only, and left service-business income and the inputs that move
+    with wages as they were.
+    """
+    import numpy as np
+
+    cuts = {}
+    for variable in ("employment_income", "self_employment_income"):
+        result = baseline.calculate(variable, period=year)
+        raw = np.asarray(result, dtype=float)
+        cut = np.where(raw > 0, raw * shift_pct, 0.0)
+        _set_built_labor_income_only(baseline, branch, variable, year, raw - cut)
+        cuts[variable] = (cut, np.asarray(result.weights, dtype=float))
+    return cuts
+
+
 def _pricing_kind(branch, holder, held_before, denominator, year):
     """How a pricing call left a branch's Medicaid denominator: see ``configuration``."""
     import numpy as np
@@ -140,7 +161,7 @@ def configuration(name):
     saved = (
         health_tanf.price_medicaid_at_baseline,
         policyengine_runtime.NET_INCOME_EXCLUDED_BENEFITS,
-        labor_capital_shift.set_labor_income,
+        labor_capital_shift.cut_labor,
     )
     calls = {"baseline": 0, "own_enrollees": 0, "other": 0}
     pricing = saved[0] if settings["medicaid_at_baseline"] else _price_medicaid_over_own_enrollees
@@ -157,13 +178,13 @@ def configuration(name):
         if settings["count_head_start"]:
             policyengine_runtime.NET_INCOME_EXCLUDED_BENEFITS = ()
         if not settings["stored_labor_inputs"]:
-            labor_capital_shift.set_labor_income = _set_built_labor_income_only
+            labor_capital_shift.cut_labor = _published_cut_labor
         yield {**settings, "medicaid_pricing_calls": calls}
     finally:
         (
             health_tanf.price_medicaid_at_baseline,
             policyengine_runtime.NET_INCOME_EXCLUDED_BENEFITS,
-            labor_capital_shift.set_labor_income,
+            labor_capital_shift.cut_labor,
         ) = saved
 
 

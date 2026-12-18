@@ -108,10 +108,24 @@ const OUTSIDE_CHART_TAXES_NOTE =
 
 const FEDERAL_LINE_NOTE_US = `The payroll band includes employers' state unemployment insurance and other state and local payroll taxes, and the benefits band includes TANF. ${OUTSIDE_CHART_TAXES_NOTE}`;
 
+// Medicare Part D's low-income subsidy, which policyengine-us prices from
+// 2.222.0 and analysis/health_tanf.py's FEDERAL_HEALTH counts where a run
+// lists it in metadata.health_tanf_programs.federal.
+const EXTRA_HELP = "part_d_lis";
+const EXTRA_HELP_NAME = "Medicare's Extra Help with Part D drug costs";
+
 // revenueDescriptionUsHealthTanf, above the chart, names the taxes outside the
 // charts, so this note leaves them out.
-const FEDERAL_LINE_NOTE_US_HEALTH_TANF =
-  "The payroll band includes employers' state unemployment insurance and other state and local payroll taxes. The health band includes what the federal government spends on ACA premium tax credits, the Basic Health Program, and its matching share of Medicaid, CHIP and the Medicare Savings Programs. Congress sets each state's TANF block grant at a fixed amount, so we charge every change in TANF benefits to the states.";
+export function federalLineNoteUsHealthTanf(programs) {
+  const own = [
+    "ACA premium tax credits",
+    "the Basic Health Program",
+    ...((programs?.federal ?? []).includes(EXTRA_HELP)
+      ? [EXTRA_HELP_NAME]
+      : []),
+  ];
+  return `The payroll band includes employers' state unemployment insurance and other state and local payroll taxes. The health band includes what the federal government spends on ${own.join(", ")}, and its matching share of Medicaid, CHIP and the Medicare Savings Programs. Congress sets each state's TANF block grant at a fixed amount, so we charge every change in TANF benefits to the states.`;
+}
 
 // Display names for the health programs a state runs on its own, and the state
 // that runs each, keyed by the policyengine-us variable that the sweep's
@@ -307,12 +321,13 @@ const REVENUE_DESCRIPTION_US_HEALTH_TANF_REST =
 // state health programs the run's metadata.health_tanf_programs counts and
 // leaves out.
 export function revenueDescriptionUsHealthTanf(programs) {
-  const { state = [], excluded = [] } = programs ?? {};
+  const { state = [], excluded = [], federal = [] } = programs ?? {};
   const own = state.map((variable) => OWN_HEALTH_PROGRAMS[variable]);
   const counted = [
     "Medicaid",
     "CHIP",
     "the Medicare Savings Programs",
+    ...(federal.includes(EXTRA_HELP) ? [EXTRA_HELP_NAME] : []),
     "ACA premium tax credits",
     "the Basic Health Program",
     ...own
@@ -1624,7 +1639,7 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
                 : metadata.country_id === "uk"
                   ? null
                   : withHealthTanf
-                    ? FEDERAL_LINE_NOTE_US_HEALTH_TANF
+                    ? federalLineNoteUsHealthTanf(metadata.health_tanf_programs)
                     : FEDERAL_LINE_NOTE_US
             }
           />

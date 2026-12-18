@@ -87,19 +87,19 @@ const GATED = {
   intro:
     "As the modeled shift moves labor income to capital income, total health spending in the model rises. That spending includes Medicaid, CHIP and ACA premium tax credits, among other programs. The lines counting health coverage subtract each government's share of the spending added over the baseline.",
   revenueTitle:
-    "At a 10% shift, health spending rises $24 billion for the federal government and $7.7 billion for the states",
+    "At a 10% shift, health spending rises $25 billion for the federal government and $8.0 billion for the states",
   revenueSubtitle:
     "Net revenue change in 2026, taxes less benefits and excluding corporate taxes, by share of labor income shifted to capital income",
   panels: ["Federal government", "States combined"],
   series: ["Counting health coverage", "Not counting health coverage"],
   federalCaption:
-    "At a 10% shift: -$146B counting health coverage, -$122B not counting it",
+    "At a 10% shift: -$141B counting health coverage, -$116B not counting it",
   statesCaption:
-    "At a 10% shift: -$5.8B counting health coverage, about even not counting it",
+    "At a 10% shift: -$4.7B counting health coverage, about even not counting it",
   revenueFootnote:
-    "The federal line includes employers' state and local payroll taxes. Neither line counts the Additional Medicare Tax, which falls $3.4 billion at a 10% shift, or workers' state payroll taxes, such as California's State Disability Insurance, and local taxes on occupations, which fall $3.4 billion. Both also leave out local income taxes, such as New York City's, which rise $0.5 billion. With those taxes, all governments' net revenue falls $158 billion.",
+    "The federal line includes employers' state and local payroll taxes. Neither line counts the Additional Medicare Tax, which falls $3.5 billion at a 10% shift, or workers' state payroll taxes, such as California's State Disability Insurance, and local taxes on occupations, which fall $3.4 billion. Both also leave out local income taxes, such as New York City's, which rise $0.5 billion. With those taxes, all governments' net revenue falls $152 billion.",
   californiaTitle:
-    "At a 10% shift, California's income and use tax after refundable credits rises $5.4 billion, and added health and benefit spending takes $1.1 billion of it",
+    "At a 10% shift, California's income and use tax after refundable credits rises $6.0 billion, and added health and benefit spending takes $1.2 billion of it",
   californiaSubtitle:
     "Change in California's income and use tax in 2026, before and after subtracting the state's added health and benefit spending, by share of labor income shifted to capital income",
   californiaSeries: [
@@ -579,7 +579,7 @@ describe("the copy", () => {
       ),
     });
     expect(copy.revenueByGovernment.captions.states).toBe(
-      "At a 10% shift: -$5.8B counting health coverage, +$4.2B not counting it",
+      "At a 10% shift: -$4.7B counting health coverage, +$4.2B not counting it",
     );
   });
 

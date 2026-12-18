@@ -55,6 +55,7 @@ from analysis.health_tanf import (
     FEDERAL_HEALTH,
     FEDERAL_SHARE_COSTS,
     FMAP_SPLIT_HEALTH,
+    REQUIRED_FEDERAL_HEALTH,
     STATE_HEALTH,
     STATE_SHARE_COSTS,
     TOTAL_KEYS,
@@ -117,11 +118,14 @@ LISTED_1764 = ["medicaid", "msp_cost", "chip", "premium_tax_credit", "basic_heal
 #: ``household_health_benefits`` leaves out Connecticut's, Massachusetts's, New
 #: Jersey's, Vermont's and Washington's premium subsidies.
 ADDS_221 = (
-    list(FMAP_SPLIT_HEALTH) + list(FEDERAL_HEALTH) + list(STATE_HEALTH) + list(EXCLUDED_HEALTH)
+    list(FMAP_SPLIT_HEALTH)
+    + list(REQUIRED_FEDERAL_HEALTH)
+    + list(STATE_HEALTH)
+    + list(EXCLUDED_HEALTH)
 )
 LISTED_221 = (
     list(FMAP_SPLIT_HEALTH)
-    + list(FEDERAL_HEALTH)
+    + list(REQUIRED_FEDERAL_HEALTH)
     + [
         "assigned_ca_premium_subsidy",
         "co_omnisalud",
@@ -131,6 +135,33 @@ LISTED_221 = (
         "or_healthier_oregon_cost",
     ]
 )
+#: What policyengine-us 2.238.11 declares: ``healthcare_benefit_value`` adds
+#: Medicare Part D's low-income subsidy (``part_d_lis``), and
+#: ``household_health_benefits`` lists it and leaves out the federal premium
+#: tax credit, which household net income counts as a refundable credit.
+ADDS_2238 = [
+    "medicaid_cost",
+    "msp_cost",
+    "part_d_lis",
+    "chip",
+    "assigned_aca_ptc",
+    "assigned_ca_premium_subsidy",
+    "basic_health_program",
+    "co_omnisalud",
+    "assigned_co_premium_assistance",
+    "ct_covered_connecticut",
+    "assigned_ct_temporary_premium_assistance",
+    "ma_connector_care",
+    "md_premium_assistance",
+    "nj_njhps",
+    "assigned_nm_premium_assistance",
+    "assigned_nm_puente_health_premium_assistance",
+    "or_healthier_oregon_cost",
+    "assigned_ri_rimap",
+    "vt_premium_assistance",
+    "wa_cascade_care_savings",
+]
+LISTED_2238 = [name for name in ADDS_2238 if name != "assigned_aca_ptc"]
 BENEFITS = ["snap", "ssi", "tanf", "ca_capi", "ma_tafdc"]
 
 
@@ -142,7 +173,7 @@ def _classify(adds=ADDS_1764, listed=LISTED_1764, federal=FEDERAL_SHARE_COSTS,
 def test_classification_at_policyengine_us_1764():
     fmap, federal, state, excluded = _classify()
     assert fmap == FMAP_SPLIT_HEALTH
-    assert federal == FEDERAL_HEALTH
+    assert federal == REQUIRED_FEDERAL_HEALTH
     assert state == ("or_healthier_oregon_cost",)
     # policyengine-us prices OmniSalud for people it doesn't cover, so the
     # totals leave it out.
@@ -151,9 +182,26 @@ def test_classification_at_policyengine_us_1764():
 
 def test_classification_at_policyengine_us_221():
     classified = _classify(adds=ADDS_221, listed=LISTED_221)
-    assert classified == (FMAP_SPLIT_HEALTH, FEDERAL_HEALTH, STATE_HEALTH, EXCLUDED_HEALTH)
+    assert classified == (
+        FMAP_SPLIT_HEALTH, REQUIRED_FEDERAL_HEALTH, STATE_HEALTH, EXCLUDED_HEALTH
+    )
     # Later releases list the other state subsidies too; nothing changes.
     assert _classify(adds=ADDS_221, listed=ADDS_221) == classified
+
+
+def test_classification_at_policyengine_us_2238():
+    # Medicare pays Extra Help, so it joins the federal line; a release
+    # without it (1.764.6, 2.2.1 above) still passes.
+    classified = _classify(adds=ADDS_2238, listed=LISTED_2238)
+    assert classified == (FMAP_SPLIT_HEALTH, FEDERAL_HEALTH, STATE_HEALTH, EXCLUDED_HEALTH)
+    assert "part_d_lis" in classified[1]
+    # It is optional, but the other federal programs are not.
+    with pytest.raises(ValueError, match="no longer adds"):
+        _classify(adds=[name for name in ADDS_2238 if name != "basic_health_program"],
+                  listed=[name for name in LISTED_2238 if name != "basic_health_program"])
+    # A benefit list that already nets it would count it twice.
+    with pytest.raises(ValueError, match="twice"):
+        _classify(adds=ADDS_2238, listed=LISTED_2238, benefits=BENEFITS + ["part_d_lis"])
 
 
 def test_classification_refuses_what_it_would_get_wrong():
@@ -640,6 +688,8 @@ STATE_ROW_COMPONENTS = {
     "unfunded_federal_coverage_change_b": "unfunded_federal",
     "unfunded_state_coverage_change_b": "unfunded_state",
     "excluded_health_programs_change_b": "excluded_health_programs",
+    "federal_health_split_change_b": "federal_health_split",
+    "state_health_split_change_b": "state_health_split",
     "tanf_change_b": "tanf",
     "tanf_state_charge_change_b": "tanf_charge",
     "tanf_in_state_benefits_change_b": "tanf_in_state_benefits",

@@ -1,0 +1,17 @@
+| Line | 10% | 100% |
+| :---------------------------------------------------- | -----------: | -----------: |
+| Federal line on the interactive page | −140.6 | −1,085.5 |
+| Move out employers' state payroll taxes and the MCTMT | 1.9 | 66.7 |
+| Move in the Additional Medicare Tax | −3.5 | −17.8 |
+| **Federal, by levying government** | **−142.3** | **−1,036.6** |
+| States' line on the interactive page | −4.7 | 23.8 |
+| Move in workers' state payroll taxes | −3.3 | −36.9 |
+| Move in employers' state payroll taxes and the MCTMT | −1.9 | −66.7 |
+| **States, by levying government** | **−9.9** | **−79.7** |
+| Outside both lines on the interactive page | −6.4 | −46.2 |
+| Move out the Additional Medicare Tax and workers' state payroll taxes | 6.8 | 54.7 |
+| **Local, by levying government** | **0.5** | **8.5** |
+
+: From the interactive page's budget lines to the levying government, counting health coverage, 2026 ($ billion) {#tbl-bridge}
+
+Each move adds its amount to the line above it. Components may not sum to totals because of rounding.
