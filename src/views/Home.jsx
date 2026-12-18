@@ -10,6 +10,7 @@ import GetInvolved from "../components/GetInvolved";
 import {
   COUNTRIES,
   countryFromSearchParams,
+  countrySearchParams,
   incomeShiftUrl,
 } from "../utils/countryConfig";
 
@@ -17,7 +18,9 @@ function Home() {
   const [searchParams] = useSearchParams();
   const countryKey = countryFromSearchParams(searchParams);
   const country = COUNTRIES[countryKey];
-  const isUK = countryKey === "uk";
+  const countrySearch = new URLSearchParams(
+    countrySearchParams(countryKey),
+  ).toString();
 
   return (
     <main>
@@ -42,23 +45,28 @@ function Home() {
             target="_top"
             className="cta-button primary"
           >
-            Income-shift experiment {"\u2192"}
+            Income-shift experiment {"→"}
           </a>
-          {isUK ? (
+          <Link
+            to={{ pathname: "/research", search: countrySearch }}
+            className="cta-button primary"
+          >
+            Research context {"→"}
+          </Link>
+          {countryKey === "uk" && (
             <a
               href="https://www.policyengine.org/uk/model"
               target="_top"
-              className="cta-button primary"
+              className="cta-button secondary"
             >
-              UK model documentation {"\u2192"}
+              UK model documentation {"→"}
             </a>
-          ) : (
-            <Link to="/research" className="cta-button primary">
-              Research context {"\u2192"}
-            </Link>
           )}
-          <Link to="/references" className="cta-button secondary">
-            References {"\u2192"}
+          <Link
+            to={{ pathname: "/references", search: countrySearch }}
+            className="cta-button secondary"
+          >
+            References {"→"}
           </Link>
         </div>
       </div>

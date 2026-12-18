@@ -1,9 +1,15 @@
-- bump: patch
+- bump: minor
   changes:
+    added:
+      - Add 43 references to the references database, from Brynjolfsson, Li and Raymond (2025) and the IMF (2024) Gen-AI Staff Discussion Note to UK government reports, with each summary checked against the source the record links.
+      - Keep as records the 13 sources main's Research cards linked, among them Piketty (2014), the Yale Budget Lab, the St. Louis Fed and PWBM's Dynamic OLG model.
+      - Add topic metadata and per-reference summaries, so the Research and References pages read one source.
+      - Show the Research view to UK visitors, next to the UK model documentation link.
     changed:
-      - Enhance uprating viewer to show separate counts for parameters (294) vs variables (23)
-      - Highlight Income by Source categories as critical for AI scenarios
-      - Add visual distinction for income-related uprating with yellow border and star icon
-      - Display parameter/variable type badges on each item
-      - Improve display names for income by source categories
-      - Sort categories to show income by source first
+      - Build the Research cards from the topics, blurbs and summaries in `references.js`.
+      - Order the Research cards by topic relevance per country, and spell "labour" for UK visitors.
+      - Show the uprating and technical-requirements sections, which describe PolicyEngine US, on the US Research page only.
+    fixed:
+      - Correct authors, titles, years, venues and links that pointed at another version or another work, among them Halperin et al., Agrawal, Gans and Goldfarb, Korinek and Juelfs, Benzell and Ye, and Sam Manning's Brookings commentary in place of "GovAI (2025)".
+      - Stop citations printing "?." or "..", "Working Paper Working Paper", or a publisher that repeats the author.
+      - Preserve `?country=uk` across Research and References back-navigation links.
