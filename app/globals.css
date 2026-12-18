@@ -25,3 +25,7 @@
 @import "../src/views/PolicyAnalysis.css";
 @import "../src/views/Paper.css";
 @import "../src/views/References.css";
+
+/* The page colour guard holds sample classes, such as bg-red-500, that must
+   not reach the site's CSS. */
+@source not "../src/pageColours.test.js";

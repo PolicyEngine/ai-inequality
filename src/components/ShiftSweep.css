@@ -43,7 +43,7 @@
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--border-dark);
   border-radius: var(--radius-md, 6px);
-  background: white;
+  background: var(--background);
   font-size: 0.9rem;
   color: var(--foreground);
   cursor: pointer;
