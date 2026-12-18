@@ -162,7 +162,7 @@ def study_row(data, name, method="sweep"):
     """The study scenario's row under a labor-shock method.
 
     The "sweep" rows are the comparison basis for Windfall's cells, which run
-    the same way; the "study" rows reproduce the committed study.
+    the same way. The "study" rows keep the original built-only method.
     """
     suffix = "-sweep" if method == "sweep" else ""
     return next(r for r in data["rows"] if r["key"] == f"study:{name}{suffix}")
@@ -542,30 +542,35 @@ def sensitivity_table(data):
 
 
 def method_table(data):
-    """The study's scenarios as published, then on the income-shift sweep's accounting."""
+    """Compare the original labor shock with the stored-input shock."""
+    # Preserve the published labels for the historical note only.
+    revised = "study:Slow-sweep" in data["metadata"]["rerun_check"]
+    control = "built inputs only" if revised else "published"
     header = [
         "Scenario",
-        "Revenue as published (study's accounting)",
+        "Revenue, built inputs only"
+        if revised
+        else "Revenue as published (study's accounting)",
         "Labor shock reaches stored inputs",
         "Also counting health coverage, TANF once",
-        "TANF, published",
+        f"TANF, {control}",
         "TANF, stored inputs",
-        "SNAP, published",
+        f"SNAP, {control}",
         "SNAP, stored inputs",
     ]
     rows = []
     for name in STUDY_ORDER:
-        published = study_row(data, name, method="study")
+        original = study_row(data, name, method="study")
         sweep = study_row(data, name)
         rows.append(
             [
                 name,
-                billions(published["total_rev_change_b"], 1),
+                billions(original["total_rev_change_b"], 1),
                 billions(sweep["total_rev_change_b"], 1),
                 billions(revenue(sweep), 1),
-                billions(published["tanf_change_b"], 2),
+                billions(original["tanf_change_b"], 2),
                 billions(sweep["tanf_change_b"], 2),
-                billions(published["snap_change_b"], 2),
+                billions(original["snap_change_b"], 2),
                 billions(sweep["snap_change_b"], 2),
             ]
         )
@@ -619,7 +624,7 @@ def jobs_table(data):
 
 
 def committed_references(data):
-    """The committed rows each "study" rerun reproduces, keyed by unit.
+    """The committed rows each matching labor-method rerun reproduces, keyed by unit.
 
     Mirrors `compute_windfall_scenarios._committed_reference_rows`, read from
     the committed run that `metadata.committed_run` names.
@@ -639,7 +644,8 @@ def committed_references(data):
         for row in committed["sensitivities"]["capital_scope_excluding_retirement"]
     }
     references["study:Rapid-excl_retirement"] = excluding["Rapid"]
-    return references
+    suffix = "-sweep" if committed["metadata"].get("shock_revision", 0) >= 1 else ""
+    return {key + suffix: row for key, row in references.items()}
 
 
 def checks_table(data):
@@ -647,7 +653,7 @@ def checks_table(data):
     metadata = data["metadata"]
     rows = []
     for name, check in metadata["rerun_check"].items():
-        label = name.removeprefix("study:").replace(
+        label = name.removeprefix("study:").removesuffix("-sweep").replace(
             "-excl_retirement", " without pension and IRA"
         )
         fields = (
@@ -1012,12 +1018,12 @@ def findings_list(data):
     method = []
     program_gap = 0.0
     for name in STUDY_ORDER:
-        published = study_row(data, name, method="study")
+        original = study_row(data, name, method="study")
         stored = study_row(data, name)
-        change = stored["total_rev_change_b"] - published["total_rev_change_b"]
+        change = stored["total_rev_change_b"] - original["total_rev_change_b"]
         method.append(f"{name} {billions(change, 2)}")
         for field in ("tanf_change_b", "snap_change_b"):
-            program_gap = max(program_gap, abs(stored[field] - published[field]))
+            program_gap = max(program_gap, abs(stored[field] - original[field]))
     lines.append(
         "Letting the labor shock reach the stored labor inputs changes the study's "
         f"own revenue figures, not counting health coverage spending, by "

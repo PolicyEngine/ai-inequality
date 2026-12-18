@@ -87,7 +87,7 @@ def test_output_covers_every_unit(data):
 
 
 def test_each_row_applied_its_labor_shock_method(data):
-    """Only the reproduction reruns leave the stored labor inputs unshocked."""
+    """Only the original-method controls leave the stored labor inputs unshocked."""
     sweep_sets = set()
     for row in data["rows"]:
         if row["key"].startswith("study:") and not row["key"].endswith("-sweep"):
@@ -182,11 +182,12 @@ def test_reruns_and_baseline_reproduce_the_committed_run(data):
     """The recorded check covers the four reruns and the baseline, and the
     figures themselves match the committed run, not just the record."""
     checks = data["metadata"]["rerun_check"]
+    suffix = "-sweep" if _committed()["metadata"].get("shock_revision", 0) >= 1 else ""
     assert set(checks) == {
-        "study:Slow",
-        "study:Moderate",
-        "study:Rapid",
-        f"study:{STUDY_CAPITAL_SCOPE_RERUN}-excl_retirement",
+        f"study:Slow{suffix}",
+        f"study:Moderate{suffix}",
+        f"study:Rapid{suffix}",
+        f"study:{STUDY_CAPITAL_SCOPE_RERUN}-excl_retirement{suffix}",
         "Baseline",
     }
     for check in checks.values():
@@ -256,10 +257,10 @@ def test_revenue_lines_add_up(data):
 
 
 def test_published_columns_are_the_committed_run(data):
-    """The method table's "published" columns are the committed study's figures.
+    """The method table must reproduce the study using the same labor shock.
 
     `--merge` checks the reruns' revenue fields; this also checks the TANF and
-    SNAP the table labels as published.
+    SNAP amounts.
     """
     committed = _committed()
     published = {
@@ -268,9 +269,9 @@ def test_published_columns_are_the_committed_run(data):
         if row["scenario"]["inequality"] == "proportional"
         and not row["scenario"]["hold_shares_fixed"]
     }
-    rows = {row["key"]: row for row in data["rows"]}
+    method = "sweep" if committed["metadata"].get("shock_revision", 0) >= 1 else "study"
     for name in ("Slow", "Moderate", "Rapid"):
-        rerun = rows[f"study:{name}"]
+        rerun = study_row(data, name, method=method)
         for field in ("total_rev_change_b", "tanf_change_b", "snap_change_b"):
             assert rerun[field] == pytest.approx(published[name][field], abs=1e-6)
 
@@ -568,7 +569,7 @@ def test_slow_uptake_can_fall_below_cbo_and_cuts_the_share_more(data, prose):
     )
     assert (
         "Its labor share falls 1 to 3 points, against 0.5 points in the study's Slow "
-        "and 1.7 in Moderate." in prose
+        "and 1.5 in Moderate." in prose
     )
     assert _scenario(cell_row(data, "Slow Uptake", "low", "mid"))["gdp_growth"] < 0
     falls = {
@@ -580,7 +581,7 @@ def test_slow_uptake_can_fall_below_cbo_and_cuts_the_share_more(data, prose):
         for r in grid_rows(data, "Slow Uptake")
     }
     assert (min(falls), max(falls)) == (1.0, 3.0)
-    for name, fall in (("Slow", 0.5), ("Moderate", 1.7)):
+    for name, fall in (("Slow", 0.5), ("Moderate", 1.5)):
         scenario = study_row(data, name)["scenario"]
         assert (
             round(

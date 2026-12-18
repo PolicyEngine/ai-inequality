@@ -26,11 +26,11 @@ are the sweep's (`compute_shift_sweep._state_delta_rows`): each state's
 the site's state line does.
 
 Each unit names its `method` for the labor shock (`METHODS`). Under "study",
-as `apply_ai_scenario` alone does and the committed study did, the shock sets
+the historical control, the shock sets only
 the built `employment_income` and `self_employment_income`, so formulas that
 read their stored `*_before_lsr` inputs (the TANF earned-income lists, the
 self-employment income SNAP counts, Massachusetts's child care assistance) see
-unshocked earnings. Under "sweep", as the income-shift sweep does,
+unshocked earnings. Under "sweep", the current study's default,
 `labor_inputs.set_labor_income` sets the stored inputs to the same values,
 which is right because no labor supply response is modelled. Windfall's cells
 run under "sweep". Neither method shocks `sstb_self_employment_income`, which
@@ -41,7 +41,8 @@ Rapid without retirement income, under both methods, and refuses to start
 unless the runtime fingerprint, and the dataset checksum Microcosm's release
 manifest declares, match the committed `analysis/outputs/ai_scenarios.json`.
 The check on the loaded data itself is `--merge`'s: it refuses to write unless
-the baseline and the "study" reruns reproduce that committed output.
+the baseline and the reruns using the committed labor method reproduce that
+output.
 
 Usage (from the repository root, with the pinned runtime's interpreter).
 One stage per process, so no process holds more than one simulation:
@@ -81,7 +82,6 @@ from microdf import MicroSeries
 from . import branch_arrays, health_tanf
 from .ai_scenarios import (
     CAPITAL_INCOME_VARS,
-    LABOR_INCOME_VARS,
     TARGET_YEAR,
     apply_ai_scenario,
 )
@@ -96,7 +96,6 @@ from .compute_ai_scenarios import (
 )
 from .compute_decile_impacts import baseline_deciles
 from .fiscal import net_fiscal_impact, revenue_components, state_revenue_components
-from .labor_inputs import set_labor_income
 from .metrics import extract_results
 from .policyengine_runtime import managed_us_microsimulation, runtime_fingerprint
 from .windfall_scenarios import (
@@ -156,7 +155,7 @@ BASELINE_KEY = "baseline"
 #: How a unit applies the labor shock.
 METHODS = {
     "study": (
-        "as the committed study: the shock sets the built employment_income and "
+        "as the original study: the shock sets the built employment_income and "
         "self_employment_income only"
     ),
     "sweep": (
@@ -511,28 +510,26 @@ def _baseline_payload(sim, year, capital_income_vars):
     }
 
 
-def _run_unit(unit, baseline, base_households, year, factory, expected, digest):
+def _apply_unit_shock(sim, unit, year, capital_income_vars):
+    if unit["method"] not in METHODS:
+        raise ValueError(f"Unknown method {unit['method']!r}")
     scenario = unit["scenario"]
-    capital_income_vars = CAPITAL_SCOPES[unit["capital_scope"]]
-    sim = factory()
-    check_runtime(_metadata(sim, year, capital_income_vars), expected)
-    branch, diagnostics = apply_ai_scenario(
+    return apply_ai_scenario(
         sim,
         _branch_name(scenario),
         scenario,
         year=year,
         capital_income_vars=capital_income_vars,
+        legacy_built_labor_only=unit["method"] == "study",
     )
-    stored_inputs = []
-    if unit["method"] == "sweep":
-        # Before the branch calculates anything that reads a stored input.
-        for var in LABOR_INCOME_VARS:
-            shocked = np.asarray(branch.calculate(var, period=year), dtype=float)
-            stored = set_labor_income(sim, branch, var, year, shocked)
-            if stored is not None:
-                stored_inputs.append(stored)
-    elif unit["method"] != "study":
-        raise ValueError(f"Unknown method {unit['method']!r}")
+
+
+def _run_unit(unit, baseline, base_households, year, factory, expected, digest):
+    scenario = unit["scenario"]
+    capital_income_vars = CAPITAL_SCOPES[unit["capital_scope"]]
+    sim = factory()
+    check_runtime(_metadata(sim, year, capital_income_vars), expected)
+    branch, diagnostics = _apply_unit_shock(sim, unit, year, capital_income_vars)
     # As the site's shift sweep does, and before anything reads Medicaid
     # costs: each state's Medicaid spending then moves with enrollment rather
     # than being spread back over the branch's own enrollees.
@@ -556,7 +553,7 @@ def _run_unit(unit, baseline, base_households, year, factory, expected, digest):
         "key": unit["key"],
         "kind": unit["kind"],
         "method": unit["method"],
-        "labor_stored_inputs_set": stored_inputs,
+        "labor_stored_inputs_set": diagnostics["labor_stored_inputs_set"],
         "scenario": scenario.to_dict(),
         "capital_scope": unit["capital_scope"],
         "capital_income_vars": list(capital_income_vars),
@@ -742,7 +739,7 @@ def _gap_summary(gaps):
 
 
 def _committed_reference_rows(committed):
-    """The committed rows each study rerun must reproduce, keyed by unit."""
+    """Check the matching method. Shock revision 1 began setting stored inputs."""
     proportional = {
         row["scenario"]["name"]: row
         for row in committed["scenarios"]
@@ -757,7 +754,8 @@ def _committed_reference_rows(committed):
     references[f"study:{STUDY_CAPITAL_SCOPE_RERUN}-excl_retirement"] = excluding[
         STUDY_CAPITAL_SCOPE_RERUN
     ]
-    return references
+    suffix = "-sweep" if committed["metadata"].get("shock_revision", 0) >= 1 else ""
+    return {key + suffix: row for key, row in references.items()}
 
 
 def rerun_check(rows_by_key, committed):

@@ -455,6 +455,8 @@ def apply_ai_scenario(
     scenario,
     year=TARGET_YEAR,
     capital_income_vars=CAPITAL_INCOME_VARS,
+    *,
+    legacy_built_labor_only=False,
 ):
     """Create a branch with the scenario's labor and capital shocks applied.
 
@@ -467,6 +469,9 @@ def apply_ai_scenario(
     rate without a spread change, because the passthrough split is itself an
     approximation and compounding a distributional assumption onto it would
     claim more precision than the split supports.
+
+    Only Windfall's historical control uses ``legacy_built_labor_only`` to
+    leave stored labor inputs at their baseline values.
 
     Returns:
         (branch, diagnostics) where diagnostics records the aggregates that
@@ -490,9 +495,15 @@ def apply_ai_scenario(
     # income passes through untouched.
     with np.errstate(divide="ignore", invalid="ignore"):
         scale = np.where(combined_labor > 0, shocked_labor / combined_labor, 1.0)
+    stored_inputs = []
     for var, (values, _) in components.items():
         shifted = np.where(values > 0, values * scale, values)
-        set_labor_income(baseline, branch, var, year, shifted)
+        if legacy_built_labor_only:
+            branch.set_input(var, year, shifted)
+        else:
+            stored = set_labor_income(baseline, branch, var, year, shifted)
+            if stored is not None:
+                stored_inputs.append(stored)
 
     capital_growth = scenario.effective_capital_growth
     baseline_capital_total = 0.0
@@ -519,6 +530,7 @@ def apply_ai_scenario(
         branch.set_input(var, year, np.where(values > 0, shocked, values))
 
     diagnostics = {
+        "labor_stored_inputs_set": stored_inputs,
         "baseline_positive_labor": baseline_labor_total,
         "shocked_positive_labor": float((shocked_labor * labor_weights).sum()),
         "baseline_positive_capital": baseline_capital_total,

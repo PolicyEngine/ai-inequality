@@ -320,6 +320,49 @@ def test_method_check_wants_both_stored_inputs_on_sweep_rows_only():
     assert runner.method_check(mixed, units)
 
 
+@pytest.mark.parametrize("method", ["study", "sweep"])
+def test_windfall_methods_record_only_the_stored_inputs_they_set(method):
+    from analysis.tests.test_modeling_regressions import FakeSeries, FakeSimulation
+
+    runner = _runner()
+    unit = next(u for u in runner.run_units() if u["method"] == method)
+    labor = ("employment_income", "self_employment_income")
+    series = {var: FakeSeries([25_000, 50_000], [1, 2]) for var in labor}
+    for var in labor:
+        series[f"{var}_before_lsr"] = series[var]
+    sim = FakeSimulation(series)
+    sim.tax_benefit_system = types.SimpleNamespace(variables=dict.fromkeys(series))
+    branch, diagnostics = runner._apply_unit_shock(sim, unit, 2030, ())
+    expected = [f"{var}_before_lsr" for var in labor] if method == "sweep" else []
+    assert diagnostics["labor_stored_inputs_set"] == expected
+    assert set(branch.inputs) == set(labor) | set(expected)
+    for var in labor:
+        assert not np.array_equal(branch.inputs[var], series[var].values)
+        if method == "sweep":
+            np.testing.assert_array_equal(
+                branch.inputs[f"{var}_before_lsr"], branch.inputs[var]
+            )
+
+
+@pytest.mark.parametrize("revision, suffix", [(None, ""), (1, "-sweep")])
+def test_rerun_check_compares_the_committed_labor_method(revision, suffix):
+    runner = _runner()
+    committed = runner.committed_run()
+    committed["metadata"].pop("shock_revision", None)
+    if revision is not None:
+        committed["metadata"]["shock_revision"] = revision
+    references = runner._committed_reference_rows(committed)
+    assert set(references) == {
+        f"study:{name}{suffix}"
+        for name in ("Slow", "Moderate", "Rapid", "Rapid-excl_retirement")
+    }
+    checks = runner.rerun_check(references, committed)
+    assert all(check["within_tolerance"] for check in checks.values())
+    key = f"study:Slow{suffix}"
+    rows = {**references, key: {**references[key], "total_rev_change_b": math.nan}}
+    assert not runner.rerun_check(rows, committed)[key]["within_tolerance"]
+
+
 def test_windfall_ranges_match_the_compare_page():
     """Every range, transcribed a second time from Windfall's key-indicators table.
 
@@ -519,6 +562,15 @@ def _drop(key):
 SLOW = "study:Slow"
 CELL = "windfall:few_winners-gdp_mid-ls_mid"
 
+
+def _set_checked_slow(field, value):
+    def change(records):
+        revised = _runner().committed_run()["metadata"].get("shock_revision", 0) >= 1
+        return _set(SLOW + ("-sweep" if revised else ""), field, value=value)(records)
+
+    return change
+
+
 MERGE_REFUSALS = {
     "no baseline": (_drop("baseline"), "No baseline"),
     "missing unit": (_drop(CELL), "not run yet"),
@@ -535,10 +587,10 @@ MERGE_REFUSALS = {
         "no longer gives",
     ),
     "rerun gap": (
-        _set(SLOW, "total_rev_change_b", value=lambda v: v + 2e-6),
+        _set_checked_slow("total_rev_change_b", value=lambda v: v + 2e-6),
         "do not reproduce",
     ),
-    "rerun NaN": (_set(SLOW, "net_gini", value=math.nan), "do not reproduce"),
+    "rerun NaN": (_set_checked_slow("net_gini", value=math.nan), "do not reproduce"),
     "baseline gap": (
         _set("baseline", "row", "spm_poverty_rate", value=lambda v: v + 1e-5),
         "do not reproduce",
