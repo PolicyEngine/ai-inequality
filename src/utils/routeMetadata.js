@@ -2,7 +2,9 @@
 // export of a client-rendered app, so a crawler reads these tags and little
 // else. policyengine.org rewrites /uk/ai-inequality to the same HTML with
 // ?country=uk, so every tag names the US instead of assuming the reader's
-// country.
+// country. The one exception is policy-analysis, whose tags carry US figures:
+// vercel.json sends its UK request to the copy at uk/policy-analysis, which
+// gets no tags of its own here and so keeps the layout's.
 import sweepData from "../data/shiftSweepData.json";
 import { countsHealthTanf } from "./sweepRevenue";
 

@@ -10,6 +10,9 @@ import {
   SWEEP_CAPITAL_US,
   sweepCapitalBasis,
   sweepRevenueBasis,
+  sweepAsOf,
+  longDate,
+  US_SWEEP_RUN_DATES,
 } from "./runBasis";
 
 // The run lines' phrases are claims about each run. These tests check them
@@ -64,7 +67,10 @@ test("the scenarios' revenue leaves out health coverage, as their phrase says", 
 // total is that run's total.
 test("the scenario run counts no health coverage change in its revenue", () => {
   const outputs = JSON.parse(
-    readFileSync(join(process.cwd(), "analysis/outputs/ai_scenarios.json"), "utf8"),
+    readFileSync(
+      join(process.cwd(), "analysis/outputs/ai_scenarios.json"),
+      "utf8",
+    ),
   );
   const rows = [
     ...outputs.scenarios,
@@ -112,4 +118,25 @@ test("the US sweep counts health coverage and says so; the UK line names neither
   );
   expect(sweepCapitalBasis(ukShiftSweepData)).toBeNull();
   expect(sweepRevenueBasis(ukShiftSweepData)).toBeNull();
+});
+
+test("the live US sweep's run line dates its run", () => {
+  // A rerun writes metadata.run_date; #97's sweep is dated by its commit.
+  const metadata = usShiftSweepData.metadata;
+  expect(
+    longDate(metadata.run_date) ?? US_SWEEP_RUN_DATES[metadata.code_commit],
+  ).toBeTruthy();
+  expect(sweepAsOf(usShiftSweepData)).toBe("Results as of 10 December 2026.");
+  expect(sweepAsOf(ukShiftSweepData)).toBe("Results as of May 2026.");
+});
+
+test("a sweep that records its run date dates itself", () => {
+  expect(longDate("2026-12-20")).toBe("20 December 2026");
+  expect(longDate("2026-02-05")).toBe("5 February 2026");
+  expect(longDate("2026-13-01")).toBeNull();
+  expect(longDate(undefined)).toBeNull();
+  expect(
+    sweepAsOf({ metadata: { code_commit: "unknown", run_date: "2026-12-20" } }),
+  ).toBe("Results as of 20 December 2026.");
+  expect(sweepAsOf({ metadata: { code_commit: "unknown" } })).toBeNull();
 });

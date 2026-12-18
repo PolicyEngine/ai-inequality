@@ -23,6 +23,12 @@ our household-total tilt ratio (2.72×) exceeds our ratio on their
 federal-plus-corporate basis (2.00×) mainly because that basis carries the
 Budget Lab's corporate wedge, not because of state taxes and transfers.
 
+**Note, 18 December 2026.** Every figure here uses the Budget Lab's July 2026
+inputs (AI-Fiscal v1.0.0) on policyengine-us 1.764.6. The Budget Lab revised
+those inputs on 9 October 2026 (v1.0.1). We haven't rerun this memo on the
+revision yet, so its figures, and its comparison with the Budget Lab's own
+numbers, describe the July inputs.
+
 The Budget Lab's [How potential AI futures would play out in the current tax
 system](https://budgetlab.yale.edu/research/how-potential-ai-futures-would-play-out-current-tax-system)
 (Iselin and Nunn, 20 July) asks what AI-driven growth does to federal receipts,

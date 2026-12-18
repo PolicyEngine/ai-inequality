@@ -87,7 +87,7 @@ test("each run section carries one run line with its year, model, data and bases
   expect(lines).toEqual([
     `Run: ${aiScenariosData.year} · ${policyEngineLabel(
       scenarioMeta,
-    )} · ${dataLabel(scenarioMeta)} · capital income: capital gains, interest, dividends, rent, taxable pensions, IRA distributions and a quarter of partnership and S corporation income · net revenue leaves out health coverage · inputs from the Budget Lab's July 2026 calibration.`,
+    )} · ${dataLabel(scenarioMeta)} · capital income: capital gains, interest, dividends, rent, taxable pensions, IRA distributions and a quarter of partnership and S corporation income · net revenue leaves out health coverage · inputs from the Budget Lab's July 2026 calibration, run in September 2026, before the Budget Lab revised those inputs on 9 October 2026.`,
     `Run: ${usShiftSweepData.metadata.year} · ${policyEngineLabel(
       sweepMeta,
     )} · ${dataLabel(sweepMeta)} · capital income: capital gains, interest, dividends and rent · net revenue counts health coverage.`,
@@ -220,4 +220,19 @@ test("both pages render and still flag the earlier run when the distribution exp
   } finally {
     incomeDistributionData.source = saved;
   }
+});
+
+test("the US sweep's run line dates its run on both pages", () => {
+  expect(renderUs()).toContain(
+    "Results as of 10 December 2026.",
+  );
+  document.body.innerHTML = "";
+  render(
+    <MemoryRouter initialEntries={["/policy-analysis"]}>
+      <PolicyAnalysis />
+    </MemoryRouter>,
+  );
+  expect(document.body.textContent).toContain(
+    "Results as of 10 December 2026.",
+  );
 });

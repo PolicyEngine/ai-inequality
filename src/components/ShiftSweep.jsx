@@ -48,7 +48,11 @@ import {
   baselineYearLabel,
   predatesHeadStartCorrection,
 } from "../utils/modelMetadata";
-import { sweepCapitalBasis, sweepRevenueBasis } from "../utils/runBasis";
+import {
+  sweepCapitalBasis,
+  sweepRevenueBasis,
+  sweepAsOf,
+} from "../utils/runBasis";
 import RunLine from "./RunLine";
 import { useRovingRadioGroup } from "../utils/useRovingRadioGroup";
 
@@ -1765,7 +1769,7 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
           capital={sweepCapitalBasis(sweepData)}
           revenue={sweepRevenueBasis(sweepData)}
         >
-          {" "}
+          {sweepAsOf(sweepData) && <> {sweepAsOf(sweepData)}</>}{" "}
           <a
             className="shift-sweep-link"
             href={docsUrl}

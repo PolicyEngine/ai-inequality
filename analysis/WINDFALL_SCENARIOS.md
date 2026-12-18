@@ -1,5 +1,11 @@
 # Windfall Trust and Partnership on AI's 2030 scenarios in the AI scenario model
 
+*As of 18 December 2026: run on 3 December 2026 on policyengine-us 1.764.6 and
+policyengine.py 5.0.1 (provenance below). The study rows it compares against
+use the Budget Lab's July 2026 inputs (AI-Fiscal v1.0.0). The Budget Lab
+revised those inputs on 9 October 2026 (v1.0.1); this comparison keeps the July
+inputs.*
+
 Windfall Trust and Partnership on AI's [AI Economic Scenarios for
 2030](https://scenarios-2030.windfalltrust.org/scenariosreport5/compare) sets
 out three main scenarios. They vary how fast businesses adopt AI and how
