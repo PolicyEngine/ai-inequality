@@ -10,10 +10,14 @@ import postcss from "postcss";
 //
 // - a hex value; a colour function such as rgb(), hsl() or oklch(); or a
 //   named, system or -webkit- colour such as white, Canvas or -webkit-link.
-// - a --color-* name that the kit's tokens.css doesn't define. Tailwind keeps
-//   its default palette beside the kit's, so var(--color-red-500),
-//   theme(--color-white), @apply bg-red-500 and className="text-white" all
-//   paint colours the kit doesn't have.
+// - a --color-* name that neither the kit's tokens.css nor the site's
+//   stylesheets define. Tailwind keeps its default palette beside the kit's,
+//   so var(--color-red-500), theme(--color-white), @apply bg-red-500 and
+//   className="text-white" all paint colours the kit doesn't have.
+// - a stock Tailwind shadow, such as shadow-md, var(--shadow-2xl) or
+//   theme(--shadow-2xl), which draws black at an alpha. The site's own
+//   --shadow-* variables pass: var(--shadow-md), or shadow-(--shadow-md) in
+//   a class.
 // - a data: SVG or stylesheet, which paints colours of its own; a <style>
 //   element; and a keyword that resets a colour to the browser's default,
 //   such as color: initial.
@@ -206,12 +210,18 @@ const foreignShadow = (name, inTheme) =>
 // ---------------------------------------------------------------------------
 // CSS values
 
-// Decode CSS escapes outside strings, so \72 ed reads as "red".
+// Decode CSS escapes outside strings, so \72 ed reads as "red". As in CSS,
+// zero, a surrogate or a code point past U+10FFFF reads as U+FFFD.
 function unescapeCss(text) {
   return text.replace(
     /\\(?:([0-9a-f]{1,6})[ \t\n]?|([^\n]))/gi,
-    (_m, hex, ch) =>
-      hex ? String.fromCodePoint(parseInt(hex, 16) || 0xfffd) : ch,
+    (_m, hex, ch) => {
+      if (!hex) return ch;
+      const code = parseInt(hex, 16);
+      const valid =
+        code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff);
+      return String.fromCodePoint(valid ? code : 0xfffd);
+    },
   );
 }
 
@@ -495,10 +505,9 @@ function themeVariable(path) {
     if (key === "stroke" && rest.join(".") === "none") return "--keyword";
     return `--color-${rest.join("-")}`;
   }
-  const first = (THEME_KEY_NAMES[key] ?? key).replace(
-    /([a-z])([A-Z])/g,
-    (_, a, b) => `${a}-${b.toLowerCase()}`,
-  );
+  const first = (
+    Object.hasOwn(THEME_KEY_NAMES, key) ? THEME_KEY_NAMES[key] : key
+  ).replace(/([a-z])([A-Z])/g, (_, a, b) => `${a}-${b.toLowerCase()}`);
   return `--${[first, ...rest].join("-")}`;
 }
 
@@ -513,14 +522,20 @@ function themeVariable(path) {
 // missing, goes through the scans like any other value.
 function readTheme(raw, found, prose) {
   const text = blankComments(raw);
+  // In a stylesheet, as in Tailwind, theme( inside a string or url() is text,
+  // not a call. A component's string may hold HTML whose class attribute is
+  // quoted, so there a call counts wherever it sits.
+  const calls = prose ? text : blankNonColour(raw).text;
   let out = raw;
   let rewritten = 0;
-  for (const match of text.matchAll(/(?<![\w-])(?:--)?theme\(/gi)) {
+  for (const match of calls.matchAll(/(?<![\w-])(?:--)?theme\(/gi)) {
     // A call inside a path already rewritten went with that path.
     if (match.index < rewritten) continue;
     const open = match.index + match[0].length - 1;
     const close = matchingParen(text, open);
-    // CSS closes a call left open at the end of a value.
+    // CSS closes a call left open at the end of a value. No class holds an
+    // unclosed call, so prose leaves one alone.
+    if (close === -1 && prose) continue;
     const end = close === -1 ? text.length : close;
     let comma = end;
     for (let i = open + 1, depth = 0; i < end; i++) {
@@ -531,12 +546,21 @@ function readTheme(raw, found, prose) {
         break;
       }
     }
-    const path = unescapeCss(text.slice(open + 1, comma))
-      .replace(/\s+inline\s*$/i, "")
-      .replace(/\s+/g, "");
+    const written = unescapeCss(text.slice(open + 1, comma));
+    const path = written.replace(/\s+inline\s*$/i, "").replace(/\s+/g, "");
     const name = themeVariable(path);
     if (name === null && prose) continue;
-    if (name === null || foreignColour(name) || foreignShadow(name, true))
+    // --theme(--shadow-md) writes var(--shadow-md), which the site's :root
+    // sets; theme() and --theme(… inline) write the theme's own value.
+    const themeValue =
+      !match[0].startsWith("--") || /\s+inline\s*$/i.test(written);
+    // Prose reports only a name Tailwind's theme defines, so a script's
+    // theme(colorScheme) passes.
+    const foreign =
+      name !== null &&
+      ((foreignColour(name) && (!prose || TAILWIND_COLOURS.has(name))) ||
+        foreignShadow(name, themeValue));
+    if (name === null || foreign)
       found.push([
         match.index,
         `theme(${path.replace(/^(["'])(.*)\1$/, "$2")})`,
@@ -697,14 +721,40 @@ function utilityProperty(utility) {
   if (utility.startsWith("mask")) return "mask-image";
   return "scrollbar-color";
 }
-// Tailwind's type hints, as in text-[length:var(--size)]. A hint other than
-// color, image or url says the value isn't a colour.
-const TYPE_HINTS = new Set(
-  `color length percentage number integer url position bg-size line-width
-  image family-name generic-name absolute-size relative-size vector angle`.split(
-    /\s+/,
-  ),
-);
+// The type hints each colour utility honours, which send its value to a
+// property other than the colour: text-[length:2rem] sets font-size. Any
+// other hint, as in fill-[url:…] or text-[number:red], still lands in the
+// colour. Tailwind 4.3's rules; a self-test checks them against Tailwind.
+const HONOURED_HINTS = {
+  bg: "length percentage url position bg-size image size",
+  border: "length line-width",
+  decoration: "length percentage",
+  from: "length percentage",
+  via: "length percentage",
+  to: "length percentage",
+  ring: "length",
+  "inset-ring": "length",
+  "ring-offset": "length",
+  outline: "length percentage number",
+  stroke: "length percentage number",
+  text: "length percentage absolute-size relative-size size",
+};
+const honoursHint = (utility, hint) => {
+  const key = /^border-/.test(utility) ? "border" : utility;
+  return (
+    Object.hasOwn(HONOURED_HINTS, key) &&
+    HONOURED_HINTS[key].split(" ").includes(hint)
+  );
+};
+// A hint never hides a literal. One the utility honours sends the value to
+// a size, width or position, where a reset keyword paints no colour.
+const RESET_WORD = /^(initial|inherit|unset|revert|revert-layer)$/i;
+const hintedLiterals = (css, property, honoured) =>
+  valueLiterals(css, property).filter(
+    (literal) => !(honoured && RESET_WORD.test(literal)),
+  );
+// An opacity modifier: /50, /[15%] or /(--alpha).
+const MODIFIER = /\/(?:\[[^\]]*\]|\([^)]*\)|[\w.%-]+)$/;
 // A shadow utility's stock theme variable: shadow-2xl reads --shadow-2xl,
 // and shadow alone reads --shadow.
 const SHADOW_UTILITY =
@@ -722,11 +772,15 @@ function lastSegment(token) {
   }
   return token.slice(start);
 }
-export function utilityLiterals(text) {
+// The utilities in a class list. A string that may be prose (loose) skips
+// bare shadow and drop-shadow, which read like the English word, as in "the
+// shadow price of capital"; @apply reads them.
+export function utilityLiterals(text, { loose = false } = {}) {
   const found = [];
   for (const token of text.split(/\s+/)) {
     const utility = lastSegment(token).replace(/^!|!$/g, "").replace(/^-/, "");
-    const property = /^\[(-{0,2}[a-z][\w-]*):(.+)\]$/i.exec(utility);
+    if (loose && /^(drop-)?shadow$/.test(utility)) continue;
+    const property = /^\[(-{0,2}[a-z][\w-]*):(.+)\](?:\/\S+)?$/i.exec(utility);
     // A bracketed link, as in [https://example.org/#2024], isn't a property.
     if (property && !property[2].startsWith("//")) {
       const value = property[2].replace(/_/g, " ");
@@ -734,7 +788,7 @@ export function utilityLiterals(text) {
         found.push(token);
       continue;
     }
-    const shadow = SHADOW_UTILITY.exec(utility.replace(/\/[\w.%-]+$/, ""));
+    const shadow = SHADOW_UTILITY.exec(utility.replace(MODIFIER, ""));
     if (shadow) {
       const name = `--${shadow[1]}${shadow[2] ? `-${shadow[2]}` : ""}`;
       if (foreignShadow(name, true)) {
@@ -749,34 +803,32 @@ export function utilityLiterals(text) {
     const variable = /^\((?:([a-z-]+):)?(--[\w-]+)(?:,(.*))?\)(?:\/\S+)?$/.exec(
       match[2],
     );
-    const gradient = /^(?:linear|radial|conic)-\[(.*)\](?:\/\S+)?$/.exec(
-      match[2],
-    );
+    // bg-linear-[…], or bg-linear-(--x,…), whose fallback paints when --x
+    // is missing.
+    const gradient =
+      /^(?:linear|radial|conic)-(?:\[(.*)\]|\((--[\w-]+(?:,.*)?)\))(?:\/\S+)?$/.exec(
+        match[2],
+      );
     if (gradient) {
-      const css = gradient[1].replace(/_/g, " ");
+      const css =
+        gradient[1] === undefined
+          ? `var(${gradient[2].replace(/_/g, " ")})`
+          : gradient[1].replace(/_/g, " ");
       if (valueLiterals(css, "background-image").length) found.push(token);
     } else if (arbitrary) {
       let css = arbitrary[1].replace(/_/g, " ");
-      let into = prop;
       const hint = /^([a-z-]+):([\s\S]*)$/i.exec(css);
-      if (hint) {
-        const type = hint[1].toLowerCase();
-        css = hint[2];
-        if (type === "image" || type === "url") into = "background-image";
-        else if (type !== "color" && TYPE_HINTS.has(type)) continue;
-      }
-      if (valueLiterals(css, into).length) found.push(token);
+      if (hint) css = hint[2];
+      const honoured = hint && honoursHint(match[1], hint[1].toLowerCase());
+      if (hintedLiterals(css, prop, honoured).length) found.push(token);
     } else if (variable) {
       const [, type, name, fallback] = variable;
-      if (type && type.toLowerCase() !== "color") {
-        if (foreignColour(name)) found.push(token);
-        continue;
-      }
       const css =
         fallback === undefined
           ? `var(${name})`
           : `var(${name}, ${fallback.replace(/_/g, " ")})`;
-      if (valueLiterals(css, prop).length) found.push(token);
+      const honoured = type && honoursHint(match[1], type.toLowerCase());
+      if (hintedLiterals(css, prop, honoured).length) found.push(token);
     } else {
       const name = `--color-${match[2].replace(/\/\S+$/, "")}`;
       if (TAILWIND_COLOURS.has(name) && !KIT_COLOURS.has(name))
@@ -1591,7 +1643,7 @@ export function jsColourLiterals(source) {
   function loose(node, text) {
     for (const literal of [
       ...valueLiterals(text),
-      ...utilityLiterals(text),
+      ...utilityLiterals(text, { loose: true }),
       ...markupLiterals(text),
     ])
       add(node, literal);
@@ -2169,6 +2221,7 @@ test("theme() paths, utilities and stock shadows read as Tailwind 4.3 reads them
     .u3 { box-shadow: theme(--shadow-2xl); filter: theme(dropShadow.md); text-shadow: var(--shadow-2xl); outline-color: theme(boxShadow.2xl); }
     .u4 { @apply text-shadow-[#db2777] scrollbar-thumb-slate-400 border-bs-red-500 filter-[drop-shadow(0_1px_2px_red)] bg-(--tag,#db2777) shadow-2xl; }
     .u5 { @apply bg-(--tag,var(--primary)) shadow-(--shadow-md) shadow-none shadow-teal-700 text-shadow-none border-bs-2; box-shadow: var(--shadow-md); background: linear-gradient(var(--primary) theme(gradientColorStopPositions.50%), transparent); color: color-mix(in srgb, var(--primary) round(var(--k, 50%), 10%), transparent); }
+    .u6 { content: "theme(colors.red.500)"; background: url("theme(colors.red.500).png"); font-family: "a theme( b", sans-serif; color: theme("colors.red.500"); }
   `;
   expect(
     cssColourLiterals(css).map(
@@ -2185,6 +2238,7 @@ test("theme() paths, utilities and stock shadows read as Tailwind 4.3 reads them
     ".u3 text-shadow: var(--shadow-2xl)",
     ".u3 outline-color: theme(boxShadow.2xl)",
     ".u4 @apply: text-shadow-[#db2777] scrollbar-thumb-slate-400 border-bs-red-500 filter-[drop-shadow(0_1px_2px_red)] bg-(--tag,#db2777) shadow-2xl",
+    ".u6 color: theme(colors.red.500)",
   ]);
   const jsx = [
     'let c = ""; c += ` <em class="text-[theme(colors.slate.500)]">x</em>`;',
@@ -2223,16 +2277,19 @@ test("Tailwind doesn't build this file's sample classes into the site's CSS", ()
   );
 });
 
-test("COLOUR_UTILITIES lists every Tailwind utility that takes a palette colour", async () => {
+// Tailwind's own design system, with its default theme, to check the
+// guard's tables against.
+async function tailwind() {
   const { __unstable__loadDesignSystem } = await import("tailwindcss");
   const theme = read("node_modules/tailwindcss/theme.css");
-  const system = await __unstable__loadDesignSystem(
-    '@import "tailwindcss/theme.css";',
-    {
-      base: ROOT,
-      loadStylesheet: async (id, base) => ({ path: id, base, content: theme }),
-    },
-  );
+  return __unstable__loadDesignSystem('@import "tailwindcss/theme.css";', {
+    base: ROOT,
+    loadStylesheet: async (id, base) => ({ path: id, base, content: theme }),
+  });
+}
+
+test("COLOUR_UTILITIES lists every Tailwind utility that takes a palette colour", async () => {
+  const system = await tailwind();
   const takesColour = [...system.utilities.keys("functional")].filter(
     (utility) =>
       system
@@ -2240,6 +2297,83 @@ test("COLOUR_UTILITIES lists every Tailwind utility that takes a palette colour"
         ?.includes("--color-red-500"),
   );
   expect(takesColour.sort()).toEqual([...COLOUR_UTILITIES].sort());
+});
+
+test("HONOURED_HINTS lists the type hints Tailwind honours for each colour utility", async () => {
+  const system = await tailwind();
+  // The properties a candidate writes var(--probe) into, outside @property.
+  const into = (candidate) => {
+    const css = system.candidatesToCss([candidate])[0];
+    if (!css) return null;
+    const props = [];
+    postcss.parse(css).walkDecls((decl) => {
+      if (decl.parent.type === "rule" && decl.value.includes("var(--probe)"))
+        props.push(decl.prop);
+    });
+    return props.join(" ");
+  };
+  const hints = `length percentage number integer url position bg-size
+    line-width image family-name generic-name absolute-size relative-size
+    vector angle size ratio`.split(/\s+/);
+  // The mask stops take a position untyped, so no hint moves their value.
+  for (const utility of COLOUR_UTILITIES.filter(
+    (u) => !u.startsWith("mask-"),
+  )) {
+    const untyped = into(`${utility}-[var(--probe)]`);
+    for (const hint of hints) {
+      const typed = into(`${utility}-[${hint}:var(--probe)]`);
+      expect([utility, hint, typed !== null && typed !== untyped]).toEqual([
+        utility,
+        hint,
+        honoursHint(utility, hint),
+      ]);
+    }
+  }
+});
+
+test("type hints, modifiers, shorthands and prose read as Tailwind 4.3 reads them", () => {
+  const css = `
+    .v1 { @apply shadow-2xl/[15%] inset-shadow-sm/(--opacity) [color:#db2777]/50 bg-(image:--hero,linear-gradient(#db2777,transparent)) bg-linear-(--gradient,135deg,#fff,transparent) fill-[url:var(--pattern,initial)] fill-(url:--pattern,initial) text-[number:red] shadow-[length:0_2px_4px_#0003]; }
+    .v2 { @apply text-[size:var(--text-sm,initial)] text-(length:--size,initial) bg-[image:url(/hero.png)] border-[length:var(--hairline,initial)] bg-linear-(--gradient); box-shadow: --theme(--shadow-md); }
+    .v3 { box-shadow: --theme(--shadow-md inline); text-shadow: theme(--shadow-md); }
+    .v4 { --edge: \\110000 x; }
+  `;
+  expect(
+    cssColourLiterals(css).map(
+      ({ selector, property, literals }) =>
+        `${selector} ${property}: ${literals.join(" ")}`,
+    ),
+  ).toEqual([
+    ".v1 @apply: shadow-2xl/[15%] inset-shadow-sm/(--opacity) [color:#db2777]/50 bg-(image:--hero,linear-gradient(#db2777,transparent)) bg-linear-(--gradient,135deg,#fff,transparent) fill-[url:var(--pattern,initial)] fill-(url:--pattern,initial) text-[number:red] shadow-[length:0_2px_4px_#0003]",
+    ".v3 box-shadow: theme(--shadow-md)",
+    ".v3 text-shadow: theme(--shadow-md)",
+  ]);
+  const jsx = [
+    'export const memo = "The shadow economy and the shadow price of capital rise.";',
+    'const f = <filter id="shadow"><feDropShadow floodColor="currentColor" /></filter>;',
+    'const s = <Script id="theme">{`function theme(colorScheme) { document.documentElement.dataset.theme = colorScheme; } theme("dark");`}</Script>;',
+    'const n = ["theme(constructor)", "theme(toString)", "theme(boxShadow"];',
+    'const t = <div className="text-[size:var(--text-sm,initial)] shadow-2xl/[15%] shadow-lg shadow-teal-700" />;',
+  ].join("\n");
+  expect(jsColourLiterals(jsx)).toEqual([
+    "5: shadow-2xl/[15%]",
+    "5: shadow-lg",
+  ]);
+  expect(
+    dataColourLiterals(
+      JSON.stringify({
+        a: "theme(constructor)",
+        b: "theme(\\ffffff)",
+        c: "theme(boxShadow",
+        d: "Call theme(colorScheme) to set it.",
+      }),
+    ),
+  ).toEqual([]);
+  // @apply reads a bare shadow, which a component's string skips.
+  expect(utilityLiterals("shadow drop-shadow")).toEqual([
+    "shadow",
+    "drop-shadow",
+  ]);
 });
 
 test("an allowlist entry covers one declaration, as written", () => {
@@ -2333,7 +2467,11 @@ test("each allowlist entry still names a literal, with a reason", () => {
 // - a colour derived from a token rather than written: filter: hue-rotate()
 //   or invert(), mix-blend-mode, a groove or ridge border, an SVG
 //   feColorMatrix;
-// - a colour the browser picks: outline-style: auto, color-scheme: dark;
+// - a colour the browser or Tailwind picks: outline-style: auto,
+//   color-scheme: dark, the white band ring-offset-2 draws without a
+//   ring-offset colour;
+// - a bare shadow or drop-shadow class in a component, which reads like the
+//   English word (@apply reads them);
 // - colour inside an image or a glyph: a raster image, an SVG file under
 //   public/, an emoji in content;
 // - a default in an @function prelude, a paint() worklet, a SMIL animation
