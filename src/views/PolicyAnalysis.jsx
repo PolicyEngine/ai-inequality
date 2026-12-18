@@ -13,7 +13,11 @@ import {
   EXPERIMENT_LIMITS,
   incomeShiftUrl,
 } from "../utils/countryConfig";
-import { baselineYearLabel, policyEngineLabel } from "../utils/modelMetadata";
+import {
+  baselineYearLabel,
+  dataLabel,
+  policyEngineLabel,
+} from "../utils/modelMetadata";
 import { showsHealthCoverageFigures } from "../utils/sweepRevenue";
 
 function formatTrillions(value, currencySymbol) {
@@ -116,9 +120,30 @@ function PolicyAnalysis() {
             <div className="policy-analysis-brief-card">
               <h2>Model</h2>
               <p>
-                Results shown here come from <strong>{modelLabel}</strong> on a{" "}
-                <strong>{yearLabel}</strong> baseline. For the model structure
-                and variable definitions, see the{" "}
+                {country.incomeDistributionData ? (
+                  <>
+                    The baseline facts, the health coverage figures and the
+                    shift experiment come from <strong>{modelLabel}</strong>
+                    {dataLabel(metadata) && <> on {dataLabel(metadata)}</>} for{" "}
+                    <strong>{yearLabel}</strong>. The current income
+                    distribution chart comes from an earlier run
+                    {country.incomeDistributionData.source && (
+                      <>
+                        ,{" "}
+                        {policyEngineLabel(
+                          country.incomeDistributionData.source,
+                        )}
+                      </>
+                    )}
+                    .{" "}
+                  </>
+                ) : (
+                  <>
+                    Results shown here come from <strong>{modelLabel}</strong>{" "}
+                    on a <strong>{yearLabel}</strong> baseline.{" "}
+                  </>
+                )}
+                For the model structure and variable definitions, see the{" "}
                 <a href={docsUrl} target="_blank" rel="noreferrer">
                   PolicyEngine model documentation
                 </a>

@@ -102,9 +102,9 @@ const CONCEPT = groupText("radiogroup", "Income concept", [
   "Net income",
 ]);
 // The decile chart's shift, then the state exposure chart's. Each chart opens
-// at a 50% shift, which neither picker offers, so neither has a checked
-// option until the test picks one.
+// at a 10% shift, its first option, checked.
 const SHIFT = groupText("radiogroup", "Shift percentage", [
+  "10%",
   "20%",
   "40%",
   "60%",
@@ -191,8 +191,8 @@ const TOOLTIP_JURISDICTIONS = ["federal", "CA", "TX", "NY"];
 // right after the measure opens ("open"). The income concept names the line
 // chart's series, so each concept prints a tooltip of its own; the revenue
 // view's pickers change only its figures. Those figures grow with the shift
-// (the largest US decile change runs from $1,877B at the 50% the charts open
-// at to $3,636B at 100%), so the test also opens the decile and state charts'
+// (the largest US decile change at 100% runs about nine times its size at the
+// 10% the charts open at), so the test also opens the decile and state charts'
 // tooltips in each combination with every shift picker at 100% ("fullShift").
 // Both pages draw the same sweep.
 const INEQUALITY = {
@@ -323,6 +323,19 @@ const measureOption = (page, label) =>
     .getByRole("radio", { name: label, exact: true });
 const shiftPickers = (page) =>
   page.locator("#shift-sweep [role=radiogroup][aria-label='Shift percentage']");
+// Every shift picker as the revenue view opens: each has one option checked,
+// 10%, the one that holds its tab stop.
+async function expectShiftsOpenAtTen(page) {
+  const pickers = shiftPickers(page);
+  const count = await pickers.count();
+  expect(count).toBeGreaterThan(0);
+  await expect(
+    pickers.locator("[role=radio][aria-checked=true]"),
+  ).toHaveText(Array(count).fill("10%"));
+  await expect(pickers.locator("[role=radio][tabindex='0']")).toHaveText(
+    Array(count).fill("10%"),
+  );
+}
 
 // Recharts slides each chart's tooltip to its next point, with a 400ms
 // transition it writes on the tooltip's box. The test turns the slide off, so
@@ -1550,12 +1563,9 @@ for (const version of VERSIONS) {
       expectGroups(sweep, expected.groups);
 
       // The measure as it opens, before the test picks any of its options.
-      // The revenue view opens with neither shift picker checked, a state
-      // the walk below never returns to.
+      // The revenue view opens with every shift picker at 10%.
       if (expected.groups.includes(SHIFT)) {
-        await expect(
-          shiftPickers(page).locator("[role=radio][aria-checked=true]"),
-        ).toHaveCount(0);
+        await expectShiftsOpenAtTen(page);
       }
       await expectState(page, `Measure: ${label}`, {
         ...at,
@@ -1626,10 +1636,8 @@ for (const version of VERSIONS) {
     for (const title of expected.headings) {
       await expectChartDrawn(page, title);
     }
-    // The revenue view as it opens, with neither shift picker checked.
-    await expect(
-      shiftPickers(page).locator("[role=radio][aria-checked=true]"),
-    ).toHaveCount(0);
+    // The revenue view as it opens, with every shift picker at 10%.
+    await expectShiftsOpenAtTen(page);
     await expectState(page, `Measure: ${REVENUE}`, {
       ai: version.aiScenarios,
       charts: [...version.charts, ...expected.charts],
@@ -2526,7 +2534,7 @@ test.describe("on a 320px phone", () => {
       expectState(page, state, { ...onLoad, tooltips: AI_CHARTS }),
     );
 
-    // The revenue view as it opens, with neither shift picker checked.
+    // The revenue view as it opens, with every shift picker at 10%.
     const revenue = measureOption(page, REVENUE);
     await revenue.click();
     await expect(revenue).toHaveAttribute("aria-checked", "true");
@@ -2537,9 +2545,7 @@ test.describe("on a 320px phone", () => {
       (await readGroups(page)).filter((group) => group.sweep),
       US_MEASURES[REVENUE].groups,
     );
-    await expect(
-      shiftPickers(page).locator("[role=radio][aria-checked=true]"),
-    ).toHaveCount(0);
+    await expectShiftsOpenAtTen(page);
     await expectState(page, `Measure: ${REVENUE}`, {
       ai: true,
       charts: [...AI_CHARTS, ...US_MEASURES[REVENUE].charts],
