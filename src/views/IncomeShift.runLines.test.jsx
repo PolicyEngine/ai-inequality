@@ -224,7 +224,7 @@ test("both pages render and still flag the earlier run when the distribution exp
 
 test("the US sweep's run line dates its run on both pages", () => {
   expect(renderUs()).toContain(
-    "These results come from a 10 December 2026 run.",
+    "Results as of 10 December 2026.",
   );
   document.body.innerHTML = "";
   render(
@@ -233,6 +233,6 @@ test("the US sweep's run line dates its run on both pages", () => {
     </MemoryRouter>,
   );
   expect(document.body.textContent).toContain(
-    "These results come from a 10 December 2026 run.",
+    "Results as of 10 December 2026.",
   );
 });

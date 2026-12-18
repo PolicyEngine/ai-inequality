@@ -51,8 +51,7 @@ import {
 import {
   sweepCapitalBasis,
   sweepRevenueBasis,
-  UK_SWEEP_RUN_NOTE,
-  sweepRunNote,
+  sweepAsOf,
 } from "../utils/runBasis";
 import RunLine from "./RunLine";
 import { useRovingRadioGroup } from "../utils/useRovingRadioGroup";
@@ -1770,7 +1769,7 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
           capital={sweepCapitalBasis(sweepData)}
           revenue={sweepRevenueBasis(sweepData)}
         >
-          {" "}
+          {sweepAsOf(sweepData) && <> {sweepAsOf(sweepData)}</>}{" "}
           <a
             className="shift-sweep-link"
             href={docsUrl}
@@ -1791,8 +1790,6 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
               include Head Start and Early Head Start.
             </>
           )}
-          {metadata.country_id === "uk" && <> {UK_SWEEP_RUN_NOTE}</>}
-          {sweepRunNote(sweepData) && <> {sweepRunNote(sweepData)}</>}
         </RunLine>
       </div>
     </div>

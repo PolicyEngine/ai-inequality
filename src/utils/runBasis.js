@@ -27,23 +27,27 @@ export const SCENARIO_REVENUE = "net revenue leaves out health coverage";
 export const SCENARIO_INPUTS_VINTAGE =
   "inputs from the Budget Lab's July 2026 calibration, run in September 2026, before the Budget Lab revised those inputs on 9 October 2026";
 
-// The UK sweep's figures come from export 1688248 (13 May 2026), on
-// policyengine-uk 2.88.14. The run line names the model; this dates the run.
-export const UK_SWEEP_RUN_NOTE =
-  "These results come from a May 2026 run, and the model has changed since.";
+// Each sweep's "as of" date. The run line beside it names the model version
+// (Max, 18 December 2026: "yes as of, and cite the version of the pe
+// software"). The UK sweep's figures come from export 1688248 (13 May 2026),
+// on policyengine-uk 2.88.14.
+export const UK_SWEEP_AS_OF = "May 2026";
 
-// The date each published US sweep ran, keyed by the code commit its metadata
-// records (#97's sweep ran at 0d41e3a on 10 December 2026). runBasis.test.js
-// fails when the live sweep's commit has no date here, so a rerun adds its own.
+// US sweeps are keyed by the code commit their metadata records (#97's sweep
+// ran at 0d41e3a on 10 December 2026). runBasis.test.js fails when the live
+// sweep's commit has no date here, so a rerun adds its own.
 export const US_SWEEP_RUN_DATES = {
   "0d41e3a17491ab62b971c3e9462aaa75d199bbf1": "10 December 2026",
 };
 
-export function sweepRunNote(sweepData) {
+export function sweepAsOf(sweepData) {
   const metadata = sweepData?.metadata;
-  if (!metadata || metadata.country_id === "uk") return null;
-  const date = US_SWEEP_RUN_DATES[metadata.code_commit];
-  return date ? `These results come from a ${date} run.` : null;
+  if (!metadata) return null;
+  const date =
+    metadata.country_id === "uk"
+      ? UK_SWEEP_AS_OF
+      : US_SWEEP_RUN_DATES[metadata.code_commit];
+  return date ? `Results as of ${date}.` : null;
 }
 
 // The US sweep's metadata records no country_id; the UK sweep's does.

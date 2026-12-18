@@ -193,7 +193,7 @@ test("the UK income-shift page names the tax year and its limits, with no US wor
   // policyengine.py wrapper's version.
   expect(text).toContain("Run: 2026-27 · policyengine-uk 2.88.14.");
   expect(text).toContain(
-    "These results come from a May 2026 run, and the model has changed since.",
+    "Results as of May 2026.",
   );
   expect(text).not.toContain("PolicyEngine 4.4.4");
   expect(text).toContain(
