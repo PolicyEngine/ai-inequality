@@ -121,12 +121,13 @@ test("the US sweep counts health coverage and says so; the UK line names neither
 });
 
 test("the live US sweep's run line dates its run", () => {
-  // A rerun writes metadata.run_date; #97's sweep is dated by its commit.
+  // A rerun writes metadata.run_date, as the 19 December sweep does; the
+  // 14 December sweep was dated by its commit.
   const metadata = usShiftSweepData.metadata;
   expect(
     longDate(metadata.run_date) ?? US_SWEEP_RUN_DATES[metadata.code_commit],
   ).toBeTruthy();
-  expect(sweepAsOf(usShiftSweepData)).toBe("Results as of 10 December 2026.");
+  expect(sweepAsOf(usShiftSweepData)).toBe("Results as of 19 December 2026.");
   expect(sweepAsOf(ukShiftSweepData)).toBe("Results as of May 2026.");
 });
 

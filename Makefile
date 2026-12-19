@@ -29,3 +29,12 @@ values:
 
 figures:
 	.venv/bin/python analysis/paper_figures.py
+
+.PHONY: shift-paper
+PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
+shift-paper:
+	$(PYTHON) analysis/shift_paper_values.py
+	$(PYTHON) analysis/shift_paper_figures.py
+	quarto render income-shift-paper
+	mkdir -p public/paper/web
+	cp income-shift-paper/_output/index.html income-shift-paper/_output/index.pdf public/paper/web/

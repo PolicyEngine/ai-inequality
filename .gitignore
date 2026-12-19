@@ -38,10 +38,12 @@ analysis/outputs/*
 !analysis/outputs/ai_scenarios_buildp_published.json
 !analysis/outputs/transfer_detail_buildp_published.json
 !analysis/outputs/yale_publishable_2030.xlsx
+!analysis/outputs/state_payroll_by_state.json
 # The Medicaid employer-coverage multiplier runs (analysis/esi_sensitivity.py).
 !analysis/outputs/esi_sensitivity/
 analysis/outputs/esi_sensitivity/*
 !analysis/outputs/esi_sensitivity/sweep_10pct_esi_*.json
+!analysis/outputs/esi_sensitivity/sweep_full_esi_*.json
 !analysis/outputs/esi_sensitivity/summary.json
 !analysis/outputs/windfall_scenarios.json
 # California revenue under the labor-to-capital shift (analysis/california_shift.py).

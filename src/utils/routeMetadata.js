@@ -49,7 +49,7 @@ export function policyAnalysisDescription(data = sweepData) {
     value === 0
       ? "would break even"
       : `would come out ${amount} ${value < 0 ? "behind" : "ahead"}`;
-  return `If AI shifted 10% of US labor income to capital income in ${year}, with household market income unchanged, we estimate federal, state and local governments ${outcome}, leaving aside corporate taxes.`;
+  return `If AI shifted 10% of US labor income to capital income in ${year}, with aggregate household market income unchanged, we estimate federal, state and local governments ${outcome}, leaving aside corporate taxes.`;
 }
 
 // The card's scope, as scripts/make_og_card.py words it from the same test.
@@ -101,11 +101,13 @@ export function policyAnalysisCardAlt(data = sweepData) {
 }
 
 const POLICY_ANALYSIS_TITLE = "What if AI shifts income from labor to capital?";
+export const PAPER_TITLE = "The fiscal cost of a labor-to-capital income shift";
 
 // Next's metadata for one route of the catch-all page. Routes without their
 // own preview keep the layout's title and description.
 export function routeMetadata(route, data = sweepData) {
-  if (route !== "policy-analysis") return {};
+  if (route !== "policy-analysis" && route !== "paper") return {};
+  const title = route === "paper" ? PAPER_TITLE : POLICY_ANALYSIS_TITLE;
   const description = policyAnalysisDescription(data);
   const image = {
     url: `${SITE_URL}${POLICY_ANALYSIS_CARD.path}`,
@@ -114,18 +116,18 @@ export function routeMetadata(route, data = sweepData) {
     alt: policyAnalysisCardAlt(data),
   };
   return {
-    title: `${POLICY_ANALYSIS_TITLE} | PolicyEngine`,
+    title: route === "paper" ? title : `${title} | PolicyEngine`,
     description,
     openGraph: {
-      type: "website",
+      type: route === "paper" ? "article" : "website",
       siteName: "PolicyEngine",
-      title: POLICY_ANALYSIS_TITLE,
+      title,
       description,
       images: [image],
     },
     twitter: {
       card: "summary_large_image",
-      title: POLICY_ANALYSIS_TITLE,
+      title,
       description,
       images: [image],
     },

@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 
 from .constants import CAPITAL_INCOME_VARS, YEAR
+from .labor_inputs import LABOR_VARS
 from .policyengine_runtime import managed_us_microsimulation, policyengine_bundle
 
 BASELINE_MICRODATA_PATH = os.path.join(
@@ -434,9 +435,10 @@ def build_income_distribution_payload(
     sim = _instantiate_runtime_microsim(microsim_factory, manifest)
     _validate_runtime_bundle(manifest, sim)
 
-    baseline["labor"] = baseline["employment_income"] + baseline[
-        "self_employment_income"
-    ]
+    # Exports before the service-business column count it in other market income.
+    baseline["labor"] = baseline[
+        [var for var in LABOR_VARS if var in baseline.columns]
+    ].sum(axis=1)
     baseline["capital"] = baseline[list(CAPITAL_INCOME_VARS)].sum(axis=1)
     baseline["positiveCapital"] = baseline[list(CAPITAL_INCOME_VARS)].clip(
         lower=0
