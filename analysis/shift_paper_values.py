@@ -52,6 +52,17 @@ STATE_NAMES = {
 }
 
 
+#: The policyengine release whose bundle manifest certifies each Microcosm build
+#: a published sweep runs on, by SHA-256. The sweep can run a later
+#: policyengine whose bundle certifies a newer build (6.28.5 certifies
+#: populace-us-2024-3b3de63), so the paper names this release, not the one
+#: it ran. A new build needs its entry here.
+CERTIFIED_BY = {
+    # populace-us-2024-spm-20260915
+    "6496cc4393d4d3c6574f76eca231de5898c803b9067645591fd5c4d3e65aee84": "6.25.0",
+}
+
+
 def load(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
@@ -413,6 +424,7 @@ def prose_values(metadata, scenarios, lines, summary, full, midpoint, payroll):
     v["pe_core_version"] = versions["policyengine-core"]
     v["spm_version"] = versions["spm-calculator"]
     v["dataset_sha"] = metadata["policyengine_bundle"]["runtime_dataset_sha256"]
+    v["data_pe_version"] = CERTIFIED_BY[v["dataset_sha"]]
     v["code_commit"] = metadata["code_commit"][:7]
 
     # Households.
