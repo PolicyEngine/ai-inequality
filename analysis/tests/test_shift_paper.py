@@ -130,6 +130,27 @@ def test_paper_uses_current_dataset_name():
         assert not RETIRED.search(html.unescape(text))
 
 
+def test_bibliography_matches_sweep_versions():
+    # The References section cites policyengine-us, its ESI multiplier file,
+    # and the Microcosm build by exact version and digest; keep them in sync
+    # with the committed sweep on every rerun.
+    metadata = paper.load(paper.DATA / "shiftSweepData.json")["metadata"]
+    version = metadata["policyengine_bundle"]["runtime_packages"]["policyengine-us"]
+    dataset_sha = metadata["policyengine_bundle"]["runtime_dataset_sha256"]
+    entries = {
+        match.group(1): match.group(0)
+        for match in re.finditer(r"@\w+\s*\{\s*([\w-]+),[\s\S]*?\n\}", BIB)
+    }
+    assert f"version {version}" in entries["policyengineus"]
+    assert f"{{policyengine-us}} {version} parameter file" in entries["esimultiplier"]
+    assert dataset_sha in entries["microcosm"]
+    rendered = html.unescape(WEB.read_text(encoding="utf-8"))
+    for ref_id in ("ref-policyengineus", "ref-esimultiplier"):
+        match = re.search(rf'id="{ref_id}"[\s\S]*?</div>', rendered)
+        assert match and version in match.group(0), ref_id
+    assert dataset_sha in rendered
+
+
 class TestWordingClaims(TestSensitivityClaims):
     """The prose states these without a number, so the emitter asserts them."""
 
