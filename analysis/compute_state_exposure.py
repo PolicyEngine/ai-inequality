@@ -48,6 +48,7 @@ import json
 import os
 import warnings
 
+from . import branch_arrays
 from .ai_scenarios import TARGET_YEAR
 from .fiscal import state_revenue_components
 from .policyengine_runtime import managed_us_microsimulation, runtime_fingerprint
@@ -106,6 +107,7 @@ def _verify_capital_only_states(sim):
             )
 
 
+@branch_arrays.sharing_where_ported()
 def baseline_state_levels(year=TARGET_YEAR, verbose=True, cache_path=None):
     """Per-state baseline own-source levels, cached so this runs once.
 

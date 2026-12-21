@@ -43,6 +43,7 @@ import json
 import os
 from datetime import datetime, timezone
 
+from . import branch_arrays
 from .ai_scenarios import (
     CAPITAL_INCOME_VARS,
     TARGET_YEAR,
@@ -175,6 +176,7 @@ def _deltas(scenario_totals, baseline_totals):
     }
 
 
+@branch_arrays.sharing_where_ported()
 def run(
     year=TARGET_YEAR,
     verbose=True,
@@ -269,6 +271,7 @@ def run(
             "net_income_excluded_benefits": bundle.get(
                 "net_income_excluded_benefits", []
             ),
+            "branch_arrays": branch_arrays.metadata(),
             "runtime_fingerprint": fingerprint,
             "benefit_programs": programs,
             "benefit_programs_sum_residual_b": _sum_residual_b(

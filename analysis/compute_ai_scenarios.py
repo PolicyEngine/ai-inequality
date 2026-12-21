@@ -42,6 +42,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX fallback
     fcntl = None
 
+from . import branch_arrays
 from .ai_scenarios import (
     CAPITAL_INCOME_VARS,
     CAPITAL_INCOME_VARS_EXCL_RETIREMENT,
@@ -378,6 +379,7 @@ def _metadata(baseline, year, capital_income_vars):
         "net_income_excluded_benefits": bundle.get(
             "net_income_excluded_benefits", []
         ),
+        "branch_arrays": branch_arrays.metadata(),
         "runtime_fingerprint": runtime_fingerprint(),
         "policyengine_bundle": bundle or None,
     }
@@ -560,7 +562,7 @@ def _run_one(
     )
 
     metrics = extract_results(branch, scenario.label, year=year)
-    revenue = revenue_components(branch, year=year)
+    revenue = revenue_components(branch, year=year, local_lines=False)
     delta = net_fiscal_impact(revenue, baseline_revenue)
     states = state_revenue_components(branch, year=year)
 
@@ -589,6 +591,7 @@ def _run_one(
     return row
 
 
+@branch_arrays.sharing_where_ported()
 def run_ai_scenarios(
     scenarios=None,
     year=TARGET_YEAR,
@@ -645,7 +648,7 @@ def run_ai_scenarios(
         budget.spend()
         baseline = microsim_factory()
         baseline_metrics = extract_results(baseline, "Baseline", year=year)
-        baseline_revenue = revenue_components(baseline, year=year)
+        baseline_revenue = revenue_components(baseline, year=year, local_lines=False)
         baseline_states = state_revenue_components(baseline, year=year)
         metadata = _metadata(baseline, year, capital_income_vars)
         baseline_row = {

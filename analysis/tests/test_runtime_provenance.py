@@ -358,3 +358,78 @@ class TestOutputPaths:
         _ensure_parent_dir("bare.json")  # no directory to make, no error
         _ensure_parent_dir("a/b/c.json")
         assert (tmp_path / "a" / "b").is_dir()
+
+
+class TestScenarioScriptsShareBranchArrays:
+    """The three scripts #108's rerun uses switch the port on where it applies.
+
+    Without it, policyengine-core 3.30.3 took one baseline past 38 GB.
+    """
+
+    def _record(self, monkeypatch, applies):
+        import contextlib
+
+        from analysis import branch_arrays
+
+        events = []
+
+        @contextlib.contextmanager
+        def fake_sharing(freeze_sources=True):
+            events.append(("on", freeze_sources))
+            try:
+                yield
+            finally:
+                events.append("off")
+
+        monkeypatch.setattr(branch_arrays, "port_applies", lambda version=None: applies)
+        monkeypatch.setattr(branch_arrays, "shared_branch_arrays", fake_sharing)
+        return events
+
+    def _entry_points(self, events):
+        from analysis import compute_ai_scenarios, compute_state_exposure, compute_transfer_detail
+
+        class Stop(Exception):
+            pass
+
+        def stop(*args, **kwargs):
+            events.append("simulation")
+            raise Stop
+
+        return Stop, stop, (
+            (
+                compute_ai_scenarios,
+                lambda: compute_ai_scenarios.run_ai_scenarios(
+                    microsim_factory=stop, checkpoint_path=None
+                ),
+            ),
+            (
+                compute_transfer_detail,
+                lambda: compute_transfer_detail.run(checkpoint_path="none", verbose=False),
+            ),
+            (
+                compute_state_exposure,
+                lambda: compute_state_exposure.baseline_state_levels(cache_path="", verbose=False),
+            ),
+        )
+
+    @pytest.mark.parametrize("applies", [True, False])
+    def test_each_script_simulates_with_the_port_on_only_where_it_applies(self, monkeypatch, applies):
+        events = self._record(monkeypatch, applies)
+        Stop, stop, scripts = self._entry_points(events)
+        for module, call in scripts:
+            monkeypatch.setattr(module, "runtime_fingerprint", lambda: {"digest": "x"})
+            monkeypatch.setattr(module, "managed_us_microsimulation", stop)
+            events.clear()
+            with pytest.raises(Stop):
+                call()
+            expected = [("on", True), "simulation", "off"] if applies else ["simulation"]
+            assert events == expected, module.__name__
+
+    def test_the_output_records_how_branches_held_arrays(self, monkeypatch):
+        from analysis import branch_arrays
+        from analysis import compute_ai_scenarios as scenarios
+
+        monkeypatch.setattr(branch_arrays, "metadata", lambda: {"shared_until_first_read": True})
+        monkeypatch.setattr(scenarios, "runtime_fingerprint", lambda: {"digest": "x"})
+        metadata = scenarios._metadata(SimpleNamespace(), 2030, ["interest"])
+        assert metadata["branch_arrays"] == {"shared_until_first_read": True}
