@@ -598,6 +598,10 @@ def test_a_run_without_local_lines_takes_a_model_the_local_check_refuses(monkeyp
     without = fiscal.revenue_components(refused, 2026, local_lines=False)
     assert LOCAL_BENEFITS not in without
     assert LOCAL_REFUNDABLE_CREDITS not in without
+    # An omitted line stays missing instead of reading as a measured zero.
+    assert "local_transfers_change" not in fiscal.net_fiscal_impact(without, without)
+    held_zero = {**without, LOCAL_REFUNDABLE_CREDITS: 0.0, LOCAL_BENEFITS: 0.0}
+    assert fiscal.net_fiscal_impact(held_zero, held_zero)["local_transfers_change"] == 0.0
     # On a model the check passes, leaving the lines out changes nothing else.
     passing = _benefits_sim(["snap", "household_local_benefits"])
     held = fiscal.revenue_components(passing, 2026)

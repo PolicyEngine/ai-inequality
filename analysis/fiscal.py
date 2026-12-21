@@ -408,9 +408,14 @@ def net_fiscal_impact(components, baseline_components):
         - delta["household_benefits_change"]
     )
     delta["_identity_residual"] = market_minus_net_change - household_side_change
-    delta["local_transfers_change"] = delta.get(
-        f"{LOCAL_REFUNDABLE_CREDITS}_change", 0.0
-    ) + delta.get(f"{LOCAL_BENEFITS}_change", 0.0)
+    local_changes = [
+        delta[f"{variable}_change"]
+        for variable in (LOCAL_REFUNDABLE_CREDITS, LOCAL_BENEFITS)
+        if variable in components
+    ]
+    # A run without local lines gets no local total: zero would read as measured.
+    if local_changes:
+        delta["local_transfers_change"] = sum(local_changes)
 
     delta["taxes_outside_charts_change"] = sum(
         delta.get(f"{variable}_change", 0.0) for variable in OUTSIDE_CHART_TAXES
@@ -428,7 +433,7 @@ def net_fiscal_impact(components, baseline_components):
             - states_chart_change(delta)
             - delta["taxes_outside_charts_change"]
             # Local refundable credits and benefits sit in no chart either.
-            + delta["local_transfers_change"]
+            + delta.get("local_transfers_change", 0.0)
         )
 
     return delta

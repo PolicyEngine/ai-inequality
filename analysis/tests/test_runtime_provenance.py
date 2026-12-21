@@ -433,3 +433,67 @@ class TestScenarioScriptsShareBranchArrays:
         monkeypatch.setattr(scenarios, "runtime_fingerprint", lambda: {"digest": "x"})
         metadata = scenarios._metadata(SimpleNamespace(), 2030, ["interest"])
         assert metadata["branch_arrays"] == {"shared_until_first_read": True}
+
+    def test_the_runner_reports_no_local_lines_for_its_baseline_or_a_scenario(self, monkeypatch):
+        """policyengine-us 1.764.6 can't run with them (fiscal.check_local_lines)."""
+        from analysis import compute_ai_scenarios as scenarios
+
+        asked = []
+
+        def fake_components(sim, year, **kwargs):
+            asked.append(kwargs)
+            return {"total": 1.0}
+
+        monkeypatch.setattr(scenarios, "runtime_fingerprint", lambda: {"digest": "x"})
+        monkeypatch.setattr(scenarios, "extract_results", lambda *args, **kwargs: {})
+        monkeypatch.setattr(scenarios, "revenue_components", fake_components)
+        monkeypatch.setattr(scenarios, "state_revenue_components", lambda sim, year: {})
+        monkeypatch.setattr(scenarios, "net_fiscal_impact", lambda new, old: {})
+        monkeypatch.setattr(scenarios, "_baseline_context", lambda *args: {})
+        monkeypatch.setattr(scenarios, "_metrics_row", lambda metrics: {})
+        monkeypatch.setattr(scenarios, "modelled_factor_shares", lambda *args: {})
+        monkeypatch.setattr(scenarios, "social_security_cap_diagnostics", lambda *args: {})
+        monkeypatch.setattr(scenarios, "apply_ai_scenario", lambda sim, *args, **kwargs: (sim, {}))
+        result = scenarios.run_ai_scenarios(
+            scenarios=scenarios.default_scenario_grid()[:1],
+            microsim_factory=SimpleNamespace,
+            realization_sweep=(),
+            include_capital_scope_sensitivity=False,
+            checkpoint_path=None,
+        )
+        assert len(result["scenarios"]) == 1
+        assert asked == [{"local_lines": False}, {"local_lines": False}]
+
+    def test_transfer_detail_and_state_exposure_record_it_too(self, monkeypatch, tmp_path):
+        from analysis import branch_arrays
+        from analysis import compute_state_exposure as exposure
+        from analysis import compute_transfer_detail as detail
+
+        shared = {"shared_until_first_read": True}
+        monkeypatch.setattr(branch_arrays, "metadata", lambda: dict(shared))
+        for module in (detail, exposure):
+            monkeypatch.setattr(module, "runtime_fingerprint", lambda: {"digest": "x"})
+            monkeypatch.setattr(module, "managed_us_microsimulation", SimpleNamespace)
+        totals = {"household_benefits": 1e9, "snap": 1e9}
+        monkeypatch.setattr(detail, "benefit_programs", lambda sim, year: ["snap"])
+        monkeypatch.setattr(detail, "program_totals", lambda sim, year, programs: dict(totals))
+        monkeypatch.setattr(detail, "apply_ai_scenario", lambda sim, *args, **kwargs: (sim, {}))
+        payload = detail.run(
+            checkpoint_path="none", verbose=False, output_path=str(tmp_path / "detail.json")
+        )
+        assert payload["metadata"]["branch_arrays"] == shared
+
+        # A baseline cached under another setting is recomputed, not relabelled.
+        runs = []
+        monkeypatch.setattr(exposure, "_verify_capital_only_states", lambda sim: None)
+        monkeypatch.setattr(
+            exposure, "state_revenue_components", lambda sim, year: runs.append(1) or {"CA": {"x": 1.0}}
+        )
+        cache = str(tmp_path / "baseline.json")
+        exposure.baseline_state_levels(verbose=False, cache_path=cache)
+        exposure.baseline_state_levels(verbose=False, cache_path=cache)
+        assert runs == [1]
+        shared["shared_until_first_read"] = False
+        with pytest.warns(UserWarning, match="branch setting"):
+            exposure.baseline_state_levels(verbose=False, cache_path=cache)
+        assert runs == [1, 1]
