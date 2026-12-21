@@ -1,5 +1,5 @@
 .baseline-distribution-summary {
-  background: rgba(255, 255, 255, 0.84);
+  background: color-mix(in srgb, var(--background) 84%, transparent);
   border: 1px solid var(--border);
   border-radius: var(--radius-xl);
   box-shadow: var(--shadow-sm);

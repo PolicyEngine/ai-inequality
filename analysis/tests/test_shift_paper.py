@@ -130,6 +130,27 @@ def test_paper_uses_current_dataset_name():
         assert not RETIRED.search(html.unescape(text))
 
 
+def test_bibliography_matches_sweep_versions():
+    # The References section cites policyengine-us, its ESI multiplier file,
+    # and the Microcosm build by exact version and digest; keep them in sync
+    # with the committed sweep on every rerun.
+    metadata = paper.load(paper.DATA / "shiftSweepData.json")["metadata"]
+    version = metadata["policyengine_bundle"]["runtime_packages"]["policyengine-us"]
+    dataset_sha = metadata["policyengine_bundle"]["runtime_dataset_sha256"]
+    entries = {
+        match.group(1): match.group(0)
+        for match in re.finditer(r"@\w+\s*\{\s*([\w-]+),[\s\S]*?\n\}", BIB)
+    }
+    assert f"version {version}" in entries["policyengineus"]
+    assert f"{{policyengine-us}} {version} parameter file" in entries["esimultiplier"]
+    assert dataset_sha in entries["microcosm"]
+    rendered = html.unescape(WEB.read_text(encoding="utf-8"))
+    for ref_id in ("ref-policyengineus", "ref-esimultiplier"):
+        match = re.search(rf'id="{ref_id}"[\s\S]*?</div>', rendered)
+        assert match and version in match.group(0), ref_id
+    assert dataset_sha in rendered
+
+
 class TestWordingClaims(TestSensitivityClaims):
     """The prose states these without a number, so the emitter asserts them."""
 
@@ -162,6 +183,57 @@ class TestWordingClaims(TestSensitivityClaims):
         with patch.dict(ten, {paper.STATE_HEALTH: 0.5}):
             with self.assertRaisesRegex(AssertionError, "health must be most of the states' loss"):
                 paper.prose_values(*self.inputs)
+
+    def test_texas_illustration_leaves_out_extra_help(self):
+        # The illustration counts Medicaid, CHIP and the Medicare Savings
+        # Programs, less coverage no government pays for. Medicare's Extra
+        # Help sits outside those programs and must leave it alone. The
+        # fixtures are written out, so the test holds whichever schema the
+        # published sweep has.
+        states = self.scenarios[10]["state_deltas"]
+        legacy = {k: v for k, v in states["TX"].items() if not k.endswith("_health_split_change_b")}
+        current = {
+            **legacy,
+            "federal_health_split_change_b": 2.0,
+            "state_health_split_change_b": 1.5,
+            "unfunded_federal_coverage_change_b": 0.5,
+            "unfunded_state_coverage_change_b": 1.0,
+        }
+        drop = 0.5983 - 0.5854
+        metadata = self.inputs[0]
+        programs = dict(metadata.get("health_tanf_programs") or {})
+        without_extra_help = {
+            **programs,
+            "federal": [f for f in programs.get("federal", []) if f != "part_d_lis"],
+        }
+        with_extra_help = {
+            **programs,
+            "federal": [*without_extra_help["federal"], "part_d_lis"],
+        }
+
+        def illustration(row, federal_programs):
+            with patch.dict(states, {"TX": row}), patch.dict(
+                metadata, {"health_tanf_programs": federal_programs}
+            ):
+                return paper.prose_values(*self.inputs)["tx_fmap10"]
+
+        # A sweep with the split: Medicaid, CHIP and the Medicare Savings
+        # Programs, less coverage no government pays for.
+        split = f"{1000 * (2.0 + 1.5 - 0.5 - 1.0) * drop / 4:.0f}"
+        # Leaving out either deduction, or taking one twice, rounds elsewhere.
+        assert split not in {
+            f"{1000 * x * drop / 4:.0f}" for x in (2.0 + 1.5 - 1.0, 2.0 + 1.5 - 0.5, 2.0 + 1.5 - 2.0)
+        }
+        assert illustration(current, with_extra_help) == split
+        more_extra_help = {**current, "health_change_b": current["health_change_b"] + 1.0}
+        assert illustration(more_extra_help, with_extra_help) == split
+        # A sweep from before the split, on a model without Extra Help: Texas's
+        # health spending less premium tax credits.
+        old = legacy["health_change_b"] - legacy["premium_tax_credit_change_b"]
+        assert illustration(legacy, without_extra_help) == f"{1000 * old * drop / 4:.0f}"
+        # Such a sweep can't separate Extra Help out.
+        with self.assertRaisesRegex(AssertionError, "needs the split fields"):
+            illustration(legacy, with_extra_help)
 
     def test_poverty_rates_must_be_shares(self):
         # A rate above 100% once passed every check.

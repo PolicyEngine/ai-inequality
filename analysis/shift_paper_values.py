@@ -52,6 +52,17 @@ STATE_NAMES = {
 }
 
 
+#: The policyengine release whose bundle manifest certifies each Microcosm build
+#: a published sweep runs on, by SHA-256. The sweep can run a later
+#: policyengine whose bundle certifies a newer build (6.28.5 certifies
+#: populace-us-2024-3b3de63), so the paper names this release, not the one
+#: it ran. A new build needs its entry here.
+CERTIFIED_BY = {
+    # populace-us-2024-spm-20260915
+    "6496cc4393d4d3c6574f76eca231de5898c803b9067645591fd5c4d3e65aee84": "6.25.0",
+}
+
+
 def load(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
@@ -341,10 +352,30 @@ def prose_values(metadata, scenarios, lines, summary, full, midpoint, payroll):
     put("tx100", final["TX"], -1, 1)
     # Texas's regular matching rate falls from 59.83% to 58.54% on 1 October
     # 2026 (fiscal year 2027). An illustration, not a bound: a quarter of its
-    # added matched spending (premium tax credits are federal) at that drop,
-    # which raises Texas's share of the cost.
+    # added Medicaid, CHIP and Medicare Savings Programs spending, less
+    # coverage no government pays for, at that drop, which raises Texas's share
+    # of the cost. Those programs' split holds gross shares, so it would also
+    # count coverage Texas paid for alone (policyengine-us 2.238.11 gives it no
+    # state-funded immigrant coverage) and the small Qualifying Individual
+    # program, which the federal government pays in full. Extra Help and
+    # premium tax credits sit outside it.
     tx = ten["state_deltas"]["TX"]
-    tx_health = tx["health_change_b"] - tx["premium_tax_credit_change_b"]
+    if "federal_health_split_change_b" in tx:
+        tx_health = (
+            tx["federal_health_split_change_b"]
+            + tx["state_health_split_change_b"]
+            - tx["unfunded_federal_coverage_change_b"]
+            - tx["unfunded_state_coverage_change_b"]
+        )
+    else:
+        # A sweep from before the split fields: Texas has no state health
+        # program or Basic Health Program, so its health spending less premium
+        # tax credits is the same gross Medicaid, CHIP and Medicare Savings
+        # Programs spending less unfunded coverage, unless the model also
+        # prices Medicare's Extra Help, which sits outside those programs.
+        federal = (metadata.get("health_tanf_programs") or {}).get("federal", [])
+        assert "part_d_lis" not in federal, "a sweep that prices Extra Help needs the split fields"
+        tx_health = tx["health_change_b"] - tx["premium_tax_credit_change_b"]
     v["tx_fmap10"] = f"{1000 * tx_health * (0.5983 - 0.5854) / 4:.0f}"
     put("wa_tax10", ten["state_deltas"]["WA"][TAX], 1, 2)
     put("ny100", final["NY"], 1, 1)
@@ -393,6 +424,7 @@ def prose_values(metadata, scenarios, lines, summary, full, midpoint, payroll):
     v["pe_core_version"] = versions["policyengine-core"]
     v["spm_version"] = versions["spm-calculator"]
     v["dataset_sha"] = metadata["policyengine_bundle"]["runtime_dataset_sha256"]
+    v["data_pe_version"] = CERTIFIED_BY[v["dataset_sha"]]
     v["code_commit"] = metadata["code_commit"][:7]
 
     # Households.

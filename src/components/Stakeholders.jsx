@@ -123,15 +123,19 @@ function Stakeholders() {
     "Industry Research": <IconChartBar size={16} stroke={1.5} />,
   };
 
-  // WCAG AA compliant colors (4.5:1 contrast ratio on white)
+  // Category colours from the kit, each 5:1 or more on white. The kit has
+  // no violet, amber, pink, emerald or indigo. Amber and pink take the kit's
+  // warning and error text. For violet, emerald and indigo the nearest kit
+  // text colour already holds another category, so they take blue-800,
+  // teal-700 and gray-700.
   const categoryColors = {
-    "AI Research": "#7c3aed", // violet-600
-    "AI Companies": "#2c7a7b", // teal-700
-    "AI Safety & Policy": "#0369a1", // sky-700
-    Funders: "#b45309", // amber-700
-    Forecasting: "#be185d", // pink-700
-    "Academic Research": "#047857", // emerald-700
-    "Industry Research": "#4338ca", // indigo-700
+    "AI Research": "var(--color-blue-800)",
+    "AI Companies": "var(--primary)",
+    "AI Safety & Policy": "var(--color-blue-700)",
+    Funders: "var(--text-warning)",
+    Forecasting: "var(--text-error)",
+    "Academic Research": "var(--color-teal-700)",
+    "Industry Research": "var(--color-gray-700)",
   };
 
   const filteredStakeholders =
@@ -165,11 +169,11 @@ function Stakeholders() {
               borderColor:
                 selectedCategory === category
                   ? categoryColors[category]
-                  : "#e2e8f0",
+                  : "var(--border)",
               color:
                 selectedCategory === category
                   ? categoryColors[category]
-                  : "#64748b",
+                  : "var(--muted-foreground)",
             }}
           >
             <span className="filter-icon">{categoryIcons[category]}</span>

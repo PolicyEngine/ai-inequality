@@ -41,6 +41,7 @@ import argparse
 import gc
 import json
 import os
+from datetime import datetime, timezone
 
 from .ai_scenarios import (
     CAPITAL_INCOME_VARS,
@@ -254,6 +255,7 @@ def run(
     payload = {
         "year": year,
         "metadata": {
+            "run_date": datetime.now(timezone.utc).date().isoformat(),
             "budget_lab_version": "v1.0.1",
             "shock_revision": SHOCK_REVISION,
             "policyengine_version": (

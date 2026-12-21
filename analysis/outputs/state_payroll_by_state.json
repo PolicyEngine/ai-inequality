@@ -247,7 +247,7 @@
       "additional_medicare_tax": 0.10696834154007596
     },
     "NY": {
-      "employee_state_payroll_tax": 2.3996859548968934,
+      "employee_state_payroll_tax": 2.37604932659247,
       "employer_state_payroll_tax": 6.004504573711115,
       "employer_local_payroll_tax": 3.618539014544115,
       "employer_federal_unemployment_tax": 0.38091742814183593,
@@ -377,12 +377,12 @@
       "certified_by": null,
       "country_id": "us",
       "model_package": "policyengine-us",
-      "model_version": "2.201.4",
-      "policyengine_version": "6.25.0",
+      "model_version": "2.238.11",
+      "policyengine_version": "6.28.5",
       "runtime_packages": {
-        "policyengine": "6.25.0",
-        "policyengine-us": "2.201.4",
-        "policyengine-core": "3.47.0",
+        "policyengine": "6.28.5",
+        "policyengine-us": "2.238.11",
+        "policyengine-core": "3.49.25",
         "spm-calculator": "1.1.0"
       },
       "runtime_dataset_sha256": "6496cc4393d4d3c6574f76eca231de5898c803b9067645591fd5c4d3e65aee84",
@@ -398,7 +398,9 @@
         "would_claim_wic": "takes_up_wic_if_eligible"
       },
       "net_income_excluded_benefits": []
-    }
+    },
+    "code_commit": "3b7649f4d0396b4be18e5aa51f07a86c21404c60",
+    "code_commit_note": "Added after the run by tracks.zsh: this entry point writes no commit; the run's checkout was at this commit, clean under analysis/ and src/."
   },
   "scenarios": [
     {
@@ -1012,7 +1014,7 @@
           "additional_medicare_tax_change_b": -0.02380062142372492
         },
         "NY": {
-          "employee_state_payroll_tax_change_b": -0.12133347620229722,
+          "employee_state_payroll_tax_change_b": -0.12076905472426415,
           "employer_state_payroll_tax_change_b": -0.07634382419668198,
           "employer_local_payroll_tax_change_b": -0.44800092046348,
           "employer_federal_unemployment_tax_change_b": -0.0018311624145200252,
@@ -1132,7 +1134,7 @@
         }
       },
       "national": {
-        "employee_state_payroll_tax_change_b": -3.324846437070475,
+        "employee_state_payroll_tax_change_b": -3.3242820155924417,
         "employer_state_payroll_tax_change_b": -1.4158837494497472,
         "employer_local_payroll_tax_change_b": -0.44800092046348,
         "employer_federal_unemployment_tax_change_b": -0.03666248430290034,
@@ -1381,7 +1383,7 @@
           "additional_medicare_tax_change_b": -0.04242350377624416
         },
         "NY": {
-          "employee_state_payroll_tax_change_b": -0.2586597654209816,
+          "employee_state_payroll_tax_change_b": -0.25719622343724846,
           "employer_state_payroll_tax_change_b": -0.17276394202399636,
           "employer_local_payroll_tax_change_b": -0.8316311401723041,
           "employer_federal_unemployment_tax_change_b": -0.004073349353523135,
@@ -1501,7 +1503,7 @@
         }
       },
       "national": {
-        "employee_state_payroll_tax_change_b": -6.70622234578307,
+        "employee_state_payroll_tax_change_b": -6.704758803799337,
         "employer_state_payroll_tax_change_b": -3.0837851264935625,
         "employer_local_payroll_tax_change_b": -0.8316311401723041,
         "employer_federal_unemployment_tax_change_b": -0.0798704511944429,
@@ -1750,7 +1752,7 @@
           "additional_medicare_tax_change_b": -0.06058782298527967
         },
         "NY": {
-          "employee_state_payroll_tax_change_b": -0.40613939661668014,
+          "employee_state_payroll_tax_change_b": -0.4035142834266875,
           "employer_state_payroll_tax_change_b": -0.3157837012982998,
           "employer_local_payroll_tax_change_b": -1.270858907654965,
           "employer_federal_unemployment_tax_change_b": -0.007094303714277029,
@@ -1870,7 +1872,7 @@
         }
       },
       "national": {
-        "employee_state_payroll_tax_change_b": -10.160773148675554,
+        "employee_state_payroll_tax_change_b": -10.158148035485562,
         "employer_state_payroll_tax_change_b": -5.088618100387242,
         "employer_local_payroll_tax_change_b": -1.270858907654965,
         "employer_federal_unemployment_tax_change_b": -0.1327123267615547,
@@ -2119,7 +2121,7 @@
           "additional_medicare_tax_change_b": -0.0741511011490866
         },
         "NY": {
-          "employee_state_payroll_tax_change_b": -0.5746899330276444,
+          "employee_state_payroll_tax_change_b": -0.570340595305913,
           "employer_state_payroll_tax_change_b": -0.4892789227846756,
           "employer_local_payroll_tax_change_b": -1.7087946154430411,
           "employer_federal_unemployment_tax_change_b": -0.011177965927630783,
@@ -2239,7 +2241,7 @@
         }
       },
       "national": {
-        "employee_state_payroll_tax_change_b": -13.691630129702835,
+        "employee_state_payroll_tax_change_b": -13.687280791981104,
         "employer_state_payroll_tax_change_b": -7.4854065135151,
         "employer_local_payroll_tax_change_b": -1.7087946154430411,
         "employer_federal_unemployment_tax_change_b": -0.20346057013514682,
@@ -2488,7 +2490,7 @@
           "additional_medicare_tax_change_b": -0.08088096339205204
         },
         "NY": {
-          "employee_state_payroll_tax_change_b": -0.7761098331528997,
+          "employee_state_payroll_tax_change_b": -0.7694644536646001,
           "employer_state_payroll_tax_change_b": -0.7142414358967333,
           "employer_local_payroll_tax_change_b": -2.082770329261375,
           "employer_federal_unemployment_tax_change_b": -0.016702562996099353,
@@ -2608,7 +2610,7 @@
         }
       },
       "national": {
-        "employee_state_payroll_tax_change_b": -17.310759047971594,
+        "employee_state_payroll_tax_change_b": -17.304113668483293,
         "employer_state_payroll_tax_change_b": -10.458075389943925,
         "employer_local_payroll_tax_change_b": -2.082770329261375,
         "employer_federal_unemployment_tax_change_b": -0.30465461370872154,
@@ -2857,7 +2859,7 @@
           "additional_medicare_tax_change_b": -0.0876105325782361
         },
         "NY": {
-          "employee_state_payroll_tax_change_b": -0.9999064103463733,
+          "employee_state_payroll_tax_change_b": -0.9909345800856707,
           "employer_state_payroll_tax_change_b": -1.0134642839495727,
           "employer_local_payroll_tax_change_b": -2.4625945380168113,
           "employer_federal_unemployment_tax_change_b": -0.024680339951824486,
@@ -2977,7 +2979,7 @@
         }
       },
       "national": {
-        "employee_state_payroll_tax_change_b": -20.99677750794805,
+        "employee_state_payroll_tax_change_b": -20.987805677687344,
         "employer_state_payroll_tax_change_b": -14.234556122604925,
         "employer_local_payroll_tax_change_b": -2.4625945380168113,
         "employer_federal_unemployment_tax_change_b": -0.4557588379759365,
@@ -3226,7 +3228,7 @@
           "additional_medicare_tax_change_b": -0.09433986494663436
         },
         "NY": {
-          "employee_state_payroll_tax_change_b": -1.2456916041923616,
+          "employee_state_payroll_tax_change_b": -1.233568072120212,
           "employer_state_payroll_tax_change_b": -1.4794560799419327,
           "employer_local_payroll_tax_change_b": -2.8219037563234854,
           "employer_federal_unemployment_tax_change_b": -0.03889106354379576,
@@ -3346,7 +3348,7 @@
         }
       },
       "national": {
-        "employee_state_payroll_tax_change_b": -24.755995044779972,
+        "employee_state_payroll_tax_change_b": -24.743871512707823,
         "employer_state_payroll_tax_change_b": -19.32457520501318,
         "employer_local_payroll_tax_change_b": -2.8219037563234854,
         "employer_federal_unemployment_tax_change_b": -0.7330962297672095,
@@ -3595,7 +3597,7 @@
           "additional_medicare_tax_change_b": -0.10029870268529006
         },
         "NY": {
-          "employee_state_payroll_tax_change_b": -1.5239206662396378,
+          "employee_state_payroll_tax_change_b": -1.5077918985599013,
           "employer_state_payroll_tax_change_b": -2.2062438456289866,
           "employer_local_payroll_tax_change_b": -3.174527158050944,
           "employer_federal_unemployment_tax_change_b": -0.06682588333354682,
@@ -3715,7 +3717,7 @@
         }
       },
       "national": {
-        "employee_state_payroll_tax_change_b": -28.60798806478377,
+        "employee_state_payroll_tax_change_b": -28.59185929710403,
         "employer_state_payroll_tax_change_b": -26.788721205124514,
         "employer_local_payroll_tax_change_b": -3.174527158050944,
         "employer_federal_unemployment_tax_change_b": -1.3260794361220665,
@@ -3964,7 +3966,7 @@
           "additional_medicare_tax_change_b": -0.10617552167616204
         },
         "NY": {
-          "employee_state_payroll_tax_change_b": -1.8640355587387394,
+          "employee_state_payroll_tax_change_b": -1.8442233858315074,
           "employer_state_payroll_tax_change_b": -3.5369922493144093,
           "employer_local_payroll_tax_change_b": -3.4798723231980944,
           "employer_federal_unemployment_tax_change_b": -0.1303580941684546,
@@ -4084,7 +4086,7 @@
         }
       },
       "national": {
-        "employee_state_payroll_tax_change_b": -32.61121060777113,
+        "employee_state_payroll_tax_change_b": -32.5913984348639,
         "employer_state_payroll_tax_change_b": -39.273951321955074,
         "employer_local_payroll_tax_change_b": -3.4798723231980944,
         "employer_federal_unemployment_tax_change_b": -2.895161725999205,
@@ -4333,7 +4335,7 @@
           "additional_medicare_tax_change_b": -0.10696834154007596
         },
         "NY": {
-          "employee_state_payroll_tax_change_b": -2.3996859548968934,
+          "employee_state_payroll_tax_change_b": -2.37604932659247,
           "employer_state_payroll_tax_change_b": -6.004504573711115,
           "employer_local_payroll_tax_change_b": -3.618539014544115,
           "employer_federal_unemployment_tax_change_b": -0.38091742814183593,
@@ -4453,7 +4455,7 @@
         }
       },
       "national": {
-        "employee_state_payroll_tax_change_b": -36.86077102215939,
+        "employee_state_payroll_tax_change_b": -36.83713439385497,
         "employer_state_payroll_tax_change_b": -63.0588752102392,
         "employer_local_payroll_tax_change_b": -3.618539014544115,
         "employer_federal_unemployment_tax_change_b": -8.409384914173955,

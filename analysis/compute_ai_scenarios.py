@@ -34,6 +34,7 @@ import json
 import os
 import warnings
 from dataclasses import replace
+from datetime import datetime, timezone
 from importlib.metadata import PackageNotFoundError, version
 
 try:
@@ -670,6 +671,7 @@ def run_ai_scenarios(
     july = input_version == "v1.0.0"
     metadata = {
         **metadata,
+        "run_date": datetime.now(timezone.utc).date().isoformat(),
         "budget_lab_version": input_version,
         "shock_revision": SHOCK_REVISION,
         "description": JULY_DESCRIPTION if july else DESCRIPTION,

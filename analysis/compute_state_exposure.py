@@ -265,6 +265,8 @@ def build(
         "metadata": {
             k: scenarios["metadata"].get(k)
             for k in (
+                "run_date",
+                "budget_lab_version",
                 "policyengine_version",
                 "country_model_version",
                 "certified_data_build_id",

@@ -144,7 +144,9 @@ function UpratingViewer({ table }) {
   if (error) {
     return (
       <div className="section" style={{ textAlign: "center", padding: "3rem" }}>
-        <p style={{ color: "#e53e3e" }}>Error loading data: {error}</p>
+        <p style={{ color: "var(--text-error)" }}>
+          Error loading data: {error}
+        </p>
       </div>
     );
   }
@@ -185,7 +187,7 @@ function UpratingViewer({ table }) {
           textAlign: "center",
           marginBottom: "2rem",
           padding: "1rem",
-          backgroundColor: "#fff3cd",
+          backgroundColor: "var(--warm-neutral)",
           borderRadius: "8px",
           maxWidth: "800px",
           margin: "0 auto 2rem",
@@ -232,7 +234,7 @@ function UpratingViewer({ table }) {
           style={{
             padding: "0.75rem 1rem",
             fontSize: "1rem",
-            border: "2px solid #e2e8f0",
+            border: "2px solid var(--border)",
             borderRadius: "8px",
             width: "100%",
           }}
@@ -249,7 +251,7 @@ function UpratingViewer({ table }) {
             style={{
               padding: "0.5rem 1rem",
               fontSize: "1rem",
-              border: "2px solid #e2e8f0",
+              border: "2px solid var(--border)",
               borderRadius: "8px",
               flex: 1,
               // Lets the select shrink below its longest option on a phone.
@@ -274,7 +276,7 @@ function UpratingViewer({ table }) {
         <p
           style={{
             textAlign: "center",
-            color: "#718096",
+            color: "var(--muted-foreground)",
             fontSize: "0.95rem",
             // The summary repeats the search, which can be a long path.
             overflowWrap: "anywhere",
@@ -301,8 +303,8 @@ function UpratingViewer({ table }) {
               onClick={() => setExpandedCategory(isExpanded ? null : category)}
               style={{
                 cursor: "pointer",
-                border: isIncome ? "2px solid #fbbf24" : undefined,
-                backgroundColor: isIncome ? "#fffbeb" : undefined,
+                border: isIncome ? "2px solid var(--color-warning)" : undefined,
+                backgroundColor: isIncome ? "var(--warm-neutral)" : undefined,
               }}
             >
               <h3
@@ -316,7 +318,7 @@ function UpratingViewer({ table }) {
                 <span
                   style={{
                     fontSize: "0.85rem",
-                    color: "#319795",
+                    color: "var(--primary)",
                     fontWeight: "normal",
                     display: "flex",
                     alignItems: "center",
@@ -341,7 +343,7 @@ function UpratingViewer({ table }) {
                     style={{
                       maxHeight: "400px",
                       overflowY: "auto",
-                      border: "1px solid #e2e8f0",
+                      border: "1px solid var(--border)",
                       borderRadius: "4px",
                       padding: "1rem",
                     }}
@@ -355,7 +357,7 @@ function UpratingViewer({ table }) {
                           paddingBottom: "1rem",
                           borderBottom:
                             idx < allItems.length - 1
-                              ? "1px solid #e2e8f0"
+                              ? "1px solid var(--border)"
                               : "none",
                         }}
                       >
@@ -363,7 +365,7 @@ function UpratingViewer({ table }) {
                           style={{
                             fontFamily: "monospace",
                             fontSize: "0.85rem",
-                            color: "#2d3748",
+                            color: "var(--foreground)",
                             marginBottom: "0.25rem",
                             display: "flex",
                             // On a phone, the type moves below a long path,
@@ -384,12 +386,12 @@ function UpratingViewer({ table }) {
                               borderRadius: "4px",
                               backgroundColor:
                                 param.type === "variable"
-                                  ? "#e0f2fe"
-                                  : "#f3f4f6",
+                                  ? "var(--color-blue-100)"
+                                  : "var(--secondary)",
                               color:
                                 param.type === "variable"
-                                  ? "#0369a1"
-                                  : "#374151",
+                                  ? "var(--color-blue-700)"
+                                  : "var(--color-gray-700)",
                             }}
                           >
                             {param.type}
@@ -399,7 +401,7 @@ function UpratingViewer({ table }) {
                           <div
                             style={{
                               fontSize: "0.9rem",
-                              color: "#4a5568",
+                              color: "var(--muted-foreground)",
                               marginBottom: "0.25rem",
                               // A description can name a parameter path.
                               overflowWrap: "anywhere",
@@ -411,7 +413,7 @@ function UpratingViewer({ table }) {
                         <div
                           style={{
                             fontSize: "0.85rem",
-                            color: "#718096",
+                            color: "var(--muted-foreground)",
                             marginTop: "0.25rem",
                           }}
                         >
@@ -448,7 +450,7 @@ function UpratingViewer({ table }) {
                       <p
                         style={{
                           textAlign: "center",
-                          color: "#718096",
+                          color: "var(--muted-foreground)",
                           fontSize: "0.9rem",
                           marginTop: "1rem",
                         }}
@@ -469,7 +471,7 @@ function UpratingViewer({ table }) {
         <p
           style={{
             textAlign: "center",
-            color: "#718096",
+            color: "var(--muted-foreground)",
             fontSize: "1.1rem",
             marginTop: "2rem",
           }}
@@ -480,7 +482,7 @@ function UpratingViewer({ table }) {
 
       <div
         className="card"
-        style={{ marginTop: "2rem", backgroundColor: "#f0f9ff" }}
+        style={{ marginTop: "2rem", backgroundColor: "var(--color-blue-50)" }}
       >
         <h3>How PolicyEngine-US grows these values</h3>
         <p>
@@ -504,7 +506,7 @@ function UpratingViewer({ table }) {
 
 const itemLinkStyle = {
   fontSize: "0.85rem",
-  color: "#319795",
+  color: "var(--primary)",
   textDecoration: "none",
   marginTop: "0.5rem",
   display: "inline-block",

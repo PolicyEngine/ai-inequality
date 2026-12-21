@@ -165,6 +165,8 @@ def ai_scenarios_website_payload(result):
     # The federal comparison adds the matching workbook's corporate wedge
     # to both Rapid cells. Never attach the October wedge to an older run.
     comparisons = {}
+    if metadata.get("run_date"):
+        comparisons["runDate"] = metadata["run_date"]
     if version in ("v1.0.0", "v1.0.1"):
         from . import reconcile_budget_lab as bridge
 

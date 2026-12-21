@@ -26,6 +26,7 @@ import gc
 import json
 import math
 import os
+from datetime import datetime, timezone
 from importlib.metadata import PackageNotFoundError, version
 
 import numpy as np
@@ -197,6 +198,13 @@ _STATE_HEALTH_TANF_FIELDS = (
     ("excluded_health_programs_change_b", "excluded_health_programs"),
     ("premium_tax_credit_change_b", "premium_tax_credit"),
     ("ptc_value_not_in_force_change_b", "ptc_value_not_in_force"),
+    # Medicaid, CHIP and the Medicare Savings Programs, each split by the payer
+    # shares policyengine-us books. These are gross program shares, not
+    # matched spending alone: coverage a state pays for by itself stays in the
+    # state's part, and the Qualifying Individual program, which the federal
+    # government pays in full, in the federal part.
+    ("federal_health_split_change_b", "federal_health_split"),
+    ("state_health_split_change_b", "state_health_split"),
     ("tanf_change_b", "tanf"),
     ("tanf_state_charge_change_b", "tanf_charge"),
     ("tanf_in_state_benefits_change_b", "tanf_in_state_benefits"),
@@ -481,6 +489,10 @@ def _metadata(baseline):
         )
     return {
         "year": YEAR,
+        # The UTC date the run started, so the page and the paper can say when
+        # their figures are from (results carry their model version, data
+        # build and date).
+        "run_date": datetime.now(timezone.utc).date().isoformat(),
         "description": SHIFT_SWEEP_DESCRIPTION,
         "model_url": MODEL_URL,
         "policyengine_package": POLICYENGINE_PACKAGE,

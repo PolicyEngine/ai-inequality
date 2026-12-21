@@ -115,7 +115,7 @@ function StochasticForecasting() {
         Parameter files and variables by the index or projection that grows them
       </p>
       {error && (
-        <p style={{ textAlign: "center", color: "#e53e3e" }}>
+        <p style={{ textAlign: "center", color: "var(--text-error)" }}>
           Error loading data: {error}
         </p>
       )}
@@ -143,7 +143,7 @@ function StochasticForecasting() {
                 <span
                   style={{
                     fontSize: "0.9rem",
-                    color: "#319795",
+                    color: "var(--primary)",
                     fontWeight: "normal",
                   }}
                 >
@@ -185,15 +185,15 @@ function StochasticForecasting() {
           style={{
             width: "100%",
             padding: "1rem 1.5rem",
-            background: "#f0f9ff",
-            border: "2px solid #319795",
+            background: "var(--color-blue-50)",
+            border: "2px solid var(--color-teal-500)",
             borderRadius: "8px",
             fontSize: "1.1rem",
             fontWeight: "600",
             cursor: "pointer",
             transition: "all 0.2s",
             textAlign: "left",
-            color: "#319795",
+            color: "var(--primary)",
           }}
         >
           {showUpratingViewer ? "▼" : "▶"} Interactive uprating explorer
@@ -230,7 +230,7 @@ function StochasticForecasting() {
               }}
             >
               {source.title}
-              <span style={{ fontSize: "1.2rem", color: "#319795" }}>
+              <span style={{ fontSize: "1.2rem", color: "var(--primary)" }}>
                 {expandedCard === `source-${index}` ? "−" : "+"}
               </span>
             </h3>
@@ -249,7 +249,7 @@ function StochasticForecasting() {
                   rel="noopener noreferrer"
                   onClick={(e) => e.stopPropagation()}
                   style={{
-                    color: "#319795",
+                    color: "var(--primary)",
                     textDecoration: "underline",
                     display: "inline-block",
                     marginTop: "0.5rem",
@@ -288,7 +288,7 @@ function StochasticForecasting() {
               }}
             >
               {approach.method}
-              <span style={{ fontSize: "1.2rem", color: "#319795" }}>
+              <span style={{ fontSize: "1.2rem", color: "var(--primary)" }}>
                 {expandedCard === `model-${index}` ? "−" : "+"}
               </span>
             </h3>
@@ -309,7 +309,7 @@ function StochasticForecasting() {
 
       <div
         className="card"
-        style={{ marginTop: "2rem", backgroundColor: "#f0f9ff" }}
+        style={{ marginTop: "2rem", backgroundColor: "var(--color-blue-50)" }}
       >
         <h3>PolicyEngine's unique advantage</h3>
         <p>

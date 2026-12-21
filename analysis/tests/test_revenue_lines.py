@@ -183,14 +183,14 @@ def test_the_taxes_outside_both_lines_are_their_parts(shift):
 def test_the_ten_percent_values_the_page_quotes():
     line = at(10)
     expected = {
-        "total_rev_change_b": -151.74,
-        "total_rev_change_excluding_health_b": -119.19,
-        "federal_counting_health_change_b": -140.62,
-        "federal_not_counting_health_change_b": -116.07,
-        "states_counting_health_change_b": -4.73,
-        "states_not_counting_health_change_b": 3.27,
-        "federal_health_change_b": 24.56,
-        "state_health_change_b": 8.00,
+        "total_rev_change_b": -151.86,
+        "total_rev_change_excluding_health_b": -119.01,
+        "federal_counting_health_change_b": -140.88,
+        "federal_not_counting_health_change_b": -116.00,
+        "states_counting_health_change_b": -4.59,
+        "states_not_counting_health_change_b": 3.37,
+        "federal_health_change_b": 24.89,
+        "state_health_change_b": 7.96,
         "taxes_outside_charts_change_b": -6.38,
         "california_income_and_use_tax_change_b": 6.01,
         "california_net_counting_health_change_b": 4.85,
@@ -201,19 +201,19 @@ def test_the_ten_percent_values_the_page_quotes():
 
 def test_not_counting_health_leaves_tanf_in():
     # federalRow(_, false) and state_net_excluding_health_tanf_change_b also
-    # move TANF, so they give -116.85 and +4.05 at 10%.
+    # move TANF, so they give -116.75 and +4.13 at 10%.
     line = at(10)
     row = next(r for r in sweep()["scenarios"] if r["shift_pct"] == 10)
     without_tanf = sum(
         d["state_net_excluding_health_tanf_change_b"]
         for d in row["state_deltas"].values()
     )
-    assert round(without_tanf, 2) == 4.05
-    assert round(line["states_not_counting_health_change_b"], 2) == 3.27
+    assert round(without_tanf, 2) == 4.13
+    assert round(line["states_not_counting_health_change_b"], 2) == 3.37
     federal_without_tanf = (
         line["federal_not_counting_health_change_b"] - row["tanf_change_b"]
     )
-    assert round(federal_without_tanf, 2) == -116.85
+    assert round(federal_without_tanf, 2) == -116.75
 
 
 def _without(path):

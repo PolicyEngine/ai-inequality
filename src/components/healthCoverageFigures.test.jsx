@@ -79,6 +79,20 @@ const ROOT = process.cwd();
 const metadata = sweepData.metadata;
 const lines = revenueLines.lines;
 
+// The committed lines with the 10% shift written inside the workers' state
+// payroll taxes the states' line leaves out, so the "about even" branch keeps
+// a test whatever the published sweep gives.
+const ABOUT_EVEN = {
+  employee_state_payroll_tax_change_b: -3.3,
+  states_not_counting_health_change_b: 3.0,
+};
+const aboutEvenLines = {
+  ...revenueLines,
+  lines: lines.map((line) =>
+    line.shift_pct === 10 ? { ...line, ...ABOUT_EVEN } : line,
+  ),
+};
+
 // The copy as it passed the voice gate
 // (runs/from-scratch-2026-11-26/build/copy_pr2.md), with the numbers the
 // committed sweep gives.
@@ -95,7 +109,7 @@ const GATED = {
   federalCaption:
     "At a 10% shift: -$141B counting health coverage, -$116B not counting it",
   statesCaption:
-    "At a 10% shift: -$4.7B counting health coverage, about even not counting it",
+    "At a 10% shift: -$4.6B counting health coverage, +$3.4B not counting it",
   revenueFootnote:
     "The federal line includes employers' state and local payroll taxes. Neither line counts the Additional Medicare Tax, which falls $3.5 billion at a 10% shift, or workers' state payroll taxes, such as California's State Disability Insurance, and local taxes on occupations, which fall $3.4 billion. Both also leave out local income taxes, such as New York City's, which rise $0.5 billion. With those taxes, all governments' net revenue falls $152 billion.",
   californiaTitle:
@@ -110,7 +124,7 @@ const GATED = {
     "Neither line counts payroll taxes, such as workers' State Disability Insurance contributions, which fall with wages.",
 };
 
-const SOURCE = "policyengine-us 2.201.4, 2026 baseline.";
+const SOURCE = "policyengine-us 2.238.11, 2026 baseline.";
 
 function renderPage(entry = "/policy-analysis") {
   return render(
@@ -120,9 +134,9 @@ function renderPage(entry = "/policy-analysis") {
   );
 }
 
-function renderFigure(Component) {
+function renderFigure(Component, data = revenueLines) {
   return render(
-    <Component revenueLines={revenueLines} metadata={metadata} year={2026} />,
+    <Component revenueLines={data} metadata={metadata} year={2026} />,
   );
 }
 
@@ -332,11 +346,11 @@ describe("the revenue-by-government figure", () => {
 
   it("shows both lines' values at the hovered shift, on a kit crosshair", async () => {
     vi.useFakeTimers();
-    const { container } = renderFigure(RevenueByGovernment);
-    const at = linesAt(revenueLines, 10);
+    const { container } = renderFigure(RevenueByGovernment, aboutEvenLines);
+    const at = linesAt(aboutEvenLines, 10);
     // The states' line not counting health coverage reads as its caption
-    // does: about even at 10%, inside the workers' state payroll taxes it
-    // leaves out.
+    // does: about even where, as in this fixture's 10% shift, it falls inside
+    // the workers' state payroll taxes it leaves out.
     const expected = {
       federal: billions(at.federal_not_counting_health_change_b, {
         sign: true,
@@ -568,8 +582,13 @@ describe("the copy", () => {
   });
 
   it("calls the states about even only within the taxes their line leaves out", () => {
-    const at = linesAt(revenueLines, QUOTED_SHIFT);
+    const at = linesAt(aboutEvenLines, QUOTED_SHIFT);
     expect(statesAboutEven(at)).toBe(true);
+    expect(
+      healthCoverageCopy(aboutEvenLines).revenueByGovernment.captions.states,
+    ).toBe(
+      "At a 10% shift: -$4.6B counting health coverage, about even not counting it",
+    );
     const settled = { ...at, states_not_counting_health_change_b: 4.2 };
     expect(statesAboutEven(settled)).toBe(false);
     const copy = healthCoverageCopy({
@@ -579,14 +598,15 @@ describe("the copy", () => {
       ),
     });
     expect(copy.revenueByGovernment.captions.states).toBe(
-      "At a 10% shift: -$4.7B counting health coverage, +$4.2B not counting it",
+      "At a 10% shift: -$4.6B counting health coverage, +$4.2B not counting it",
     );
   });
 
   it("calls the states about even at each shift by the same rule", () => {
-    // Today only the 10% shift falls inside workers' state payroll taxes.
+    // Today no shift falls inside workers' state payroll taxes: at 10% the
+    // line, +$3.37 billion, passes them, -$3.32 billion, by $0.05 billion.
     expect(lines.filter(statesAboutEven).map((line) => line.shift_pct)).toEqual(
-      [10],
+      [],
     );
     for (const line of lines) {
       expect(statesNotCounting(line)).toBe(
@@ -709,7 +729,7 @@ describe("the charts' keyboard stops", () => {
     // The tooltip, which screen readers announce, says what the caption says.
     const tooltip = node.querySelector(".recharts-default-tooltip");
     expect(tooltip.getAttribute("role")).toBe("status");
-    expect(tooltip.textContent).toContain(`${GATED.series[1]} : about even`);
+    expect(tooltip.textContent).toContain(`${GATED.series[1]} : +$3.4B`);
     vi.useRealTimers();
   });
 });
