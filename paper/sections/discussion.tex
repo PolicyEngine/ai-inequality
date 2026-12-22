@@ -88,9 +88,10 @@ the missing returns above \$10~million, affects our estimates. We are working to
 \genModelVersion{}, counts population growth twice. It grows each person's income at the
 rate CBO projects for the national total, which already includes population growth, and
 it also grows the number of people. Total income in the 2030 baseline is therefore
-\num{3.5}\% higher than CBO's growth rates would make it. Versions from 2.9.0 count population growth once
+\num{3.5}\% higher than CBO's growth rates would make it. Published versions from 2.9.0 count
+population growth once
 (\href{https://github.com/PolicyEngine/policyengine-us/pull/9526}{PolicyEngine/policyengine-us\#9526}).
-When we made the same change to the runs in this paper, every revenue and poverty change
+When we counted it once in the runs for this paper, every revenue and poverty change
 in the twelve cases kept its direction, and baseline SPM poverty rose from
 \genBaselinePovertyPct\% to \num{12.84}\%. Rapid/proportional raised
 \$260B, against \amt{\genRapidPropRev} here, and cut poverty by \num{0.16} points,
@@ -105,8 +106,10 @@ from \$273B to \$308B. Moderate estimates with the tilt rise by 10\% to 11\%. Sl
 the tilt rise by \$3B to \$4B from a small base, and Slow/proportional goes from \$6B to \$10B. Poverty changes across the twelve cases move by less than
 \num{0.2} points. On the Budget Lab's accounting, our Rapid/expansive total goes
 from \amt{\genBridgeOursTotal} to \$376B. The Budget Lab's own total, over the same full
-year, is \amt{\genBridgeTheirsTotal}. Our Rapid totals on that build exceed the Budget Lab's by
-69\% when wages compress, 46\% when they scale proportionally and 30\% when they spread out. The December build includes returns
+year, is \amt{\genBridgeTheirsTotal}. With that build, our Rapid totals exceed the
+Budget Lab's by 69\% when wages compress, 46\% when they scale proportionally and 30\% when they
+spread out. Without the corporate tax estimate that both totals share, the gaps are 121\%, 69\% and
+40\%. The December build includes returns
 above \$10~million and holds \$2.6B of taxable SEP withdrawals, and its baseline
 SPM poverty rate is \num{12.2}\%. It still places some tax-record income on
 dependents and overstates self-employment income, and it adds an error of its

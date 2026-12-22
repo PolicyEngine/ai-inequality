@@ -551,6 +551,15 @@ def _excess_without_corporate(cases):
     ]
 
 
+def _less_the_corporate_estimate(cases, totals):
+    """Excesses in percent for totals that hold the shared corporate estimate."""
+    sides = {case: cases["Rapid", case]["full_year"] for case in SPREADS}
+    return [
+        100 * ((totals[case] - side["cit"]) / (side["total"] - side["cit"]) - 1)
+        for case, side in sides.items()
+    ]
+
+
 def test_openings_compare_the_models_with_and_without_corporate_tax(cases):
     """Each opening gives our three excesses over the Budget Lab first on the taxes
     both models calculate, then with the corporate estimate that both totals share."""
@@ -616,14 +625,14 @@ def test_the_abstracts_figures_and_directions(run, data_tests):
     kept = _says(
         "paper/main.tex",
         r"When income tilts toward capital as forecast and every wage grows at the same "
-        r"rate, (\d+)% of that revenue gain remains, mostly because the income that "
-        r"households report grows less, and SPM poverty falls ([\d.]+) points \(95% sampling "
-        r"interval ([\d.]+) to ([\d.]+)\)\.",
+        r"rate, (\d+)% of that revenue gain remains, and SPM poverty falls ([\d.]+) points "
+        r"\(95% sampling interval ([\d.]+) to ([\d.]+)\)\. Most of the lost revenue reflects "
+        r"slower growth in the income that households report\.",
     )
     _prints(kept[:1], [100 * revenue["proportional"] / revenue["shares fixed"]])
     interval = data_tests[2]["sampling"]["interval_95_points"]
     _prints(kept[1:], (-poverty["proportional"], *sorted(-x for x in interval)), 2)
-    # "Mostly": the income that never appears, taxed at the lower of the two rates.
+    # "Most": the income that never appears, taxed at the lower of the two rates.
     income = {case: row["market_income_change_b"] for case, row in rows.items()}
     lower = min(revenue[c] / income[c] for c in ("proportional", "shares fixed"))
     lost = revenue["shares fixed"] - revenue["proportional"]
@@ -1020,7 +1029,7 @@ def test_population_growth_size(run):
     ):
         printed = _says(
             path,
-            r"count population growth once.*?When we made the same change [^.]*?, every "
+            r"count population growth once.*?When we counted it once [^.]*?, every "
             r"revenue and poverty change in (?:our|the) (?:12|twelve) cases kept its direction, "
             r"and baseline (?:SPM )?poverty rose from ([\d.]+)% to ([\d.]+)%\. .*?raised "
             rf"(\$\d+B), against (\$\d+B) {here}, and cut poverty by ([\d.]+) points, "
@@ -1092,8 +1101,8 @@ def test_population_growth_moves_every_case(run):
     *revenue, was, now, fell, deeper = _memo_has(
         r"The model version we use also counts population growth twice, which later versions "
         r"fix\. Counting it once lowers the (\$\d+B) to (\$\d+B) and the (\$\d+B) to (\$\d+B), "
-        r"raises baseline poverty from ([\d.]+%) to ([\d.]+%), and turns the ([\d.]+)-point "
-        r"fall in poverty into ([\d.]+) points\."
+        r"raises baseline poverty from ([\d.]+%) to ([\d.]+%), and deepens the ([\d.]+)-point "
+        r"fall in poverty to ([\d.]+) points\."
     )
     _prints(revenue, (before[fixed][0], after[fixed][0], before[PROP][0], after[PROP][0]))
     assert [was, now] == rates
@@ -1124,9 +1133,21 @@ def test_comparison_with_population_counted_once(run, theirs, cases):
     assert all(0 < a < b for a, b in zip(once, here))
     three = r"(\d+)%, (\d+)% and (\d+)%"
     start = r"more than the Budget Lab's, and our Rapid totals exceed its totals by "
-    memo = _says("ai-scenarios-memo.md", rf"{start}{three}, instead of {three}\.")
-    _prints(memo, once + here)
-    _prints(_says("paper/sections/reconciliation.tex", rf"{start}{three}\."), once)
+    without = _less_the_corporate_estimate(cases, totals["after"])
+    published = _excess_without_corporate(cases)
+    assert published == pytest.approx(_less_the_corporate_estimate(cases, totals["before"]))
+    assert all(0 < a < b for a, b in zip(without, published))
+    memo = _says(
+        "ai-scenarios-memo.md",
+        rf"{start}{three} without the corporate estimate, instead of {three}\. With that "
+        rf"estimate they exceed its totals by {three}, instead of {three}\.",
+    )
+    _prints(memo, without + published + once + here)
+    paper = _says(
+        "paper/sections/reconciliation.tex",
+        rf"{start}{three} without the corporate tax estimate, and by {three} with it\.",
+    )
+    _prints(paper, without + once)
 
 
 def test_revision_note_withdraws_what_the_mixed_periods_showed(cases):
@@ -1134,7 +1155,8 @@ def test_revision_note_withdraws_what_the_mixed_periods_showed(cases):
     of the three statements. Over the full year, none holds."""
     mixed, same, corrected = _memo_has(
         r"The earlier version compared our full-year estimates with the Budget Lab's "
-        r"fiscal-year receipts\. It put our total for Rapid with wider wages (\d+)% above "
+        r"fiscal-year receipts\. It put our total for Rapid with wider wages, corporate "
+        r"estimate included, (\d+)% above "
         r"theirs\. On the same inputs, a full-year comparison gives (\d+)%, and on the "
         r"corrected inputs it gives (\d+)%\. The same mismatch led it to say that the two "
         r"models nearly matched on payroll tax, agreed on what the shift toward capital "
@@ -1290,7 +1312,8 @@ def test_comparison_table_and_excess(cases):
     ours, them = (fixed[side]["total"] for side in ("ours", "full_year"))
     *without, a, b, more = _memo_has(
         r"Without the corporate estimate that both totals share, the gaps are (\d+)%, (\d+)% "
-        r"and (\d+)%\. With shares fixed, our total is (\$\d+B) against the Budget Lab's "
+        r"and (\d+)%\. With shares fixed, our total, corporate estimate included, "
+        r"is (\$\d+B) against the Budget Lab's "
         r"(\$\d+B), (\d+)% more\."
     )
     _prints(without, _excess_without_corporate(cases))
@@ -1298,7 +1321,7 @@ def test_comparison_table_and_excess(cases):
     *without, more = _says(
         "paper/sections/reconciliation.tex",
         r"Without the corporate tax estimate that both totals share, the gaps are (\d+)%, "
-        r"(\d+)% and (\d+)%\. With factor shares fixed, our total exceeds the Budget Lab's by "
+        r"(\d+)% and (\d+)%\. With factor shares fixed, our total with that estimate exceeds the Budget Lab's by "
         r"(\d+)%\.",
     )
     _prints(without, _excess_without_corporate(cases))
@@ -1685,9 +1708,12 @@ def test_totals_with_the_additional_medicare_tax(run, theirs, cases):
         r"though our net revenue estimates, such as the (\S+B) for Rapid, include it\. We "
         r"measured it separately, for the Rapid cases only\. With it, our payroll figures "
         r"would be (\S+B) with compressed wages and (\S+B) with wider wages, slightly "
-        r"further from the Budget Lab's, and our totals would exceed the Budget Lab's by "
-        r"(\d+)%, (\d+)% and (\d+)%\."
+        r"further from the Budget Lab's, and our totals, corporate estimate included, "
+        r"would exceed the Budget Lab's by (\d+)%, (\d+)% and (\d+)%, instead of (\d+)%, "
+        r"(\d+)% and (\d+)%\."
     )
+    _prints(excesses[3:], _excess(cases))
+    excesses = excesses[:3]
     _prints([headline], [_grid_row(run, PROP)["total_rev_change_b"]])
     both = [bridge.compare(run, theirs, "Rapid", case, medicare) for case in SPREADS]
     added = [case["ours_with_additional_medicare"] for case in both]
@@ -2288,21 +2314,28 @@ def test_later_build_against_the_budget_lab(cases, data_tests):
         for x in (later, rent)
     ]
     assert all(0 < b < a for a, b in zip(*excess))
+    without = [_less_the_corporate_estimate(cases, x) for x in (later, rent)]
     _prints(
         _memo_has(
-            r"On the December build of our microdata, described under Limits, our totals in "
-            r"those three cases exceed the Budget Lab's by (\d+)%, (\d+)% and (\d+)%, or by "
-            r"(\d+)%, (\d+)% and (\d+)% once we cut that build's rental income to July's level\."
+            r"On the December build of our microdata, described under Limits, those gaps are "
+            r"wider: (\d+)%, (\d+)% and (\d+)% without the corporate estimate, and (\d+)%, "
+            r"(\d+)% and (\d+)% with it\. Once we cut that build's rental income to July's "
+            r"level, they are (\d+)%, (\d+)% and (\d+)% without it and (\d+)%, (\d+)% and "
+            r"(\d+)% with it\."
         ),
-        excess[0] + excess[1],
+        without[0] + excess[0] + without[1] + excess[1],
     )
+    # "Wider" than on the July build, on both bases.
+    assert all(a > b for a, b in zip(without[0] + excess[0], _excess_without_corporate(cases) + _excess(cases)))
     _prints(
         _says(
             "paper/sections/discussion.tex",
-            r"Our Rapid totals on that build exceed the Budget Lab's by (\d+)% when wages "
-            r"compress, (\d+)% when they scale proportionally and (\d+)% when they spread out\.",
+            r"With that build, our Rapid totals exceed the Budget Lab's by (\d+)% when wages "
+            r"compress, (\d+)% when they scale proportionally and (\d+)% when they spread out\. "
+            r"Without the corporate tax estimate that both totals share, the gaps are (\d+)%, "
+            r"(\d+)% and (\d+)%\.",
         ),
-        excess[0],
+        excess[0] + without[0],
     )
     _prints(
         _memo_has(
@@ -2411,8 +2444,8 @@ def test_statements_about_method_match_the_runs(run):
     # What the Budget Lab's v1.0.1 release notes say it corrected.
     level = _memo_has(
         r"It had taken GDP growth from the economists in the survey but the labor share from "
-        r"all respondents, and it now takes both from the economists\. It also replaced a "
-        r"rounded corporate tax ratio, which lowers the corporate tax it projects for 2030 "
+        r"all respondents, and it now takes both from the economists\. It had also rounded "
+        r"CBO's ratio of corporate tax to GDP, and the exact ratio lowers 2030 corporate tax "
         r"from (\S+B) to (\S+B)\."
     )
     _says("analysis/AI_SCENARIOS.md", rf"at \{level[1]} in v1\.0\.1 \(\{level[0]} in v1\.0\.0\)")

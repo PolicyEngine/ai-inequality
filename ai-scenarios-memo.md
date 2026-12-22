@@ -29,8 +29,8 @@ increase goes away. The July build holds almost no tax returns with income above
 $10 million, and we haven't measured how that affects our estimates. The model
 version we use also counts population growth twice, which later versions fix.
 Counting it once lowers the $590B to $567B and the $273B to $260B, raises
-baseline poverty from 12.1% to 12.8%, and turns the 1.60-point fall in poverty
-into 1.86 points. We describe these and other errors under Limits.
+baseline poverty from 12.1% to 12.8%, and deepens the 1.60-point fall in poverty
+to 1.86 points. We describe these and other errors under Limits.
 
 The Budget Lab estimates how AI-driven growth would change federal revenue in
 2030, in [How potential AI futures would play out in the current tax
@@ -304,12 +304,13 @@ growth in capital income to the $477.3B of corporate tax that CBO projects for
 Rows may not add because of rounding. Our total exceeds the Budget Lab's by 50%
 when wages compress, 33% when the spread holds and 20% when wages spread.
 Without the corporate estimate that both totals share, the gaps are 88%, 49% and
-26%. With shares fixed, our total is $532B against the Budget Lab's $459B, 16%
-more. The Budget Lab's own report gives $161B, $201B and $246B for the three
-cases with the shift, as fiscal-year receipts. On the December build of our
-microdata, described under Limits, our totals in those three cases exceed the
-Budget Lab's by 69%, 46% and 30%, or by 58%, 37% and 23% once we cut that
-build's rental income to July's level.
+26%. With shares fixed, our total, corporate estimate included, is $532B against
+the Budget Lab's $459B, 16% more. The Budget Lab's own report gives $161B, $201B
+and $246B for the three cases with the shift, as fiscal-year receipts. On the
+December build of our microdata, described under Limits, those gaps are wider:
+121%, 69% and 40% without the corporate estimate, and 69%, 46% and 30% with it.
+Once we cut that build's rental income to July's level, they are 101%, 56% and
+31% without it and 58%, 37% and 23% with it.
 
 **Payroll tax.** Payroll tax falls as the spread of wages widens, and it falls
 by less in our estimates than in the Budget Lab's. We haven't established why.
@@ -318,9 +319,10 @@ payroll figures and totals in this section leave it out, though our net revenue
 estimates, such as the $273B for Rapid, include it. We measured it separately,
 for the Rapid cases only. With it, our payroll figures would be +$57B with
 compressed wages and −$45B with wider wages, slightly further from the Budget
-Lab's, and our totals would exceed the Budget Lab's by 48%, 33% and 21%. With
-shares fixed, where labor income grows faster, our $124B exceeds the Budget
-Lab's $113B by 10%, or by 14% with that tax added.
+Lab's, and our totals, corporate estimate included, would exceed the Budget
+Lab's by 48%, 33% and 21%, instead of 50%, 33% and 20%. With shares fixed, where
+labor income grows faster, our $124B exceeds the Budget Lab's $113B by 10%, or
+by 14% with that tax added.
 
 **Income tax.** Our estimates exceed the Budget Lab's by $99B when wages
 compress, $75B when the spread holds and $43B when wages spread. The gap narrows
@@ -335,7 +337,9 @@ capital income before losses, 17% more than the Budget Lab's $4.51T, which nets
 out some losses. Part of that difference comes from an error in our baseline,
 which counts population growth twice, as we describe under Limits. Without it,
 our base falls to $5.09T, 13% more than the Budget Lab's, and our Rapid totals
-exceed its totals by 45%, 29% and 16%, instead of 50%, 33% and 20%.
+exceed its totals by 79%, 43% and 22% without the corporate estimate, instead of
+88%, 49% and 26%. With that estimate they exceed its totals by 45%, 29% and 16%,
+instead of 50%, 33% and 20%.
 
 Differences in method could explain the higher tax on each dollar. We allocate
 new capital income in a way that sends more of it to the top, as we describe
@@ -427,10 +431,10 @@ gives a corrected estimate.
   people. Total income in the 2030 baseline is therefore 3.5% higher than CBO's
   growth rates would make it. Published versions from 2.9.0 [count population
   growth once](https://github.com/PolicyEngine/policyengine-us/pull/9526). When
-  we made the same change here, every revenue and poverty change in our 12 cases
-  kept its direction, and baseline poverty rose from 12.1% to 12.8%. Rapid with
-  the spread of wages unchanged raised $260B, against $273B in this memo, and
-  cut poverty by 0.16 points, against 0.17. Other Rapid cases moved more. With
+  we counted it once here, every revenue and poverty change in our 12 cases kept
+  its direction, and baseline poverty rose from 12.1% to 12.8%. Rapid with the
+  spread of wages unchanged raised $260B, against $273B in this memo, and cut
+  poverty by 0.16 points, against 0.17. Other Rapid cases moved more. With
   shares fixed, revenue rose $567B, against $590B. With compressed wages,
   poverty fell 1.86 points, against 1.60.
 - **Sampling.** The 0.17-point fall in poverty in Rapid has a 95% interval of
@@ -468,9 +472,9 @@ gives a corrected estimate.
 On 9 October 2026 the Budget Lab corrected its inputs ([AI-Fiscal
 v1.0.1](https://github.com/Budget-Lab-Yale/AI-Fiscal/releases/tag/v1.0.1)). It
 had taken GDP growth from the economists in the survey but the labor share from
-all respondents, and it now takes both from the economists. It also replaced a
-rounded corporate tax ratio, which lowers the corporate tax it projects for 2030
-from $486.1B to $477.3B. The 2030 labor share rises from 53.8% to 54.0% in
+all respondents, and it now takes both from the economists. It had also rounded
+CBO's ratio of corporate tax to GDP, and the exact ratio lowers 2030 corporate
+tax from $486.1B to $477.3B. The 2030 labor share rises from 53.8% to 54.0% in
 Moderate and from 51.3% to 52.0% in Rapid. We reran every scenario on the
 corrected inputs. We kept the same model version and microdata, and we fixed
 three errors in our own code, which we list below the table. The table sets our
@@ -521,12 +525,12 @@ up to $2.6B in the other cases, and poverty changes by up to 0.10 points.
 We also correct three errors in how we described the results:
 
 - The earlier version compared our full-year estimates with the Budget Lab's
-  fiscal-year receipts. It put our total for Rapid with wider wages 40% above
-  theirs. On the same inputs, a full-year comparison gives 23%, and on the
-  corrected inputs it gives 20%. The same mismatch led it to say that the two
-  models nearly matched on payroll tax, agreed on what the shift toward capital
-  costs, and differed on income tax by a nearly constant amount. Full-year
-  figures support none of those findings.
+  fiscal-year receipts. It put our total for Rapid with wider wages, corporate
+  estimate included, 40% above theirs. On the same inputs, a full-year
+  comparison gives 23%, and on the corrected inputs it gives 20%. The same
+  mismatch led it to say that the two models nearly matched on payroll tax,
+  agreed on what the shift toward capital costs, and differed on income tax by a
+  nearly constant amount. Full-year figures support none of those findings.
 - It compared average tax rates on different definitions of revenue.
 - It credited all of Washington State's added revenue to its capital gains tax.
 
