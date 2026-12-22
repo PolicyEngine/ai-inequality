@@ -5,13 +5,13 @@ name: December file dependents
 on:
   push:
     branches:
-      - dec16-dependents
+      - dec16-dependents-2
 
 permissions:
   contents: read
 
 concurrency:
-  group: dec16-dependents
+  group: dec16-dependents-2
   cancel-in-progress: true
 
 env:
@@ -30,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [survey_cap, drop_income, wide]
+        variant: [survey_cap, drop_income]
     env:
       ANALYSIS_COMMIT: a4a623e38b1c1b6d8a84b7201a685c7812b668da
       DATA_REVISION: 26dcad66867687f15735dc4926523e3741920836
@@ -62,7 +62,7 @@ jobs:
           url="$HF/$DEC16"; sha=$DEC16_SHA256
           curl -fsSL --retry 8 --retry-all-errors -o d/source.h5 "$url"
           echo "$sha  d/source.h5" | sha256sum -c
-          python -I tests/analysis/sensitivity/dependents/build_data.py d/source.h5 d/data.h5 "$V"
+          python -I helpers/.github/sep-sensitivity/build_dec16.py tests/analysis/sensitivity/dependents/build_data.py d/source.h5 d/data.h5 "$V"
           rm d/source.h5
           echo "SOURCE_URL=$url" >> "$GITHUB_ENV"; echo "SOURCE_SHA256=$sha" >> "$GITHUB_ENV"
           cp d/data.h5.json out/data.json
