@@ -1,0 +1,122 @@
+"""Write the paper's household file with tax-record income moved off copied dependents, or not.
+
+usage: build_data.py SOURCE.h5 OUT.h5 base|narrow|wide
+
+The Microcosm file behind the paper adds a copy of each survey household with predicted tax-record amounts. A step
+splits each tax unit's predicted total across its people by what each reported; where nobody reported any, the first
+person listed gets all of it, even a dependent (PolicyEngine/microcosm#2105). ``base`` leaves the file as it is.
+``narrow`` moves an amount only where that fallback shows: a copied dependent who is listed first in the unit and holds
+all of it. ``wide`` moves every amount the step wrote on any copied dependent, wages and Social Security aside,
+including amounts the person may really have. Both move it to the tax unit's head.
+
+This is an approximation made to bracket the effect on the paper. It isn't Microcosm's fix.
+"""
+
+import json
+import shutil
+import sys
+
+import numpy as np
+import pandas as pd
+
+# The amounts the step writes on people (PUF_TAX_DETAIL_DEFAULT_PERSON_OUTPUTS and the business columns at microcosm
+# cae8640, which built this file's parent), less wages and Social Security, plus the retirement withdrawals that copied
+# dependents hold and the survey half doesn't.
+COLUMNS = [
+    "self_employment_income_before_lsr", "taxable_interest_income", "qualified_dividend_income",
+    "non_qualified_dividend_income", "tax_exempt_interest_income", "short_term_capital_gains",
+    "long_term_capital_gains_before_response", "long_term_capital_gains_on_collectibles", "non_sch_d_capital_gains",
+    "taxable_private_pension_income", "taxable_ira_distributions", "alimony_income", "alimony_expense",
+    "salt_refund_income", "charitable_cash_donations", "charitable_non_cash_donations", "real_estate_taxes",
+    "home_mortgage_interest", "investment_interest_expense", "investment_income_elected_form_4952",
+    "student_loan_interest", "educator_expense", "qualified_tuition_expenses", "casualty_loss",
+    "unreimbursed_business_employee_expenses", "traditional_ira_contributions_desired",
+    "self_employed_pension_contributions_desired", "rental_income", "estate_income", "farm_income",
+    "farm_operations_income", "farm_rent_income", "miscellaneous_income", "partnership_income", "s_corp_income",
+    "partnership_self_employment_net_earnings", "qualified_bdc_income", "qualified_reit_and_ptp_income",
+    "sstb_self_employment_income_before_lsr", "sstb_unadjusted_basis_qualified_property",
+    "sstb_w2_wages_from_qualified_business", "unadjusted_basis_qualified_property", "w2_wages_from_qualified_business",
+    "taxable_sep_distributions", "taxable_401k_distributions", "taxable_403b_distributions",
+]
+# The flag that decides whether each kind of business income can take the pass-through deduction goes with the income.
+FLAGS = {
+    "estate_income": "estate_income_would_be_qualified",
+    "farm_operations_income": "farm_operations_income_would_be_qualified",
+    "farm_rent_income": "farm_rent_income_would_be_qualified",
+    "partnership_income": "partnership_s_corp_income_would_be_qualified",
+    "rental_income": "rental_income_would_be_qualified",
+    "self_employment_income_before_lsr": "self_employment_income_would_be_qualified",
+    "sstb_self_employment_income_before_lsr": "sstb_self_employment_income_would_be_qualified",
+}
+
+
+def move(household, person, variant):
+    """``person`` with the misplaced amounts on each tax unit's head, and a summary."""
+    unit = person["person_tax_unit_id"]
+    role = person["tax_unit_role_input"].astype(str)
+    copied = person["person_support_channel"].astype(str) == "puf_tax_detail"
+    dependent = copied & (role == "DEPENDENT")
+    first = ~person.duplicated("person_tax_unit_id")
+    heads = person.index[role == "HEAD"]
+    head_of = pd.Series(heads, index=unit[heads])
+    if not head_of.index.is_unique or not unit.isin(head_of.index).all():
+        raise SystemExit("every tax unit needs exactly one head")
+    weight = person["person_household_id"].map(household.set_index("household_id")["household_weight"])
+    result = person.copy()
+    moved = {}
+    for column in COLUMNS:
+        values = person[column].astype(float)
+        take = dependent & (values != 0)
+        if variant == "narrow":
+            holders = (values != 0).groupby(unit).transform("sum")
+            take &= first & (holders == 1)
+        rows = person.index[take]
+        if not len(rows):
+            continue
+        to = head_of[unit[rows]].to_numpy()
+        new = values.copy()
+        new[rows] = 0.0
+        new = new.add(pd.Series(values[rows].to_numpy(), index=to).groupby(level=0).sum(), fill_value=0.0)
+        result[column] = new
+        flag = FLAGS.get(column)
+        if flag:
+            result.loc[to[person.loc[rows, flag].to_numpy(bool)], flag] = True
+        moved[column] = {
+            "b": float((values * weight)[rows].sum() / 1e9),
+            "abs_b": float((values.abs() * weight)[rows].sum() / 1e9),
+            "people": int(len(rows)),
+        }
+    check(person, result, unit, copied, weight)
+    return result, moved
+
+
+def check(before, after, unit, copied, weight):
+    """Only copied people change, and no tax unit or national total does."""
+    assert before.index.equals(after.index) and list(before.columns) == list(after.columns)
+    kept = [c for c in before.columns if c not in COLUMNS and c not in FLAGS.values()]
+    assert before[kept].equals(after[kept])
+    assert before[~copied].astype(object).equals(after[~copied].astype(object))
+    for c in COLUMNS:
+        a, b = before[c].astype(float), after[c].astype(float)
+        assert np.allclose(a.groupby(unit).sum(), b.groupby(unit).sum(), rtol=1e-9, atol=1e-4), c
+        assert np.isclose((a * weight).sum(), (b * weight).sum(), rtol=1e-9, atol=1), c
+
+
+def main(source, out, variant):
+    if variant not in ("base", "narrow", "wide"):
+        raise SystemExit(f"unknown variant {variant}")
+    note = {"variant": variant}
+    shutil.copyfile(source, out)
+    if variant != "base":
+        with pd.HDFStore(out, "a") as st:
+            person, note["moved"] = move(st["/household"], st["/person"], variant)
+            st.put("/person", person, format="table")
+        with pd.HDFStore(out, "r") as st:
+            pd.testing.assert_frame_equal(st["/person"], person)
+    with open(f"{out}.json", "w") as f:
+        json.dump(note, f, indent=2)
+    print(json.dumps(note, indent=2))
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:4])

@@ -1,0 +1,24 @@
+# Does tax-record income placed on dependents move the paper?
+
+A sensitivity test for the income-shift working paper (#104) at `43841e7`. The branch isn't meant to merge.
+
+The Microcosm file behind the paper (`populace-us-2024-spm-20260915`) adds copies of survey households with predicted
+tax-record amounts. Where nobody in a tax unit reported a kind of income, the unit's first person gets the whole
+predicted amount, even if that person is a dependent
+([PolicyEngine/microcosm#2105](https://github.com/PolicyEngine/microcosm/issues/2105)). `build_data.py` moves such
+amounts to the unit's head in two ways that bracket the effect:
+
+- **narrow:** only where the fallback shows, on a dependent listed first who holds the unit's whole amount;
+- **wide:** every amount the step wrote on a copied dependent, wages and Social Security aside. It overcorrects, since
+  some of those people reported the income themselves.
+
+Neither is Microcosm's fix. `run.py` then runs the paper's own sweep on the whole file, at 0, 10, 50 and 100%.
+
+## Limits set before the first run
+
+1. `base` must match the paper's published federal revenue and change in all governments' revenue within $0.01B at
+   every level. If it doesn't, no other result here counts.
+2. The move leaves each tax unit's totals, the weights and the survey half unchanged (`check` in `build_data.py`).
+3. The paper's claims stand if, under both versions, the paper generator's wording checks pass, no state changes sign
+   at 10%, and the change in all governments' revenue at 10% moves by less than $1B. Otherwise the result goes to the
+   paper's owner as a reason to hold it.
