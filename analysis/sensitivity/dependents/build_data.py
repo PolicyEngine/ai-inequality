@@ -1,6 +1,6 @@
 """Write the paper's household file with tax-record income moved off copied dependents, or not.
 
-usage: build_data.py SOURCE.h5 OUT.h5 base|narrow|survey|drop|filers_all_wide|wide
+usage: build_data.py SOURCE.h5 OUT.h5 base|narrow|survey|survey_back|drop|drop_income|filers_all_wide|wide
 
 The Microcosm file behind the paper adds a copy of each survey household with predicted tax-record amounts. A step
 splits each tax unit's predicted total across its people by what each reported; where nobody reported any, the first
@@ -12,6 +12,10 @@ they reported in the survey, which every copy still carries in the raw survey co
 kind the survey doesn't ask about. All three move the difference to the tax unit's head, so unit totals hold.
 
 ``drop`` is ``survey`` with the difference removed instead of moved, in case that income doesn't belong in the home.
+``drop_income`` is ``drop`` with every deduction left in place: the model counts a dependent's mortgage interest, property
+tax and donations on the parents' return, so removing them would take a real deduction from the family.
+``survey_back`` is ``survey`` with shortfalls returned too: where a copied dependent holds less than they reported, the
+difference is added. Family totals rise by it, because the heads hold almost none of it (mostly Social Security).
 ``filers_all_wide`` is Microcosm's own rule, run from its own code (microcosm/): where a copy's whole unit is found on its
 survey record, dependents keep no more than they reported there; elsewhere, their whole amount of each kind that reaches
 matched dependents almost only by the fallback moves to the head.
@@ -75,6 +79,31 @@ ASKED = [
 ]
 # Amounts the step ties to the person's own wages or studies, which stay put under ``survey``.
 OWN = ["educator_expense", "qualified_tuition_expenses", "casualty_loss", "traditional_ira_contributions_desired"]
+
+
+# Deductions and other amounts paid, which ``drop_income`` leaves alone.
+PAID = [
+    "alimony_expense", "charitable_cash_donations", "charitable_non_cash_donations", "real_estate_taxes",
+    "home_mortgage_interest", "investment_interest_expense", "investment_income_elected_form_4952",
+    "student_loan_interest", "unreimbursed_business_employee_expenses", "self_employed_pension_contributions_desired",
+]
+
+
+def shortfalls(person, dependent, weight):
+    """What copied dependents reported above what they hold, by the column it goes back to."""
+    back = {}
+    surveyed = (person["person_support_channel"].astype(str) != "puf_tax_detail") & (
+        person["tax_unit_role_input"].astype(str) == "DEPENDENT")
+    for raw, columns, losses in ASKED:
+        if losses:  # ``survey`` already sets these to the reported amount
+            continue
+        reported = person[raw].astype(float).fillna(0).sum(axis=1).clip(lower=0)
+        short = (reported - person[columns].astype(float).fillna(0).sum(axis=1)).clip(lower=0)
+        # Social Security goes to the type that dependents in the survey half mostly get.
+        size = {c: float((person[c].astype(float).fillna(0) * weight)[surveyed].sum()) for c in columns}
+        column = max(size, key=size.get) if raw == ["SS_VAL"] else columns[0]
+        back[column] = short.where(dependent & (short > 1), 0.0)
+    return back
 
 
 def kept_under_survey(person):
@@ -145,7 +174,9 @@ def move(household, person, variant):
     weight = person["person_household_id"].map(household.set_index("household_id")["household_weight"])
     result = person.copy()
     moved = {}
-    keep = kept_under_survey(person) if variant in ("survey", "drop") else {c: 0.0 * person[c].astype(float) for c in COLUMNS}
+    keep = kept_under_survey(person) if variant in ("survey", "survey_back", "drop", "drop_income") else {c: 0.0 * person[c].astype(float) for c in COLUMNS}
+    if variant == "drop_income":
+        keep.update({c: person[c].astype(float) for c in PAID})
     for column in keep:
         values = person[column].astype(float) - keep[column]
         take = dependent & (values != 0)
@@ -158,11 +189,11 @@ def move(household, person, variant):
         to = head_of[unit[rows]].to_numpy()
         new = person[column].astype(float)
         new[rows] = keep[column][rows]
-        if variant != "drop":
+        if variant not in ("drop", "drop_income"):
             new = new.add(pd.Series(values[rows].to_numpy(), index=to).groupby(level=0).sum(), fill_value=0.0)
         result[column] = new
         flag = FLAGS.get(column)
-        if flag and variant != "drop":
+        if flag and variant not in ("drop", "drop_income"):
             result.loc[to[person.loc[rows, flag].to_numpy(bool)], flag] = True
         moved[column] = {
             "b": float((values * weight)[rows].sum() / 1e9),
@@ -170,8 +201,13 @@ def move(household, person, variant):
             "people": int(len(rows)),
         }
     gain = {c: 0.0 * weight for c in keep}
-    if variant == "drop":
+    if variant in ("drop", "drop_income"):
         gain = {c: (keep[c] - person[c].astype(float)).where(dependent, 0.0) for c in keep}
+    if variant == "survey_back":
+        for c, short in shortfalls(person, dependent, weight).items():
+            result[c] = result[c].astype(float) + short
+            gain[c] = gain.get(c, 0.0 * weight) + short
+        moved["shortfalls_returned_b"] = {c: float((g * weight).sum() / 1e9) for c, g in gain.items() if g.any()}
     check(person, result, unit, copied, weight, gain)
     return result, moved
 
@@ -190,7 +226,7 @@ def check(before, after, unit, copied, weight, gain):
 
 
 def main(source, out, variant):
-    if variant not in ("base", "narrow", "survey", "drop", "filers_all_wide", "wide"):
+    if variant not in ("base", "narrow", "survey", "survey_back", "drop", "drop_income", "filers_all_wide", "wide"):
         raise SystemExit(f"unknown variant {variant}")
     note = {"variant": variant}
     if os.path.exists(f"{source}.json"):
