@@ -233,6 +233,13 @@ def test_a_complete_rerun_is_written(artifacts, root):
     theirs = bridge.their_side(bridge.load_theirs(bridge.THEIRS_PATH).loc["ai_R_R_S3_V1"])
     assert totals["period"] == bridge.FULL_YEAR
     assert totals["theirs"] == theirs["full_year"]["total"]
+    three = data["later_build"]["budget_lab_accounting_rapid_b"]
+    assert len(three) == 3 and three["expansive"] == totals["dec16"]
+    for test in data["later_build"]["scaled_to_july"].values():
+        if isinstance(test, dict):
+            by_case = test["budget_lab_accounting_rapid_b"]
+            assert by_case.keys() == three.keys()
+            assert by_case["expansive"] == test["budget_lab_accounting_rapid_expansive_b"]
 
     sizes = files["fix_sizes.json"]["fixes"]
     assert sizes["population_growth"]["income_excess_pct"] == pytest.approx(3.47)

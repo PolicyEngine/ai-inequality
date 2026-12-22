@@ -7,7 +7,8 @@ July inputs, with the same runtime, data and net-income accounting. The
 Moderate and Rapid 2030 labor shares changed, as did the CBO growth factor
 (1.0976 before, (1.022)(1.018)^4 after).
 
-- the baseline is byte-for-byte the same;
+- the baseline is the same up to rounding in the last digits, which differs
+  between cloud machines;
 - every row of the current run carries exactly the scenario this module builds
   today, so the file cannot be a stale run under current labels;
 - every row of the July run carries the July labor shares and growth factor;

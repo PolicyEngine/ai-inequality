@@ -506,6 +506,18 @@ def main(paper_dir=None):
         (100 * (bridge.ratio(c["ours"], c["full_year"], "total") - 1) for c in rapid),
         "{:.0f}",
     )
+    # Both totals hold the same corporate estimate, which narrows the excess.
+    V["BridgeNoCorpExcessTriplet"] = triplet(
+        (
+            100 * (bridge.ratio(c["ours"], c["full_year"], "microsim_total") - 1)
+            for c in rapid
+        ),
+        "{:.0f}",
+    )
+    fixed = cases["Rapid", "shares fixed"]
+    V["BridgeFixedRapidExcessPct"] = fmt(
+        100 * (bridge.ratio(fixed["ours"], fixed["full_year"], "total") - 1), 0
+    )
     V["PayrollTripletOurs"] = triplet(c["ours"]["payroll"] for c in rapid)
     V["PayrollTripletTheirs"] = triplet(c["full_year"]["payroll"] for c in rapid)
     V["PayrollTripletTheirsPublished"] = triplet(

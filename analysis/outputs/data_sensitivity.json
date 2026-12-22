@@ -134,7 +134,12 @@
             "total_rev_change_b": 7.084761789339859,
             "spm_poverty_change_points": 0.027730169979792163
           }
-        ]
+        ],
+        "budget_lab_accounting_rapid_b": {
+          "compressive": 274.9220067468208,
+          "proportional": 313.1448502431417,
+          "expansive": 355.9585356774566
+        }
       },
       "gains": {
         "scaled_2024_net_b": {
@@ -172,7 +177,12 @@
             "total_rev_change_b": 8.167347623698609,
             "spm_poverty_change_points": 0.031172393208858673
           }
-        ]
+        ],
+        "budget_lab_accounting_rapid_b": {
+          "compressive": 283.7109515475777,
+          "proportional": 322.05969091659017,
+          "expansive": 364.97547579873486
+        }
       },
       "rent_and_gains": {
         "scaled_2024_net_b": {
@@ -215,7 +225,12 @@
             "total_rev_change_b": 5.619448893140061,
             "spm_poverty_change_points": 0.03315270295067979
           }
-        ]
+        ],
+        "budget_lab_accounting_rapid_b": {
+          "compressive": 263.33912915208197,
+          "proportional": 301.6467585870162,
+          "expansive": 344.574142284092
+        }
       }
     },
     "taxable_sep_withdrawals_2024_b": {
@@ -250,6 +265,11 @@
       "july": 96.0,
       "dec16": 275.8,
       "irs_target": 95.9
+    },
+    "budget_lab_accounting_rapid_b": {
+      "compressive": 295.14304333668895,
+      "proportional": 333.42318052355205,
+      "expansive": 376.22184792382103
     }
   },
   "dependents_income": {

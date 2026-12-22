@@ -31,7 +31,13 @@ revenue by \amt{\genRapidFixedRev} in 2030 and cuts SPM poverty by
 \absval{\genRapidFixedPovPp} points. With the forecast tilt, the same output
 growth raises \amt{\genRapidPropRev}, or \genKeptHouseholdRapidPct\% as much,
 and cuts poverty by \absval{\genRapidPropPovPp} points, or
-\genRapidPovGainKeptPct\% as much. On the Budget Lab's federal accounting,
+\genRapidPovGainKeptPct\% as much. The cut in poverty has a 95\% sampling interval of
+\num{0.06} to \num{0.30} points, so that share is approximate. Most of the lost revenue
+reflects slower growth in the income that households report, which rises
+\amt{\genRapidPropMarketDelta} with the tilt and \amt{\genRapidFixedMarketDelta} without it.
+We apply national growth rates to microdata that hold about three times as much labor income
+as capital income, so faster growth in capital income does not make up for slower growth in
+labor income. Governments also collect a smaller share of each added dollar. On the Budget Lab's federal accounting,
 which adds corporate tax and leaves out states and other transfers, we
 estimate that \genKeptMatchedRapidPct\% of the revenue gain remains. The Budget
 Lab's results, converted to the full year that ours cover, give
@@ -49,7 +55,8 @@ Third, we estimate transfer and state tax responses that a federal tax model
 leaves out. Between those same two wage cases, gross tax collections differ by
 \amt{\genGrossTaxSwing}, and governments pay out \genTransferAbsorbPct\% of the
 difference in transfers. Programs outside the tax code, such as SNAP and SSI, account for
-\amt{\genBenefitSwing}. State tax grows by \amt{\genRapidPropState} in Rapid
+\amt{\genBenefitSwing}. Refundable credits, which the Budget Lab also models at the federal
+level, account for the other \amt{\genCreditSwing}. State tax grows by \amt{\genRapidPropState} in Rapid
 with a proportional wage spread, and by \amt{\genRapidCompState} to
 \amt{\genRapidExpState} across the wage cases.
 
@@ -64,12 +71,15 @@ moves by \genRealPovSpanPp{} points across the whole realization range.
 
 Section~\ref{sec:reconciliation} compares the two models case by case. We convert the
 Budget Lab's fiscal-year receipts to the full year that our estimates cover, and
-count federal income and payroll tax on both sides, plus the Budget Lab's corporate tax
-estimate. \triplet{\genBridgeExcessTriplet}Our Rapid totals
-exceed the Budget Lab's by \tripC\% to \tripA\%, and by \tripB\% when wages scale
-proportionally. In that case, nearly all of the gap comes from the income tax on added
-capital income. We start from a \genBaseGapPct\% larger capital base, partly because
-our baseline counts population growth twice, and we collect more on each added dollar.
+count federal income and payroll tax on both sides.
+\triplet{\genBridgeNoCorpExcessTriplet}Our totals in Rapid with the forecast tilt exceed the
+Budget Lab's by \tripA\% when wages compress, \tripB\% when they scale proportionally and
+\tripC\% when they spread out. Adding the Budget Lab's corporate tax estimate to both totals
+narrows those gaps to \triplet{\genBridgeExcessTriplet}\tripA\%, \tripB\% and \tripC\%. When
+wages scale proportionally, nearly all of the gap comes from the income tax on added capital
+income. Our capital base is \genBaseGapPct\% larger, partly because we measure it before losses
+while the Budget Lab nets some out, and partly because our baseline counts population growth
+twice. We also collect more on each added dollar.
 
 Section~\ref{sec:literature} reviews related work, and
 Section~\ref{sec:method} describes the model, data and experiments.

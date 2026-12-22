@@ -666,14 +666,19 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
 
         <TiltCostChart scenarios={scenarios} />
         <p className="shift-sweep-description">
-          The blue bars grow both factors at the scenario&apos;s GDP rate; the
-          teal bars tilt the same growth toward capital, as the economists
+          The blue bars raise labor and capital income at the same rate, by the
+          scenario&apos;s GDP growth beyond CBO&apos;s path. The teal bars
+          assume the same GDP and shift income toward capital, as the economists
           forecast.
           {tiltKeptPct != null && (
             <>
               {" "}
               Under Rapid the tilt keeps {tiltKeptPct}% of the revenue gain on
-              this all-government basis.
+              this all-government basis. Most of the loss arises because the
+              income that households report grows less with the tilt. Household
+              records hold about three times as much labor income as capital
+              income, so faster growth in capital income doesn&apos;t make up
+              for slower growth in labor income.
               {Number.isFinite(metadata.rapidFederalKeptPct) && (
                 <>
                   {" "}
@@ -752,8 +757,9 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
               )}
             </p>
             <p>
-              We model no behavioral responses, such as changes in work or in
-              when people sell assets. Our microdata include{" "}
+              We change what workers earn and keep every worker employed, so our
+              poverty estimates leave out job losses. We model no behavioral
+              responses, such as changes in hours or in when people sell assets. Our microdata include{" "}
               <a
                 href="https://github.com/PolicyEngine/microcosm/issues/958"
                 target="_blank"
@@ -804,9 +810,11 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
                 population growth twice
               </a>
               , which makes total income in 2030 3.5% too high. When we counted
-              it once, every scenario&apos;s revenue and poverty change kept its
-              direction. Our revenue estimates moved by up to $24B and our
-              poverty changes by up to 0.26 points.
+              it once, every scenario&apos;s revenue gain fell, by up to $24B,
+              and our Rapid estimate if all wages change proportionally fell
+              from $273B to $260B. Poverty changes moved by up to 0.26
+              points, and baseline poverty rose from 12.1% to 12.8%. Every
+              revenue and poverty change kept its direction.
             </p>
             <p>
               On a later version of the microdata, every scenario&apos;s revenue

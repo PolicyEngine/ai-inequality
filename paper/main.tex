@@ -60,12 +60,13 @@ government revenue, benefit spending, poverty and inequality in 2030. The
 Budget Lab at Yale calibrated Slow, Moderate and Rapid scenarios to the
 economists' forecasts in \citet{karger2026}. We run them through
 PolicyEngine-US, an open-source static microsimulation of federal and state
-taxes and benefits. If labor and capital keep today's shares of income, Rapid
+taxes and benefits, and keep every worker employed. If labor and capital keep today's shares of income, Rapid
 growth raises net revenue by \amt{\genRapidFixedRev} and cuts Supplemental
 Poverty Measure (SPM) poverty by \absval{\genRapidFixedPovPp} percentage points.
 When income tilts toward capital as forecast and every wage grows
-at the same rate, \genKeptHouseholdRapidPct\% of that revenue gain and
-\genRapidPovGainKeptPct\% of that poverty reduction remain. With the same
+at the same rate, \genKeptHouseholdRapidPct\% of that revenue gain remains, mostly
+because the income that households report grows less, and SPM poverty falls
+\absval{\genRapidPropPovPp} points (95\% sampling interval \num{0.06} to \num{0.30}). With the same
 tilt toward capital, SPM poverty falls \absval{\genRapidCompPovPp} points and revenue
 rises \amt{\genRapidCompRev} if AI narrows the spread of wages. If AI widens it,
 poverty rises \absval{\genRapidExpPovPp} points and revenue rises
@@ -77,13 +78,16 @@ tax gain nearly doubles. Our microdata, built in July 2026, hold almost no tax r
 income, the
 \amt{\genRapidPropRev} gain in Rapid with every wage growing at the same rate becomes
 \$308B, and every revenue and poverty change in the twelve cases keeps its direction.
+The model version we use counts population growth twice. Counting it once lowers the
+\amt{\genRapidPropRev} to \$260B.
 Revenue also depends on how much of the added capital income households realize: if every wage grows at the same rate, Rapid raises
 \amt{\genRealZeroRev} when they realize none of it and
 \amt{\genRealFullRev} when they realize it at today's rate. When we count
-federal income and payroll tax over the same full year and add the Budget Lab's corporate
-tax estimate to both totals, \triplet{\genBridgeExcessTriplet}our Rapid
-totals exceed the Budget Lab's by \tripA\% when wages compress, \tripB\% when every wage
-grows at the same rate and \tripC\% when wages spread out.
+federal income and payroll tax over the same full year, \triplet{\genBridgeNoCorpExcessTriplet}our
+totals in Rapid with the tilt exceed the Budget Lab's by \tripA\% when wages compress, \tripB\% when
+every wage grows at the same rate and \tripC\% when wages spread out. Adding the Budget Lab's
+corporate tax estimate to both totals narrows those gaps to
+\triplet{\genBridgeExcessTriplet}\tripA\%, \tripB\% and \tripC\%.
 \end{abstract}
 
 \medskip

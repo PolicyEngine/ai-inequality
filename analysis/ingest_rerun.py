@@ -537,6 +537,7 @@ def data_sensitivity(old, october, tests, noise, code):
                 for name, edit in edits.items()
             },
             "budget_lab_accounting_rapid_expansive_b": totals(tests[variant])[0]["total"],
+            "budget_lab_accounting_rapid_b": rapid_totals(tests[variant], theirs),
             **changes(tests[variant]),
         }
     was = old["later_build"]
@@ -554,6 +555,7 @@ def data_sensitivity(old, october, tests, noise, code):
                 "theirs": full_year["total"],
                 "period": full_year["period"],
             },
+            "budget_lab_accounting_rapid_b": rapid_totals(december, theirs),
             "baseline_capital_income_2030_t": {
                 "july": capital(october),
                 "dec16": capital(december),

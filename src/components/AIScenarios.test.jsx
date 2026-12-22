@@ -592,7 +592,7 @@ describe("AIScenarios", () => {
       </MemoryRouter>,
     );
     expect(document.body.textContent).toContain(
-      "We model no behavioral responses, such as changes in work or in when people sell assets.",
+      "We change what workers earn and keep every worker employed, so our poverty estimates leave out job losses. We model no behavioral responses, such as changes in hours or in when people sell assets.",
     );
   });
 

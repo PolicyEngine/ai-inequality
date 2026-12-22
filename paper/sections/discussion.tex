@@ -66,7 +66,9 @@ IRS total for 2023, which covers both. Our 27~November 2026 build holds only
 No scenario raises these withdrawals. We cut them to \$2.4B, left the weights and
 every other amount unchanged, and reran every scenario. Net revenue estimates
 moved by less than \$1.2B and poverty changes by up to \num{0.12} points, and
-baseline SPM poverty rose from \num{12.1}\% to \num{12.6}\%. Our microdata also
+baseline SPM poverty rose from \num{12.1}\% to \num{12.6}\%. The scenarios do raise IRA
+withdrawals. Our microdata hold \$485B of those in 2024, 11\% more than the IRS total for IRAs and
+SEPs together in 2023, and we have not measured how that affects our estimates. Our microdata also
 place some tax-record income, such as pensions, retirement withdrawals and
 self-employment income, on dependents instead of the filers who claim them
 (\href{https://github.com/PolicyEngine/microcosm/issues/2105}{PolicyEngine/microcosm\#2105}).
@@ -99,10 +101,12 @@ Rapid/compressive fell \num{1.86} points, against \absval{\genRapidCompPovPp}.
 \textbf{A later data build.} On our 16~December 2026 build, every scenario's
 revenue and poverty change keeps its direction. Our net revenue estimates for
 Rapid with the forecast tilt rise by 12\% to 15\%, and Rapid/proportional goes
-from \$273B to \$308B. Poverty changes across the twelve cases move by less than
+from \$273B to \$308B. Moderate estimates with the tilt rise by 10\% to 11\%. Slow estimates with
+the tilt rise by \$3B to \$4B from a small base, and Slow/proportional goes from \$6B to \$10B. Poverty changes across the twelve cases move by less than
 \num{0.2} points. On the Budget Lab's accounting, our Rapid/expansive total goes
 from \amt{\genBridgeOursTotal} to \$376B. The Budget Lab's own total, over the same full
-year, is \amt{\genBridgeTheirsTotal}. The December build includes returns
+year, is \amt{\genBridgeTheirsTotal}. Our Rapid totals on that build exceed the Budget Lab's by
+69\% when wages compress, 46\% when they scale proportionally and 30\% when they spread out. The December build includes returns
 above \$10~million and holds \$2.6B of taxable SEP withdrawals, and its baseline
 SPM poverty rate is \num{12.2}\%. It still places some tax-record income on
 dependents and overstates self-employment income, and it adds an error of its
@@ -115,7 +119,9 @@ the Budget Lab's accounting falls to \$356B. The cut closes about two-thirds of 
 Rapid/proportional gap between the builds, and more than half of the gap in each of
 the five cases we reran. The December build also holds more long-term capital
 gains in 2024 (\$1,340B against \$1,087B). Cutting those to July's level as well
-brings Rapid/proportional to \$270B, just below July's \$273B.
+brings Rapid/proportional to \$270B, just below July's \$273B. The builds also differ in top
+incomes, retirement withdrawals and survey weights, and those differences could offset one
+another.
 Net capital gains in both builds come within 5\% of the Congressional Budget
 Office's 2024 figure, but we have not checked how either build splits them
 between long-term and short-term.
@@ -156,10 +162,9 @@ the poorest households.
 \subsection{Conclusion}
 
 In the forecasts we model, governments collect more in 2030 when AI speeds up
-growth, and the gain is smaller when income shifts toward capital. In
-Rapid, \genKeptHouseholdRapidPct\% of the all-government gain remains, or
-\genKeptMatchedRapidPct\% on the Budget Lab's federal basis. If every wage
-changes by the same proportion, \genRapidPovGainKeptPct\% of the poverty
-reduction remains. Poverty falls when wages compress and rises when they spread
+growth, and the gain is smaller when income shifts toward capital. If every wage
+changes by the same proportion in Rapid, \genKeptHouseholdRapidPct\% of the all-government gain
+remains, or \genKeptMatchedRapidPct\% on the Budget Lab's federal basis, and about
+\genRapidPovGainKeptPct\% of the poverty reduction remains. Poverty falls when wages compress and rises when they spread
 out, revenue rises in both cases, and the Budget Lab found no survey
 expectations about which way wages will move.
