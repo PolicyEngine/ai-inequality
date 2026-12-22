@@ -213,6 +213,19 @@
         ]
       }
     },
+    "taxable_sep_withdrawals_2024_b": {
+      "july": 321.9,
+      "dec16": 2.6,
+      "july_ira": 485.1,
+      "irs_ira_and_sep_2023": 438.1,
+      "source": "https://github.com/PolicyEngine/microcosm/issues/2134 (July and IRS); the December build's own weighted total"
+    },
+    "net_capital_gains_2024_b": {
+      "july": 1235.4,
+      "dec16": 1291.0,
+      "cbo": 1290.9,
+      "source": "calibration_diagnostics.json in each build on huggingface.co/policyengine/populace-us"
+    },
     "self_employment_2024": {
       "over_irs_by_at_least_pct": 75,
       "builds": [

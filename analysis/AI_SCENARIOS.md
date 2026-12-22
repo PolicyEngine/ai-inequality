@@ -192,12 +192,14 @@ Part of the forecast growth in capital income therefore never enters the model.
 
 **Errors in the microdata.** The build we use, of 28 July 2026, holds almost no tax
 returns with adjusted gross income above $10 million. The IRS counted about 30,400
-for 2023, with $908B of income
+for 2023, with $908B of income. The build also holds too many returns between
+$200,000 and $2 million, so its total income still lands within 0.3% of its target
 ([PolicyEngine/microcosm#958](https://github.com/PolicyEngine/microcosm/issues/958)).
 
 The build also overstates withdrawals from retirement accounts for the
-self-employed (SEPs). It holds $322B of taxable SEP withdrawals in 2024, and our
-27 November 2026 build holds $2.4B
+self-employed (SEPs). It holds $322B of taxable SEP withdrawals in 2024. Added to
+its IRA withdrawals, they come to 1.84 times the IRS total for 2023, which covers
+both, and our 27 November 2026 build holds only $2.4B
 ([PolicyEngine/microcosm#2134](https://github.com/PolicyEngine/microcosm/issues/2134)).
 We do not shock `taxable_sep_distributions`. `scale_sep_withdrawals.py` cuts them
 to $2.4B and leaves the weights and every other amount unchanged. Rerunning every
@@ -211,11 +213,15 @@ self-employment income, on dependents instead of their parents
 Five approximate fixes, each run on five of the twelve cases, move net revenue
 estimates by less than $2B and poverty changes by less than 0.02 points.
 
-It holds at least 75% more self-employment income than the IRS reports
-([PolicyEngine/microcosm#1228](https://github.com/PolicyEngine/microcosm/issues/1228) and
-[#1388](https://github.com/PolicyEngine/microcosm/issues/1388)).
-We count that income as labor income and have not measured how the excess affects
-the results. We are working to correct these errors.
+It holds [at least 75%
+more](https://github.com/PolicyEngine/us-model-version-drift/actions/runs/51008880881)
+self-employment income than the IRS reports, measured on our 15 September 2026
+file, which has the same values.
+[PolicyEngine/microcosm#1228](https://github.com/PolicyEngine/microcosm/issues/1228)
+and [#1388](https://github.com/PolicyEngine/microcosm/issues/1388) describe faults
+in how we match it to IRS totals. We count that income as labor income. We have not
+measured how this excess, or the missing returns above $10 million, affects the
+results. We are working to correct these errors.
 
 **A later data build.** On our 16 December 2026 build, every scenario's revenue and
 poverty change keeps its direction, and our net revenue estimate for Rapid /
@@ -231,7 +237,8 @@ match, while the July build matches that total
 We multiplied December's rental income, gains and losses alike, by one factor so
 that it nets to July's $92B, and reran five of the twelve cases. Rapid /
 proportional falls to $283B, which closes about two-thirds of the gap between the
-builds, and the cut closes more than half of the gap in each case. Before losses,
+builds, and the cut closes more than half of the gap in each case. Rapid / expansive
+on the Budget Lab's accounting falls to $355B. Before losses,
 rental income falls from $410B to $139B in that test, against $151B in the July
 build, so the test slightly overstates rental income's share. The December build
 also holds more long-term capital gains in 2024 ($1,340B against $1,087B). Cutting

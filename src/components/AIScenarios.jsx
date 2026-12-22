@@ -778,7 +778,17 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
               . We are working to correct these errors. When we cut the
               withdrawals or adjusted the dependents&apos; income, net revenue
               estimates moved by less than $2B and poverty changes by up to 0.11
-              points.
+              points. We haven&apos;t measured the effect of the missing
+              top-income returns, or of self-employment income, which exceeds
+              the IRS total by{" "}
+              <a
+                href="https://github.com/PolicyEngine/us-model-version-drift/actions/runs/51008880881"
+                target="_blank"
+                rel="noreferrer"
+              >
+                at least 75%
+              </a>
+              .
             </p>
             <p>
               On a later version of the microdata, every scenario&apos;s revenue

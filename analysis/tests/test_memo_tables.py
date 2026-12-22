@@ -12,10 +12,16 @@ import re
 from datetime import datetime
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
 from analysis import reconcile_budget_lab as bridge
-from analysis.ai_scenarios import rescale_labor_income
+from analysis.ai_scenarios import (
+    CBO_CUMULATIVE_GROWTH_FACTOR,
+    CBO_GROWTH_2026,
+    CBO_GROWTH_2027_ON,
+    rescale_labor_income,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 MEMO = ROOT / "ai-scenarios-memo.md"
@@ -247,18 +253,28 @@ def test_headline_findings_match_the_paper(paper):
 
 
 def test_opening_paragraph(paper):
-    growth, revenue, poverty, swing = _memo_has(
-        r"If AI speeds growth to ([\d.]+)% a year and shifts income toward capital as "
-        r"economists forecast, we estimate that governments would collect "
-        r"\$(\d+)B more in 2030, net of benefits and refundable credits, and poverty "
-        r"would fall ([\d.]+) percentage points\. If AI also widens or narrows the spread of wages, poverty could instead rise or "
-        r"fall by more than ([\d.]+) points"
+    growth, revenue, baseline, poverty, wider, narrower = _memo_has(
+        r"If AI speeds real GDP growth to ([\d.]+)% a year, the fastest of the three "
+        r"scenarios we run, and shifts income toward capital as economists forecast, we "
+        r"estimate that governments would collect \$(\d+)B more in 2030 than on the "
+        r"Congressional Budget Office's \(CBO\) growth path of about ([\d.]+)% a year\. "
+        r"That total counts household and payroll taxes net of benefits and refundable "
+        r"credits, and leaves out corporate tax\. Poverty would fall ([\d.]+) percentage "
+        r"points\. If AI also widens the spread of wages, poverty would instead rise "
+        r"([\d.]+) points, and if AI narrows it, poverty would fall ([\d.]+) points\."
     )
     assert growth == paper["InputRapidGrowthPct"]
+    assert float(growth) > _pnum(paper, "InputModGrowthPct")
     assert float(revenue) == _pnum(paper, "RapidPropRev")
     assert -float(poverty) == _pnum(paper, "RapidPropPovPp")
-    assert _pnum(paper, "RapidExpPovPp") > float(swing)
-    assert -_pnum(paper, "RapidCompPovPp") > float(swing)
+    assert float(wider) == _pnum(paper, "RapidExpPovPp")
+    assert -float(narrower) == _pnum(paper, "RapidCompPovPp")
+    average = CBO_CUMULATIVE_GROWTH_FACTOR ** (1 / 5) - 1
+    assert float(baseline) == round(100 * average, 1)
+    path = _memo_has(r"CBO's growth path of ([\d.]+)% in 2026 and ([\d.]+)% a year after")
+    assert [float(p) / 100 for p in path] == pytest.approx(
+        [CBO_GROWTH_2026, CBO_GROWTH_2027_ON]
+    )
 
 
 def _revision_figures(run, bridge_ours, bridge_theirs):
@@ -881,12 +897,9 @@ def test_every_change_keeps_its_direction_in_every_data_test(run, data_tests):
     assert len(versions) == 5 and {len(v["scenarios"]) for v in versions} == {5}
     tests = [sep["withdrawals_scaled"]["scenarios"], later]
     tests += [v["scenarios"] for v in versions] + cuts
-    (swing,) = _memo_has(r"poverty could instead rise or fall by more than ([\d.]+) points")
     for rows in tests:
         for label, new in _changes(rows).items():
             assert all(a * b > 0 for a, b in zip(published[label], new, strict=True))
-            if label in ("Rapid / compressive", "Rapid / expansive"):
-                assert abs(new[1]) > float(swing)
     _memo_has(r"Every revenue and poverty change kept its direction")
     for path in DATA_TEXTS[1:]:
         assert "scenario's revenue and poverty change keeps its direction" in _plain(path)
@@ -899,7 +912,7 @@ def test_data_tests_table(run, data_tests):
     tests = (sep["withdrawals_scaled"], moved, data["later_build"], _cut(data, "rent"))
     names = (
         "This memo: 28 July 2026 build",
-        "July build, retirement withdrawals cut",
+        "July build, self-employed retirement (SEP) withdrawals cut",
         "July build, dependents' income moved to parents",
         "16 December 2026 build",
         "December build, rental income cut to July's level",
@@ -957,6 +970,12 @@ def test_later_build_against_the_budget_lab(paper, data_tests):
     )
     assert float(total) == round(ours["dec16"])
     assert float(excess) == round(100 * (ours["dec16"] / ours["theirs"] - 1))
+    cut = _cut(data_tests[2], "rent")["budget_lab_accounting_rapid_expansive_b"]
+    total, excess = _memo_has(
+        r"our total comes to \$(\d+)B and exceeds theirs by (\d+)%"
+    )
+    assert float(total) == round(cut)
+    assert float(excess) == round(100 * (cut / ours["theirs"] - 1))
 
 
 @pytest.mark.parametrize("path", DATA_TEXTS)
@@ -981,6 +1000,10 @@ def test_rental_income_share_of_the_gap(path, data_tests):
         assert float(gap) == round(later[PROP][0] - published[PROP][0])
     else:
         assert f"falls to ${cut[PROP][0]:.0f}B" in text
+        basis = _cut(data, "rent")["budget_lab_accounting_rapid_expansive_b"]
+        assert f"on the Budget Lab's accounting falls to ${basis:.0f}B" in text
+    both = _changes(_cut(data, "rent_and_gains")["scenarios"])[PROP][0]
+    assert re.search(rf"brings [^.]* to \${both:.0f}B", text)
 
 
 def test_method_notes_rental_test_details(data_tests):
@@ -996,6 +1019,125 @@ def test_method_notes_rental_test_details(data_tests):
     assert f"brings Rapid / proportional to ${both:.0f}B" in text
 
 
+def test_opening_gives_rental_income_two_thirds_of_the_rise(data_tests):
+    published, _, data = data_tests
+    later = _changes(data["later_build"]["scenarios"])[PROP][0]
+    cut = _changes(_cut(data, "rent")["scenarios"])[PROP][0]
+    assert round((later - cut) / (later - published[PROP][0]) * 3) == 2
+    _memo_has(
+        r"About two-thirds of that increase comes from rental income, which the later "
+        r"version overstates\. Both versions contain other errors, which we list under "
+        r"Limits\."
+    )
+
+
+@pytest.mark.parametrize("path", WRITE_UPS)
+def test_december_withdrawals(path, data_tests):
+    held = data_tests[2]["later_build"]["taxable_sep_withdrawals_2024_b"]
+    text = _plain(path)
+    assert re.search(
+        rf"holds \${held['dec16']:.1f}B of (these|taxable SEP) withdrawals", text
+    )
+    ratio = (held["july"] + held["july_ira"]) / held["irs_ira_and_sep_2023"]
+    assert f"they come to {ratio:.2f} times the IRS total for 2023" in text
+
+
+def test_baseline_poverty_in_the_prose(data_tests):
+    _, sep, data = data_tests
+    cut = sep["withdrawals_scaled"]["baseline_spm_poverty_rate"]
+    later = data["later_build"]["baseline_spm_poverty_rate"]
+    rises, gives = _memo_has(
+        r"Baseline poverty rises to ([\d.]+%) in that test, .*? of these withdrawals, "
+        r"gives ([\d.]+%)\."
+    )
+    assert (rises, gives) == (f"{cut:.1%}", f"{later:.1%}")
+    text = _plain("paper/sections/discussion.tex")
+    assert f"its baseline SPM poverty rate is {later:.1%}." in text
+
+
+@pytest.mark.parametrize("path", WRITE_UPS[1:])
+def test_budget_lab_total_beside_ours(path, data_tests):
+    ours = data_tests[2]["later_build"]["budget_lab_accounting_rapid_expansive_b"]
+    assert f"to ${ours['dec16']:.0f}B, against its ${ours['theirs']:.0f}B" in _plain(path)
+
+
+@pytest.mark.parametrize("path", WRITE_UPS[:2])
+def test_net_capital_gains_against_cbo(path, data_tests):
+    gains = data_tests[2]["later_build"]["net_capital_gains_2024_b"]
+    off = [abs(gains[k] / gains["cbo"] - 1) for k in ("july", "dec16")]
+    (bound,) = re.findall(
+        r"within (\d+)% of (?:CBO|the Congressional Budget Office)'s 2024 figure",
+        _plain(path),
+    )
+    assert float(bound) - 1 < 100 * max(off) < float(bound)
+
+
+def test_larger_base_explains_about_a_fifth_of_the_gap(paper):
+    _memo_has(r"our larger starting base explains about a fifth of the gap\.")
+    sheet = pd.read_excel(
+        bridge.THEIRS_PATH, sheet_name="revenue_decomp", engine="openpyxl"
+    )
+    (tax_on_capital,) = sheet.loc[
+        (sheet["scenario_id"] == "ai_R_R_S0_V1")
+        & (sheet["instrument"] == "revenues_income_tax"),
+        "delta_capital",
+    ]
+    explained = tax_on_capital * _pnum(paper, "BaseGapPct") / 100
+    assert explained / _expected(paper, "IITGap1") == pytest.approx(0.2, abs=0.04)
+
+
+@pytest.mark.parametrize("path", WRITE_UPS)
+def test_july_rental_income_matches_the_irs_total(path, data_tests):
+    held = data_tests[2]["later_build"]["rental_and_royalty_2024_net_b"]
+    assert abs(held["july"] / held["irs_target"] - 1) < 0.01
+    assert re.search(r"while the July build matches (it|that total)", _plain(path))
+
+
+@pytest.mark.parametrize("path", WRITE_UPS)
+def test_case_counts(path, data_tests):
+    data, text = data_tests[2], _plain(path)
+    assert len(data["later_build"]["scenarios"]) == 12
+    assert len(_cut(data, "rent")["scenarios"]) == 5
+    assert re.search(r"changes across the twelve cases move by less than", text)
+    assert re.search(
+        r"in each of the five cases we reran|reran five of the twelve cases\.", text
+    )
+
+
+@pytest.mark.parametrize("path", WRITE_UPS)
+def test_top_income_sentences(path):
+    text = _plain(path)
+    assert re.search(
+        r"holds? almost no tax returns with adjusted gross income above \$10 million\. "
+        r"The IRS counted about 30,400 for 2023",
+        text,
+    )
+    assert "too many returns between $200,000 and $2 million" in text
+    assert re.search(r"build includes returns above \$10 million", text)
+
+
+def test_method_notes_draws_and_build_date(run, data_tests):
+    text = _plain("analysis/AI_SCENARIOS.md")
+    assert f"its copies, {data_tests[2]['sampling']['draws']:,} times" in text
+    assert "20260728T" in run["metadata"]["certified_data_build_id"]
+    assert "The build we use, of 28 July 2026," in text
+
+
+@pytest.mark.parametrize("path", WRITE_UPS)
+def test_issue_labels_match_their_links(path):
+    text = _plain(path)
+    links = re.findall(
+        r"#(\d+)\]\(https://github\.com/PolicyEngine/microcosm/issues/(\d+)\)", text
+    )
+    links += [
+        (label, number)
+        for number, label in re.findall(
+            r"microcosm/issues/(\d+)\}\{[^}]*?#(\d+)\}", text
+        )
+    ]
+    assert len(links) == 6 and all(a == b for a, b in links)
+
+
 @pytest.mark.parametrize("path", DATA_TEXTS)
 def test_known_errors_are_named(path, data_tests):
     text = _plain(path)
@@ -1004,7 +1146,11 @@ def test_known_errors_are_named(path, data_tests):
         issues |= {"1228", "1388"}
         excess = data_tests[2]["later_build"]["self_employment_2024"]
         assert f"at least {excess['over_irs_by_at_least_pct']}% more" in text
+        assert "1.84 times the IRS total for 2023" in text
+        assert "within 0.3% of its target" in text
         assert "about 30,400 for 2023, with $908B of income" in text
+    assert "at least 75%" in text
+    assert re.search(r"(haven't|have not) measured", text.replace("&apos;", "'"))
     assert issues <= set(re.findall(r"microcosm/issues/(\d+)", text))
     assert "above $10 million" in text
     assert "working to correct" in text
@@ -1015,8 +1161,8 @@ def test_sep_and_dependents_figures(path, run, data_tests):
     published, sep, data = data_tests
     text, held = _plain(path), sep["withdrawals"]
     assert f"${held['survey_half_b'] + held['copied_half_b']:.0f}B of taxable" in text
-    assert re.search(r"withdrawals in 2024, and (our|its) 27 November", text)
-    assert f"build holds ${held['total_b']:.1f}B" in text
+    assert re.search(r"which covers both, and our 27 November( 2026)? build holds only \$2\.4B", text)
+    assert f"build holds only ${held['total_b']:.1f}B" in text
     assert re.search(rf"cuts? them to \${held['total_b']:.1f}B", text)
 
     revenue, poverty = _moves(published, sep["withdrawals_scaled"]["scenarios"])

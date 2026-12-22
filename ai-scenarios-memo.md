@@ -4,14 +4,19 @@
 
 *PolicyEngine · prepared with the AV Tax Policy Roundtable of 30 July 2026 in mind*
 
-If AI speeds growth to 3.3% a year and shifts income toward capital as
-economists forecast, we estimate that governments would collect $272B more in
-2030, net of benefits and refundable credits, and poverty would fall 0.17
-percentage points. If AI also widens or narrows the spread of wages, poverty
-could instead rise or fall by more than 1.4 points. On a later version of our
-microdata, every scenario's revenue and poverty change keeps its direction, and
-the $272B rises to $307B. About two-thirds of that increase comes from rental
-income, which the later version overstates.
+If AI speeds real GDP growth to 3.3% a year, the fastest of the three scenarios we
+run, and shifts income toward capital as economists forecast, we estimate that
+governments would collect $272B more in 2030 than on the Congressional Budget
+Office's (CBO) growth path of about 1.9% a year. That total counts household and
+payroll taxes net of benefits and refundable credits, and leaves out corporate
+tax. Poverty would fall 0.17 percentage points. If AI also widens the spread of
+wages, poverty would instead rise 1.55 points, and if AI narrows it, poverty would
+fall 1.58 points.
+
+On a later version of our microdata, every scenario's revenue and poverty change
+keeps its direction, and the $272B rises to $307B. About two-thirds of that
+increase comes from rental income, which the later version overstates. Both
+versions contain other errors, which we list under Limits.
 
 The Budget Lab at Yale estimates how AI-driven growth would change federal
 revenue in 2030, in [How potential AI futures would play out in the current tax
@@ -109,7 +114,9 @@ through 2030 and labor shares of 55.0%, 54.0% and 52.0% in 2030, down from
 55.5%. With Rapid's forecast shares, labor income ends 0.41% above the baseline
 path and capital income 15.60% above it.
 
-The table shows changes in 2030 from current law, in $B. Revenue counts
+The table shows changes in 2030, in $B, from a baseline that follows CBO's growth
+path of 2.2% in 2026 and 1.8% a year after that. Current law applies in the
+baseline and in every scenario. Revenue counts
 household taxes and employer payroll taxes, less refundable credits and
 benefits. The income tax column covers federal tax, and it and the state column
 come before refundable credits. In the baseline, we estimate SPM poverty of
@@ -264,7 +271,9 @@ growth in capital income by the $477.3B of corporate tax that CBO projects for
 
 Our total exceeds theirs by 39%, and equals 5.2% of CBO's projected 2030 revenue
 against their 3.7%. On the December build of our microdata, described in the
-limits below, our total rises to $375B and exceeds theirs by 52%.
+limits below, our total rises to $375B and exceeds theirs by 52%. With that build's
+rental income cut to July's level, our total comes to $355B and exceeds theirs by
+44%.
 
 The payroll estimates agree within about $5B in all nine cases that use the
 forecast labor shares. In Rapid, we estimate that payroll tax rises $58B when
@@ -281,9 +290,9 @@ capital income that all three cases add. We start from $5.27T of taxable capital
 income, 17% more than their $4.51T. We also add new capital income in proportion
 to what each household already realizes, while they allocate it by total assets,
 and their method splits pass-through income between labor and capital in more
-detail. At the Budget Lab's own tax yield, our larger starting base would close
-about a fifth of the gap. We haven't measured how much each of the other
-differences explains.
+detail. At the tax the Budget Lab estimates on each added dollar, our larger
+starting base explains about a fifth of the gap. We haven't measured how much each
+of the other differences explains.
 
 ## Limits
 
@@ -297,15 +306,15 @@ to correct, so no row below gives a corrected estimate.
 | Rapid / proportional | Revenue | Poverty, points | Baseline poverty |
 | --- | --- | --- | --- |
 | This memo: 28 July 2026 build | +$272B | −0.17 | 12.1% |
-| July build, retirement withdrawals cut | +$271B | −0.18 | 12.6% |
+| July build, self-employed retirement (SEP) withdrawals cut | +$271B | −0.18 | 12.6% |
 | July build, dependents' income moved to parents | +$273B | −0.18 | 12.1% |
 | 16 December 2026 build | +$307B | −0.17 | 12.2% |
 | December build, rental income cut to July's level | +$283B | −0.16 | 12.0% |
 
 - **The December build.** On this build, our revenue estimates for Rapid with the
   forecast shift rise by 13% to 14%, and poverty changes across the twelve cases
-  move by less than 0.2 points. On the Budget Lab's accounting, our total when
-  wages spread rises from $344B to $375B.
+  move by less than 0.2 points. On the Budget Lab's accounting, our total for
+  Rapid with wider wages goes from $344B to $375B.
 - **Rental income.** The December build holds nearly three times as much rental
   and royalty income, net of losses, as the IRS total it should match, while the
   July build matches it
@@ -313,23 +322,27 @@ to correct, so no row below gives a corrected estimate.
   Cutting December's rental income to July's level closes about two-thirds of the
   $35B gap between the builds in the table, and more than half of the gap in each
   of the five cases we reran.
-- **Long-term capital gains.** The December build holds $1,340B of long-term
-  capital gains in 2024, against $1,087B in July's, which explains the rest of the
-  gap. In both builds, net capital gains come within 5% of the Congressional
-  Budget Office's 2024 figure, but we haven't checked how either build splits them
-  between long-term and short-term.
+- **Long-term capital gains.** The December build also holds more long-term capital
+  gains in 2024, $1,340B against $1,087B in July's. Cutting those to July's level as
+  well as rental income brings the $307B down to $269B, just below July's $272B. In
+  both builds, net capital gains come within 5% of CBO's 2024 figure, but we haven't
+  checked how either build splits them between long-term and short-term.
 - **Top incomes.** The July build holds almost no tax returns with adjusted gross
   income above $10 million. The IRS counted about 30,400 for 2023, with $908B of
-  income ([PolicyEngine/microcosm#958](https://github.com/PolicyEngine/microcosm/issues/958)).
-  The December build includes such returns.
+  income. The build also holds too many returns between $200,000 and $2 million, so
+  its total income still lands within 0.3% of its target
+  ([PolicyEngine/microcosm#958](https://github.com/PolicyEngine/microcosm/issues/958)).
+  The December build includes returns above $10 million, but we haven't measured how
+  their absence affects the July estimates.
 - **Retirement withdrawals.** The July build overstates withdrawals from
   retirement accounts for the self-employed (SEPs). It holds $322B of taxable
-  withdrawals in 2024, and our 27 November build holds $2.4B
+  withdrawals in 2024. Added to its IRA withdrawals, they come to 1.84 times the
+  IRS total for 2023, which covers both, and our 27 November build holds only $2.4B
   ([PolicyEngine/microcosm#2134](https://github.com/PolicyEngine/microcosm/issues/2134)).
   No scenario raises these withdrawals. When we cut them to $2.4B and reran every
   scenario, net revenue estimates moved by less than $1.2B and poverty changes by
-  up to 0.11 points. Baseline poverty rises to 12.6% in that test because we
-  removed income without resetting the survey weights. The December build, which
+  up to 0.11 points. Baseline poverty rises to 12.6% in that test, which
+  removes income and leaves the survey weights unchanged. The December build, which
   has its own weights and holds $2.6B of these withdrawals, gives 12.2%.
 - **Dependents' income.** Both builds assign some income from tax records,
   including pensions, retirement withdrawals and self-employment income, to
@@ -338,17 +351,19 @@ to correct, so no row below gives a corrected estimate.
   We tried five approximate fixes to the July build on five of the twelve cases.
   Net revenue estimates moved by less than $2B and poverty changes by less than
   0.02 points.
-- **Self-employment income.** Both builds hold at least 75% more of it than the
-  IRS reports
-  ([PolicyEngine/microcosm#1228](https://github.com/PolicyEngine/microcosm/issues/1228) and
-  [#1388](https://github.com/PolicyEngine/microcosm/issues/1388)).
-  Our scenarios count it as labor income, and we haven't measured how the excess
-  affects them.
+- **Self-employment income.** Both builds hold [at least 75%
+  more](https://github.com/PolicyEngine/us-model-version-drift/actions/runs/51008880881)
+  of it than the IRS reports.
+  [PolicyEngine/microcosm#1228](https://github.com/PolicyEngine/microcosm/issues/1228)
+  and [#1388](https://github.com/PolicyEngine/microcosm/issues/1388) describe faults
+  in how we match it to IRS totals. Our scenarios count it as labor income, and we
+  haven't measured how the excess affects them.
 - **Sampling.** The 0.17-point fall in poverty in Rapid has a 95% interval of
   0.06 to 0.30 points. Our microdata pair survey households with copies that carry
   amounts from tax records, so we resampled each household together with its
   copies. People cross the poverty line in only 127 of the 47,277 groups. The
-  interval covers sampling and leaves out errors in the data and the model.
+  interval covers sampling and leaves out errors in the data and the model. We
+  haven't estimated one for revenue.
 - **States.** State estimates can move by a larger share than national ones. On
   the Budget Lab's July inputs, changing from the 22 July build of our microdata
   to the 28 July build, along with a newer version of the policyengine package,
@@ -368,6 +383,8 @@ to correct, so no row below gives a corrected estimate.
 - We measure the Gini index across households without adjusting for household
   size, so its levels don't compare with published series that make that
   adjustment.
+- Our revenue totals leave out corporate tax, which PolicyEngine doesn't model. The
+  Budget Lab's estimate would add about $74B in Rapid.
 - Benefits exclude Medicaid, CHIP, Affordable Care Act subsidies, Head Start and
   Early Head Start.
 
