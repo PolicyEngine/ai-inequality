@@ -29,12 +29,15 @@ The branch `data-gaps-sensitivity-2` adds:
 
 The branch `data-gaps-sensitivity-3` adds **drop-acs:** `drop`, with owners' property tax filled to the ACS total first.
 
-The branch `data-gaps-sensitivity-4` adds two corrections, each with and without the property tax fill:
+The branch `data-gaps-sensitivity-4` adds three corrected versions, each with and without the property tax fill:
 
-- **drop_income:** `drop` without deleting deductions. `drop` also removed $4.5B of mortgage interest, $2.0B of property
-  tax and $1.2B of donations from dependents, which the model counts on the parents' return.
-- **survey_back:** `survey`, plus what copied dependents hold short of their survey answers ($12.1B of Social Security,
-  under $0.4B of any other kind; wages match).
+- **survey_cap:** copied dependents keep no more than they reported, for every kind. `survey` also raises 37 dependents'
+  rent and 8 dependents' farm income to what they reported, $2.0B taken from heads who mostly hold none.
+- **drop_income:** `survey_cap` with the excess removed instead of moved, and every deduction left alone. `drop` also
+  removed $4.5B of mortgage interest, $2.0B of property tax and $1.2B of donations, which the model counts on the
+  parents' return, and it created the $2.0B above.
+- **survey_back:** `survey_cap`, plus what copied dependents hold short of their survey answers: $12.1B of Social
+  Security, $2.0B of rent and farm income, and under $0.4B of any other kind. Wages match.
 
 None is a rebuilt file. A rebuilt file is refitted, so it need not land between these versions. `run.py` then runs the paper's own sweep on the whole file, at 0, 10, 50 and 100%.
 

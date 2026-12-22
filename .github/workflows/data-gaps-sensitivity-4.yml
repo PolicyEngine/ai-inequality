@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [drop_income, drop_income-acs, survey_back, survey_back-acs]
+        variant: [survey_cap, survey_cap-acs, drop_income, drop_income-acs, survey_back, survey_back-acs]
         levels: ["0,10", "0,50,100"]
     env:
       SOURCE_URL: https://huggingface.co/datasets/policyengine/populace-us/resolve/931efd6c3015bc8a5b24480608fde9c47ce5d003/releases/microcosm-us-2024-national/populace-us-2024-spm-20260915/populace_us_2024.h5
