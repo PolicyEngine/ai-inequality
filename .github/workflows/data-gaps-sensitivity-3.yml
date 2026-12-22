@@ -1,15 +1,15 @@
-name: Data gaps sensitivity 2
+name: Data gaps sensitivity 3
 
 on:
   push:
     branches:
-      - data-gaps-sensitivity-2
+      - data-gaps-sensitivity-3
 
 permissions:
   contents: read
 
 concurrency:
-  group: data-gaps-sensitivity-2
+  group: data-gaps-sensitivity-3
   cancel-in-progress: true
 
 jobs:
@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [drop, filers_all_wide, filers_all_wide-acs]
+        variant: [drop-acs]
         levels: ["0,10", "0,50,100"]
     env:
       SOURCE_URL: https://huggingface.co/datasets/policyengine/populace-us/resolve/931efd6c3015bc8a5b24480608fde9c47ce5d003/releases/microcosm-us-2024-national/populace-us-2024-spm-20260915/populace_us_2024.h5
@@ -36,7 +36,7 @@ jobs:
       - name: Check that only the test was added to the paper's commit
         run: |
           git diff --name-only "$ANALYSIS_COMMIT" HEAD | tee changed.txt
-          ! grep -vE '^(analysis/sensitivity/(dependents|property_tax)/|\.github/workflows/(dependents-sensitivity|data-gaps-sensitivity(-2)?)\.yml$)' changed.txt
+          ! grep -vE '^(analysis/sensitivity/(dependents|property_tax)/|\.github/workflows/(dependents-sensitivity|data-gaps-sensitivity(-[23])?)\.yml$)' changed.txt
 
       - uses: actions/setup-python@v6
         with:

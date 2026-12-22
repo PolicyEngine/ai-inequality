@@ -27,6 +27,8 @@ The branch `data-gaps-sensitivity-2` adds:
   `survey` applies to every copied dependent; the build step records how far the two are apart where both can run.
 - **filers_all_wide-acs:** the same, with owners' property tax filled to the ACS total first.
 
+The branch `data-gaps-sensitivity-3` adds **drop-acs:** `drop`, with owners' property tax filled to the ACS total first.
+
 None is a rebuilt file. `run.py` then runs the paper's own sweep on the whole file, at 0, 10, 50 and 100%.
 
 ## Limits set before the first run
