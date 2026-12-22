@@ -17,6 +17,16 @@ DRAWS, SEED = 4000, 20261222
 
 
 def one(data, which, out):
+    from analysis import branch_arrays
+
+    # The published runs calculate inside this. Without it, branches copy every cached array and the runner runs out of memory.
+    with branch_arrays.sharing_where_ported():
+        if not branch_arrays.metadata()["shared_until_first_read"]:
+            raise SystemExit("branches don't share arrays on this core")
+        calculate(data, which, out)
+
+
+def calculate(data, which, out):
     from analysis.ai_scenarios import TARGET_YEAR, apply_ai_scenario, build_scenario
     from analysis.metrics import extract_results
     from analysis.policyengine_runtime import managed_us_microsimulation
@@ -24,13 +34,14 @@ def one(data, which, out):
     sim = managed_us_microsimulation(dataset=data, allow_unmanaged=True)
     if which == "rapid":
         sim, _ = apply_ai_scenario(sim, "rapid_noise", build_scenario("Rapid", inequality="proportional", realization_rate=1.0), year=TARGET_YEAR)
-    # The published runs' own order of calculation, which fits the runner's memory. Poverty first doesn't.
+    # The published figure, to check this script against.
     rate = extract_results(sim, which, year=TARGET_YEAR)["spm_poverty_rate"]
     poor = sim.calculate("spm_unit_is_in_spm_poverty", map_to="person", period=TARGET_YEAR)
     household = sim.calculate("household_id", map_to="person", period=TARGET_YEAR)
     ours = np.average(np.array(poor.values, float), weights=np.array(poor.weights, float))
     if abs(ours - rate) > 1e-9:
         raise SystemExit(f"poverty is {ours} here and {rate} in extract_results")
+    print(f"{which}: poverty {100 * rate:.4f}%", flush=True)
     np.savez(out, poor=np.array(poor.values, float), weight=np.array(poor.weights, float), household=np.array(household.values, np.int64))
 
 
