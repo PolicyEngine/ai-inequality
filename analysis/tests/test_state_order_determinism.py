@@ -157,6 +157,14 @@ def test_exposure_ranking_is_independent_of_input_order(monkeypatch, tmp_path):
     assert list(order[-len(unmeasured) :]) == unmeasured
 
 
+def test_the_generator_names_each_kind_of_base(monkeypatch, tmp_path):
+    states = {e["state"]: e for e in _build(monkeypatch, tmp_path, 0)["states"]}
+    kinds = {code: states[code]["modelled_base_kind"] for code in ("WA", "NY", "TX")}
+    assert kinds == {"WA": "narrow", "NY": "broad", "TX": "none"}
+    comparable = {code for code, e in states.items() if e["comparable_percentage"]}
+    assert comparable == {"NY", "CA", "AK"}
+
+
 if given is not None:
 
     @settings(max_examples=50, deadline=None)

@@ -81,7 +81,9 @@ NARROW_INCOME_TAX_STATES = {"WA"}
 
 SCOPE_NOTE = (
     "Net = state income and use tax − refundable state credits − state-paid "
-    "benefits. We count state supplements to SSI, child care subsidies and "
+    "benefits. Washington's tax base is narrow: we count its excise tax on "
+    "capital gains and its tax on income above $1 million, which starts in "
+    "2028. We count state supplements to SSI, child care subsidies and "
     "other programs, such as New Jersey's property tax relief, as state-paid. "
     "New York's and Maryland's figures include New York City's income tax and "
     "refundable credits, Maryland's county income taxes and Montgomery "
@@ -244,9 +246,10 @@ def build(
 
         # Three buckets, because the percentage means different things in each.
         # A state with no modelled base is unmeasured, not unexposed. A state
-        # whose modelled income tax reaches only capital income has a narrow
-        # denominator, so its percentage is not comparable to a broad-base
-        # state's — that is a fact about the instrument, not about the rate.
+        # whose modelled income tax reaches only capital gains and income above
+        # $1 million has a narrow denominator, so its percentage is not
+        # comparable to a broad-base state's — that is a fact about the
+        # instrument, not about the rate.
         households = entry.pop("_households", 0.0)
         base = entry["baseline_net_revenue_b"]
         entry["modelled_base_per_household"] = (

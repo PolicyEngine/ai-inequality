@@ -2095,8 +2095,8 @@ def test_report_figure_for_slow_compressive(path, theirs, cases):
     if path == "ai-scenarios-memo.md":
         printed = _says(
             path,
-            r"The Budget Lab's report gives (\d+)%\. In its workbook, fiscal-year receipts give (\d+)% "
-            r"against the case with shares and the spread unchanged, and (\d+)% against a "
+            r"The Budget Lab's report gives (\d+)%, based on fiscal-year receipts\. From the same "
+            r"receipts in its workbook, we calculate (\d+)% against the case with shares and the spread unchanged, and (\d+)% against a "
             r"shares-fixed case in which the spread narrows too\.",
         )
     else:
@@ -2492,9 +2492,7 @@ def test_statements_about_method_match_the_runs(run):
         r"policyengine-us/pull/9526\), after a fix on 18 September 2026\.",
         r"New York's figure includes New York City's income tax, and Maryland's includes its "
         r"counties' income taxes\.",
-        r"Those three tax higher incomes at higher rates, and a wider spread of wages also "
-        r"changes how much people earn in each state\. We haven't measured how much each of the "
-        r"two adds\.",
+        
         r"taxable pensions and IRA withdrawals, which face ordinary income tax rates\.",
     ):
         _memo_has(sentence)
@@ -2518,7 +2516,10 @@ def test_three_states_account_for_the_difference_across_wage_cases(path, run):
     assert sum(change < 0 for change in added.values()) == 28
     (share,) = _says(
         path,
-        r"California, New York and New Jersey account for (\d+)% of the difference\.",
+        r"California, New York and New Jersey account for (\d+)% of the difference\. "
+        r"Two things could explain it: those states tax higher incomes at higher rates, and a "
+        r"wider spread of wages changes how much people earn in each state\. We (?:haven't|have "
+        r"not) measured how much of the difference comes from each explanation\.",
     )
     assert int(share) == round(100 * sum(added[s] for s in top) / total)
 
@@ -2541,7 +2542,7 @@ def test_method_notes_rental_test_details(data_tests):
         ("ai-scenarios-memo.md", r"That leaves (\S+B) of rental gains in 2024, against (\S+B) in the July build\."),
         ("paper/sections/discussion.tex", r"then total (\S+B), against (\S+B) in the July build\."),
     ):
-        _prints(_says(path, pattern + r" Our scenarios raise gains and leave losses unchanged, so the test may overstate rent's share\."), (left, held["july"]))
+        _prints(_says(path, pattern + r" Our scenarios raise gains and leave losses unchanged, so the test may overstate how much of the gap comes from rental income\."), (left, held["july"]))
 
 
 def test_corporate_estimate_with_shares_fixed(theirs):
@@ -2569,7 +2570,7 @@ def test_panel_prints_the_sampling_interval(run, data_tests):
 
 def test_texts_name_the_taxes_we_leave_out():
     """The state results' own scope note lists them, and each text repeats them."""
-    note = json.loads((ROOT / "analysis/outputs/state_exposure.json").read_text())["scope_note"]
+    note = json.loads((ROOT / "src/data/stateExposureData.json").read_text())["scope_note"]
     assert "We count no sales, property, corporate or severance taxes" in note
     for path in ("ai-scenarios-memo.md", "paper/sections/results.tex"):
         _says(path, r"We count no sales, property, corporate or severance taxes, so we leave out any change in what states collect through them\.")

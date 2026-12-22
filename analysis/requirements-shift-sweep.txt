@@ -8,7 +8,8 @@
 # unverified:
 #   python -m analysis.compute_shift_sweep --allow-unmanaged --dataset PATH.h5
 # policyengine 6.25.0 is installed without its [us] extra, which would pin
-# policyengine-us 2.2.2. Other scripts keep requirements.txt's runtime.
+# policyengine-us 2.2.2. The AI scenarios use a third runtime,
+# which requirements.txt's header lists, and the older exports keep requirements.txt's.
 policyengine==6.25.0
 policyengine-us==2.201.4
 policyengine-core==3.47.0

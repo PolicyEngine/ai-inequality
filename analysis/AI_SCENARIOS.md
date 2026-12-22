@@ -216,8 +216,8 @@ estimates.
 **Errors in the microdata.** The build we use, of 28 July 2026, holds almost no
 tax returns with adjusted gross income above $10 million. The IRS counted about
 30,400 for 2023, with $908B of income. The build also holds too many returns
-between $200,000 and $2 million, and its total adjusted gross
-income comes within 0.3% of its target
+between $200,000 and $2 million. Even so, its total adjusted
+gross income comes within 0.3% of its target
 ([PolicyEngine/microcosm#958](https://github.com/PolicyEngine/microcosm/issues/958)).
 
 The build also overstates withdrawals from simplified employee pensions (SEPs).
@@ -266,13 +266,16 @@ dependents, and it still overstates self-employment income.
 Its net rental and royalty income is nearly three times the IRS total it should
 match, while the July build matches that total
 ([PolicyEngine/microcosm#2254](https://github.com/PolicyEngine/microcosm/issues/2254)).
-We multiplied December's rental income, gains and losses alike, by one factor so
-that it nets to July's $92B, and reran five of the twelve cases. Rapid /
+Those totals come from the builds' calibration records and include royalties: $96B in
+July's and $276B in December's, against a target of $96B. Our scenarios use
+a narrower amount, rental income, which nets to less in both builds. We multiplied
+December's rental income, gains and losses alike, by one factor so that it nets to
+July's $92B, and reran five of the twelve cases. Rapid /
 proportional falls to $284B, which closes about two-thirds of the gap between
 the builds, and the cut closes more than half of the gap in each case. Rapid /
 expansive on the Budget Lab's accounting falls to $356B. Before losses, rental
 income in 2024 falls from $410B to $139B in that test, against $151B in the July build,
-so the test may overstate rental income's share. The December build also
+so the test may overstate how much of the gap comes from rental income. The December build also
 holds more long-term capital gains in 2024 ($1,340B against $1,087B). Cutting
 those to July's level as well brings Rapid / proportional to $270B.
 

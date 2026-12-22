@@ -175,7 +175,8 @@ unchanged. Less of it remains in the Budget Lab's estimates in every scenario.
 On the Budget Lab's accounting over the full year, the gain shrinks most in Slow
 when income shifts toward capital and the spread of wages also narrows. It falls
 short of the gain with shares and the spread unchanged by 78% in our estimates
-and 95% in the Budget Lab's. The Budget Lab's report gives 82%. In its workbook, fiscal-year receipts give 84%
+and 95% in the Budget Lab's. The Budget Lab's report gives 82%, based on
+fiscal-year receipts. From the same receipts in its workbook, we calculate 84%
 against the case with shares and the spread unchanged, and 82% against a
 shares-fixed case in which the spread narrows too.
 
@@ -267,10 +268,11 @@ holds, counting income and use taxes and Washington's tax on capital gains. We
 count no sales, property, corporate or severance taxes, so we leave out any
 change in what states collect through them. Our net revenue also counts state
 payroll taxes, which this state total leaves out. The states' gain nearly
-doubles from $29B when wages compress to $55B when wages spread, and California, New York and New Jersey account for 95% of
-the difference. Those three tax higher incomes at higher rates, and a wider spread
-of wages also changes how much people earn in each state. We haven't measured how
-much each of the two adds.
+doubles from $29B when wages compress to $55B when wages spread. California, New
+York and New Jersey account for 95% of the difference. Two things could explain
+it: those states tax higher incomes at higher rates, and a wider spread of wages
+changes how much people earn in each state. We haven't measured how much of the
+difference comes from each explanation.
 
 Five states collect 55% of the net state gain when the spread holds: California
 ($11.6B), New York ($6.4B), New Jersey ($2.0B), Massachusetts ($1.5B) and
@@ -409,7 +411,7 @@ gives a corrected estimate.
   half of the gap in each of the five cases we reran. We scaled gains and losses
   by the same factor. That leaves $139B of rental gains in 2024, against $151B
   in the July build. Our scenarios raise gains and leave losses unchanged, so
-  the test may overstate rent's share.
+  the test may overstate how much of the gap comes from rental income.
 - **Long-term capital gains.** The December build also holds more long-term
   capital gains in 2024, $1,340B against $1,087B in July's. When we cut those to
   July's level as well as net rental income, the $308B falls to $270B, just
@@ -421,7 +423,7 @@ gives a corrected estimate.
 - **Top incomes.** The July build holds almost no tax returns with adjusted
   gross income above $10 million. The IRS counted about 30,400 for 2023, with
   $908B of income. The build also holds too many returns between $200,000 and $2
-  million, and its total adjusted gross income comes within 0.3% of its target
+  million. Even so, its total adjusted gross income comes within 0.3% of its target
   ([PolicyEngine/microcosm#958](https://github.com/PolicyEngine/microcosm/issues/958)).
   The December build includes returns above $10 million, but we haven't measured
   how their absence affects the July estimates.
