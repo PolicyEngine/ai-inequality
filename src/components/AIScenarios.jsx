@@ -781,7 +781,7 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
               </a>
               . We are working to correct these errors. When we cut the
               withdrawals or adjusted the dependents&apos; income, net revenue
-              estimates moved by less than $2B and poverty changes by up to 0.11
+              estimates moved by less than $2B and poverty changes by up to 0.12
               points. We haven&apos;t measured the effect of the missing
               top-income returns, or of self-employment income, which exceeds
               the IRS total by{" "}
@@ -795,10 +795,24 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
               .
             </p>
             <p>
+              The model version we use counts{" "}
+              <a
+                href="https://github.com/PolicyEngine/policyengine-us/pull/9526"
+                target="_blank"
+                rel="noreferrer"
+              >
+                population growth twice
+              </a>
+              , which makes total income in 2030 3.5% too high. When we counted
+              it once, every scenario&apos;s revenue and poverty change kept its
+              direction. Our revenue estimates moved by up to $24B and our
+              poverty changes by up to 0.26 points.
+            </p>
+            <p>
               On a later version of the microdata, every scenario&apos;s revenue
               and poverty change keeps its direction. Our net revenue estimate
-              for Rapid if all wages change proportionally rises from $272B to
-              $307B. That version overstates{" "}
+              for Rapid if all wages change proportionally rises from $273B to
+              $308B. That version overstates{" "}
               <a
                 href="https://github.com/PolicyEngine/microcosm/issues/2254"
                 target="_blank"

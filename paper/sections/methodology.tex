@@ -16,9 +16,12 @@ income type, and we take every scenario estimate from the 2030 runs.
 
 The 2030 baseline is current law as of the model version, including the 2025
 reconciliation act. The model uprates the 2024 microdata to 2030, and we apply
-each scenario's growth on top. The calibration defines that growth as growth
-above CBO's baseline path, so the match is exact only where the model's
-uprating tracks CBO's projection. In the 2030 baseline, SPM poverty is
+each scenario's growth on top. The calibration measures that growth from CBO's
+baseline path, and our baseline does not match that path exactly. This model version
+counts population growth twice: it grows each person's income at the rate of CBO's
+national total, which already includes population growth, and it also grows the number
+of people. Total income in 2030 is therefore \num{3.5}\% higher than CBO's growth rates
+would make it (Section~\ref{sec:discussion}). In the 2030 baseline, SPM poverty is
 \genBaselinePovertyPct\% and the net-income Gini is \genBaselineGini{},
 measured across households without an equivalence scale.
 
@@ -41,7 +44,8 @@ equal the change in net revenue on the household side. The largest gap in any
 scenario rounds to \$\genIdentityMaxResidual B. We round each figure on its own,
 so a sum or difference in the text can look off by one. Section~\ref{sec:reconciliation}
 restates the results on the Budget Lab's basis: federal individual income tax
-net of refundable credits, plus payroll tax.
+net of refundable credits, plus payroll tax, plus the Budget Lab's corporate tax
+estimate, all for the full year 2030.
 
 \subsection{Design I: the mechanism sweep}\label{sec:method-sweep}
 

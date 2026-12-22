@@ -1,6 +1,6 @@
 {
   "year": 2030,
-  "scope_note": "Net = state income and use tax \u2212 refundable state credits \u2212 state-paid benefits. We count state supplements to SSI, child care subsidies and other programs, such as New Jersey's property tax relief, as state-paid. New York's and Maryland's figures include New York City's income tax and refundable credits, Maryland's county income taxes and Montgomery County's earned income credit. California's include San Francisco's Working Families Tax Credit. We leave out Medicaid, CHIP and TANF, apart from Massachusetts's TAFDC. We count no sales, property, corporate or severance taxes, so we measure no exposure through them.",
+  "scope_note": "Net = state income and use tax \u2212 refundable state credits \u2212 state-paid benefits. We count state supplements to SSI, child care subsidies and other programs, such as New Jersey's property tax relief, as state-paid. New York's and Maryland's figures include New York City's income tax and refundable credits, Maryland's county income taxes and Montgomery County's earned income credit. California's include San Francisco's Working Families Tax Credit. We leave out Medicaid, CHIP and TANF. We count no sales, property, corporate or severance taxes, so we measure no exposure through them.",
   "metadata": {
     "run_date": "2026-12-22",
     "budget_lab_version": "v1.0.1",
@@ -13,25 +13,30 @@
       "parent_copies_on_first_read": true,
       "sources_frozen": true,
       "policyengine_core_version": "3.30.3"
-    }
+    },
+    "analysis_commit": "a4a623e38b1c1b6d8a84b7201a685c7812b668da",
+    "fix_patch_sha256": "3b5575db7e258daaf0a5f9307502ef51aea09ab43e8b032c7c1664fffe4960eb",
+    "cloud_commit": "9ef54bc22c30c7cf78c94e0ec148dd12f09b3eed",
+    "run": "https://github.com/PolicyEngine/ai-inequality/actions/runs/51091651917",
+    "code_note": "The run used analysis_commit with .github/ai-scenarios-rerun/fix.patch from cloud_commit applied. analysis_commit alone gives other results."
   },
   "states": [
     {
       "state": "WA",
       "baseline_net_revenue_b": 3.574481876047828,
       "deltas_b": {
-        "compressive": 0.8134896213916283,
-        "proportional": 1.0660723487926749,
-        "expansive": 1.35573203278847
+        "compressive": 0.8173147213235722,
+        "proportional": 1.066072361984141,
+        "expansive": 1.3507270802140965
       },
       "exposure_pct": {
-        "compressive": 22.75825279301943,
-        "proportional": 29.82452802282471,
-        "expansive": 37.928071250635426
+        "compressive": 22.865264104437056,
+        "proportional": 29.824528391870253,
+        "expansive": 37.78805228430883
       },
-      "exposure_pct_proportional": 29.82452802282471,
-      "exposure_pct_min": 22.75825279301943,
-      "exposure_pct_max": 37.928071250635426,
+      "exposure_pct_proportional": 29.824528391870253,
+      "exposure_pct_min": 22.865264104437056,
+      "exposure_pct_max": 37.78805228430883,
       "modelled_base_per_household": 1239.4473752302372,
       "modelled_base_kind": "capital_only",
       "comparable_percentage": false
@@ -40,18 +45,18 @@
       "state": "CO",
       "baseline_net_revenue_b": 10.431747422319347,
       "deltas_b": {
-        "compressive": 0.9183260598575652,
-        "proportional": 0.8002968700133752,
-        "expansive": 0.655402944218893
+        "compressive": 0.9133987514722762,
+        "proportional": 0.8028179944097669,
+        "expansive": 0.6525970436055835
       },
       "exposure_pct": {
-        "compressive": 8.803185340672183,
-        "proportional": 7.671743166452556,
-        "expansive": 6.282772364835245
+        "compressive": 8.75595156299514,
+        "proportional": 7.695910971656482,
+        "expansive": 6.255874660167797
       },
-      "exposure_pct_proportional": 7.671743166452556,
-      "exposure_pct_min": 6.282772364835245,
-      "exposure_pct_max": 8.803185340672183,
+      "exposure_pct_proportional": 7.695910971656482,
+      "exposure_pct_min": 6.255874660167797,
+      "exposure_pct_max": 8.75595156299514,
       "modelled_base_per_household": 4798.211707965785,
       "modelled_base_kind": "broad",
       "comparable_percentage": true
@@ -60,18 +65,18 @@
       "state": "NM",
       "baseline_net_revenue_b": 2.885267234076006,
       "deltas_b": {
-        "compressive": 0.2677528582360407,
-        "proportional": 0.2170075412445761,
-        "expansive": 0.17339011246485925
+        "compressive": 0.2757608181546345,
+        "proportional": 0.21715324227897512,
+        "expansive": 0.16545595898361057
       },
       "exposure_pct": {
-        "compressive": 9.280002041883215,
-        "proportional": 7.521228490783863,
-        "expansive": 6.009499238651516
+        "compressive": 9.557548600621935,
+        "proportional": 7.526278318844094,
+        "expansive": 5.734510725021182
       },
-      "exposure_pct_proportional": 7.521228490783863,
-      "exposure_pct_min": 6.009499238651516,
-      "exposure_pct_max": 9.280002041883215,
+      "exposure_pct_proportional": 7.526278318844094,
+      "exposure_pct_min": 5.734510725021182,
+      "exposure_pct_max": 9.557548600621935,
       "modelled_base_per_household": 3478.0072050874446,
       "modelled_base_kind": "broad",
       "comparable_percentage": true
@@ -80,18 +85,18 @@
       "state": "NY",
       "baseline_net_revenue_b": 88.21006001180409,
       "deltas_b": {
-        "compressive": 3.3982397850148143,
-        "proportional": 6.428053652739498,
-        "expansive": 9.676230457031368
+        "compressive": 3.5161756921907084,
+        "proportional": 6.434339774083555,
+        "expansive": 9.519737235147879
       },
       "exposure_pct": {
-        "compressive": 3.852440169023883,
-        "proportional": 7.287211517461058,
-        "expansive": 10.969531656294661
+        "compressive": 3.986139099916927,
+        "proportional": 7.294337826346026,
+        "expansive": 10.792121934702196
       },
-      "exposure_pct_proportional": 7.287211517461058,
-      "exposure_pct_min": 3.852440169023883,
-      "exposure_pct_max": 10.969531656294661,
+      "exposure_pct_proportional": 7.294337826346026,
+      "exposure_pct_min": 3.986139099916927,
+      "exposure_pct_max": 10.792121934702196,
       "modelled_base_per_household": 11332.717052511805,
       "modelled_base_kind": "broad",
       "comparable_percentage": true
@@ -100,18 +105,18 @@
       "state": "ND",
       "baseline_net_revenue_b": 0.41912272065654216,
       "deltas_b": {
-        "compressive": 0.0076235184774101974,
-        "proportional": 0.029290756870975317,
-        "expansive": 0.053183793528306184
+        "compressive": 0.00843280961348176,
+        "proportional": 0.029292568042858125,
+        "expansive": 0.05217980115694326
       },
       "exposure_pct": {
-        "compressive": 1.8189227406875492,
-        "proportional": 6.988587215002875,
-        "expansive": 12.689312916511778
+        "compressive": 2.0120144286790365,
+        "proportional": 6.9890193490279575,
+        "expansive": 12.449766759293148
       },
-      "exposure_pct_proportional": 6.988587215002875,
-      "exposure_pct_min": 1.8189227406875492,
-      "exposure_pct_max": 12.689312916511778,
+      "exposure_pct_proportional": 6.9890193490279575,
+      "exposure_pct_min": 2.0120144286790365,
+      "exposure_pct_max": 12.449766759293148,
       "modelled_base_per_household": 1404.6157613055705,
       "modelled_base_kind": "broad",
       "comparable_percentage": true
@@ -120,18 +125,18 @@
       "state": "CA",
       "baseline_net_revenue_b": 169.2420600265412,
       "deltas_b": {
-        "compressive": 4.5318863098778435,
-        "proportional": 11.590537772842286,
-        "expansive": 19.20363021434899
+        "compressive": 4.3489001113035375,
+        "proportional": 11.612714053858328,
+        "expansive": 19.537294591180668
       },
       "exposure_pct": {
-        "compressive": 2.677754164164118,
-        "proportional": 6.848497218141054,
-        "expansive": 11.346842629626112
+        "compressive": 2.5696331695687977,
+        "proportional": 6.861600509966126,
+        "expansive": 11.543994789543897
       },
-      "exposure_pct_proportional": 6.848497218141054,
-      "exposure_pct_min": 2.677754164164118,
-      "exposure_pct_max": 11.346842629626112,
+      "exposure_pct_proportional": 6.861600509966126,
+      "exposure_pct_min": 2.5696331695687977,
+      "exposure_pct_max": 11.543994789543897,
       "modelled_base_per_household": 12040.336399821306,
       "modelled_base_kind": "broad",
       "comparable_percentage": true
@@ -140,18 +145,18 @@
       "state": "VT",
       "baseline_net_revenue_b": 1.7644825557554167,
       "deltas_b": {
-        "compressive": 0.09004110725961838,
-        "proportional": 0.11795392832460436,
-        "expansive": 0.14967399914701124
+        "compressive": 0.08927142182331277,
+        "proportional": 0.11820830370917355,
+        "expansive": 0.15064479123518085
       },
       "exposure_pct": {
-        "compressive": 5.102975201762176,
-        "proportional": 6.684901924355127,
-        "expansive": 8.482600106121891
+        "compressive": 5.059354173387878,
+        "proportional": 6.699318353904937,
+        "expansive": 8.537618620473483
       },
-      "exposure_pct_proportional": 6.684901924355127,
-      "exposure_pct_min": 5.102975201762176,
-      "exposure_pct_max": 8.482600106121891,
+      "exposure_pct_proportional": 6.699318353904937,
+      "exposure_pct_min": 5.059354173387878,
+      "exposure_pct_max": 8.537618620473483,
       "modelled_base_per_household": 6505.576516179498,
       "modelled_base_kind": "broad",
       "comparable_percentage": true
@@ -160,18 +165,18 @@
       "state": "MT",
       "baseline_net_revenue_b": 2.6332392855773805,
       "deltas_b": {
-        "compressive": 0.19267628357811614,
-        "proportional": 0.17183293369876074,
-        "expansive": 0.15212005168623427
+        "compressive": 0.19792000164126367,
+        "proportional": 0.17199014220189024,
+        "expansive": 0.14701757024700543
       },
       "exposure_pct": {
-        "compressive": 7.317082220116913,
-        "proportional": 6.525534334836706,
-        "expansive": 5.77691714229759
+        "compressive": 7.516217866158202,
+        "proportional": 6.5315044912137035,
+        "expansive": 5.583145103912174
       },
-      "exposure_pct_proportional": 6.525534334836706,
-      "exposure_pct_min": 5.77691714229759,
-      "exposure_pct_max": 7.317082220116913,
+      "exposure_pct_proportional": 6.5315044912137035,
+      "exposure_pct_min": 5.583145103912174,
+      "exposure_pct_max": 7.516217866158202,
       "modelled_base_per_household": 6125.130305475587,
       "modelled_base_kind": "broad",
       "comparable_percentage": true
@@ -180,18 +185,18 @@
       "state": "DC",
       "baseline_net_revenue_b": 4.396908391727498,
       "deltas_b": {
-        "compressive": 0.14157639624673338,
-        "proportional": 0.2767314899246363,
-        "expansive": 0.4209708425174441
+        "compressive": 0.1426363821204778,
+        "proportional": 0.2771053582949448,
+        "expansive": 0.4191436403019976
       },
       "exposure_pct": {
-        "compressive": 3.2199077996052936,
-        "proportional": 6.293774290255601,
-        "expansive": 9.574246379785256
+        "compressive": 3.2440153265153087,
+        "proportional": 6.302277273192701,
+        "expansive": 9.532689857505094
       },
-      "exposure_pct_proportional": 6.293774290255601,
-      "exposure_pct_min": 3.2199077996052936,
-      "exposure_pct_max": 9.574246379785256,
+      "exposure_pct_proportional": 6.302277273192701,
+      "exposure_pct_min": 3.2440153265153087,
+      "exposure_pct_max": 9.532689857505094,
       "modelled_base_per_household": 14942.4843459227,
       "modelled_base_kind": "broad",
       "comparable_percentage": true
@@ -200,18 +205,18 @@
       "state": "ME",
       "baseline_net_revenue_b": 3.5661840494347476,
       "deltas_b": {
-        "compressive": 0.2669648059168024,
-        "proportional": 0.22200741795513643,
-        "expansive": 0.17489987531665296
+        "compressive": 0.2746165386274228,
+        "proportional": 0.22223996355118955,
+        "expansive": 0.16713989394194712
       },
       "exposure_pct": {
-        "compressive": 7.486007514365873,
-        "proportional": 6.225349417687103,
-        "expansive": 4.904398452019749
+        "compressive": 7.700571109641705,
+        "proportional": 6.231870270027576,
+        "expansive": 4.686799436737971
       },
-      "exposure_pct_proportional": 6.225349417687103,
-      "exposure_pct_min": 4.904398452019749,
-      "exposure_pct_max": 7.486007514365873,
+      "exposure_pct_proportional": 6.231870270027576,
+      "exposure_pct_min": 4.686799436737971,
+      "exposure_pct_max": 7.700571109641705,
       "modelled_base_per_household": 6359.433768487853,
       "modelled_base_kind": "broad",
       "comparable_percentage": true
@@ -220,18 +225,18 @@
       "state": "ID",
       "baseline_net_revenue_b": 3.5639108186330892,
       "deltas_b": {
-        "compressive": 0.24717384075614857,
-        "proportional": 0.21303566170450497,
-        "expansive": 0.18015635120180934
+        "compressive": 0.25130938366572536,
+        "proportional": 0.2131796354292302,
+        "expansive": 0.17576003927599995
       },
       "exposure_pct": {
-        "compressive": 6.9354664955098455,
-        "proportional": 5.977581161422361,
-        "expansive": 5.055018499899134
+        "compressive": 7.051505956653347,
+        "proportional": 5.981620929308035,
+        "expansive": 4.931662104368015
       },
-      "exposure_pct_proportional": 5.977581161422361,
-      "exposure_pct_min": 5.055018499899134,
-      "exposure_pct_max": 6.9354664955098455,
+      "exposure_pct_proportional": 5.981620929308035,
+      "exposure_pct_min": 4.931662104368015,
+      "exposure_pct_max": 7.051505956653347,
       "modelled_base_per_household": 5184.024660274983,
       "modelled_base_kind": "broad",
       "comparable_percentage": true
@@ -240,39 +245,19 @@
       "state": "RI",
       "baseline_net_revenue_b": 2.538538459563914,
       "deltas_b": {
-        "compressive": 0.11956662915074785,
-        "proportional": 0.14789129767007672,
-        "expansive": 0.1884507655560432
+        "compressive": 0.12504031788026762,
+        "proportional": 0.14791207441280782,
+        "expansive": 0.18402183334319538
       },
       "exposure_pct": {
-        "compressive": 4.710057816941161,
-        "proportional": 5.825844281101907,
-        "expansive": 7.423593085464478
+        "compressive": 4.925681445131535,
+        "proportional": 5.826662734044891,
+        "expansive": 7.2491252850590175
       },
-      "exposure_pct_proportional": 5.825844281101907,
-      "exposure_pct_min": 4.710057816941161,
-      "exposure_pct_max": 7.423593085464478,
+      "exposure_pct_proportional": 5.826662734044891,
+      "exposure_pct_min": 4.925681445131535,
+      "exposure_pct_max": 7.2491252850590175,
       "modelled_base_per_household": 5536.311143513113,
-      "modelled_base_kind": "broad",
-      "comparable_percentage": true
-    },
-    {
-      "state": "AR",
-      "baseline_net_revenue_b": 3.5050651790463427,
-      "deltas_b": {
-        "compressive": 0.2737379474033098,
-        "proportional": 0.2032279755415201,
-        "expansive": 0.13280411895185185
-      },
-      "exposure_pct": {
-        "compressive": 7.809781941852173,
-        "proportional": 5.7981225786167645,
-        "expansive": 3.7889200961445506
-      },
-      "exposure_pct_proportional": 5.7981225786167645,
-      "exposure_pct_min": 3.7889200961445506,
-      "exposure_pct_max": 7.809781941852173,
-      "modelled_base_per_household": 3131.3079870902657,
       "modelled_base_kind": "broad",
       "comparable_percentage": true
     },
@@ -280,19 +265,39 @@
       "state": "MN",
       "baseline_net_revenue_b": 21.147374150060678,
       "deltas_b": {
-        "compressive": 1.0760934603832675,
-        "proportional": 1.2251879402377563,
-        "expansive": 1.3196522918240774
+        "compressive": 1.0720779518740313,
+        "proportional": 1.2298038995688376,
+        "expansive": 1.3548726390129093
       },
       "exposure_pct": {
-        "compressive": 5.088544103619502,
-        "proportional": 5.793570074203473,
-        "expansive": 6.24026549329431
+        "compressive": 5.069555890327666,
+        "proportional": 5.815397650990674,
+        "expansive": 6.406812634981549
       },
-      "exposure_pct_proportional": 5.793570074203473,
-      "exposure_pct_min": 5.088544103619502,
-      "exposure_pct_max": 6.24026549329431,
+      "exposure_pct_proportional": 5.815397650990674,
+      "exposure_pct_min": 5.069555890327666,
+      "exposure_pct_max": 6.406812634981549,
       "modelled_base_per_household": 9311.917263779687,
+      "modelled_base_kind": "broad",
+      "comparable_percentage": true
+    },
+    {
+      "state": "AR",
+      "baseline_net_revenue_b": 3.5050651790463427,
+      "deltas_b": {
+        "compressive": 0.2820524672367277,
+        "proportional": 0.20337035665574266,
+        "expansive": 0.12497855149034977
+      },
+      "exposure_pct": {
+        "compressive": 8.046996356098248,
+        "proportional": 5.802184731728031,
+        "expansive": 3.565655561485276
+      },
+      "exposure_pct_proportional": 5.802184731728031,
+      "exposure_pct_min": 3.565655561485276,
+      "exposure_pct_max": 8.046996356098248,
+      "modelled_base_per_household": 3131.3079870902657,
       "modelled_base_kind": "broad",
       "comparable_percentage": true
     },
@@ -300,18 +305,18 @@
       "state": "NJ",
       "baseline_net_revenue_b": 34.07101159028524,
       "deltas_b": {
-        "compressive": 0.9024055045155613,
-        "proportional": 1.950919627877028,
-        "expansive": 3.0634411827493233
+        "compressive": 0.7059590231894584,
+        "proportional": 1.9596894900261301,
+        "expansive": 3.2927718573679896
       },
       "exposure_pct": {
-        "compressive": 2.6486020296880963,
-        "proportional": 5.726039635504392,
-        "expansive": 8.991342022914315
+        "compressive": 2.0720224913743106,
+        "proportional": 5.751779587856152,
+        "expansive": 9.664438194452867
       },
-      "exposure_pct_proportional": 5.726039635504392,
-      "exposure_pct_min": 2.6486020296880963,
-      "exposure_pct_max": 8.991342022914315,
+      "exposure_pct_proportional": 5.751779587856152,
+      "exposure_pct_min": 2.0720224913743106,
+      "exposure_pct_max": 9.664438194452867,
       "modelled_base_per_household": 9601.701720988503,
       "modelled_base_kind": "broad",
       "comparable_percentage": true
@@ -320,18 +325,18 @@
       "state": "WI",
       "baseline_net_revenue_b": 14.187746353178417,
       "deltas_b": {
-        "compressive": 0.9513017250593538,
-        "proportional": 0.800047507831495,
-        "expansive": 0.617428394702395
+        "compressive": 0.9766035558907764,
+        "proportional": 0.8019426225995204,
+        "expansive": 0.5905599380448726
       },
       "exposure_pct": {
-        "compressive": 6.705093968967368,
-        "proportional": 5.639003460562036,
-        "expansive": 4.351842634711857
+        "compressive": 6.883429768054687,
+        "proportional": 5.652360865754164,
+        "expansive": 4.16246473078913
       },
-      "exposure_pct_proportional": 5.639003460562036,
-      "exposure_pct_min": 4.351842634711857,
-      "exposure_pct_max": 6.705093968967368,
+      "exposure_pct_proportional": 5.652360865754164,
+      "exposure_pct_min": 4.16246473078913,
+      "exposure_pct_max": 6.883429768054687,
       "modelled_base_per_household": 5880.113404256396,
       "modelled_base_kind": "broad",
       "comparable_percentage": true
@@ -340,18 +345,18 @@
       "state": "CT",
       "baseline_net_revenue_b": 17.642895965057857,
       "deltas_b": {
-        "compressive": 0.6660124673179445,
-        "proportional": 0.9924021316797318,
-        "expansive": 1.333515850850562
+        "compressive": 0.5816274219983262,
+        "proportional": 0.9954525985512228,
+        "expansive": 1.4335095947590346
       },
       "exposure_pct": {
-        "compressive": 3.774961143777058,
-        "proportional": 5.624938976261074,
-        "expansive": 7.558372806208343
+        "compressive": 3.2966663928090494,
+        "proportional": 5.642229033843075,
+        "expansive": 8.12513771887638
       },
-      "exposure_pct_proportional": 5.624938976261074,
-      "exposure_pct_min": 3.774961143777058,
-      "exposure_pct_max": 7.558372806208343,
+      "exposure_pct_proportional": 5.642229033843075,
+      "exposure_pct_min": 3.2966663928090494,
+      "exposure_pct_max": 8.12513771887638,
       "modelled_base_per_household": 12579.458735299431,
       "modelled_base_kind": "broad",
       "comparable_percentage": true
@@ -360,18 +365,18 @@
       "state": "OR",
       "baseline_net_revenue_b": 18.408995228104,
       "deltas_b": {
-        "compressive": 1.138022312627363,
-        "proportional": 1.0245975805692167,
-        "expansive": 0.8721464783124765
+        "compressive": 1.1311166884820054,
+        "proportional": 1.0340317188440211,
+        "expansive": 0.8868488261268528
       },
       "exposure_pct": {
-        "compressive": 6.181881729699223,
-        "proportional": 5.565744180350593,
-        "expansive": 4.737610431779668
+        "compressive": 6.144369502335422,
+        "proportional": 5.616991617583896,
+        "expansive": 4.817475452288398
       },
-      "exposure_pct_proportional": 5.565744180350593,
-      "exposure_pct_min": 4.737610431779668,
-      "exposure_pct_max": 6.181881729699223,
+      "exposure_pct_proportional": 5.616991617583896,
+      "exposure_pct_min": 4.817475452288398,
+      "exposure_pct_max": 6.144369502335422,
       "modelled_base_per_household": 11344.02269624499,
       "modelled_base_kind": "broad",
       "comparable_percentage": true
@@ -380,18 +385,18 @@
       "state": "SC",
       "baseline_net_revenue_b": 10.445962595807881,
       "deltas_b": {
-        "compressive": 0.6514640966050759,
-        "proportional": 0.5783289540002251,
-        "expansive": 0.511532515578331
+        "compressive": 0.6647528428269844,
+        "proportional": 0.5791686408222675,
+        "expansive": 0.49895321841654966
       },
       "exposure_pct": {
-        "compressive": 6.2365156933121515,
-        "proportional": 5.536387371636933,
-        "expansive": 4.896939950595042
+        "compressive": 6.363729878697436,
+        "proportional": 5.544425757897089,
+        "expansive": 4.776517375400013
       },
-      "exposure_pct_proportional": 5.536387371636933,
-      "exposure_pct_min": 4.896939950595042,
-      "exposure_pct_max": 6.2365156933121515,
+      "exposure_pct_proportional": 5.544425757897089,
+      "exposure_pct_min": 4.776517375400013,
+      "exposure_pct_max": 6.363729878697436,
       "modelled_base_per_household": 4962.888808452096,
       "modelled_base_kind": "broad",
       "comparable_percentage": true
@@ -400,39 +405,19 @@
       "state": "DE",
       "baseline_net_revenue_b": 2.962052234193416,
       "deltas_b": {
-        "compressive": 0.16772457783295278,
-        "proportional": 0.16347403784617337,
-        "expansive": 0.16128071167970487
+        "compressive": 0.17030929849954227,
+        "proportional": 0.16375558779618246,
+        "expansive": 0.1586152909395512
       },
       "exposure_pct": {
-        "compressive": 5.662444973007883,
-        "proportional": 5.518945140772924,
-        "expansive": 5.444897622597885
+        "compressive": 5.749706117046868,
+        "proportional": 5.52845037321815,
+        "expansive": 5.354912013654717
       },
-      "exposure_pct_proportional": 5.518945140772924,
-      "exposure_pct_min": 5.444897622597885,
-      "exposure_pct_max": 5.662444973007883,
+      "exposure_pct_proportional": 5.52845037321815,
+      "exposure_pct_min": 5.354912013654717,
+      "exposure_pct_max": 5.749706117046868,
       "modelled_base_per_household": 7606.868050026821,
-      "modelled_base_kind": "broad",
-      "comparable_percentage": true
-    },
-    {
-      "state": "MA",
-      "baseline_net_revenue_b": 28.105986269529776,
-      "deltas_b": {
-        "compressive": 0.989026596856551,
-        "proportional": 1.5435725749001976,
-        "expansive": 2.1467821130269646
-      },
-      "exposure_pct": {
-        "compressive": 3.5189179535349497,
-        "proportional": 5.491970856662708,
-        "expansive": 7.638166803469662
-      },
-      "exposure_pct_proportional": 5.491970856662708,
-      "exposure_pct_min": 3.5189179535349497,
-      "exposure_pct_max": 7.638166803469662,
-      "modelled_base_per_household": 10283.863526392763,
       "modelled_base_kind": "broad",
       "comparable_percentage": true
     },
@@ -440,18 +425,18 @@
       "state": "HI",
       "baseline_net_revenue_b": 3.113459536153853,
       "deltas_b": {
-        "compressive": 0.21096796084737138,
-        "proportional": 0.17062762756238306,
-        "expansive": 0.12172160213913852
+        "compressive": 0.21532784690563853,
+        "proportional": 0.17093091569820898,
+        "expansive": 0.11750004801663104
       },
       "exposure_pct": {
-        "compressive": 6.775998158883614,
-        "proportional": 5.480322630855975,
-        "expansive": 3.909528957280259
+        "compressive": 6.916031649206505,
+        "proportional": 5.490063824929773,
+        "expansive": 3.7739384967816947
       },
-      "exposure_pct_proportional": 5.480322630855975,
-      "exposure_pct_min": 3.909528957280259,
-      "exposure_pct_max": 6.775998158883614,
+      "exposure_pct_proportional": 5.490063824929773,
+      "exposure_pct_min": 3.7739384967816947,
+      "exposure_pct_max": 6.916031649206505,
       "modelled_base_per_household": 6567.17387275899,
       "modelled_base_kind": "broad",
       "comparable_percentage": true
@@ -460,19 +445,39 @@
       "state": "NE",
       "baseline_net_revenue_b": 3.207119162743745,
       "deltas_b": {
-        "compressive": 0.23216674016331282,
-        "proportional": 0.17413883288246135,
-        "expansive": 0.12727091157776516
+        "compressive": 0.23758295563107235,
+        "proportional": 0.1741841204910953,
+        "expansive": 0.12165802841658953
       },
       "exposure_pct": {
-        "compressive": 7.239105514392244,
-        "proportional": 5.429758735047518,
-        "expansive": 3.9683873632211006
+        "compressive": 7.407986531682723,
+        "proportional": 5.431170831272693,
+        "expansive": 3.7933741231027103
       },
-      "exposure_pct_proportional": 5.429758735047518,
-      "exposure_pct_min": 3.9683873632211006,
-      "exposure_pct_max": 7.239105514392244,
+      "exposure_pct_proportional": 5.431170831272693,
+      "exposure_pct_min": 3.7933741231027103,
+      "exposure_pct_max": 7.407986531682723,
       "modelled_base_per_household": 4630.499684341302,
+      "modelled_base_kind": "broad",
+      "comparable_percentage": true
+    },
+    {
+      "state": "MA",
+      "baseline_net_revenue_b": 28.498563345796907,
+      "deltas_b": {
+        "compressive": 0.8857376265534029,
+        "proportional": 1.542498379192213,
+        "expansive": 2.418320686117152
+      },
+      "exposure_pct": {
+        "compressive": 3.108007992564423,
+        "proportional": 5.412547855398148,
+        "expansive": 8.48576349893026
+      },
+      "exposure_pct_proportional": 5.412547855398148,
+      "exposure_pct_min": 3.108007992564423,
+      "exposure_pct_max": 8.48576349893026,
+      "modelled_base_per_household": 10427.505846473814,
       "modelled_base_kind": "broad",
       "comparable_percentage": true
     },
@@ -480,18 +485,18 @@
       "state": "AZ",
       "baseline_net_revenue_b": 7.650029569747038,
       "deltas_b": {
-        "compressive": 0.4919053318699258,
-        "proportional": 0.4063400555834698,
-        "expansive": 0.30003869552703066
+        "compressive": 0.4975602650711385,
+        "proportional": 0.40708929277747385,
+        "expansive": 0.2960564720354306
       },
       "exposure_pct": {
-        "compressive": 6.430110202648427,
-        "proportional": 5.311614182386829,
-        "expansive": 3.922059291294373
+        "compressive": 6.5040306123626035,
+        "proportional": 5.3214080947785805,
+        "expansive": 3.8700042834634463
       },
-      "exposure_pct_proportional": 5.311614182386829,
-      "exposure_pct_min": 3.922059291294373,
-      "exposure_pct_max": 6.430110202648427,
+      "exposure_pct_proportional": 5.3214080947785805,
+      "exposure_pct_min": 3.8700042834634463,
+      "exposure_pct_max": 6.5040306123626035,
       "modelled_base_per_household": 2761.418501914091,
       "modelled_base_kind": "broad",
       "comparable_percentage": true
@@ -500,18 +505,18 @@
       "state": "KS",
       "baseline_net_revenue_b": 6.796964089590956,
       "deltas_b": {
-        "compressive": 0.4665835391917057,
-        "proportional": 0.35464683359290894,
-        "expansive": 0.23887368350781082
+        "compressive": 0.4762975159339279,
+        "proportional": 0.35478915143593964,
+        "expansive": 0.22926540551175928
       },
       "exposure_pct": {
-        "compressive": 6.864587381096269,
-        "proportional": 5.2177241032658115,
-        "expansive": 3.514417324546823
+        "compressive": 7.0075037863351675,
+        "proportional": 5.219817947534441,
+        "expansive": 3.373056006914354
       },
-      "exposure_pct_proportional": 5.2177241032658115,
-      "exposure_pct_min": 3.514417324546823,
-      "exposure_pct_max": 6.864587381096269,
+      "exposure_pct_proportional": 5.219817947534441,
+      "exposure_pct_min": 3.373056006914354,
+      "exposure_pct_max": 7.0075037863351675,
       "modelled_base_per_household": 6034.74198669357,
       "modelled_base_kind": "broad",
       "comparable_percentage": true
@@ -520,18 +525,18 @@
       "state": "OK",
       "baseline_net_revenue_b": 6.579029408360801,
       "deltas_b": {
-        "compressive": 0.44232705653157295,
-        "proportional": 0.32514734667643613,
-        "expansive": 0.2013408709724927
+        "compressive": 0.45405069860646474,
+        "proportional": 0.3252319734546764,
+        "expansive": 0.18952746152636266
       },
       "exposure_pct": {
-        "compressive": 6.723287419409499,
-        "proportional": 4.942178040171556,
-        "expansive": 3.06034307608693
+        "compressive": 6.901484556816928,
+        "proportional": 4.943464351160419,
+        "expansive": 2.880781491651432
       },
-      "exposure_pct_proportional": 4.942178040171556,
-      "exposure_pct_min": 3.06034307608693,
-      "exposure_pct_max": 6.723287419409499,
+      "exposure_pct_proportional": 4.943464351160419,
+      "exposure_pct_min": 2.880781491651432,
+      "exposure_pct_max": 6.901484556816928,
       "modelled_base_per_household": 4189.289147833509,
       "modelled_base_kind": "broad",
       "comparable_percentage": true
@@ -540,18 +545,18 @@
       "state": "UT",
       "baseline_net_revenue_b": 8.023257626897031,
       "deltas_b": {
-        "compressive": 0.484706818850522,
-        "proportional": 0.3921959066536188,
-        "expansive": 0.2954920207223272
+        "compressive": 0.4653605224567843,
+        "proportional": 0.3936282137022886,
+        "expansive": 0.3228249352752819
       },
       "exposure_pct": {
-        "compressive": 6.041272029276477,
-        "proportional": 4.888237732000876,
-        "expansive": 3.6829431941924042
+        "compressive": 5.800144331608119,
+        "proportional": 4.9060896708924835,
+        "expansive": 4.023614226134894
       },
-      "exposure_pct_proportional": 4.888237732000876,
-      "exposure_pct_min": 3.6829431941924042,
-      "exposure_pct_max": 6.041272029276477,
+      "exposure_pct_proportional": 4.9060896708924835,
+      "exposure_pct_min": 4.023614226134894,
+      "exposure_pct_max": 5.800144331608119,
       "modelled_base_per_household": 7020.565447706902,
       "modelled_base_kind": "broad",
       "comparable_percentage": true
@@ -560,18 +565,18 @@
       "state": "OH",
       "baseline_net_revenue_b": 13.85636607117537,
       "deltas_b": {
-        "compressive": 0.8051344753717804,
-        "proportional": 0.6765114838405705,
-        "expansive": 0.5499423777927418
+        "compressive": 0.8111512229049244,
+        "proportional": 0.6782474123427277,
+        "expansive": 0.5453513715561332
       },
       "exposure_pct": {
-        "compressive": 5.810574513087216,
-        "proportional": 4.882315322542466,
-        "expansive": 3.968878816912585
+        "compressive": 5.853996774755521,
+        "proportional": 4.894843343909975,
+        "expansive": 3.9357459867533193
       },
-      "exposure_pct_proportional": 4.882315322542466,
-      "exposure_pct_min": 3.968878816912585,
-      "exposure_pct_max": 5.810574513087216,
+      "exposure_pct_proportional": 4.894843343909975,
+      "exposure_pct_min": 3.9357459867533193,
+      "exposure_pct_max": 5.853996774755521,
       "modelled_base_per_household": 3053.6604622403006,
       "modelled_base_kind": "broad",
       "comparable_percentage": true
@@ -580,18 +585,18 @@
       "state": "LA",
       "baseline_net_revenue_b": 4.86729812063989,
       "deltas_b": {
-        "compressive": 0.3070468454895525,
-        "proportional": 0.23483258790489037,
-        "expansive": 0.16248543175779867
+        "compressive": 0.3137898710262713,
+        "proportional": 0.23494976028169087,
+        "expansive": 0.15567150764585858
       },
       "exposure_pct": {
-        "compressive": 6.308363241353828,
-        "proportional": 4.82470113981877,
-        "expansive": 3.338308600181597
+        "compressive": 6.446900585267998,
+        "proportional": 4.827108479042633,
+        "expansive": 3.1983146252276997
       },
-      "exposure_pct_proportional": 4.82470113981877,
-      "exposure_pct_min": 3.338308600181597,
-      "exposure_pct_max": 6.308363241353828,
+      "exposure_pct_proportional": 4.827108479042633,
+      "exposure_pct_min": 3.1983146252276997,
+      "exposure_pct_max": 6.446900585267998,
       "modelled_base_per_household": 2762.1408926381587,
       "modelled_base_kind": "broad",
       "comparable_percentage": true
@@ -600,18 +605,18 @@
       "state": "MD",
       "baseline_net_revenue_b": 30.327488940642457,
       "deltas_b": {
-        "compressive": 1.2986929822224298,
-        "proportional": 1.4320757047429165,
-        "expansive": 1.4644058540949607
+        "compressive": 1.046907234439312,
+        "proportional": 1.439778782272296,
+        "expansive": 1.7752242921889152
       },
       "exposure_pct": {
-        "compressive": 4.282230503040514,
-        "proportional": 4.722038502910025,
-        "expansive": 4.82864195239218
+        "compressive": 3.4520076373231525,
+        "proportional": 4.747438157805477,
+        "expansive": 5.853515586679195
       },
-      "exposure_pct_proportional": 4.722038502910025,
-      "exposure_pct_min": 4.282230503040514,
-      "exposure_pct_max": 4.82864195239218,
+      "exposure_pct_proportional": 4.747438157805477,
+      "exposure_pct_min": 3.4520076373231525,
+      "exposure_pct_max": 5.853515586679195,
       "modelled_base_per_household": 13051.773393572685,
       "modelled_base_kind": "broad",
       "comparable_percentage": true
@@ -620,18 +625,18 @@
       "state": "MO",
       "baseline_net_revenue_b": 10.622785630335876,
       "deltas_b": {
-        "compressive": 0.5543605477594193,
-        "proportional": 0.5010464108317656,
-        "expansive": 0.4467307404959792
+        "compressive": 0.5725421133883973,
+        "proportional": 0.5018169810933395,
+        "expansive": 0.428504819408382
       },
       "exposure_pct": {
-        "compressive": 5.2185986524693835,
-        "proportional": 4.716713941782927,
-        "expansive": 4.205401069378958
+        "compressive": 5.389754941052071,
+        "proportional": 4.723967879576544,
+        "expansive": 4.033827230634167
       },
-      "exposure_pct_proportional": 4.716713941782927,
-      "exposure_pct_min": 4.205401069378958,
-      "exposure_pct_max": 5.2185986524693835,
+      "exposure_pct_proportional": 4.723967879576544,
+      "exposure_pct_min": 4.033827230634167,
+      "exposure_pct_max": 5.389754941052071,
       "modelled_base_per_household": 4645.100122309231,
       "modelled_base_kind": "broad",
       "comparable_percentage": true
@@ -640,18 +645,18 @@
       "state": "GA",
       "baseline_net_revenue_b": 21.085495504749566,
       "deltas_b": {
-        "compressive": 1.0868218936523082,
-        "proportional": 0.9845108065945961,
-        "expansive": 0.8475702839874425
+        "compressive": 1.072835476745505,
+        "proportional": 0.9872611068028863,
+        "expansive": 0.86349599752702
       },
       "exposure_pct": {
-        "compressive": 5.154357854229693,
-        "proportional": 4.669137637163102,
-        "expansive": 4.019683975633985
+        "compressive": 5.088025920490443,
+        "proportional": 4.68218120167251,
+        "expansive": 4.09521321105551
       },
-      "exposure_pct_proportional": 4.669137637163102,
-      "exposure_pct_min": 4.019683975633985,
-      "exposure_pct_max": 5.154357854229693,
+      "exposure_pct_proportional": 4.68218120167251,
+      "exposure_pct_min": 4.09521321105551,
+      "exposure_pct_max": 5.088025920490443,
       "modelled_base_per_household": 5206.197708526032,
       "modelled_base_kind": "broad",
       "comparable_percentage": true
@@ -660,18 +665,18 @@
       "state": "VA",
       "baseline_net_revenue_b": 29.578833236453132,
       "deltas_b": {
-        "compressive": 1.1790154676243014,
-        "proportional": 1.3600014849263324,
-        "expansive": 1.5429828282236362
+        "compressive": 1.2260242001531207,
+        "proportional": 1.361174670148992,
+        "expansive": 1.4927587147846269
       },
       "exposure_pct": {
-        "compressive": 3.986010733416204,
-        "proportional": 4.597887530094521,
-        "expansive": 5.216510116842794
+        "compressive": 4.14493766658166,
+        "proportional": 4.601853829959297,
+        "expansive": 5.04671263687623
       },
-      "exposure_pct_proportional": 4.597887530094521,
-      "exposure_pct_min": 3.986010733416204,
-      "exposure_pct_max": 5.216510116842794,
+      "exposure_pct_proportional": 4.601853829959297,
+      "exposure_pct_min": 4.14493766658166,
+      "exposure_pct_max": 5.04671263687623,
       "modelled_base_per_household": 9469.478636093594,
       "modelled_base_kind": "broad",
       "comparable_percentage": true
@@ -680,18 +685,18 @@
       "state": "MI",
       "baseline_net_revenue_b": 18.04356562125228,
       "deltas_b": {
-        "compressive": 0.9225686141024342,
-        "proportional": 0.8262367125419063,
-        "expansive": 0.7284208737009429
+        "compressive": 0.9500347382926619,
+        "proportional": 0.8286490736216541,
+        "expansive": 0.71688100845586
       },
       "exposure_pct": {
-        "compressive": 5.113006117902793,
-        "proportional": 4.579121055589693,
-        "expansive": 4.0370118023844785
+        "compressive": 5.265227274002213,
+        "proportional": 4.59249070286665,
+        "expansive": 3.9730562323640455
       },
-      "exposure_pct_proportional": 4.579121055589693,
-      "exposure_pct_min": 4.0370118023844785,
-      "exposure_pct_max": 5.113006117902793,
+      "exposure_pct_proportional": 4.59249070286665,
+      "exposure_pct_min": 3.9730562323640455,
+      "exposure_pct_max": 5.265227274002213,
       "modelled_base_per_household": 4638.596400757201,
       "modelled_base_kind": "broad",
       "comparable_percentage": true
@@ -700,18 +705,18 @@
       "state": "WV",
       "baseline_net_revenue_b": 2.730994843271173,
       "deltas_b": {
-        "compressive": 0.1816370373666389,
-        "proportional": 0.12413528915377052,
-        "expansive": 0.06268960599738167
+        "compressive": 0.18653031522059416,
+        "proportional": 0.12425225353070934,
+        "expansive": 0.05784006839765582
       },
       "exposure_pct": {
-        "compressive": 6.65094765060321,
-        "proportional": 4.545423784289605,
-        "expansive": 2.295486062591475
+        "compressive": 6.830123303974057,
+        "proportional": 4.549706632982162,
+        "expansive": 2.117912032685322
       },
-      "exposure_pct_proportional": 4.545423784289605,
-      "exposure_pct_min": 2.295486062591475,
-      "exposure_pct_max": 6.65094765060321,
+      "exposure_pct_proportional": 4.549706632982162,
+      "exposure_pct_min": 2.117912032685322,
+      "exposure_pct_max": 6.830123303974057,
       "modelled_base_per_household": 4248.010319294121,
       "modelled_base_kind": "broad",
       "comparable_percentage": true
@@ -720,18 +725,18 @@
       "state": "NC",
       "baseline_net_revenue_b": 20.228724041935582,
       "deltas_b": {
-        "compressive": 1.0487448859875663,
-        "proportional": 0.9087761229358794,
-        "expansive": 0.7706893626538895
+        "compressive": 1.0392728690775532,
+        "proportional": 0.9131095874962126,
+        "expansive": 0.7830596669440026
       },
       "exposure_pct": {
-        "compressive": 5.184434192752067,
-        "proportional": 4.492503437448264,
-        "expansive": 3.8098762979622234
+        "compressive": 5.13760960366589,
+        "proportional": 4.513925770124065,
+        "expansive": 3.871028470805496
       },
-      "exposure_pct_proportional": 4.492503437448264,
-      "exposure_pct_min": 3.8098762979622234,
-      "exposure_pct_max": 5.184434192752067,
+      "exposure_pct_proportional": 4.513925770124065,
+      "exposure_pct_min": 3.871028470805496,
+      "exposure_pct_max": 5.13760960366589,
       "modelled_base_per_household": 4799.2703869672,
       "modelled_base_kind": "broad",
       "comparable_percentage": true
@@ -740,18 +745,18 @@
       "state": "IA",
       "baseline_net_revenue_b": 4.603404496194294,
       "deltas_b": {
-        "compressive": 0.31101021519681216,
-        "proportional": 0.202668142397908,
-        "expansive": 0.08800754873480446
+        "compressive": 0.3116626079919808,
+        "proportional": 0.20307673018847422,
+        "expansive": 0.08803655543051499
       },
       "exposure_pct": {
-        "compressive": 6.756091398310297,
-        "proportional": 4.402570805269381,
-        "expansive": 1.9117926484097079
+        "compressive": 6.770263361597642,
+        "proportional": 4.411446579512204,
+        "expansive": 1.9124227623989196
       },
-      "exposure_pct_proportional": 4.402570805269381,
-      "exposure_pct_min": 1.9117926484097079,
-      "exposure_pct_max": 6.756091398310297,
+      "exposure_pct_proportional": 4.411446579512204,
+      "exposure_pct_min": 1.9124227623989196,
+      "exposure_pct_max": 6.770263361597642,
       "modelled_base_per_household": 3813.922886914609,
       "modelled_base_kind": "broad",
       "comparable_percentage": true
@@ -760,18 +765,18 @@
       "state": "AL",
       "baseline_net_revenue_b": 8.302621423889105,
       "deltas_b": {
-        "compressive": 0.4829478558784294,
-        "proportional": 0.34719310141228293,
-        "expansive": 0.21631990940366363
+        "compressive": 0.49508232000083735,
+        "proportional": 0.3479136588023014,
+        "expansive": 0.20643709208483124
       },
       "exposure_pct": {
-        "compressive": 5.8168117179092995,
-        "proportional": 4.181728681658366,
-        "expansive": 2.60544108131014
+        "compressive": 5.962963920965234,
+        "proportional": 4.190407354974063,
+        "expansive": 2.486408587664258
       },
-      "exposure_pct_proportional": 4.181728681658366,
-      "exposure_pct_min": 2.60544108131014,
-      "exposure_pct_max": 5.8168117179092995,
+      "exposure_pct_proportional": 4.190407354974063,
+      "exposure_pct_min": 2.486408587664258,
+      "exposure_pct_max": 5.962963920965234,
       "modelled_base_per_household": 4314.241868963347,
       "modelled_base_kind": "broad",
       "comparable_percentage": true
@@ -780,18 +785,18 @@
       "state": "KY",
       "baseline_net_revenue_b": 6.121637601054028,
       "deltas_b": {
-        "compressive": 0.386891072579648,
-        "proportional": 0.2537730251646595,
-        "expansive": 0.09384550250618172
+        "compressive": 0.3517858408380022,
+        "proportional": 0.25509088497173216,
+        "expansive": 0.13700362468451785
       },
       "exposure_pct": {
-        "compressive": 6.320058418894853,
-        "proportional": 4.145508795244016,
-        "expansive": 1.5330130370674564
+        "compressive": 5.746596969043568,
+        "proportional": 4.16703669174749,
+        "expansive": 2.2380224641348985
       },
-      "exposure_pct_proportional": 4.145508795244016,
-      "exposure_pct_min": 1.5330130370674564,
-      "exposure_pct_max": 6.320058418894853,
+      "exposure_pct_proportional": 4.16703669174749,
+      "exposure_pct_min": 2.2380224641348985,
+      "exposure_pct_max": 5.746596969043568,
       "modelled_base_per_household": 3491.5380688846744,
       "modelled_base_kind": "broad",
       "comparable_percentage": true
@@ -800,18 +805,18 @@
       "state": "IN",
       "baseline_net_revenue_b": 9.754999013231187,
       "deltas_b": {
-        "compressive": 0.42337838934972977,
-        "proportional": 0.3620909625430743,
-        "expansive": 0.3084129370455623
+        "compressive": 0.4185368098631538,
+        "proportional": 0.3627623588309407,
+        "expansive": 0.3138181957160973
       },
       "exposure_pct": {
-        "compressive": 4.340117192994902,
-        "proportional": 3.711850324658695,
-        "expansive": 3.1615886032099705
+        "compressive": 4.290485414662489,
+        "proportional": 3.7187329115964878,
+        "expansive": 3.2169987438281664
       },
-      "exposure_pct_proportional": 3.711850324658695,
-      "exposure_pct_min": 3.1615886032099705,
-      "exposure_pct_max": 4.340117192994902,
+      "exposure_pct_proportional": 3.7187329115964878,
+      "exposure_pct_min": 3.2169987438281664,
+      "exposure_pct_max": 4.290485414662489,
       "modelled_base_per_household": 3859.9338801566814,
       "modelled_base_kind": "broad",
       "comparable_percentage": true
@@ -820,18 +825,18 @@
       "state": "IL",
       "baseline_net_revenue_b": 36.358122954415336,
       "deltas_b": {
-        "compressive": 1.0337798171263617,
-        "proportional": 1.2191390182163457,
-        "expansive": 1.418412140798241
+        "compressive": 1.0064740636736202,
+        "proportional": 1.2229468528892609,
+        "expansive": 1.5612611123016107
       },
       "exposure_pct": {
-        "compressive": 2.8433255985807686,
-        "proportional": 3.353140699108322,
-        "expansive": 3.9012248860498144
+        "compressive": 2.7682233896824253,
+        "proportional": 3.363613832382252,
+        "expansive": 4.294119127819306
       },
-      "exposure_pct_proportional": 3.353140699108322,
-      "exposure_pct_min": 2.8433255985807686,
-      "exposure_pct_max": 3.9012248860498144,
+      "exposure_pct_proportional": 3.363613832382252,
+      "exposure_pct_min": 2.7682233896824253,
+      "exposure_pct_max": 4.294119127819306,
       "modelled_base_per_household": 7391.697309729661,
       "modelled_base_kind": "broad",
       "comparable_percentage": true
@@ -840,18 +845,18 @@
       "state": "PA",
       "baseline_net_revenue_b": 22.498159938898702,
       "deltas_b": {
-        "compressive": 0.8597361368807993,
-        "proportional": 0.7377291948090335,
-        "expansive": 0.5870797359701231
+        "compressive": 0.8286328000605429,
+        "proportional": 0.7410866598762862,
+        "expansive": 0.6200520643519319
       },
       "exposure_pct": {
-        "compressive": 3.8213620101186105,
-        "proportional": 3.279064584893096,
-        "expansive": 2.609456673632577
+        "compressive": 3.6831136515651637,
+        "proportional": 3.2939878722924703,
+        "expansive": 2.7560123407242694
       },
-      "exposure_pct_proportional": 3.279064584893096,
-      "exposure_pct_min": 2.609456673632577,
-      "exposure_pct_max": 3.8213620101186105,
+      "exposure_pct_proportional": 3.2939878722924703,
+      "exposure_pct_min": 2.7560123407242694,
+      "exposure_pct_max": 3.6831136515651637,
       "modelled_base_per_household": 4409.687804284793,
       "modelled_base_kind": "broad",
       "comparable_percentage": true
@@ -860,18 +865,18 @@
       "state": "MS",
       "baseline_net_revenue_b": 1.9720803707047754,
       "deltas_b": {
-        "compressive": 0.1303949503074491,
-        "proportional": 0.06244769566723323,
-        "expansive": -0.006086827318616391
+        "compressive": 0.1333701408230915,
+        "proportional": 0.0625258564302373,
+        "expansive": -0.008972439455019474
       },
       "exposure_pct": {
-        "compressive": 6.61205051500254,
-        "proportional": 3.1665897898935977,
-        "expansive": -0.30865006360978586
+        "compressive": 6.762916096336791,
+        "proportional": 3.1705531558986113,
+        "expansive": -0.4549733159106966
       },
-      "exposure_pct_proportional": 3.1665897898935977,
-      "exposure_pct_min": -0.30865006360978586,
-      "exposure_pct_max": 6.61205051500254,
+      "exposure_pct_proportional": 3.1705531558986113,
+      "exposure_pct_min": -0.4549733159106966,
+      "exposure_pct_max": 6.762916096336791,
       "modelled_base_per_household": 1727.3962080275785,
       "modelled_base_kind": "broad",
       "comparable_percentage": true
@@ -880,9 +885,9 @@
       "state": "AK",
       "baseline_net_revenue_b": -0.04684004586697613,
       "deltas_b": {
-        "compressive": 0.002232291596873224,
+        "compressive": 0.002266808533868864,
         "proportional": 7.837282014966011e-05,
-        "expansive": -0.002947197959710285
+        "expansive": -0.002997210540748067
       },
       "exposure_pct": {
         "compressive": null,

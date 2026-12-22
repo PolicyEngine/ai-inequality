@@ -460,9 +460,10 @@ while capital income grows, the direction is unclear. `AI_SCENARIOS.md` discusse
 capital income totals. It sets those totals, but some formulas read the
 components beneath them, including the pension subtractions of Arizona, Idaho,
 Michigan, Minnesota, Missouri, Nebraska and Oklahoma; nothing here sets those
-components. Separately, neither the study nor these runs grow income from
-specified service businesses (`sstb_self_employment_income`, which
-`LABOR_INCOME_VARS` leaves out). It stays at its baseline level everywhere it is
+components. Separately, these runs do not grow income from specified
+service businesses (`sstb_self_employment_income`, which
+`WINDFALL_LABOR_INCOME_VARS` leaves out). The study's own scenarios have grown it with
+other labor income since December 2026. In these runs it stays at its baseline level everywhere it is
 read, including income and self-employment tax, the EITC, SNAP, TANF, SSI,
 school meals, housing assistance, child care subsidies, the SPM child care cap,
 Social Security and market income.

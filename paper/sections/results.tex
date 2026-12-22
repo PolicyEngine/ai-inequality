@@ -59,7 +59,10 @@ shares stay fixed, and more people end up in poverty.
 (SPM poverty \genBaselinePovertyPct\%, net Gini \genBaselineGini{}).
 ``Revenue'' is net government revenue: federal and state taxes less refundable
 credits and benefits. ``Income tax'' is federal income tax before refundable
-credits, and ``State'' is state tax before refundable state credits.}
+credits, and ``State'' is state tax before refundable state credits. ``Payroll'' covers
+Social Security, Medicare and self-employment taxes. ``Revenue'' also includes the
+Additional Medicare Tax, unemployment taxes and state payroll taxes, and it subtracts
+refundable credits and benefits.}
 \label{tab:grid}
 \end{table}
 
@@ -84,8 +87,7 @@ wage variant, 2030.}
 forecast, so \genKeptHouseholdRapidPct\% of the gain remains
 (Table~\ref{tab:tilt}). Governments collect less for two reasons. Household market
 income grows by \amt{\genRapidPropMarketDelta} as forecast against
-\amt{\genRapidFixedMarketDelta} with shares fixed: the microdata hold three
-times as much labor income as capital income, so faster growth in capital income
+\amt{\genRapidFixedMarketDelta} with shares fixed: the microdata hold about three times as much labor income as capital income, so faster growth in capital income
 does not make up for slower growth in labor income.
 Governments also collect a smaller share of each added dollar, mainly because added
 capital income pays no payroll tax. Federal income tax takes slightly more of each
@@ -94,8 +96,7 @@ added dollar with the tilt, 25\% against 24\%.
 The share that remains depends on the accounting. On the Budget Lab's federal
 basis, \genKeptMatchedRapidPct\% of the Rapid gain remains, because that basis
 includes corporate tax, which grows with capital income. On our federal results
-without the corporate tax, the share is \genKeptFederalNoWedgeRapidPct\%, the
-same as the all-government figure to the nearest point. Counting state taxes
+without the corporate tax, the share is \genKeptFederalNoWedgeRapidPct\%, within a point of the all-government figure. Counting state taxes
 and transfers raises the dollar cost of the tilt and leaves the share almost
 unchanged.
 
@@ -160,9 +161,10 @@ equals gross taxes less transfers.}
 
 State taxes rise by \amt{\genRapidPropState} in Rapid/proportional. The gain
 nearly doubles across the wage variants, from \amt{\genRapidCompState} to
-\amt{\genRapidExpState}, because many states tax higher incomes at higher rates. In Rapid/expansive, the case we compare with
-the Budget Lab in Section~\ref{sec:reconciliation}, state tax net of refundable
-state credits adds \amt{\genRapidExpStateNet}, about a sixth of our total on the Budget Lab's basis.
+\amt{\genRapidExpState}, because many states tax higher incomes at higher rates. In Rapid/expansive, state tax net of refundable
+state credits rises \amt{\genRapidExpStateNet}. That equals about a sixth of the federal
+total we compare with the Budget Lab's in Section~\ref{sec:reconciliation}, which leaves
+state tax out.
 
 Five states collect \genStateTopFiveSharePct\% of the net state gain in
 Rapid/proportional (Figure~\ref{fig:states}). California collects

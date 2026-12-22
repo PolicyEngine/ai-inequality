@@ -19,6 +19,8 @@ from pathlib import Path
 
 import pytest
 
+from analysis import reconcile_budget_lab as bridge
+
 ROOT = Path(__file__).resolve().parents[2]
 VALUES = ROOT / "paper" / "values_generated.tex"
 OUTPUTS = ROOT / "analysis" / "outputs"
@@ -69,10 +71,23 @@ def test_state_take_nearly_doubles_across_the_wage_spread(v):
     assert 1.6 <= v.num("RapidStateSpanRatio") < 1.95
 
 
-def test_state_net_is_roughly_a_sixth_of_the_bridged_take(v):
+def test_state_net_is_about_a_sixth_of_the_federal_total(run, v):
     """Results: in Rapid/expansive, net state tax equals about a sixth of our
-    total on the Budget Lab's basis."""
-    assert 0.12 <= v.num("RapidExpStateNet") / v.num("BridgeOursTotal") <= 0.21
+    total on the Budget Lab's basis, which holds no state tax."""
+    assert (
+        r"In Rapid/expansive, state tax net of refundable state credits rises "
+        r"\amt{\genRapidExpStateNet}. That equals about a sixth of the federal total we "
+        r"compare with the Budget Lab's in Section~\ref{sec:reconciliation}, which leaves "
+        "state tax out." in _flat("results.tex")
+    )
+    row = _cell(run, "Rapid", "expansive")
+    state = row["state_tax_change_b"] - row["state_refundable_credits_change_b"]
+    grid = bridge.load_theirs(bridge.THEIRS_PATH)
+    federal = bridge.compare(run, grid, "Rapid", "expansive")["ours"]["total"]
+    assert v.num("RapidExpStateNet") == round(state)
+    assert v.num("BridgeOursTotal") == round(federal)
+    # "About a sixth", within 10%.
+    assert federal / state == pytest.approx(6, rel=0.1)
 
 
 def test_revenue_stays_positive_at_every_realized_share(v):
@@ -116,19 +131,34 @@ def test_realization_spans_nearly_the_scenario_range(v):
 
 def test_average_tax_rates_on_a_matched_numerator(v):
     """Reconciliation, memo: the Budget Lab's 21% to 32% range reproduces from
-    its grid, and on the same revenue ours is higher in every case."""
-    ours = v.triplet("AtrOursMatchedTriplet")
-    theirs = v.triplet("AtrTheirsTriplet")
-    assert theirs[0] == 21 and theirs[2] == 32
-    assert all(o > t for o, t in zip(ours, theirs))
-    assert ours == sorted(ours) and theirs == sorted(theirs)
+    its published receipts, and its full-year rates lie above it. Rates rise as
+    wages spread in both models."""
+    ours, theirs, published = (
+        v.triplet(name)
+        for name in (
+            "AtrOursMatchedTriplet",
+            "AtrTheirsTriplet",
+            "AtrTheirsPublishedTriplet",
+        )
+    )
+    low, high = published[0], published[2]
+    assert (
+        rf"Its report gives a range of {low:.0f}\% to {high:.0f}\%, because it counts "
+        "fiscal-year receipts." in _flat("reconciliation.tex")
+    )
+    assert all(f > p for f, p in zip(theirs, published))
+    for rates in (ours, theirs, published):
+        assert rates == sorted(rates)
+    assert ours != theirs
 
 
-def test_payroll_level_response_differs_with_shares_fixed(v):
-    """Reconciliation, memo: payroll agrees in the as-forecast cells, but with
-    shares fixed ours is well above theirs."""
-    assert 1.3 <= v.num("PayrollFixedRapidRatio") <= 1.5
+def test_payroll_moves_less_with_the_wage_spread_and_more_with_shares_fixed(v):
+    """Reconciliation, memo: from compressed to wider wages, our payroll tax falls
+    by less than theirs. With shares fixed it rises by more."""
+    ours, theirs = (v.triplet(f"PayrollTriplet{x}") for x in ("Ours", "Theirs"))
+    assert 0 < ours[0] - ours[2] < theirs[0] - theirs[2]
     assert v.num("PayrollFixedRapidOurs") > v.num("PayrollFixedRapidTheirs") > 0
+    assert v.num("PayrollFixedRapidExcessPct") > 0
 
 
 def test_forecast_range_is_the_first_decade_of_the_sweep(v):
@@ -142,21 +172,22 @@ def test_forecast_range_is_the_first_decade_of_the_sweep(v):
 def test_household_keep_rate_is_below_the_federal_one_because_of_the_wedge(v):
     """Results, reconciliation: the all-government share kept is below the
     federal one because it leaves out corporate tax. Without the corporate
-    estimate, the two shares match to the nearest point."""
+    estimate, the two shares are within a point of each other."""
     household = v.num("KeptHouseholdRapidPct")
     assert household < v.num("KeptMatchedRapidPct")
-    assert v.num("KeptFederalNoWedgeRapidPct") == household
+    assert abs(v.num("KeptFederalNoWedgeRapidPct") - household) <= 1
     assert v.num("KeptMatchedRapidPct") - household >= 5
 
 
 def test_tilt_ratios_have_the_same_ordering_in_both_models(v):
     """Reconciliation: both models put shares-fixed revenue above as-forecast
-    revenue, by factors in the same order across scenarios."""
+    revenue, by factors in the same order across scenarios. The Budget Lab's
+    factor is the larger in all three."""
     ours = [v.num(f"TiltOursMatched{x}") for x in ("Slow", "Mod", "Rapid")]
     theirs = [v.num(f"TiltTheirs{x}") for x in ("Slow", "Mod", "Rapid")]
     order = lambda xs: sorted(range(3), key=lambda i: xs[i])  # noqa: E731
     assert order(ours) == order(theirs)
-    assert all(x > 1 for x in ours + theirs)
+    assert all(t > o > 1 for o, t in zip(ours, theirs))
 
 
 def test_payroll_rises_under_compression_and_falls_under_expansion(v):
@@ -171,30 +202,54 @@ def test_payroll_rises_under_compression_and_falls_under_expansion(v):
         assert expansive < proportional < compressive, name
 
 
-def test_income_tax_gap_is_nearly_constant_across_rapid_cells(v):
-    """Reconciliation: our income tax response exceeds the Budget Lab's by
-    nearly the same amount in the three Rapid variants."""
-    gaps = v.triplet("IITGapTriplet")
-    mean = sum(gaps) / 3
-    assert mean > 0
-    assert (max(gaps) - min(gaps)) / mean < 0.15
+def test_income_tax_gap_narrows_as_wages_spread(v):
+    """Reconciliation: our income tax response exceeds the Budget Lab's in the
+    three Rapid variants, by less as wages spread, and so do our totals. Abstract,
+    intro: the totals' excess, in percent."""
+    assert (
+        "The gap narrows as wages spread out, because the Budget Lab's income tax "
+        "estimate rises by more than ours." in _flat("reconciliation.tex")
+    )
+    for name, floor in (
+        ("IITGapTriplet", 0),
+        ("BridgeRatioTriplet", 1),
+        ("BridgeExcessTriplet", 0),
+    ):
+        compressive, proportional, expansive = v.triplet(name)
+        assert compressive > proportional > expansive > floor, name
 
 
 def test_slow_compressive_is_the_budget_labs_largest_shortfall(v):
     """Reconciliation: the Budget Lab's grid shows its largest shortfall in
-    Slow/compressive, and the report's 82% matches the grid when the shares-fixed
-    case also has compressed wages."""
-    grid = _budget_lab_sheet("revenue_grid_wide").set_index("scenario_id")
-    total = grid["total_with_macro_cit"]
-    ratio = total["ai_S_R_S2_V1"] / total["ai_S_F_S2_V1"]
-    assert round(100 * (1 - ratio)) == 82
-    shortfall = {
-        (s, w): 1 - total[f"ai_{s}_R_{w}_V1"] / total[f"ai_{s}_F_S0_V1"]
-        for s in "SMR"
-        for w in ("S0", "S2", "S3")
-    }
-    assert max(shortfall, key=shortfall.get) == ("S", "S2")
-    assert round(100 * shortfall["S", "S2"]) == v.num("SlowCompTheirsLowerPct")
+    Slow/compressive, over the full year and in its receipts. The report's 82%
+    matches the receipts when the shares-fixed case also has compressed wages."""
+    grid = bridge.load_theirs(bridge.THEIRS_PATH)
+    published = grid["total_with_macro_cit"]
+    ratio = published["ai_S_R_S2_V1"] / published["ai_S_F_S2_V1"]
+    assert (
+        rf"The Budget Lab's report gives {100 * (1 - ratio):.0f}\%, counting fiscal-year "
+        r"receipts. On that basis, its workbook gives \genSlowCompTheirsPublishedLowerPct\% "
+        "against the case with shares and the wage spread unchanged, and "
+        rf"{100 * (1 - ratio):.0f}\% against a shares-fixed case in which wages compress too."
+        in _flat("reconciliation.tex")
+    )
+    sides = {cell.Index: bridge.their_side(cell) for cell in grid.itertuples()}
+    for period, macro in (
+        ("full_year", "SlowCompTheirsLowerPct"),
+        ("fiscal_year", "SlowCompTheirsPublishedLowerPct"),
+    ):
+        shortfall = {
+            (s, w): 1
+            - bridge.ratio(
+                sides[f"ai_{s}_R_{w}_V1"][period],
+                sides[f"ai_{s}_F_S0_V1"][period],
+                "total",
+            )
+            for s in "SMR"
+            for w in ("S0", "S2", "S3")
+        }
+        assert max(shortfall, key=shortfall.get) == ("S", "S2")
+        assert round(100 * shortfall["S", "S2"]) == v.num(macro)
 
 
 def test_washington_collects_while_the_seven_zero_states_collect_nothing(v):
@@ -202,11 +257,6 @@ def test_washington_collects_while_the_seven_zero_states_collect_nothing(v):
     the seven zero states."""
     assert int(v["NZeroStates"]) == 7
     assert v.num("WAState") > 0
-
-
-def test_payroll_agrees_to_about_five_billion(v):
-    """Abstract, intro, reconciliation: payroll agrees to about $5B."""
-    assert 4 <= v.num("PayrollMaxCellGap") <= 6
 
 
 def test_site_panel_federal_keep_rate_matches_the_paper(v):
@@ -334,31 +384,6 @@ def test_retirement_makes_up_two_fifths_of_the_flow_in_both_models(run):
     assert slice_b / flow_b == pytest.approx(0.4, abs=0.03)
 
 
-def test_the_larger_base_explains_about_a_fifth_of_the_income_tax_gap(run, v):
-    """Reconciliation, AI_SCENARIOS.md: capital income supplies about
-    nine-tenths of the Rapid/proportional income tax gain in each model, and the
-    Budget Lab's yield on our larger base closes about a fifth of the gap."""
-    sheet = _budget_lab_sheet("revenue_decomp")
-    rows = sheet[
-        (sheet["scenario_id"] == "ai_R_R_S0_V1")
-        & (sheet["instrument"] == "revenues_income_tax")
-    ]
-    theirs = rows.iloc[0]
-    assert theirs["delta_capital"] / theirs["delta_both"] == pytest.approx(0.9, abs=0.05)
-
-    ours = _cell(run, "Rapid", "proportional")["fed_income_tax_change_b"]
-    (none_realized,) = (
-        r["fed_income_tax_change_b"]
-        for r in run["sensitivities"]["realization"]
-        if r["scenario"]["realization_rate"] == 0
-    )
-    assert (ours - none_realized) / ours == pytest.approx(0.9, abs=0.05)
-
-    closed = theirs["delta_capital"] * v.num("BaseGapPct") / 100
-    gap = v.triplet("IITGapTriplet")[1]
-    assert closed / gap == pytest.approx(0.2, abs=0.04)
-
-
 def _paper_text():
     paper = ROOT / "paper"
     files = [paper / "main.tex", *sorted((paper / "sections").glob("*.tex"))]
@@ -440,24 +465,45 @@ def test_alaska_changes_only_through_state_benefits(run):
     assert "Alaska levies none either" in _flat("results.tex")
 
 
-def test_comparison_percentages_written_in_the_prose(run):
-    """Reconciliation: on the Budget Lab's basis, Slow/compressive raises 76%
-    less than Slow with shares fixed, and our Rapid payroll gain with shares
-    fixed exceeds the Budget Lab's by 44%."""
-    grid = _budget_lab_sheet("revenue_grid_wide").set_index("scenario_id")
-    from analysis.reconcile_budget_lab import our_side
-
-    def matched(row, cell):
-        return our_side(row)["microsim_total"] + grid.loc[cell, "macro_cit_delta"]
-
-    tilted = matched(_cell(run, "Slow", "compressive"), "ai_S_R_S2_V1")
-    fixed = matched(_cell(run, "Slow", "fixed"), "ai_S_F_S0_V1")
-    ours = our_side(_cell(run, "Rapid", "fixed"))["payroll"]
-    theirs = grid.loc["ai_R_F_S0_V1", "revenues_payroll_tax"]
+def test_comparison_percentages_written_in_the_prose(run, v):
+    """Reconciliation: how much less Slow/compressive raises than Slow with shares
+    fixed on the Budget Lab's basis, how far our Rapid totals exceed the Budget
+    Lab's, and how far our Rapid payroll gain with shares fixed does, without and
+    with the Additional Medicare Tax. The prose takes each from a macro."""
+    grid = bridge.load_theirs(bridge.THEIRS_PATH)
+    tilted, fixed = (
+        bridge.compare(run, grid, "Slow", case)["ours"]
+        for case in ("compressive", "shares fixed")
+    )
+    medicare = bridge.load_additional_medicare(run)
+    rapid = bridge.compare(run, grid, "Rapid", "shares fixed", medicare)
+    lower = 1 - bridge.ratio(tilted, fixed, "total")
+    assert v.num("SlowCompOursMatchedLowerPct") == round(100 * lower)
+    for side, macro in (
+        ("ours", "PayrollFixedRapidExcessPct"),
+        ("ours_with_additional_medicare", "AddMedPayrollFixedRapidExcessPct"),
+    ):
+        excess = bridge.ratio(rapid[side], rapid["full_year"], "payroll") - 1
+        assert v.num(macro) == round(100 * excess)
+    totals = [
+        bridge.compare(run, grid, "Rapid", case)
+        for case in ("compressive", "proportional", "expansive")
+    ]
+    assert v.triplet("BridgeExcessTriplet") == [
+        round(100 * (bridge.ratio(both["ours"], both["full_year"], "total") - 1))
+        for both in totals
+    ]
 
     text = _flat("reconciliation.tex")
-    assert rf"We estimate {100 * (1 - tilted / fixed):.0f}\% less" in text
-    assert rf"by {100 * (ours / theirs - 1):.0f}\%." in text
+    assert (
+        r"Revenue there rises \genSlowCompOursMatchedLowerPct\% less than in Slow with "
+        r"shares and the wage spread unchanged in our estimates, and "
+        r"\genSlowCompTheirsLowerPct\% less in the Budget Lab's." in text
+    )
+    assert (
+        r"by \genPayrollFixedRapidExcessPct\%, or by \genAddMedPayrollFixedRapidExcessPct\% "
+        "when we add that tax to ours." in text
+    )
 
 
 def test_build_differences_written_in_the_prose():

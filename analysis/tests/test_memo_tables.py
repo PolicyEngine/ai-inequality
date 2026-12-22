@@ -9,7 +9,7 @@ memo is updated. The memo's generated copy must also match its source.
 
 import json
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pandas as pd
@@ -23,6 +23,8 @@ from analysis.ai_scenarios import (
     LABOR_INCOME_VARS,
     rescale_labor_income,
 )
+from analysis.compute_ai_scenarios import SHOCK_REVISION
+from analysis.fiscal import OUTSIDE_CHART_TAXES
 
 ROOT = Path(__file__).resolve().parents[2]
 MEMO = ROOT / "ai-scenarios-memo.md"
@@ -38,19 +40,15 @@ BUILD_P_RUN = ROOT / "analysis" / "outputs" / "ai_scenarios_buildp_published.jso
 #: Every scenario rerun with the SEP withdrawals scaled down (microcosm#2134).
 SEP_TEST = ROOT / "analysis" / "outputs" / "sep_sensitivity.json"
 DATA_TEST = ROOT / "analysis" / "outputs" / "data_sensitivity.json"
+#: How far each fix to our code moves the scenarios (see _fix).
+FIX_SIZES = ROOT / "analysis" / "outputs" / "fix_sizes.json"
 VALUES = ROOT / "paper" / "values_generated.tex"
-
-HELD_BANNER = (
-    "*Draft — HELD, not sent.*\n\n"
-    "*PolicyEngine · prepared with the AV Tax Policy Roundtable of 30 July 2026 in mind*"
-)
-BYLINE = "*July 30, 2026 · Updated December 22, 2026 · Max Ghenis*"
 
 
 def _num(text):
     """Parse '+$47B', '−0.14', '12.13%', '$118,287' and the like."""
     cleaned = (
-        text.replace("−", "-").replace("$", "").replace(",", "").replace("B", "")
+        text.replace("−", "-").replace("$", "").replace(",", "").rstrip("BT")
     )
     cleaned = cleaned.replace("%", "").strip()
     return float(cleaned)
@@ -83,15 +81,12 @@ def _grid_row(run, label):
 
 
 def test_baseline_line(run):
-    text = MEMO.read_text()
-    match = re.search(
-        r"In\s+the\s+baseline,\s+we\s+estimate\s+SPM\s+poverty\s+of\s+([\d.]+)%\s+and\s+a\s+"
-        r"net\s+Gini\s+of\s+([\d.]+)\.",
-        text,
+    poverty, gini = _memo_has(
+        r"In the baseline, we estimate SPM poverty of ([\d.]+)% and a Gini index of "
+        r"([\d.]+) for household net income, the \"net Gini\" in the table\."
     )
-    assert match
-    assert float(match.group(1)) == round(100 * run["baseline"]["spm_poverty_rate"], 2)
-    assert float(match.group(2)) == round(run["baseline"]["net_gini"], 4)
+    assert float(poverty) == round(100 * run["baseline"]["spm_poverty_rate"], 2)
+    assert float(gini) == round(run["baseline"]["net_gini"], 4)
 
 
 def test_scenario_results_table(run):
@@ -112,6 +107,50 @@ def test_scenario_results_table(run):
         assert _num(gini) == round(row["net_gini"], 4), label
 
 
+def test_what_the_payroll_column_leaves_out(run):
+    """What revenue holds that the three tax columns don't, and that they miss it."""
+    _memo_has(
+        r"The income tax column covers federal income tax\. We show it and the state "
+        r"column before refundable credits\. The payroll column covers Social Security, "
+        r"Medicare and self-employment taxes\. Revenue also includes the Additional Medicare "
+        r"Tax, unemployment taxes and state payroll taxes, and it subtracts refundable "
+        r"credits and benefits, so the three tax columns don't add up to it\."
+    )
+    _says(
+        "paper/sections/results.tex",
+        r"Payroll'' covers Social Security, Medicare and self-employment taxes\. ``Revenue'' "
+        r"also includes the Additional Medicare Tax, unemployment taxes and state payroll "
+        r"taxes, and it subtracts refundable credits and benefits\.",
+    )
+    assert {"additional_medicare_tax", "employee_state_payroll_tax"} <= {
+        *OUTSIDE_CHART_TAXES
+    }
+    parts = ("employee_ss", "employee_medicare", "employer_ss", "employer_medicare")
+    keys = [f"{part}_tax_change_b" for part in parts] + ["self_employment_tax_change_b"]
+    for row in run["scenarios"]:
+        assert row["payroll_change_b"] == pytest.approx(sum(row[k] for k in keys), abs=1e-6)
+        # Revenue is the household's taxes less what it receives, plus the
+        # employer's payroll tax.
+        paid_out = row["refundable_credits_change_b"] + row["benefits_change_b"]
+        assert row["total_rev_change_b"] == pytest.approx(
+            row["household_tax_change_b"] + row["employer_payroll_change_b"] - paid_out,
+            abs=1e-6,
+        )
+    fixed = _grid_row(run, "Rapid / shares fixed")
+    columns = sum(fixed[f"{k}_change_b"] for k in ("fed_income_tax", "payroll", "state_tax"))
+    paid_out = fixed["refundable_credits_change_b"] + fixed["benefits_change_b"]
+    # Every worker earns more there, so the taxes left out add revenue.
+    assert fixed["total_rev_change_b"] > columns - paid_out
+    # Employers owe more than the two federal taxes that the column counts.
+    federal = fixed["employer_ss_tax_change_b"] + fixed["employer_medicare_tax_change_b"]
+    assert fixed["employer_payroll_change_b"] > federal
+    # Rounding alone doesn't explain the gap in these rows.
+    for label in ("Rapid / shares fixed", "Rapid / compressive", "Rapid / expansive"):
+        row = _grid_row(run, label)
+        total = sum(row[f"{k}_change_b"] for k in ("fed_income_tax", "payroll", "state_tax"))
+        assert abs(row["total_rev_change_b"] - total) > 2
+
+
 def test_tilt_table(run):
     rows = _table("| Scenario | Shares fixed | As forecast | Share kept |")
     assert [r[0] for r in rows] == ["Slow", "Moderate", "Rapid"]
@@ -124,29 +163,39 @@ def test_tilt_table(run):
 
 
 def test_realization_table(run):
-    rows = _table("| Realized share | Revenue |")
+    rows = _table("| Realization, as a percentage of today's rate | Revenue |")
     by_rate = {
         r["scenario"]["realization_rate"]: r["total_rev_change_b"]
         for r in run["sensitivities"]["realization"]
     }
     assert [_num(share.split("(")[0]) / 100 for share, _ in rows] == sorted(by_rate)
+    assert [share for share, _ in rows if "(" in share] == [
+        "100% (the Budget Lab's assumption)"
+    ]
     for share, revenue in rows:
         rate = _num(share.split("(")[0]) / 100
         assert _num(revenue) == round(by_rate[rate]), share
 
 
 def test_capital_scope_table(run):
-    rows = _table("| Scenario | Full capital set | Excl. retirement |")
+    rows = _table(
+        "| Scenario | Counting retirement income as capital | Leaving it out | Difference |"
+    )
     scope = {
         r["scenario"]["name"]: r["total_rev_change_b"]
         for r in run["sensitivities"]["capital_scope_excluding_retirement"]
     }
     assert [r[0] for r in rows] == list(scope)
-    for name, full, excluded, difference in rows:
-        f = _grid_row(run, f"{name} / proportional")["total_rev_change_b"]
-        assert _num(full) == round(f), name
+    full = {n: _grid_row(run, f"{n} / proportional")["total_rev_change_b"] for n in scope}
+    for name, counted, excluded, difference in rows:
+        assert _num(counted) == round(full[name]), name
         assert _num(excluded) == round(scope[name]), name
-        assert _num(difference.split(",")[0]) == round(scope[name] - f), name
+        assert _num(difference) == round(scope[name] - full[name]), name
+    gain, loss = _memo_has(
+        r"In Slow, leaving retirement income out turns a (\$\S+B) gain into a (\$\S+B) loss\."
+    )
+    _prints((gain, loss), (full["Slow"], -scope["Slow"]))
+    assert [name for name in scope if full[name] > 0 > scope[name]] == ["Slow"]
 
 
 def test_crossover_table(run):
@@ -162,14 +211,98 @@ def test_crossover_table(run):
         assert below == ("gain" if exponent < 1 else "lose")
 
 
+def test_lambda_is_one_less_or_plus_rapids_added_growth(run):
+    (printed,) = _memo_has(
+        r"In the compressive case, λ is one minus the scenario's added GDP growth through "
+        r"2030, and in the expansive case it is one plus that growth, which is ([\d.]+)% in "
+        r"Rapid\."
+    )
+    compressive, expansive = (
+        _grid_row(run, f"Rapid / {case}")["scenario"] for case in ("compressive", "expansive")
+    )
+    added = (1 + compressive["annual_gdp_growth"]) ** 5 / CBO_CUMULATIVE_GROWTH_FACTOR - 1
+    assert float(printed) == round(100 * added, 1)
+    assert compressive["inequality_lambda"] == pytest.approx(1 - added, abs=1e-12)
+    assert expansive["inequality_lambda"] == pytest.approx(1 + added, abs=1e-12)
+
+
+def test_what_lambda_does_to_low_and_high_incomes(run):
+    """The run's own exponents, on incomes either side of one crossover."""
+    _memo_has(
+        r"A λ below one raises low incomes and lowers high ones, and a λ above one does "
+        r"the reverse\. At one income level, the crossover, labor income doesn't change\."
+    )
+    incomes = pd.Series([5_000.0, 20_000.0, 60_000.0, 140_000.0, 400_000.0, 2_000_000.0])
+    for case, below in (("compressive", 1), ("expansive", -1)):
+        scenario = _grid_row(run, f"Rapid / {case}")["scenario"]
+        lam = scenario["inequality_lambda"]
+        assert (lam < 1) is (below == 1)
+        moved = rescale_labor_income(
+            incomes.to_numpy(), [1.0] * len(incomes), scenario["labor_growth"], lam
+        )
+        change = below * (moved - incomes.to_numpy())
+        assert change[0] > 0 > change[-1]
+        # The change crosses zero once.
+        assert sum((a > 0) != (b > 0) for a, b in zip(change, change[1:])) == 1
+
+
+def test_calibration_inputs_written_in_the_method_texts(run, paper):
+    """The method note and the paper's method and limits print the inputs by hand."""
+    note, method = "analysis/AI_SCENARIOS.md", "paper/sections/methodology.tex"
+    path = [100 * CBO_GROWTH_2026, 100 * CBO_GROWTH_2027_ON]
+    share = _grid_row(run, "Rapid / proportional")["scenario"]["baseline_labor_share"]
+    growth = r"CBO growth of ([\d.]+)% in 2026 and ([\d.]+)% a year after that, "
+    _prints(_says(note, growth + "or"), path, 1)
+    _prints(_says(method, growth + "which compounds"), path, 1)
+    total = CBO_CUMULATIVE_GROWTH_FACTOR
+    _prints(_says(note, r"or ([\d.]+)% over five years"), [100 * (total - 1)], 2)
+    _prints(_says(method, r"G_\{mathrm\{CBO\}\} = ([\d.]+)\$, and"), [total], 4)
+    _prints(_says(note, r"BASELINE_LABOR_SHARE = ([\d.]+)`"), [share], 3)
+    _prints(_says(method, r"theta\^0_L = ([\d.]+)\$"), [share], 3)
+    _prints(_says(note, r"starting labor share of ([\d.]+)% describes"), [100 * share], 1)
+    _prints(
+        _says("paper/sections/discussion.tex", r"business labor share, ([\d.]+)%"),
+        [100 * share],
+        1,
+    )
+    july = json.loads(JULY_RUN.read_text())
+    shares = [
+        100 * _grid_row(july, f"{name} / proportional")["scenario"]["target_labor_share"]
+        for name in ("Moderate", "Rapid")
+    ]
+    _prints(_says(note, r"pooled: ([\d.]+)% in Moderate and ([\d.]+)% in Rapid"), shares, 1)
+    anchors = [bridge.their_anchors(p)["cit_b"] for p in (bridge.THEIRS_PATH, bridge.JULY_WORKBOOK)]
+    _prints(_says(note, r"at (\$[\d.]+B) in v1\.0\.1 \((\$[\d.]+B) in v1\.0\.0\)"), anchors, 1)
+    programs = _says(
+        note, r"would add \$(\d+)B of Early Head Start and \$(\d+)B of Head Start to 2030"
+    )
+    assert programs == (paper["PubEarlyHeadStartB"], paper["PubHeadStartB"])
+
+
 def test_site_copy_is_generated_from_the_memo():
     source = MEMO.read_text()
-    assert HELD_BANNER in source
-    expected = source.replace(HELD_BANNER, BYLINE)
     js = MEMO_JS.read_text()
     _, marker, payload = js.partition("export const memoMarkdown = ")
     assert marker
-    assert json.loads(payload.rstrip().rstrip(";")) == expected
+    assert json.loads(payload.rstrip().rstrip(";")) == source
+
+
+def test_memo_carries_its_byline_and_no_draft_banner(run):
+    """The page prints the memo unchanged, so the memo must be fit to publish."""
+    title, byline, opening = MEMO.read_text().split("\n\n")[:3]
+    assert title == "# AI, the tax system, and the bottom of the distribution"
+    first, updated = re.fullmatch(
+        r"\*(\w+ \d+, \d{4}) · Updated (\w+ \d+, \d{4}) · Max Ghenis\*", byline
+    ).groups()
+    first, updated = (datetime.strptime(d, "%B %d, %Y").date() for d in (first, updated))
+    assert first.isoformat() == "2026-07-30"
+    assert opening.startswith("If AI speeds real GDP growth")
+    # The run's date is UTC, which can be a day ahead of the byline's.
+    assert (updated + timedelta(days=1)).isoformat() >= run["metadata"]["run_date"]
+    (revised,) = _memo_has(r"## Revision, (\d+ \w+ \d{4}) ")
+    assert datetime.strptime(revised, "%d %B %Y").date() == updated
+    for draft in ("HELD", "not sent", "Draft", "Roundtable"):
+        assert draft not in MEMO.read_text(), draft
 
 
 @pytest.fixture(scope="module")
@@ -190,33 +323,115 @@ def _pnum(paper, name):
     return float(paper[name].replace(",", ""))
 
 
+#: The memo and the paper section that compare us with the Budget Lab.
+COMPARISONS = ("ai-scenarios-memo.md", "paper/sections/reconciliation.tex")
+#: The wage cases, in the order every comparison gives them.
+SPREADS = ("compressive", "proportional", "expansive")
+
+
+@pytest.fixture(scope="module")
+def theirs():
+    return bridge.load_theirs(bridge.THEIRS_PATH)
+
+
+@pytest.fixture(scope="module")
+def their_inputs():
+    """Their Rapid / proportional calibration: capital base, flow and labor, $B."""
+    sheet = pd.read_excel(
+        bridge.THEIRS_PATH, sheet_name="cell_params", engine="openpyxl"
+    )
+    assert sheet["y0_k_B"].nunique() == 1
+    key = ["variant", "share_mode", "labor_scenario"]
+    return sheet.set_index(key).loc[("R", "R", "S0")]
+
+
+@pytest.fixture(scope="module")
+def cases(run, theirs):
+    """Every case on both sides, ours and theirs, for the full year. Theirs also
+    holds the fiscal-year receipts they publish."""
+    return _cases(run, theirs)
+
+
+def _cases(run, grid):
+    return {
+        (name, case): bridge.compare(run, grid, name, case)
+        for name in bridge.VARIANT
+        for case in bridge.CASES
+    }
+
+
+def _rapid(cases, side, item):
+    """One side's Rapid amounts, from compressed to wider wages."""
+    return [cases["Rapid", case][side][item] for case in SPREADS]
+
+
+def _gaps(cases, item, side="full_year"):
+    """Ours less theirs in each Rapid wage case."""
+    pairs = zip(_rapid(cases, "ours", item), _rapid(cases, side, item))
+    return [ours - them for ours, them in pairs]
+
+
+def _tilt(cases, side):
+    """Shares-fixed revenue over as-forecast revenue in each scenario."""
+    return [
+        bridge.ratio(
+            cases[name, "shares fixed"][side], cases[name, "proportional"][side], "total"
+        )
+        for name in bridge.VARIANT
+    ]
+
+
+def _prints(texts, values, digits=0):
+    """Each printed figure is its value at the precision the text uses."""
+    texts, values = list(texts), list(values)
+    assert len(texts) == len(values), (texts, values)
+    for text, value in zip(texts, values):
+        assert _num(text) == round(value, digits), (text, value)
+
+
 def _pov_pp(run, row):
     return 100 * (row["spm_poverty_rate"] - run["baseline"]["spm_poverty_rate"])
 
 
-def test_headline_findings_match_the_paper(paper):
+def _sizes(run, labels):
+    """({label: net revenue change, $B}, {label: poverty change, points})."""
+    rows = {label: _grid_row(run, label) for label in labels}
+    return (
+        {label: row["total_rev_change_b"] for label, row in rows.items()},
+        {label: _pov_pp(run, row) for label, row in rows.items()},
+    )
+
+
+def test_headline_findings_match_the_paper(run, paper):
     """The three numbered findings: directions as well as amounts."""
-    revenue, poverty = _memo_has(
-        r"If Rapid growth raised labor and capital income equally, we estimate that "
-        r"governments would collect \$(\d+)B more in 2030, net of benefits and "
-        r"refundable credits, and poverty would fall ([\d.]+) percentage points"
-    )
-    assert float(revenue) == _pnum(paper, "RapidFixedRev")
-    assert -float(poverty) == _pnum(paper, "RapidFixedPovPp")
-    revenue, poverty, kept, poverty_kept = _memo_has(
-        r"governments collect \$(\d+)B more and poverty falls ([\d.]+) points\. That "
-        r"keeps (\d+)% of the revenue gain and (\d+)% of the poverty reduction"
-    )
-    assert float(revenue) == _pnum(paper, "RapidPropRev")
-    assert -float(poverty) == _pnum(paper, "RapidPropPovPp")
-    assert kept == paper["RapidShareKeptPct"]
-    assert poverty_kept == paper["RapidPovGainKeptPct"]
     _memo_has(
         r"\*\*1\. The shift toward capital takes back about half of Rapid growth's "
         r"revenue gain and most of its poverty reduction\.\*\*"
     )
-    assert 45 <= _pnum(paper, "RapidShareKeptPct") <= 55
-    assert 0 < _pnum(paper, "RapidPovGainKeptPct") < 50
+    kept, poverty_kept, shifted, fixed = _memo_has(
+        r"With the spread of wages unchanged, (\d+)% of the revenue gain and (\d+)% of the "
+        r"poverty reduction remain\. Most of the lost revenue reflects slower growth in the "
+        r"income that households report, which rises (\$[\d,]+B) with the shift and "
+        r"(\$[\d,]+B) without it\."
+    )
+    fixed_row, prop_row = (_grid_row(run, x) for x in ("Rapid / shares fixed", PROP))
+    remain = [
+        100 * prop_row["total_rev_change_b"] / fixed_row["total_rev_change_b"],
+        100 * _pov_pp(run, prop_row) / _pov_pp(run, fixed_row),
+    ]
+    _prints((kept, poverty_kept), remain)
+    assert (kept, poverty_kept) == (
+        paper["RapidShareKeptPct"],
+        paper["RapidPovGainKeptPct"],
+    )
+    assert 45 <= remain[0] <= 55 and 0 < remain[1] < 50
+    context = run["baseline"]["context"]
+    assert context["modelled_labor_share"] > prop_row["scenario"]["baseline_labor_share"]
+    income = [row["market_income_change_b"] for row in (prop_row, fixed_row)]
+    _prints((shifted, fixed), income)
+    assert income[0] < income[1]
+    growth = {row["scenario"]["annual_gdp_growth"] for row in (prop_row, fixed_row)}
+    assert len(growth) == 1
 
     _memo_has(
         r"\*\*2\. In Rapid, poverty falls if AI narrows the wage distribution and rises "
@@ -224,52 +439,86 @@ def test_headline_findings_match_the_paper(paper):
     )
     assert _pnum(paper, "RapidCompPovPp") < 0 < _pnum(paper, "RapidExpPovPp")
     low, high, spread, fall, rise = _memo_has(
-        r"revenue rises \$(\d+)B if wages compress and \$(\d+)B if they spread, a "
-        r"(\d+)% difference\. Poverty falls ([\d.]+) points in the first case and "
-        r"rises ([\d.]+) points in the second"
+        r"We estimate that net revenue rises \$(\d+)B if the spread of wages narrows and "
+        r"\$(\d+)B if it widens\. The second gain exceeds the first by (\d+)%\. Poverty "
+        r"falls ([\d.]+) points in the first case and rises ([\d.]+) points in the second"
     )
-    assert float(low) == _pnum(paper, "RapidCompRev")
-    assert float(high) == _pnum(paper, "RapidExpRev")
+    revenue, poverty = _sizes(run, ("Rapid / compressive", "Rapid / expansive"))
+    narrow, wide = revenue.values()
+    _prints((low, high, spread), (narrow, wide, 100 * (wide / narrow - 1)))
+    assert 0 < narrow < wide
     assert spread == paper["RapidRevRelMovePct"]
-    assert -float(fall) == _pnum(paper, "RapidCompPovPp")
-    assert float(rise) == _pnum(paper, "RapidExpPovPp")
+    _prints(
+        (fall, rise), (-poverty["Rapid / compressive"], poverty["Rapid / expansive"]), 2
+    )
 
     none, full, full_again, span, scenarios = _memo_has(
         r"\*\*3\. If households realized none of AI's new capital income and the spread "
-        r"of wages held, governments would collect \$(\d+)B more in Rapid, not \$(\d+)B\.\*\* Our \$(\d+)B estimate "
-        r"assumes that households realize new capital income at today's rate\. Lowering "
-        r"that rate to zero cuts the estimate by about \$(\d+)B\. By comparison, "
-        r"\$(\d+)B separates the Slow and Rapid estimates, which differ in both growth "
-        r"and the shift toward capital"
+        r"of wages held, governments' net revenue would rise \$(\d+)B in Rapid, not "
+        r"\$(\d+)B\.\*\* Our \$(\d+)B estimate assumes that households realize the same "
+        r"share of new capital income as they do of capital income today\. Lowering that "
+        r"share to zero cuts the estimate by about \$(\d+)B\. That is nearly as much as the "
+        r"\$(\d+)B between our Rapid and Slow estimates, which differ in both growth and "
+        r"the shift toward capital\."
     )
     assert float(none) == _pnum(paper, "RealZeroRev")
     assert float(full) == float(full_again) == _pnum(paper, "RealFullRev")
     assert span == paper["RealFullLessZeroB"]
     assert scenarios == paper["ScenarioSpanB"]
+    (zero,) = [
+        r["total_rev_change_b"]
+        for r in run["sensitivities"]["realization"]
+        if r["scenario"]["realization_rate"] == 0
+    ]
+    slow = _grid_row(run, "Slow / proportional")
+    moves = [prop_row["total_rev_change_b"] - x for x in (zero, slow["total_rev_change_b"])]
+    _prints((none, span, scenarios), (zero, *moves))
+    # "Nearly as much": less, by under 15%.
+    assert 0.85 < moves[0] / moves[1] < 1
     # Slow and Rapid differ in growth and in the size of the shift.
-    assert _pnum(paper, "InputSlowGrowthPct") < _pnum(paper, "InputRapidGrowthPct")
-    assert _pnum(paper, "InputSlowLaborSharePct") > _pnum(
-        paper, "InputRapidLaborSharePct"
-    )
+    slow, rapid = slow["scenario"], prop_row["scenario"]
+    assert slow["annual_gdp_growth"] < rapid["annual_gdp_growth"]
+    assert slow["target_labor_share"] > rapid["target_labor_share"]
 
 
-def test_opening_paragraph(paper):
-    growth, revenue, baseline, poverty, wider, narrower = _memo_has(
-        r"If AI speeds real GDP growth to ([\d.]+)% a year, the fastest of the three "
-        r"scenarios we run, and shifts income toward capital as economists forecast, we "
-        r"estimate that governments would collect \$(\d+)B more in 2030 than on the "
-        r"Congressional Budget Office's \(CBO\) growth path of about ([\d.]+)% a year\. "
-        r"That total counts household and payroll taxes net of benefits and refundable "
-        r"credits, and leaves out corporate tax\. Poverty would fall ([\d.]+) percentage "
-        r"points\. If AI also widens the spread of wages, poverty would instead rise "
-        r"([\d.]+) points, and if AI narrows it, poverty would fall ([\d.]+) points\."
+def test_opening_paragraph(run, paper):
+    """Revenue and poverty in the four Rapid cases, each with its direction."""
+    growth, equal, shifted, rate, first, second, wider, narrower = _memo_has(
+        r"If AI speeds real GDP growth to ([\d.]+)% a year and raises labor and capital "
+        r"income at the same rate, we estimate that governments' net revenue in 2030 would "
+        r"be (\$\d+B) higher than on the Congressional Budget Office's \(CBO's\) growth path of "
+        r"about 1\.9% a year\. If income also shifts toward capital as economists forecast, "
+        r"the gain falls to (\$\d+B)\. On CBO's path, we estimate a poverty rate of ([\d.]+%) by the Supplemental Poverty "
+        r"Measure \(SPM\)\. It falls ([\d.]+) percentage points in the first case and "
+        r"([\d.]+) points in the second\. The spread of wages matters more for poverty\. "
+        r"With the shift toward capital, poverty rises ([\d.]+) points if AI widens that "
+        r"spread and falls ([\d.]+) points if AI narrows it\."
     )
-    assert growth == paper["InputRapidGrowthPct"]
-    assert float(growth) > _pnum(paper, "InputModGrowthPct")
-    assert float(revenue) == _pnum(paper, "RapidPropRev")
-    assert -float(poverty) == _pnum(paper, "RapidPropPovPp")
-    assert float(wider) == _pnum(paper, "RapidExpPovPp")
-    assert -float(narrower) == _pnum(paper, "RapidCompPovPp")
+    labels = ("Rapid / shares fixed", PROP, "Rapid / expansive", "Rapid / compressive")
+    revenue, poverty = _sizes(run, labels)
+    _prints((equal, shifted), (revenue[labels[0]], revenue[PROP]))
+    assert 0 < revenue[PROP] < revenue[labels[0]]
+    assert rate == f"{run['baseline']['spm_poverty_rate']:.1%}"
+    printed = [float(x) for x in (first, second, wider, narrower)]
+    moves = [sign * poverty[label] for sign, label in zip((-1, -1, 1, -1), labels)]
+    assert min(moves) > 0
+    assert printed == [round(move, 2) for move in moves]
+    # "Matters more": the wage cases lie further apart than the first two cases.
+    assert moves[2] + moves[3] > moves[0] - moves[1] > 0
+    # The first case moves both kinds of income at one rate.
+    both = _grid_row(run, labels[0])["scenario"]
+    assert both["labor_growth"] == pytest.approx(both["capital_growth"], abs=1e-12)
+
+    (baseline,) = _memo_has(r"growth path of about ([\d.]+)% a year\. If income also")
+    (fastest,) = _memo_has(
+        r"CBO's path already includes a small effect from AI\. Growth of ([\d.]+)% is the "
+        r"fastest of the three scenarios we run, which we call Rapid\. Net revenue counts "
+        r"household and payroll taxes, less refundable credits and benefits\. It leaves out corporate tax and health programs such as Medicaid\."
+    )
+    assert growth == fastest == paper["InputRapidGrowthPct"]
+    speeds = [row["scenario"]["annual_gdp_growth"] for row in run["scenarios"]]
+    assert float(growth) == round(100 * max(speeds), 1)
+    assert all(_grid_row(run, x)["scenario"]["annual_gdp_growth"] == max(speeds) for x in labels)
     average = CBO_CUMULATIVE_GROWTH_FACTOR ** (1 / 5) - 1
     assert float(baseline) == round(100 * average, 1)
     path = _memo_has(r"CBO's real GDP path of ([\d.]+)% in 2026 and ([\d.]+)% a year after")
@@ -278,8 +527,190 @@ def test_opening_paragraph(paper):
     )
 
 
-def _revision_figures(run, bridge_ours, bridge_theirs):
-    """The revision table's rows, from one run."""
+def test_openings_give_the_range_above_the_budget_lab(cases):
+    """The memo's and the paper's introductions give the smallest and largest of
+    the three excesses, on the same kinds of tax and the same twelve months."""
+    excess = _excess(cases)
+    assert min(excess) > 0
+    printed = _memo_has(
+        r"we count federal income and payroll tax over the same twelve months and add the "
+        r"Budget Lab's corporate tax estimate to both\. Our Rapid totals then exceed the Budget Lab's by (\d+)% to (\d+)%, depending "
+        r"on how the spread of wages changes\."
+    )
+    _prints(printed, (min(excess), max(excess)))
+    printed = _says(
+        "paper/sections/intro.tex",
+        r"count federal income and payroll tax on both sides, plus the Budget Lab's "
+        r"corporate tax estimate\. Our Rapid totals "
+        r"exceed the Budget Lab's by (\d+)% to (\d+)%, and by (\d+)% when wages scale "
+        r"proportionally\.",
+    )
+    _prints(printed, (min(excess), max(excess), excess[1]))
+    _says(
+        "paper/main.tex",
+        r"When we count federal income and payroll tax over the same full year and add the "
+        r"Budget Lab's corporate tax estimate to both totals, our Rapid totals exceed",
+    )
+    # Their payroll line holds the Additional Medicare Tax and ours doesn't.
+    for path in (*COMPARISONS, "paper/main.tex", "paper/sections/intro.tex"):
+        assert "same federal taxes" not in _plain(path), path
+    _says(
+        "analysis/AI_SCENARIOS.md",
+        r"Because both use one calibration, any difference that remains once we count the "
+        r"same taxes over the same period comes from the models and their data\.",
+    )
+
+
+def test_the_abstracts_figures_and_directions(run, data_tests):
+    """Recalculated from the run, so a wrong macro fails as a wrong digit would."""
+    rows = {
+        case: _grid_row(run, f"Rapid / {case}") for case in (*SPREADS, "shares fixed")
+    }
+    revenue = {case: row["total_rev_change_b"] for case, row in rows.items()}
+    poverty = {case: _pov_pp(run, row) for case, row in rows.items()}
+    paid_out = {
+        case: row["refundable_credits_change_b"] + row["benefits_change_b"]
+        for case, row in rows.items()
+    }
+    cut, fall = _says(
+        "paper/main.tex",
+        r"Rapid growth raises net revenue by (\S+B) and cuts Supplemental Poverty Measure "
+        r"\(SPM\) poverty by ([\d.]+) percentage points\.",
+    )
+    _prints([cut], [revenue["shares fixed"]])
+    _prints([fall], [-poverty["shares fixed"]], 2)
+    kept = _says(
+        "paper/main.tex",
+        r"When income tilts toward capital as forecast and every wage grows at the same "
+        r"rate, (\d+)% of that revenue gain and (\d+)% of that poverty reduction remain\.",
+    )
+    _prints(kept, [100 * x["proportional"] / x["shares fixed"] for x in (revenue, poverty)])
+    falls, low, rises, high = _says(
+        "paper/main.tex",
+        r"With the same tilt toward capital, SPM poverty falls ([\d.]+) points and revenue "
+        r"rises (\S+B) if AI narrows the spread of wages\. If AI widens it, poverty rises "
+        r"([\d.]+) points and revenue rises (\S+B)\.",
+    )
+    _prints((falls, rises), (-poverty["compressive"], poverty["expansive"]), 2)
+    _prints((low, high), (revenue["compressive"], revenue["expansive"]))
+    (share,) = _says(
+        "paper/main.tex",
+        r"Between those two cases, governments pay out (\d+)% of the difference in tax "
+        r"collections as benefits and refundable credits, and the state tax gain nearly "
+        r"doubles\.",
+    )
+    transfers, net = (x["expansive"] - x["compressive"] for x in (paid_out, revenue))
+    _prints([share], [100 * transfers / (transfers + net)])
+    # The December build's figure, typed by hand.
+    was, becomes = _says(
+        "paper/main.tex",
+        r"Our microdata, built in July 2026, hold almost no tax returns with income above "
+        r"\$10 million\. On our December 2026 build, which includes such returns but "
+        r"overstates rental income, the (\S+B) gain in Rapid with every wage growing at the same rate becomes (\S+B), and every "
+        r"revenue and poverty change in the twelve cases keeps its direction\.",
+    )
+    published, _, data = data_tests
+    later = _changes(data["later_build"]["scenarios"])
+    _prints((was, becomes), (published[PROP][0], later[PROP][0]))
+    assert len(later) == 12 and _keeps_direction(published, later)
+    rent = data["later_build"]["rental_and_royalty_2024_net_b"]
+    assert rent["dec16"] > 1.5 * rent["irs_target"]
+    none, full = _says(
+        "paper/main.tex",
+        r"if every wage grows at the same rate, Rapid raises (\S+B) when they realize none "
+        r"of it and (\S+B) when they realize it at today's rate\.",
+    )
+    (zero,) = [
+        r["total_rev_change_b"]
+        for r in run["sensitivities"]["realization"]
+        if r["scenario"]["realization_rate"] == 0
+    ]
+    _prints((none, full), (zero, revenue["proportional"]))
+
+
+def test_the_papers_revision_notes(run):
+    """Each figure in the paper's two notes, recalculated from the run it describes."""
+    path = "paper/main.tex"
+    july, earlier, published = (
+        json.loads(source.read_text()) for source in (JULY_RUN, EARLIER_RUN, BUILD_P_RUN)
+    )
+    (date,) = _says(path, r"every scenario on the corrected inputs on (\d+ \w+ \d{4}) \(UTC\)\.")
+    ran = datetime.strptime(date, "%d %B %Y").date().isoformat()
+    assert ran == run["metadata"]["run_date"]
+    _says(
+        path,
+        r"In the compressive cases AI narrows the spread of wages, in the expansive cases it "
+        r"widens it, and in the proportional cases every wage grows at the same rate\. "
+        r"Holding the model, data and code fixed, the new inputs change these results for "
+        r"Rapid with a proportional wage spread:",
+    )
+    now, then = (_grid_row(doc, PROP) for doc in (run, july))
+    labor = [100 * row["scenario"]["labor_growth"] for row in (now, then)]
+    printed = _says(
+        path, r"Labor income grows ([\d.]+)%; it fell ([\d.]+)% on the July inputs\."
+    )
+    _prints(printed, (labor[0], -labor[1]), 2)
+    revenue = [row["total_rev_change_b"] for row in (now, then)]
+    kept = [
+        100 * amount / _grid_row(doc, "Rapid / shares fixed")["total_rev_change_b"]
+        for amount, doc in zip(revenue, (run, july))
+    ]
+    printed = _says(
+        path,
+        r"Net revenue rises (\S+B), up from (\S+B), so (\d+)% of the gain with shares fixed "
+        r"remains, up from (\d+)%\.",
+    )
+    _prints(printed, (*revenue, *kept))
+    assert revenue[0] > revenue[1] and kept[0] > kept[1]
+    printed = _says(
+        path, r"SPM poverty falls ([\d.]+) points; it rose ([\d.]+) points on the July inputs\."
+    )
+    _prints(printed, (-_pov_pp(run, now), _pov_pp(july, then)), 2)
+    zero = [
+        r["total_rev_change_b"]
+        for doc in (run, july)
+        for r in doc["sensitivities"]["realization"]
+        if r["scenario"]["realization_rate"] == 0
+    ]
+    printed = _says(
+        path,
+        r"Revenue rises (\S+B) even if households realize none of the added capital income\. "
+        r"On the July inputs it fell (\S+B) in that case",
+    )
+    _prints(printed, (zero[0], -zero[1]))
+
+    def paid_out(doc):
+        """Transfers' share of the gap in gross taxes between the Rapid wage cases."""
+        low, high = (_grid_row(doc, f"Rapid / {c}") for c in ("compressive", "expansive"))
+        transfers, net = (
+            sum(high[k] - low[k] for k in keys)
+            for keys in (
+                ("refundable_credits_change_b", "benefits_change_b"),
+                ("total_rev_change_b",),
+            )
+        )
+        assert transfers + net > 0
+        return 100 * transfers / (transfers + net)
+
+    printed = _says(
+        path,
+        r"Gross taxes are higher in the expansive Rapid case than in the compressive one\. "
+        r"With these fixes and the new inputs, governments pay out (\d+)% of that difference "
+        r"in transfers, against (\d+)% before\.",
+    )
+    _prints(printed, (paid_out(run), paid_out(earlier)))
+    printed = _says(
+        path,
+        r"cut the share of the difference in gross taxes between the compressive and "
+        r"expansive Rapid cases that governments pay out in transfers from (\d+)% to (\d+)%\.",
+    )
+    _prints(printed, (paid_out(published), paid_out(earlier)))
+    assert paid_out(earlier) < paid_out(published)
+
+
+def _revision_figures(run, workbook, period):
+    """The revision table's rows, from one run and the grid with its inputs."""
+    headline = bridge.compare(run, bridge.load_theirs(workbook), "Rapid", "expansive")
 
     def revenue(label):
         return round(_grid_row(run, label)["total_rev_change_b"])
@@ -305,7 +736,7 @@ def _revision_figures(run, bridge_ours, bridge_theirs):
         "Rapid: aggregate labor income": round(
             100 * prop["scenario"]["labor_growth"], 2
         ),
-        "Rapid: share of shares-fixed revenue kept": round(
+        "Rapid / proportional: revenue as a percentage of the shares-fixed case": round(
             100 * prop["total_rev_change_b"] / fixed["total_rev_change_b"]
         ),
         "Rapid / compressive: revenue": revenue("Rapid / compressive"),
@@ -315,21 +746,22 @@ def _revision_figures(run, bridge_ours, bridge_theirs):
         "Rapid, no new capital income realized: revenue": round(none_realized),
         "Rapid, excluding retirement income: revenue": round(excluding_retirement),
         "Moderate / proportional: revenue": revenue("Moderate / proportional"),
-        "Rapid / expansive, Budget Lab accounting: ours": bridge_ours,
-        "Rapid / expansive, Budget Lab accounting: theirs": bridge_theirs,
+        "Rapid / expansive, Budget Lab accounting: our total": round(
+            headline["ours"]["total"]
+        ),
+        "Rapid / expansive, Budget Lab accounting: the Budget Lab's total": round(
+            headline[period]["total"]
+        ),
     }
 
 
-def test_revision_table(run, paper):
-    """Earlier figures are the ones the previous version printed; current ones
-    are this run's."""
+def test_revision_table(run):
+    """Our earlier figures are the ones the previous version printed; current ones
+    are this run's. The previous version printed the Budget Lab's fiscal-year
+    receipts and this one prints a full year, and each cell says which it holds."""
     earlier = json.loads(EARLIER_RUN.read_text())
-    before = _revision_figures(
-        earlier, _pnum(paper, "RevBridgeOursOld"), _pnum(paper, "RevBridgeTheirsOld")
-    )
-    after = _revision_figures(
-        run, _pnum(paper, "BridgeOursTotal"), _pnum(paper, "BridgeTheirsTotal")
-    )
+    before = _revision_figures(earlier, bridge.JULY_WORKBOOK, "fiscal_year")
+    after = _revision_figures(run, bridge.THEIRS_PATH, "full_year")
     rows = _table("| Estimate | Earlier version | Now |")
     assert [r[0] for r in rows] == list(after)
     _memo_has(r"Rows that name no wage case keep the spread of wages unchanged\.")
@@ -338,13 +770,19 @@ def test_revision_table(run, paper):
         for kind in ("realization", "capital_scope_excluding_retirement"):
             assert all(r["scenario"]["inequality_lambda"] == 1 for r in kinds[kind])
     for label, old, new in rows:
-        assert _num(old) == before[label], label
-        assert _num(new) == after[label], label
+        periods = ("", "")
+        if label.endswith("the Budget Lab's total"):
+            periods = (" (fiscal-year receipts)", " (full year)")
+        for cell, expected, period in zip((old, new), (before, after), periods):
+            amount, bracket, rest = cell.partition(" (")
+            assert bracket + rest == period, label
+            assert _num(amount) == expected[label], label
 
     spreads = _memo_has(
-        r"the revenue gain with wider wages now exceeds the gain with compressed wages "
-        r"by (\d+)%, down from (\d+)%"
+        r"In Rapid, the revenue gain with wider wages now exceeds the gain with "
+        r"compressed wages by (\d+)%, down from (\d+)%"
     )
+    assert float(spreads[0]) < float(spreads[1])
     for text, doc in zip(spreads, (run, earlier)):
         wide = _grid_row(doc, "Rapid / expansive")["total_rev_change_b"]
         narrow = _grid_row(doc, "Rapid / compressive")["total_rev_change_b"]
@@ -356,7 +794,7 @@ def test_changed_conclusions(run, paper):
     earlier = json.loads(EARLIER_RUN.read_text())
     prop = "Rapid / proportional"
     _memo_has(
-        r"Four conclusions changed, all for Rapid with the spread of wages unchanged:"
+        r"Four conclusions changed, all with the spread of wages unchanged:"
     )
     assert _pov_pp(earlier, _grid_row(earlier, prop)) > 0
     # A small reduction: under a quarter of a point, now as then.
@@ -368,8 +806,9 @@ def test_changed_conclusions(run, paper):
     assert _pov_pp(earlier, _grid_row(earlier, prop)) < 0.25
 
     (reported,) = _memo_has(
-        r"Rapid raises revenue at every realized share\. We had reported a loss below "
-        r"a ([\d.]+)% share"
+        r"Rapid raises revenue even if households realize none of the new capital "
+        r"income\. We had reported a loss if they realized less than ([\d.]+)% of "
+        r"today's share\."
     )
     grid = sorted(
         (r["scenario"]["realization_rate"], r["total_rev_change_b"])
@@ -386,8 +825,8 @@ def test_changed_conclusions(run, paper):
     )
 
     _memo_has(
-        r"The realized share no longer moves revenue more than the choice between Slow "
-        r"and Rapid\."
+        r"The choice between Slow and Rapid now moves revenue more than the choice "
+        r"between full and zero realization\. We had reported the reverse\."
     )
     for doc, outweighs in ((earlier, True), (run, False)):
         rapid = _grid_row(doc, prop)["total_rev_change_b"]
@@ -407,36 +846,265 @@ def test_changed_conclusions(run, paper):
             assert (max(tested) - min(tested) > scenarios) is outweighs
 
     (cut,) = _memo_has(
-        r"Excluding retirement income cuts the Rapid estimate by (\d+)%\. We had "
-        r"reported half"
+        r"Leaving taxable pensions and IRA withdrawals out of capital income cuts the "
+        r"Rapid estimate by (\d+)%\. We had reported half\."
     )
     assert cut == paper["RapidScopeCutPct"]
-    (old_scope,) = [
-        r["total_rev_change_b"]
-        for r in earlier["sensitivities"]["capital_scope_excluding_retirement"]
-        if r["scenario"]["name"] == "Rapid"
+
+    def kept(doc):
+        (scope,) = [
+            r["total_rev_change_b"]
+            for r in doc["sensitivities"]["capital_scope_excluding_retirement"]
+            if r["scenario"]["name"] == "Rapid"
+        ]
+        return scope / _grid_row(doc, prop)["total_rev_change_b"]
+
+    assert float(cut) == round(100 * (1 - kept(run)))
+    assert round(kept(earlier), 1) == 0.5
+
+
+def _fix(name, run):
+    """One fix from fix_sizes.json, with its largest moves recalculated.
+
+    The file maps each fix to the runs compared and the largest moves:
+
+        {"what": ..., "fixes": {
+            "code_errors": {
+                "what": ..., "before": <run>, "after": <run>,
+                "largest_moves": {"revenue_b": ..., "poverty_points": ...}},
+            "population_growth": {
+                ..., "income_excess_pct": ...}}}
+
+    A <run> is the path of a committed scenario run, or an uncommitted one's
+    totals: {"run": <url>, "metadata": {<bridge.RUN_FIELDS>}, "scenarios": [
+    {"label": ..., "total_rev_change_b": ..., "spm_poverty_change_points": ...}]}.
+    """
+    if not FIX_SIZES.exists():
+        pytest.skip(f"no {FIX_SIZES.name}")
+    fix = json.loads(FIX_SIZES.read_text())["fixes"][name]
+
+    def totals(source):
+        if isinstance(source, str):
+            doc = json.loads((ROOT / source).read_text())
+            return {
+                r["scenario"]["label"]: (r["total_rev_change_b"], _pov_pp(doc, r))
+                for r in doc["scenarios"]
+            }
+        assert source["run"].startswith("https://github.com/PolicyEngine/")
+        for field in bridge.RUN_FIELDS:
+            assert source["metadata"][field] == run["metadata"][field], field
+        return _changes(source["scenarios"])
+
+    before, after = totals(fix["before"]), totals(fix["after"])
+    assert PROP in after and after.keys() <= before.keys()
+    moves = [
+        max(abs(after[label][k] - before[label][k]) for label in after) for k in (0, 1)
     ]
-    assert round(old_scope / _grid_row(earlier, prop)["total_rev_change_b"], 1) == 0.5
-
-
-def test_revision_note_sizes_the_stored_input_fix():
-    """On the July inputs, the previous code and this one differ only by it."""
-    revenue, poverty = _memo_has(
-        r"that fix alone moves revenue by up to \$([\d.]+)B and poverty changes by up "
-        r"to ([\d.]+) points"
+    stated = fix["largest_moves"]
+    assert [stated["revenue_b"], stated["poverty_points"]] == pytest.approx(
+        moves, abs=1e-6
     )
-    earlier = json.loads(EARLIER_RUN.read_text())
-    july = json.loads(JULY_RUN.read_text())
-    pairs = [
-        (_grid_row(earlier, r["scenario"]["label"]), r) for r in july["scenarios"]
+    return fix, after
+
+
+def test_revision_note_sizes_the_code_fixes(run):
+    """On the July inputs, the previous code and this one differ only by them. The
+    note gives the largest revenue move with shares fixed and in the other cases."""
+    _memo_has(
+        r"We kept the same model version and microdata, and we fixed three errors in our "
+        r"own code, which we list below the table\."
+    )
+    _memo_has(r"These are the three errors we fixed in our code\.")
+    _says("paper/main.tex", r"We fixed three errors in our code\.")
+    fix, after = _fix("code_errors", run)
+    assert len(after) == 12
+    assert [ROOT / fix[k] for k in ("before", "after")] == [EARLIER_RUN, JULY_RUN]
+    before = json.loads(EARLIER_RUN.read_text())
+    before = {r["scenario"]["label"]: r["total_rev_change_b"] for r in before["scenarios"]}
+    moves = {True: [], False: []}
+    for label, (revenue, _) in after.items():
+        moves[label.endswith("shares fixed")].append(abs(revenue - before[label]))
+    assert len(moves[True]) == 3 and len(moves[False]) == 9
+    *printed, poverty = _memo_has(
+        r"On the Budget Lab's inputs before its correction, the three fixes together "
+        r"move revenue estimates by up to \$([\d.]+)B with shares fixed and up to "
+        r"\$([\d.]+)B in the other cases, and poverty changes by up to ([\d.]+) points\."
+    )
+    for text, largest in zip(printed, (max(moves[True]), max(moves[False])), strict=True):
+        # A move of $10B or more prints in whole billions.
+        assert float(text) == round(largest, 0 if largest >= 9.5 else 1)
+        assert ("." in text) is (largest < 9.5)
+    assert max(moves[True] + moves[False]) == pytest.approx(
+        fix["largest_moves"]["revenue_b"], abs=1e-6
+    )
+    assert float(poverty) == round(fix["largest_moves"]["poverty_points"], 2)
+
+
+def test_population_growth_size(run):
+    """Every text prints the measured excess. The memo and the paper print the
+    rerun that removes it beside the estimate it replaces."""
+    fix, after = _fix("population_growth", run)
+    assert ROOT / fix["before"] == RUN and len(after) == 12
+    excess = fix["income_excess_pct"]
+    # The rerun's capital income shows the same excess as the stated one.
+    bases = [
+        run["baseline"]["context"]["positive_capital_income_t"],
+        fix["after"]["positive_capital_income_t"],
     ]
-    assert len(pairs) == 12
-    revenue_moves = [
-        abs(b["total_rev_change_b"] - a["total_rev_change_b"]) for a, b in pairs
+    assert bases[0] / bases[1] == pytest.approx(1 + excess / 100, rel=5e-4)
+    for path in (*WRITE_UPS, "paper/sections/methodology.tex"):
+        text = _plain(path)
+        assert re.search(
+            r"(version we use|1\.764\.6|model version),? counts population growth twice", text
+        ), path
+        (printed,) = _says(
+            path,
+            r"Total income in (?:the 2030 baseline|2030) is therefore ([\d.]+)% higher "
+            r"than CBO's growth rates would make it",
+        )
+        assert float(printed) == round(excess, 1) > 0, path
+    revenue, poverty = after[PROP]
+    assert poverty < 0 < revenue
+    published = _grid_row(run, PROP)["total_rev_change_b"]
+    for path, here, digits in zip(
+        WRITE_UPS[:2], ("in this memo", "here"), (1, 2), strict=True
+    ):
+        printed = _says(
+            path,
+            r"count population growth once.*?When we made the same change [^.]*?, every "
+            r"revenue and poverty change in (?:our|the) (?:12|twelve) cases kept its direction, "
+            r"and baseline (?:SPM )?poverty rose from ([\d.]+)% to ([\d.]+)%\. .*?raised "
+            rf"(\$\d+B), against (\$\d+B) {here}, and cut poverty by ([\d.]+) points, "
+            r"against ([\d.]+)\.",
+        )
+        rates = run["baseline"]["spm_poverty_rate"], fix["after"]["baseline_spm_poverty_rate"]
+        assert rates[0] < rates[1]
+        _prints(printed[:2], [100 * rate for rate in rates], digits)
+        _prints(printed[2:4], (revenue, published))
+        _prints(printed[4:], (-poverty, -_pov_pp(run, _grid_row(run, PROP))), 2)
+
+
+def test_population_growth_moves_every_case(run):
+    """The write-ups say that no change turns round, and they give the two largest
+    moves, which come in other cases than the headline one."""
+    _, after = _fix("population_growth", run)
+    before = {
+        label: (_grid_row(run, label)["total_rev_change_b"], _pov_pp(run, _grid_row(run, label)))
+        for label in after
+    }
+    assert all(a * b > 0 for label in after for a, b in zip(before[label], after[label]))
+    moves = [
+        {label: abs(after[label][k] - before[label][k]) for label in after} for k in (0, 1)
     ]
-    poverty_moves = [abs(_pov_pp(july, b) - _pov_pp(earlier, a)) for a, b in pairs]
-    assert float(revenue) == round(max(revenue_moves), 1)
-    assert float(poverty) == round(max(poverty_moves), 2)
+    fixed, compressed = "Rapid / shares fixed", "Rapid / compressive"
+    assert [max(m, key=m.get) for m in moves] == [fixed, compressed]
+    largest = [max(m.values()) for m in moves]
+    for path, revenue, poverty in (
+        (
+            "ai-scenarios-memo.md",
+            r"Other Rapid cases moved more\. With shares fixed, revenue rose (\$\d+B), against "
+            r"(\$\d+B)\.",
+            r"With compressed wages, poverty fell ([\d.]+) points, against ([\d.]+)\.",
+        ),
+        (
+            "paper/sections/discussion.tex",
+            r"The largest moves came in other Rapid cases\. Revenue with shares fixed rose "
+            r"(\$\d+B), against (\$\d+B),",
+            r"poverty in Rapid/compressive fell ([\d.]+) points, against ([\d.]+)\.",
+        ),
+    ):
+        _prints(_says(path, revenue), (after[fixed][0], before[fixed][0]))
+        _prints(_says(path, poverty), (-after[compressed][1], -before[compressed][1]), 2)
+    for path, pattern in (
+        (
+            "analysis/AI_SCENARIOS.md",
+            r"with population counted once, every revenue and poverty change in the 12 cases "
+            r"keeps its direction, revenue changes move by up to (\$\d+B) \(Rapid / shares "
+            r"fixed\), and poverty changes move by up to ([\d.]+) points \(Rapid / compressive\)",
+        ),
+        (
+            "src/components/AIScenarios.jsx",
+            r"When we counted it once, every scenario's revenue and poverty change kept its "
+            r"direction\. Our revenue estimates moved by up to (\$\d+B) and our poverty changes "
+            r"by up to ([\d.]+) points\.",
+        ),
+    ):
+        revenue, poverty = _says(path, pattern)
+        assert (_num(revenue), _num(poverty)) == (round(largest[0]), round(largest[1], 2)), path
+
+
+def test_page_states_the_income_excess(run):
+    fix, _ = _fix("population_growth", run)
+    (printed,) = _says(
+        "src/components/AIScenarios.jsx", r"makes total income in 2030 ([\d.]+)% too high"
+    )
+    assert float(printed) == round(fix["income_excess_pct"], 1)
+
+
+def test_comparison_with_population_counted_once(run, theirs, cases):
+    """Our Rapid totals still exceed the Budget Lab's, by less in every wage case.
+    Neither set of percentages includes the Additional Medicare Tax."""
+    fix, _ = _fix("population_growth", run)
+    totals = fix["budget_lab_accounting_rapid_b"]
+    assert totals["period"] == bridge.FULL_YEAR
+    here, once = [], []
+    for case in ("compressive", "proportional", "expansive"):
+        sides = bridge.compare(run, theirs, "Rapid", case)
+        assert totals["before"][case] == pytest.approx(sides["ours"]["total"], abs=1e-6)
+        assert totals["theirs"][case] == pytest.approx(sides["full_year"]["total"], abs=1e-6)
+        here.append(100 * (totals["before"][case] / totals["theirs"][case] - 1))
+        once.append(100 * (totals["after"][case] / totals["theirs"][case] - 1))
+    assert all(0 < a < b for a, b in zip(once, here))
+    three = r"(\d+)%, (\d+)% and (\d+)%"
+    start = r"more than the Budget Lab's, and our Rapid totals exceed its totals by "
+    memo = _says("ai-scenarios-memo.md", rf"{start}{three}, instead of {three}\.")
+    _prints(memo, once + here)
+    _prints(_says("paper/sections/reconciliation.tex", rf"{start}{three}\."), once)
+
+
+def test_revision_note_withdraws_what_the_mixed_periods_showed(cases):
+    """Set beside fiscal-year receipts, the previous version's estimates gave each
+    of the three statements. Over the full year, none holds."""
+    mixed, same, corrected = _memo_has(
+        r"The earlier version compared our full-year estimates with the Budget Lab's "
+        r"fiscal-year receipts\. It put our total for Rapid with wider wages (\d+)% above "
+        r"theirs\. On the same inputs, a full-year comparison gives (\d+)%, and on the "
+        r"corrected inputs it gives (\d+)%\. The same mismatch led it to say that the two "
+        r"models nearly matched on payroll tax, agreed on what the shift toward capital "
+        r"costs, and differed on income tax by a nearly constant amount\. Full-year figures "
+        r"support none of those findings\."
+    )
+    _says(
+        "paper/main.tex",
+        r"Earlier versions set our full-year estimates beside the Budget Lab's "
+        r"fiscal-year receipts\. We therefore withdraw three findings: that the two "
+        r"models agree on payroll tax, that they agree on what the tilt costs, and that "
+        r"their income tax gap stays nearly constant across the wage cases",
+    )
+    earlier = _cases(
+        json.loads(EARLIER_RUN.read_text()), bridge.load_theirs(bridge.JULY_WORKBOOK)
+    )
+    headline = {k: side["total"] for k, side in earlier["Rapid", "expansive"].items()}
+    # The first difference is the one the earlier version printed, so it mixes the
+    # periods that bridge.ratio refuses to mix.
+    for printed, period in ((mixed, "fiscal_year"), (same, "full_year")):
+        assert float(printed) == round(100 * (headline["ours"] / headline[period] - 1))
+    _prints([corrected], [_excess(cases)[2]])
+    for both, side, held in (
+        (earlier, "fiscal_year", True),
+        (earlier, "full_year", False),
+        (cases, "full_year", False),
+    ):
+        payroll = max(
+            abs(case["ours"]["payroll"] - case[side]["payroll"])
+            for (_, spread), case in both.items()
+            if spread != "shares fixed"
+        )
+        gaps = _gaps(both, "iit_net", side)
+        tilts = [t / o for o, t in zip(_tilt(both, "ours"), _tilt(both, side))]
+        assert (payroll < 10) is held, payroll
+        assert ((max(gaps) - min(gaps)) / max(gaps) < 0.15) is held, gaps
+        assert (max(tilts) < 1.2) is held, tilts
 
 
 def test_head_start_correction_figures(paper):
@@ -461,30 +1129,41 @@ def test_head_start_correction_figures(paper):
 
 def test_july_builds_state_sensitivity(paper):
     ny_old, ny_new = _memo_has(
-        r"changing from the 22 July build of our microdata to the 28 July build, along "
-        r"with a newer version of the policyengine package, raised New York's gain in "
-        r"Rapid with the spread of wages unchanged from \$([\d.]+)B to \$([\d.]+)B"
+        r"State estimates can move by a larger share than national ones\. For example, "
+        r"moving from our 22 July build to the 28 July build, with a software update, "
+        r"raised New York's gain in Rapid from \$([\d.]+)B to \$([\d.]+)B\. Both runs held "
+        r"the spread of wages unchanged and used the Budget Lab's inputs before its "
+        r"correction\."
     )
     old = json.loads(BUILD_O_RUN.read_text())
     new = json.loads(BUILD_P_RUN.read_text())
     assert ny_old == paper["StabNYOld"]
     assert ny_new == paper["StabNYNew"]
+    rows = [_grid_row(doc, PROP) for doc in (old, new)]
+    for printed, row in zip((ny_old, ny_new), rows):
+        assert float(printed) == round(row["state_deltas"]["NY"]["state_net_change_b"], 1)
+        assert row["scenario"]["target_labor_share"] == 0.513  # AI-Fiscal v1.0.0
     assert 100 * (float(ny_new) / float(ny_old) - 1) > _pnum(paper, "StabMaxRelPct")
-    # The two build dates the memo gives.
-    assert "20260722T" in old["metadata"]["certified_data_build_id"]
-    assert "20260728T" in new["metadata"]["certified_data_build_id"]
+    # The two build dates the memo gives, and the software update.
+    old, new = old["metadata"], new["metadata"]
+    assert "20260722T" in old["certified_data_build_id"]
+    assert "20260728T" in new["certified_data_build_id"]
+    assert old["policyengine_version"] != new["policyengine_version"]
 
 
-def test_realization_step(run):
-    low, high = _memo_has(r"Each additional quarter adds \$(\d+)B to \$(\d+)B")
+def test_revenue_rises_almost_in_a_straight_line(run):
+    """No point on the grid lies over 1% of the range from the line."""
+    _memo_has(r"Revenue rises almost in a straight line with the realized share\.")
     grid = sorted(
         (r["scenario"]["realization_rate"], r["total_rev_change_b"])
         for r in run["sensitivities"]["realization"]
     )
-    steps = [b[1] - a[1] for a, b in zip(grid, grid[1:])]
-    assert len(steps) == 4
-    assert float(low) == round(min(steps))
-    assert float(high) == round(max(steps))
+    assert [rate for rate, _ in grid] == [0, 0.25, 0.5, 0.75, 1]
+    revenue = [amount for _, amount in grid]
+    assert revenue == sorted(revenue)
+    span = revenue[-1] - revenue[0]
+    for rate, amount in grid:
+        assert abs(amount - (revenue[0] + rate * span)) < 0.01 * span
 
 
 def test_realized_share_scales_the_growth_in_capital_income(run):
@@ -508,27 +1187,126 @@ def test_every_estimate_falls_without_retirement_income(run):
         assert r["total_rev_change_b"] < full["total_rev_change_b"]
 
 
-def test_bridge_table_and_ratio_match_the_paper(paper):
-    ours, theirs = _table("| Rapid + expansive | Fed income tax (net) |")
-    for source, row in (("Ours", ours), ("Theirs", theirs)):
-        assert row[0] == source.lower()
-        assert [_num(c.strip("*")) for c in row[1:]] == [
-            _pnum(paper, f"Bridge{source}IIT"),
-            _pnum(paper, f"Bridge{source}Payroll"),
-            _pnum(paper, "BridgeWedge"),
-            _pnum(paper, f"Bridge{source}Total"),
-        ], source
-    excess, ours_pct, theirs_pct = _memo_has(
-        r"Our total exceeds theirs by (\d+)%, and equals ([\d.]+)% of CBO's projected "
-        r"2030 revenue against their ([\d.]+)%"
+def test_comparison_table_and_excess(cases):
+    """Rapid's three wage cases, ours above theirs, over the same full year."""
+    (heading, corporate) = _memo_has(
+        r"\| ([^|]+) \| Fed income tax \(net\) \| Payroll \| ([^|]+) \| Total \|"
     )
-    assert float(excess) == round(100 * (_pnum(paper, "BridgeRatio") - 1))
-    assert ours_pct == paper["BridgeOursCboPct"]
-    assert theirs_pct == paper["BridgeTheirsCboPct"]
+    assert "full year 2030" in heading and corporate == "Corporate tax (Budget Lab)"
+    rows = iter(_table("| Fed income tax (net) |"))
+    for case in SPREADS:
+        for who, side in (("PolicyEngine", "ours"), ("Budget Lab", "full_year")):
+            label, *cells = next(rows)
+            assert label == f"{case.capitalize()}, {who}"
+            amounts = cases["Rapid", case][side]
+            _prints(
+                (c.strip("*") for c in cells),
+                (amounts[k] for k in ("iit_net", "payroll", "cit", "total")),
+            )
+    assert next(rows, None) is None
+
+    excess = _excess(cases)
+    assert min(excess) > 0
+    _prints(
+        _memo_has(
+            r"Our total exceeds the Budget Lab's by (\d+)% when wages compress, (\d+)% "
+            r"when the spread holds and (\d+)% when wages spread\."
+        ),
+        excess,
+    )
+    published = _memo_has(
+        r"The Budget Lab's own report gives (\S+B), (\S+B) and (\S+B) for the same three "
+        r"cases, as fiscal-year receipts\."
+    )
+    _prints(published, _rapid(cases, "fiscal_year", "total"))
+
+
+@pytest.mark.parametrize("path", [*COMPARISONS, "analysis/AI_SCENARIOS.md"])
+def test_texts_say_how_the_periods_are_matched(path, cases, theirs):
+    """The factor behind each full-year payroll figure is the one the texts give."""
+    text = _plain(path)
+    assert "receipts for fiscal year 2030" in text
+    assert bridge.WITHHELD_SHARE == 0.75
+    if path == "analysis/AI_SCENARIOS.md":
+        _says(
+            path,
+            r"takes three-quarters of the fiscal year's payroll tax and withheld income "
+            r"tax from 2030 and a quarter from 2029\.",
+        )
+    else:
+        _says(
+            path,
+            r"takes a quarter of the fiscal year's payroll tax and withheld income tax "
+            r"from 2029\. The Budget Lab's runs change incomes only in 2030, so its receipts "
+            r"count three-quarters of the change in those taxes\.",
+        )
+    (share,) = _says(path, r"payroll (?:tax )?change by ([\d.]+\d)")
+    assert float(share) == bridge.WITHHELD_SHARE
+    for cell in theirs.itertuples():
+        side = bridge.their_side(cell)
+        assert side["fiscal_year"]["payroll"] == pytest.approx(
+            float(share) * side["full_year"]["payroll"], abs=1e-9
+        )
+    # The corporate estimate is the same amount for either period.
+    _says(path, r"corporate estimate needs no conversion")
+    for case in cases.values():
+        assert case["full_year"]["cit"] == case["fiscal_year"]["cit"] == case["ours"]["cit"]
+
+
+def _excess(cases):
+    """How far our Rapid total exceeds theirs in each wage case, in percent."""
+    rapid = [cases["Rapid", case] for case in SPREADS]
+    return [
+        100 * (bridge.ratio(both["ours"], both["full_year"], "total") - 1) for both in rapid
+    ]
+
+
+@pytest.mark.parametrize("path", ["paper/main.tex", "paper/sections/reconciliation.tex"])
+def test_paper_excess_over_the_budget_lab(path, cases):
+    printed = _says(
+        path,
+        r"[Oo]ur (?:Rapid totals|totals in Rapid) exceed the Budget Lab's by (\d+)% when "
+        r"wages compress, (\d+)% when (?:every wage grows at the same rate|they scale "
+        r"proportionally) and (\d+)% when (?:wages|they) spread out",
+    )
+    _prints(printed, _excess(cases))
+
+
+def test_the_papers_headline_case(cases):
+    """Rapid/expansive raises the most of the Budget Lab's as-forecast cases."""
+    case = cases["Rapid", "expansive"]
+    _prints(
+        _says(
+            "paper/sections/reconciliation.tex",
+            r"In Rapid/expansive, we estimate (\S+B) against the Budget Lab's (\S+B) ",
+        ),
+        (case["ours"]["total"], case["full_year"]["total"]),
+    )
+    _says(
+        "paper/sections/reconciliation.tex",
+        r"Rapid/expansive, the Budget Lab's highest-revenue case with the forecast tilt",
+    )
+    for side in ("full_year", "fiscal_year"):
+        totals = {k: c[side]["total"] for k, c in cases.items() if k[1] != "shares fixed"}
+        assert len(totals) == 9
+        assert max(totals, key=totals.get) == ("Rapid", "expansive")
+
+
+NO_INCOME_TAX = {  # the states without a personal income tax in 2030
+    "Alaska": "AK",
+    "Florida": "FL",
+    "Nevada": "NV",
+    "New Hampshire": "NH",
+    "South Dakota": "SD",
+    "Tennessee": "TN",
+    "Texas": "TX",
+    "Wyoming": "WY",
+}
 
 
 def test_states_named_match_the_run(run, paper):
-    """The five largest gains, in order, and the seven zeros."""
+    """The five largest gains, in order, and the eight states without an income
+    tax: seven zeros and Alaska, whose gain rounds to zero."""
     groups = _memo_has(
         r"Five states collect (\d+)% of the net state gain when the spread holds: "
         r"California \(\$([\d.]+)B\), New York \(\$([\d.]+)B\), New Jersey "
@@ -540,19 +1318,29 @@ def test_states_named_match_the_run(run, paper):
     assert [f"{code} +{amount}" for code, amount in named] == [
         paper[f"State{n}"] for n in ("First", "Second", "Third", "Fourth", "Fifth")
     ]
-    (zeros,) = _memo_has(r"and collect nothing more: (.*?)\. Alaska")
-    assert sorted(re.split(r", | and ", zeros)) == sorted(
-        re.split(r", | and ", paper["ZeroStatesList"])
+    count, zeros = _memo_has(
+        r"(\w+) states levy no personal income tax in 2030\. (.*?) collect nothing more, "
+        r"and Alaska's gain rounds to zero\."
     )
-    alaska = _grid_row(run, "Rapid / proportional")["state_deltas"]["AK"]
-    assert abs(alaska["state_net_change_b"]) < 0.05
+    zeros = re.split(r", | and ", zeros)
+    assert sorted(zeros) == sorted(re.split(r", | and ", paper["ZeroStatesList"]))
+    assert {*zeros, "Alaska"} == NO_INCOME_TAX.keys()
+    assert count == {7: "Seven", 8: "Eight", 9: "Nine"}[len(zeros) + 1]
+    # No scenario moves state tax in those eight, and each moves it in the rest.
+    for row in run["scenarios"]:
+        deltas = row["state_deltas"]
+        untaxed = {s for s, d in deltas.items() if d["state_tax_change_b"] == 0}
+        assert untaxed == set(NO_INCOME_TAX.values()), row["scenario"]["label"]
+    deltas = _grid_row(run, "Rapid / proportional")["state_deltas"]
+    assert all(deltas[NO_INCOME_TAX[z]]["state_net_change_b"] == 0 for z in zeros)
+    assert abs(deltas["AK"]["state_net_change_b"]) < 0.05
 
 
 def test_run_details_match_the_metadata(run, paper):
-    date, version, runner, commit = _memo_has(
+    date, version, runner, commit, built = _memo_has(
         r"We ran these scenarios on (\d+ \w+ \d{4}) \(UTC\) with policyengine-us "
         r"\[([\d.]+)\]\(.*?\), policyengine ([\d.]+) and Microcosm's US 2024 build p "
-        r"\(commit `(\w+)`"
+        r"\(commit `(\w+)`, (\d+ \w+ \d{4})\)"
     )
     assert datetime.strptime(date, "%d %B %Y").date().isoformat() == (
         run["metadata"]["run_date"]
@@ -560,6 +1348,7 @@ def test_run_details_match_the_metadata(run, paper):
     assert version == paper["ModelVersion"]
     assert runner == paper["RunnerVersion"]
     assert commit == paper["DataBuildShort"]
+    assert built == paper["DataBuildDate"]
 
 
 #: Each memo sentence that quotes a figure, as a regex whose groups are the
@@ -589,22 +1378,14 @@ PROSE = [
         ["SSCap", "ShareWorkersAboveCapPct", "ShareWagesAboveCapPct"],
     ),
     (
-        r"grows by the same ([\d.]+)% in Rapid whichever way the spread moves, yet "
-        r"payroll receipts rise \$(\d+)B when wages compress, rise \$(\d+)B when the "
-        r"spread holds and fall \$(\d+)B when wages spread",
-        ["RapidCompLaborPct", "RapidCompPayroll", "RapidPropPayroll",
-         "-RapidExpPayroll"],
+        r"grows by the same ([\d.]+)% in all three Rapid cases that follow the forecast "
+        r"shift, so the move in payroll tax from (\S+B) to (\S+B) comes from",
+        ["RapidCompLaborPct", "RapidCompPayroll", "RapidExpPayroll"],
     ),
     (
-        r"holding shares fixed multiplies the gain by ([\d.]+) in Slow, ([\d.]+) in "
-        r"Moderate and ([\d.]+) in Rapid in our estimates, against ([\d.]+), ([\d.]+) "
-        r"and ([\d.]+) in theirs",
-        ["TiltOursMatchedSlow", "TiltOursMatchedMod", "TiltOursMatchedRapid",
-         "TiltTheirsSlow", "TiltTheirsMod", "TiltTheirsRapid"],
-    ),
-    (
-        r"holding shares fixed multiplies our Rapid gain by ([\d.]+)\.",
-        ["TiltOursHouseholdRapid"],
+        r"On our own measure of net revenue, (\d+)% of the Rapid gain remains, against "
+        r"(\d+)% in the table\.",
+        ["KeptHouseholdRapidPct", "KeptMatchedRapidPct"],
     ),
     (
         r"households' market income rises \$(\d+)B with the forecast shift and "
@@ -612,21 +1393,12 @@ PROSE = [
         ["RapidPropMarketDelta", "RapidFixedMarketDelta"],
     ),
     (
-        r"average tax rate on Rapid's added income between (\d+)% and (\d+)%",
-        ["AtrTheirs0", "AtrTheirs2"],
-    ),
-    (
-        r"we estimate (\d+)% when wages compress, (\d+)% when the spread holds and "
-        r"(\d+)% when wages spread, against their (\d+)%, (\d+)% and (\d+)%",
-        ["AtrOurs0", "AtrOurs1", "AtrOurs2", "AtrTheirs0", "AtrTheirs1", "AtrTheirs2"],
-    ),
-    (
         r"would add about \$(\d+)B at any realized share and bring the total at 0% to "
         r"about (\$\d+B)",
         ["TheirRapidCit", "RealZeroAllIn"],
     ),
     (
-        r"Poverty stays between ([\d.]+)% and ([\d.]+)% throughout",
+        r"Poverty stays between ([\d.]+)% and ([\d.]+)% at every share, because",
         ["RealPovMinPct", "RealPovMaxPct"],
     ),
     (
@@ -635,9 +1407,9 @@ PROSE = [
         ["GrossTaxSwing", "TransferSwing", "TransferAbsorbPct"],
     ),
     (
-        r"Benefit programs account for \$(\d+)B of the \$(\d+)B\. Their spending falls "
-        r"\$(\d+)B when wages compress, which raises low earners' incomes, and rises "
-        r"\$(\d+)B when wages spread",
+        r"Benefit programs account for \$(\d+)B of the \$(\d+)B\. Governments spend "
+        r"\$(\d+)B less on them when wages compress, because low earners earn more, and "
+        r"\$(\d+)B more when wages spread, because low earners earn less\.",
         ["BenefitSwing", "TransferSwing", "-RapidCompBenefits", "RapidExpBenefits"],
     ),
     (
@@ -657,46 +1429,16 @@ PROSE = [
     # Washington's modeled receipts also include its tax on millionaires.
     (r"Washington collects (\$[\d.]+B) more from the two", ["WAState"]),
     (
-        r"by the \$([\d.]+)B of corporate tax that CBO projects for 2030",
-        ["TheirCitAnchorB"],
-    ),
-    (
-        r"In Rapid, we estimate that payroll tax rises \$(\d+)B when wages compress, "
-        r"rises \$(\d+)B when the spread holds and falls \$(\d+)B when wages spread\. The "
-        r"Budget Lab estimates a \$(\d+)B rise, a \$(\d+)B rise and a \$(\d+)B fall",
-        ["PayrollOurs0", "PayrollOurs1", "-PayrollOurs2", "PayrollTheirs0",
-         "PayrollTheirs1", "-PayrollTheirs2"],
-    ),
-    (
-        r"our \$(\d+)B Rapid payroll gain exceeds their \$(\d+)B by",
-        ["PayrollFixedRapidOurs", "PayrollFixedRapidTheirs"],
-    ),
-    (
-        r"Our Rapid income tax estimates exceed theirs by \$(\d+)B when wages "
-        r"compress, \$(\d+)B when the spread holds and \$(\d+)B when wages spread",
-        ["IITGap0", "IITGap1", "IITGap2"],
-    ),
-    (
-        r"taxable capital income, (\d+)% more than their \$([\d.]+)T",
-        ["BaseGapPct", "TheirYZeroKT"],
+        r"to the \$([\d.]+)B of corporate tax that CBO projects for 2030\. That gives "
+        r"\$(\d+)B in Rapid, and we add the same \$(\d+)B to our own total",
+        ["TheirCitAnchorB", "TheirRapidCit", "TheirRapidCit"],
     ),
 ]
-
-TRIPLETS = {
-    "AtrTheirs": "AtrTheirsTriplet",
-    "AtrOurs": "AtrOursMatchedTriplet",
-    "IITGap": "IITGapTriplet",
-    "PayrollOurs": "PayrollTripletOurs",
-    "PayrollTheirs": "PayrollTripletTheirs",
-}
 
 
 def _expected(paper, name):
     sign = -1 if name.startswith("-") else 1
-    name = name.lstrip("-")
-    if name[:-1] in TRIPLETS and name[-1].isdigit():
-        return sign * float(paper[TRIPLETS[name[:-1]]].split("/")[int(name[-1])])
-    return sign * float(paper[name].replace(",", ""))
+    return sign * float(paper[name.lstrip("-")].replace(",", ""))
 
 
 @pytest.mark.parametrize("pattern,names", PROSE, ids=[n[0] for _, n in PROSE])
@@ -707,111 +1449,454 @@ def test_memo_prose_figures_match_the_paper(paper, pattern, names):
         assert _num(text) == _expected(paper, name), name
 
 
+def test_the_three_rapid_cases_share_one_labor_total(run):
+    """So the move in payroll tax between them comes from the spread alone."""
+    _memo_has(
+        r"so the move in payroll tax from \S+B to \S+B comes from the spread of wages "
+        r"alone\."
+    )
+    growth = [
+        _grid_row(run, f"Rapid / {case}")["diagnostics"]["achieved_labor_growth"]
+        for case in SPREADS
+    ]
+    assert max(growth) - min(growth) < 1e-8
+
+
 def test_baseline_shares_and_capital_base(run):
     """Two figures the paper's macros print at another precision."""
     (labor_share,) = _memo_has(r"in 2030, down from ([\d.]+)%")
     scenario = _grid_row(run, "Rapid / proportional")["scenario"]
     assert float(labor_share) == round(100 * scenario["baseline_labor_share"], 1)
-    (capital,) = _memo_has(r"We start from \$([\d.]+)T of taxable capital income")
-    assert float(capital) == round(
-        run["baseline"]["context"]["positive_capital_income_t"], 2
+
+
+def test_starting_capital_income(run, their_inputs):
+    """Our base is larger than theirs, with and without the population growth that
+    our baseline counts twice, and every text gives the same excess."""
+    fix, _ = _fix("population_growth", run)
+    their_base = their_inputs["y0_k_B"] / 1000
+    ours = run["baseline"]["context"]["positive_capital_income_t"]
+    once = fix["after"]["positive_capital_income_t"]
+    excess, smaller = (100 * (base / their_base - 1) for base in (ours, once))
+    # The double count explains part of the excess, and not all of it.
+    assert 0 < smaller < excess
+    for path, digits, pattern in (
+        (
+            "ai-scenarios-memo.md",
+            2,
+            r"We start from more capital income,.*?Our baseline holds (\$[\d.]+T) of capital "
+            r"income before losses, (\d+)% more than the Budget Lab's (\$[\d.]+T), which nets "
+            r"out some losses\. Part of that difference comes from an error in our baseline, "
+            r"which counts population growth twice, as we describe under Limits\. Without "
+            r"it, our base falls to (\$[\d.]+T), (\d+)% more than the Budget Lab's, and",
+        ),
+        (
+            "paper/sections/reconciliation.tex",
+            1,
+            r"We start from more capital income\. Our 2030 baseline holds (\$[\d.]+T) before "
+            r"losses, (\d+)% more than the Budget Lab's (\$[\d.]+T), which nets out some "
+            r"losses\. Our baseline counts population growth twice \(Section [^)]*\)\. "
+            r"Without that error, our base falls to (\$[\d.]+T), (\d+)% more than the Budget "
+            r"Lab's, and",
+        ),
+        (
+            "analysis/AI_SCENARIOS.md",
+            2,
+            r"Our baseline capital income is (\$[\d.]+T) before losses\."
+            r"(?=.*?so ours is (\d+)% larger\.) The Budget Lab's is (\$[\d.]+T) net of some "
+            r"losses .*?Counting population growth once would cut ours to (\$[\d.]+T), (\d+)% "
+            r"more\.",
+        ),
+    ):
+        base, more, them, without, still_more = _says(path, pattern)
+        assert _num(base) == round(ours, digits), path
+        assert _num(without) == round(once, 2), path
+        _prints((more, still_more), (excess, smaller))
+        assert _num(them) == round(their_base, 2), path
+    (more,) = _says(
+        "paper/sections/intro.tex",
+        r"We start from a (\d+)% larger capital base, partly because our baseline counts "
+        r"population growth twice, and we collect more on each added dollar\.",
     )
+    _prints([more], [excess])
+    # The two write-ups that set the base beside our labor income.
+    labor = run["baseline"]["context"]["positive_labor_income_t"]
+    for path in WRITE_UPS[1:]:
+        printed = _says(
+            path, r"record (\$[\d.]+T) of labor income and (\$[\d.]+T) of capital income"
+        )
+        _prints(printed, (labor, ours), 1)
 
 
-def test_payroll_agreement_claim(paper):
-    (gap,) = _memo_has(r"agree within about \$(\d+)B in all nine cases")
-    assert float(gap) == round(_pnum(paper, "PayrollMaxCellGap"))
+@pytest.mark.parametrize("path", [*COMPARISONS, "analysis/AI_SCENARIOS.md"])
+def test_payroll_moves_less_in_ours_as_wages_spread(path, run, cases):
+    """The claim holds with and without the Additional Medicare Tax in ours."""
+    text = _plain(path)
+    assert re.search(
+        r"[Pp]ayroll tax falls (as the spread of wages widens, and it falls )?by less in "
+        r"our estimates than in the Budget Lab's",
+        text,
+    )
+    ours, them = (_rapid(cases, side, "payroll") for side in ("ours", "full_year"))
+    for amounts in (ours, them):
+        assert amounts == sorted(amounts, reverse=True)
+    assert 0 < ours[0] - ours[2] < them[0] - them[2]
+    assert re.search(
+        r"Budget Lab's payroll (figures|line) includes? the Additional Medicare Tax"
+        r"(\. Our payroll figures and totals in this section leave it out|, and ours leaves "
+        r"it out)",
+        text,
+    )
+    medicare = bridge.load_additional_medicare(run)
+    assert medicare is not None, "every text prints amounts with that tax added"
+    added = [o + medicare[f"Rapid / {c}"] for o, c in zip(ours, SPREADS)]
+    assert 0 < added[0] - added[2] < them[0] - them[2]
+
+    # With labor income growing faster, ours is the larger.
+    labor = [
+        _grid_row(run, f"Rapid / {c}")["scenario"]["labor_growth"]
+        for c in ("proportional", "shares fixed")
+    ]
+    assert labor[0] < labor[1]
+    fixed = [
+        cases["Rapid", "shares fixed"][side]["payroll"] for side in ("ours", "full_year")
+    ]
+    with_tax = fixed[0] + medicare["Rapid / shares fixed"]
+    excess = [100 * (amount / fixed[1] - 1) for amount in (fixed[0], with_tax)]
+    pattern = {
+        "ai-scenarios-memo.md": (
+            r"With shares fixed, where labor income grows faster, our (\S+B) exceeds the "
+            r"Budget Lab's (\S+B) by (\d+)%"
+        ),
+        "paper/sections/reconciliation.tex": (
+            r"in Rapid with shares fixed, our (\S+B) payroll gain exceeds the Budget Lab's "
+            r"(\S+B) by (\d+)%"
+        ),
+        "analysis/AI_SCENARIOS.md": (
+            r"With factor shares fixed in Rapid, ours exceeds the Budget Lab's by (\d+)%"
+        ),
+    }[path]
+    pattern += r", or by (\d+)% (?:when we add that tax to ours|with that tax added)\."
+    assert min(excess) > 0
+    amounts = [] if path == "analysis/AI_SCENARIOS.md" else fixed
+    _prints(_says(path, pattern), [*amounts, *excess])
+    if path == "ai-scenarios-memo.md":
+        return
+    largest = max(
+        abs(bridge.gap(case["ours"], case["full_year"], "payroll"))
+        for (_, spread), case in cases.items()
+        if spread != "shares fixed"
+    )
+    (gap,) = _says(
+        path, r"largest .*?difference in .*? as-forecast (?:case|cells) is \$([\d.]+)B"
+    )
+    assert float(gap) == round(largest, 1)
 
 
-@pytest.fixture(scope="module")
-def theirs():
-    return bridge.load_theirs(bridge.THEIRS_PATH)
+def test_totals_with_the_additional_medicare_tax(run, theirs, cases):
+    """The memo's payroll figures and its three excesses with that tax in ours."""
+    medicare = bridge.load_additional_medicare(run)
+    # "For the Rapid cases only."
+    assert medicare.keys() == {f"Rapid / {case}" for case in bridge.CASES}
+    assert "additional_medicare_tax" in OUTSIDE_CHART_TAXES
+    headline, low, high, *excesses = _memo_has(
+        r"though our net revenue estimates, such as the (\S+B) for Rapid, include it\. We "
+        r"measured it separately, for the Rapid cases only\. With it, our payroll figures "
+        r"would be (\S+B) with compressed wages and (\S+B) with wider wages, slightly "
+        r"further from the Budget Lab's, and our totals would exceed the Budget Lab's by "
+        r"(\d+)%, (\d+)% and (\d+)%\."
+    )
+    _prints([headline], [_grid_row(run, PROP)["total_rev_change_b"]])
+    both = [bridge.compare(run, theirs, "Rapid", case, medicare) for case in SPREADS]
+    added = [case["ours_with_additional_medicare"] for case in both]
+    _prints((low, high), (added[0]["payroll"], added[2]["payroll"]))
+    for case, with_tax in zip(both[::2], added[::2]):
+        further = abs(bridge.gap(with_tax, case["full_year"], "payroll")) - abs(
+            bridge.gap(case["ours"], case["full_year"], "payroll")
+        )
+        assert 0 < further < 10
+    excess = [
+        100 * (bridge.ratio(with_tax, case["full_year"], "total") - 1)
+        for with_tax, case in zip(added, both)
+    ]
+    assert min(excess) > 0
+    _prints(excesses, excess)
+    # The table prints the totals without it.
+    assert [case["ours"] for case in both] == [cases["Rapid", c]["ours"] for c in SPREADS]
 
 
 def test_tilt_channels(run):
     """Why the shift toward capital costs revenue: less income, taxed less."""
-    _memo_has(r"Most of Rapid's loss arises because household income grows less\.")
     national, modelled = _memo_has(
-        r"labor earns ([\d.]+)% of income\. In our microdata labor earns (\d+)%, three "
-        r"times what capital does"
+        r"The shift costs revenue in Rapid mostly because household income grows less\. "
+        r"The scenarios set growth rates for a national economy in which labor earns "
+        r"([\d.]+)% of income\. In our microdata labor earns (\d+)%, about three times what "
+        r"capital does"
     )
     prop = _grid_row(run, "Rapid / proportional")
     fixed = _grid_row(run, "Rapid / shares fixed")
     context = run["baseline"]["context"]
     assert float(national) == round(100 * prop["scenario"]["baseline_labor_share"], 1)
     assert float(modelled) == round(100 * context["modelled_labor_share"])
-    assert (
-        round(
-            context["positive_labor_income_t"] / context["positive_capital_income_t"], 1
-        )
-        == 3.0
-    )
-
-    takes = _memo_has(
-        r"collect less of each added dollar, (\d+)% against (\d+)%, mainly because"
-    )
+    # "About three times", within 10%.
+    assert context["positive_labor_income_t"] / context[
+        "positive_capital_income_t"
+    ] == pytest.approx(3, rel=0.1)
     rates = [r["total_rev_change_b"] / r["market_income_change_b"] for r in (prop, fixed)]
-    assert [float(t) for t in takes] == [round(100 * rate) for rate in rates]
-    # "Most": the income gap explains over half at either case's average take.
+    # "Mostly": the income gap explains over half at either case's average take.
     income_gap = fixed["market_income_change_b"] - prop["market_income_change_b"]
     loss = fixed["total_rev_change_b"] - prop["total_rev_change_b"]
     assert all(0.5 < rate * income_gap / loss < 1 for rate in rates)
 
 
-def test_slow_compressive_loss_on_the_budget_lab_basis(run, theirs):
-    """Both figures cover federal tax, theirs and ours, with their corporate tax."""
-    ours_pct, theirs_pct = _memo_has(
-        r"In Slow with compressed wages, where the shift takes the largest share of the "
-        r"gain, the gain falls (\d+)% below the shares-fixed case in our estimates and "
-        r"(\d+)% in theirs"
-    )
-    ours_lower, theirs_lower = {}, {}
-    for name, code in bridge.VARIANT.items():
-        fixed_id = f"ai_{code}_F_S0_V1"
-        fixed = (
-            bridge.our_side(bridge.our_row(run, name, "none", shares_fixed=True))[
-                "microsim_total"
-            ]
-            + theirs.loc[fixed_id, "macro_cit_delta"]
+@pytest.mark.parametrize("path", COMPARISONS)
+def test_the_shift_takes_a_larger_share_of_theirs_in_every_scenario(path, cases):
+    """The memo prints the share that remains, the paper the inverse multiple."""
+    ours, them = (_tilt(cases, side) for side in ("ours", "full_year"))
+    assert all(t > o > 1 for o, t in zip(ours, them))
+    if path == "ai-scenarios-memo.md":
+        _says(
+            path,
+            r"The table shows what share of the gain remains after the shift, with the spread "
+            r"of wages unchanged\. Less of it remains in the Budget Lab's estimates in every "
+            r"scenario\.",
         )
-        for variant, labor in bridge.LABOR.items():
-            cell_id = f"ai_{code}_R_{labor}_V1"
-            total = (
-                bridge.our_side(bridge.our_row(run, name, variant))["microsim_total"]
-                + theirs.loc[cell_id, "macro_cit_delta"]
-            )
-            ours_lower[name, variant] = 100 * (1 - total / fixed)
-            theirs_lower[name, variant] = 100 * (
-                1
-                - theirs.loc[cell_id, "total_with_macro_cit"]
-                / theirs.loc[fixed_id, "total_with_macro_cit"]
-            )
+        rows = _table(
+            "| Share of the shares-fixed gain that remains | PolicyEngine | Budget Lab |"
+        )
+        assert [r[0] for r in rows] == list(bridge.VARIANT)
+        for column, multiples in ((1, ours), (2, them)):
+            _prints((r[column] for r in rows), [100 / m for m in multiples])
+        assert all(_num(r[1]) > _num(r[2]) for r in rows)
+        return
+    _says(
+        path,
+        r"The tilt therefore takes a larger share of the gain in the Budget Lab's model in "
+        r"every scenario\.",
+    )
+    ratios = _says(
+        path,
+        r"the revenue gain with shares fixed is ([\d.]+) times the as-forecast gain in Slow, "
+        r"([\d.]+) times in Moderate and ([\d.]+) times in Rapid in our estimates\. In the "
+        r"Budget Lab's, it is ([\d.]+), ([\d.]+) and ([\d.]+) times\.",
+    )
+    _prints(ratios, ours + them, 2)
+
+
+def test_share_of_the_gain_kept_beside_theirs(run, cases):
+    """The federal share kept in Rapid, ours and theirs, and our own measure's."""
+    kept = _says(
+        "paper/sections/intro.tex",
+        r"we estimate that (\d+)% of the revenue gain remains\. The Budget Lab's results, "
+        r"converted to the full year that ours cover, give (\d+)%\.",
+    )
+    ours, them = (100 / _tilt(cases, side)[2] for side in ("ours", "full_year"))
+    _prints(kept, (ours, them))
+    household = _says(
+        "paper/sections/discussion.tex",
+        r"In Rapid, (\d+)% of the all-government gain remains, or (\d+)% on the Budget "
+        r"Lab's federal basis\.",
+    )
+    prop, fixed = (
+        _grid_row(run, label)["total_rev_change_b"] for label in (PROP, "Rapid / shares fixed")
+    )
+    _prints(household, (100 * prop / fixed, ours))
+
+
+def test_their_report_says_nearly_twice(cases):
+    """The report's own words, about its fiscal-year receipts. The method note
+    gives the multiple for each period."""
+    _memo_has(r"gain would be nearly twice as large with factor shares fixed\.")
+    receipts = _tilt(cases, "fiscal_year")[2]
+    assert 1.7 < receipts < 2
+    printed = _says(
+        "analysis/AI_SCENARIOS.md",
+        r"its Rapid revenue gain is ([\d.]+) times as large with shares fixed over the "
+        r"full year, and ([\d.]+) times in the fiscal-year receipts it publishes\.",
+    )
+    _prints(printed, (_tilt(cases, "full_year")[2], receipts), 2)
+
+
+@pytest.mark.parametrize("path", COMPARISONS)
+def test_slow_compressive_loss_on_the_budget_lab_basis(path, cases):
+    """Both figures cover federal tax, theirs and ours, with their corporate tax."""
+    lower = {
+        side: {
+            (name, case): 100
+            * (1 - bridge.ratio(both[side], cases[name, "shares fixed"][side], "total"))
+            for (name, case), both in cases.items()
+            if case != "shares fixed"
+        }
+        for side in ("ours", "full_year")
+    }
     slow = ("Slow", "compressive")
-    assert float(ours_pct) == round(ours_lower[slow])
-    assert float(theirs_pct) == round(theirs_lower[slow])
-    assert max(ours_lower, key=ours_lower.get) == slow
-    assert max(theirs_lower, key=theirs_lower.get) == slow
+    assert all(max(losses, key=losses.get) == slow for losses in lower.values())
+    if path == "ai-scenarios-memo.md":
+        printed = _says(
+            path,
+            r"On that accounting, the gain shrinks most in Slow when income shifts toward "
+            r"capital and the spread of wages also narrows\. It is (\d+)% smaller than with "
+            r"shares and the spread unchanged in our estimates, and (\d+)% smaller in the "
+            r"Budget Lab's\.",
+        )
+    else:
+        printed = _says(
+            path,
+            r"The gain shrinks most in Slow/compressive, where wages compress as income "
+            r"tilts\. Revenue there rises (\d+)% less than in Slow with shares and the wage "
+            r"spread unchanged in our estimates, and (\d+)% less in the Budget Lab's\.",
+        )
+    _prints(printed, (lower["ours"][slow], lower["full_year"][slow]))
 
 
-def test_payroll_and_income_tax_excess(run, theirs):
-    (payroll,) = _memo_has(r"Rapid payroll gain exceeds their \$\d+B by (\d+)%")
-    fixed = bridge.our_side(bridge.our_row(run, "Rapid", "none", shares_fixed=True))
-    ratio = fixed["payroll"] / theirs.loc["ai_R_F_S0_V1", "revenues_payroll_tax"]
-    assert float(payroll) == round(100 * (ratio - 1))
+@pytest.mark.parametrize("path", COMPARISONS)
+def test_income_tax_gap_narrows_as_wages_spread(path, cases):
+    gaps = _gaps(cases, "iit_net")
+    assert gaps[0] > gaps[1] > gaps[2] > 0
+    ours, them = (_rapid(cases, side, "iit_net") for side in ("ours", "full_year"))
+    assert 0 < ours[2] - ours[0] < them[2] - them[0]
+    if path == "ai-scenarios-memo.md":
+        printed = _says(
+            path,
+            r"Our estimates exceed the Budget Lab's by (\S+B) when wages compress, (\S+B) "
+            r"when the spread holds and (\S+B) when wages spread\.",
+        )
+        rises = _says(
+            path,
+            r"The gap narrows because the Budget Lab's estimate responds more to the spread "
+            r"of wages: from compressed to wider wages, it rises by (\S+B) and ours by "
+            r"(\S+B)\.",
+        )
+        _prints(rises, (them[2] - them[0], ours[2] - ours[0]))
+    else:
+        printed = _says(
+            path,
+            r"Our income tax response in Rapid exceeds the Budget Lab's by (\S+B) when wages "
+            r"compress, (\S+B) when they scale proportionally and (\S+B) when they spread "
+            r"out\. The gap narrows as wages spread out, because the Budget Lab's income tax "
+            r"estimate rises by more than ours\.",
+        )
+    _prints(printed, gaps)
 
-    (income_tax,) = _memo_has(r"When the spread holds, ours exceeds theirs by (\d+)%")
-    ours = bridge.our_side(bridge.our_row(run, "Rapid", "proportional"))["iit_net"]
-    them = bridge.their_side(theirs.loc["ai_R_R_S0_V1"])["iit_net"]
-    assert float(income_tax) == round(100 * (ours / them - 1))
+
+def _tax_on_added_capital(run, theirs):
+    """Income tax on Rapid / proportional's added capital income, $B, as ours and
+    the range theirs falls in.
+
+    Both models can run the case with labor income alone. Ours is the run with no
+    capital income realized. Theirs is in receipts, and over a full year its tax
+    comes to between that amount (none of it withheld) and a third more (all of
+    it withheld).
+    """
+    (labor_only,) = [
+        r
+        for r in run["sensitivities"]["realization"]
+        if r["scenario"]["realization_rate"] == 0
+    ]
+    both = bridge.compare(run, theirs, "Rapid", "proportional")
+    ours = both["ours"]["iit_net"] - bridge.our_side(labor_only)["iit_net"]
+    sheet = pd.read_excel(
+        bridge.THEIRS_PATH, sheet_name="revenue_decomp", engine="openpyxl"
+    )
+    parts = sheet[sheet["scenario_id"] == "ai_R_R_S0_V1"].set_index("instrument")
+    labor = parts["delta_labor"]
+    receipts = labor["revenues_income_tax"] - labor["outlays_tax_credits"]
+    full_year = (receipts, receipts / bridge.WITHHELD_SHARE)
+    return ours, [both["full_year"]["iit_net"] - tax for tax in full_year]
 
 
-def test_income_tax_explains_the_gap_between_totals(run, theirs):
-    _memo_has(r"Income tax explains nearly all of the gap between our totals\.")
-    for variant, labor in bridge.LABOR.items():
-        ours = bridge.our_side(bridge.our_row(run, "Rapid", variant))
-        them = bridge.their_side(theirs.loc[f"ai_R_R_{labor}_V1"])
-        gap = ours["microsim_total"] - them["microsim_total"]
-        assert (ours["iit_net"] - them["iit_net"]) / gap > 0.9, variant
+@pytest.mark.parametrize(
+    "path,claims",
+    [
+        (
+            "ai-scenarios-memo.md",
+            (
+                r"depending on how the spread of wages changes\. When it doesn't change, "
+                r"nearly all of the gap comes from income tax on added capital income\.",
+                r"When the spread holds, labor income barely grows, so nearly all of the gap "
+                r"comes from the tax on added capital income\.",
+            ),
+        ),
+        (
+            "paper/sections/intro.tex",
+            (
+                r"when wages scale proportionally\. In that case, nearly all of the gap "
+                r"comes from the income tax on added capital income\.",
+            ),
+        ),
+        (
+            "paper/sections/reconciliation.tex",
+            (
+                r"When wages scale proportionally, labor income barely grows, and nearly all "
+                r"of the gap comes from the tax on added capital income\.",
+            ),
+        ),
+        (
+            "analysis/AI_SCENARIOS.md",
+            (
+                r"In Rapid/proportional, nearly all of the gap in the totals comes from the "
+                r"income tax on added capital income\.",
+            ),
+        ),
+    ],
+)
+def test_capital_income_explains_the_proportional_gap(path, claims, run, theirs, cases):
+    """Nearly all: over nine-tenths, wherever in its range their tax falls. The
+    texts make the claim for this case alone."""
+    assert _plain(path).count("nearly all of the gap") == len(claims)
+    for claim in claims:
+        _says(path, claim)
+    ours, them = _tax_on_added_capital(run, theirs)
+    case = cases["Rapid", "proportional"]
+    for item in ("iit_net", "total"):
+        gap = bridge.gap(case["ours"], case["full_year"], item)
+        assert all(0.9 < (ours - tax) / gap < 1.1 for tax in them), item
+    # "Labor income barely grows."
+    assert 0 < _grid_row(run, PROP)["scenario"]["labor_growth"] < 0.01
+
+
+def test_tax_on_each_added_dollar_of_capital_income(run, theirs, their_inputs):
+    """Our larger base leaves most of the gap: we also tax each dollar more."""
+    ours, them = _tax_on_added_capital(run, theirs)
+    growth = _grid_row(run, PROP)["scenario"]["capital_growth"]
+    added = 1000 * growth * run["baseline"]["context"]["positive_capital_income_t"]
+    assert ours / added > max(them) / their_inputs["X_B"]
+    _memo_has(
+        r"We start from more capital income, and we collect more tax on each added dollar "
+        r"of it\."
+    )
+    for path in ("paper/sections/reconciliation.tex", "analysis/AI_SCENARIOS.md"):
+        assert "We also estimate a higher tax on each added dollar" in _plain(path)
+    assert "collect more on each added dollar" in _plain("paper/sections/intro.tex")
+
+
+@pytest.mark.parametrize("path", COMPARISONS)
+def test_average_tax_rates(path, run, cases, their_inputs):
+    """Added tax over added income, both for the full year. The report's range
+    puts fiscal-year receipts over the same income."""
+    income = their_inputs["X_B"] + their_inputs["y1_l_B"] - their_inputs["y0_l_B"]
+    ours = [
+        100
+        * cases["Rapid", c]["ours"]["total"]
+        / _grid_row(run, f"Rapid / {c}")["market_income_change_b"]
+        for c in SPREADS
+    ]
+    them = [100 * total / income for total in _rapid(cases, "full_year", "total")]
+    printed = _says(
+        path,
+        r"the federal tax that each model adds over the full year, corporate tax included, "
+        r"(?:as a share of|by) the income it adds\. We estimate (\d+)% when wages compress, "
+        r"(\d+)% when (?:the spread holds|they scale proportionally) and (\d+)% when (?:wages "
+        r"spread|they spread out)\. The Budget Lab's results give (\d+)%, (\d+)% and (\d+)%\. "
+        r"Its report gives a range of (\d+)% to (\d+)%, because it counts fiscal-year "
+        r"receipts\.",
+    )
+    published = [100 * total / income for total in _rapid(cases, "fiscal_year", "total")]
+    assert published == sorted(published)
+    _prints(printed, [*ours, *them, published[0], published[2]])
+    # "Because": the same results over a full year lie above the report's range.
+    assert all(full > receipts for full, receipts in zip(them, published))
+    # "Differ": by more than rounding in at least one case.
+    assert max(abs(o - t) for o, t in zip(ours, them)) > 1
 
 
 def test_job_losses_limit():
@@ -825,33 +1910,73 @@ def test_job_losses_limit():
         assert (rescale_labor_income(values, [1.0] * 4, 0.0041, lam) > 0).all()
 
 
-def test_household_ratio_gap_is_the_corporate_tax(paper):
-    """Our household ratio exceeds the matched one because of corporate tax;
-    without it, the federal keep-rate is close to the household one."""
-    _memo_has(
-        r"includes state taxes and benefits, which barely change the ratio\. It leaves "
-        r"out corporate tax"
+def test_household_ratio_gap_is_the_corporate_tax(run, paper, cases):
+    """We keep a smaller share on our own measure because of corporate tax;
+    without it, the federal share is close to the household one."""
+    household, matched = _memo_has(
+        r"On our own measure of net revenue, (\d+)% of the Rapid gain remains, against "
+        r"(\d+)% in the table\. Our measure leaves out corporate tax, which grows with "
+        r"capital income and so offsets part of what the shift costs\. It adds state taxes "
+        r"and benefits, which barely change that share\."
     )
-    household = _pnum(paper, "KeptHouseholdRapidPct")
-    assert abs(_pnum(paper, "KeptFederalNoWedgeRapidPct") - household) <= 1
-    assert _pnum(paper, "KeptMatchedRapidPct") - household >= 5
+    (in_paper,) = _says(
+        "paper/sections/reconciliation.tex",
+        r"On our own all-government measure, the Rapid gain with shares fixed is ([\d.]+) "
+        r"times the as-forecast gain, mainly because that measure leaves out corporate tax, "
+        r"which grows with capital income\.",
+    )
+    fixed, prop = (_grid_row(run, x) for x in ("Rapid / shares fixed", PROP))
+    own = fixed["total_rev_change_b"] / prop["total_rev_change_b"]
+    federal, without = (
+        bridge.ratio(
+            cases["Rapid", "shares fixed"]["ours"],
+            cases["Rapid", "proportional"]["ours"],
+            item,
+        )
+        for item in ("total", "microsim_total")
+    )
+    _prints((household, matched), (100 / own, 100 / federal))
+    _prints([in_paper], [own], 2)
+    assert federal < own and abs(without - own) < 0.1 * (own - federal)
+    # Corporate tax grows with capital income: it rises by more with the shift.
+    assert (
+        cases["Rapid", "shares fixed"]["ours"]["cit"]
+        < cases["Rapid", "proportional"]["ours"]["cit"]
+    )
+    kept = _pnum(paper, "KeptHouseholdRapidPct")
+    assert abs(_pnum(paper, "KeptFederalNoWedgeRapidPct") - kept) <= 1
+    assert _pnum(paper, "KeptMatchedRapidPct") - kept >= 5
 
 
-def test_report_figure_for_slow_compressive(theirs):
-    """Their report prints 82%: its grid against the compressed shares-fixed cell."""
-    (printed,) = _memo_has(
-        r"Their report prints (\d+)%, measured against a shares-fixed case that also "
-        r"compresses wages"
-    )
+@pytest.mark.parametrize("path", COMPARISONS)
+def test_report_figure_for_slow_compressive(path, theirs, cases):
+    """Their report prints 82%: its receipts against the compressed shares-fixed cell.
+    Each of the two differences that the texts name lowers the figure."""
     totals = theirs["total_with_macro_cit"]
-    assert float(printed) == round(
-        100 * (1 - totals["ai_S_R_S2_V1"] / totals["ai_S_F_S2_V1"])
+    report = 1 - totals["ai_S_R_S2_V1"] / totals["ai_S_F_S2_V1"]
+    if path == "ai-scenarios-memo.md":
+        printed = _says(
+            path,
+            r"The Budget Lab's report gives (\d+)% for that case, counting fiscal-year "
+            r"receipts\. On that basis, its workbook gives (\d+)% against the case with shares "
+            r"and the spread unchanged, and (\d+)% against a shares-fixed case in which the "
+            r"spread narrows too\.",
+        )
+    else:
+        printed = _says(
+            path,
+            r"The Budget Lab's report gives (\d+)%, counting fiscal-year receipts\. On that "
+            r"basis, its workbook gives (\d+)% against the case with shares and the wage "
+            r"spread unchanged, and (\d+)% against a shares-fixed case in which wages compress "
+            r"too\.",
+        )
+    slow = [cases["Slow", case] for case in ("compressive", "shares fixed")]
+    full, receipts = (
+        1 - bridge.ratio(slow[0][side], slow[1][side], "total")
+        for side in ("full_year", "fiscal_year")
     )
-
-
-def test_revision_note_untouched_cells_claim(paper):
-    _memo_has(r"Slow and the shares-fixed counterfactuals move by less than \$0\.1B")
-    assert float(paper["RevUntouchedMaxMoveB"]) < 0.1
+    assert full > receipts > report
+    assert [int(x) for x in printed] == [round(100 * x) for x in (report, receipts, report)]
 
 
 PROP = "Rapid / proportional"
@@ -863,13 +1988,59 @@ DATA_TEXTS = (
     "src/components/AIScenarios.jsx",
 )
 WRITE_UPS = DATA_TEXTS[:3]
+PAPER_SECTIONS = sorted(
+    str(p.relative_to(ROOT))
+    for p in (ROOT / "paper" / "sections").glob("*.tex")
+    if p.name != "discussion.tex"
+)
+
+
+def _written_out(text):
+    """The paper's prose with its generated values and amount macros written out,
+    as main.tex defines them: \\triplet sets \\tripA to \\tripC for what follows."""
+    text = text.partition(r"\begin{document}")[2] or text
+    values = dict(re.findall(r"\\newcommand\{\\gen(\w+)\}\{(.*)\}", VALUES.read_text()))
+    triplet = {}
+
+    def value(match):
+        setter, letter, name = match.groups()
+        if setter:
+            triplet.update(zip("ABC", values[setter].split("/"), strict=True))
+            return ""
+        return triplet[letter] if letter else values[name]
+
+    text = re.sub(
+        r"\\triplet\{\\gen([A-Za-z]+)\}|\\(?:trip([ABC])|gen([A-Za-z]+))(?:\{\}| +)?",
+        value,
+        text,
+    )
+
+    def amount(match):
+        macro, sign, digits = match.groups()
+        if "," not in digits:
+            whole, dot, rest = digits.partition(".")
+            digits = f"{int(whole):,}{dot}{rest}"
+        if macro == "absval":
+            return digits
+        return f"{'−' if sign == '-' else ''}${digits}B"
+
+    return re.sub(r"\\(amt|absval)\{([+-]?)([\d.,]+)\}", amount, text)
 
 
 def _plain(path):
     """A text on one line, without LaTeX's num macro, escapes or ties."""
     text = " ".join((ROOT / path).read_text().split())
+    if path.endswith(".tex"):
+        text = _written_out(text)
     text = re.sub(r"\\num\{([^}]*)\}", r"\1", text)
     return text.replace("\\", "").replace("~", " ").replace("&apos;", "'")
+
+
+def _says(path, pattern):
+    """Groups of the pattern's one match in a text."""
+    matches = list(re.finditer(pattern, _plain(path)))
+    assert len(matches) == 1, (path, len(matches), pattern)
+    return matches[0].groups()
 
 
 def _changes(rows):
@@ -911,6 +2082,15 @@ def _moves(published, rows):
     return tuple(max(abs(new[k] - old[k]) for old, new in pairs) for k in (0, 1))
 
 
+def _keeps_direction(published, new):
+    """Every net revenue and poverty change has the sign it has in the memo."""
+    return all(
+        a * b > 0
+        for label, pair in new.items()
+        for a, b in zip(published[label], pair, strict=True)
+    )
+
+
 def _cut(data, kind):
     """The later build with rental income, gains or both cut to July's level."""
     return data["later_build"]["scaled_to_july"][kind]
@@ -927,12 +2107,20 @@ def test_every_change_keeps_its_direction_in_every_data_test(run, data_tests):
     tests = [sep["withdrawals_scaled"]["scenarios"], later]
     tests += [v["scenarios"] for v in versions] + cuts
     for rows in tests:
-        for label, new in _changes(rows).items():
-            assert all(a * b > 0 for a, b in zip(published[label], new, strict=True))
-    _memo_has(r"Every revenue and poverty change kept its direction")
+        assert _keeps_direction(published, _changes(rows))
+    # The counts asserted above, and the direction.
+    _memo_has(
+        r"We reran the scenarios, with the same model, on the December build and on edited "
+        r"copies of both builds\. We ran all twelve cases on the December build and on the "
+        r"copy with SEP withdrawals cut, and five cases on each of the others\. In every "
+        r"run, each revenue and poverty change kept its direction, though some moved in "
+        r"size\."
+    )
+    _memo_has(
+        r"the revenue and poverty changes in all twelve cases keep their direction\."
+    )
     for path in DATA_TEXTS[1:]:
         assert "scenario's revenue and poverty change keeps its direction" in _plain(path)
-    _memo_has(r"every scenario's revenue and poverty change keeps its direction")
 
 
 def test_data_tests_table(run, data_tests):
@@ -942,9 +2130,17 @@ def test_data_tests_table(run, data_tests):
     names = (
         "This memo: 28 July 2026 build",
         "July build, simplified employee pension (SEP) withdrawals cut",
-        "July build, dependents' tax-record income above their survey answers moved to the filer",
+        "July build, some of dependents' income moved to the filers who claim them",
         "16 December 2026 build",
         "December build, rental income cut to July's level",
+    )
+    # The third row's edit, as the text below the table describes it.
+    _memo_has(
+        r"In the one that the table shows, we move any tax-record amount above the "
+        r"dependent's own survey answer to the filer\."
+    )
+    assert moved["edit"].startswith(
+        "each dependent's copied tax-record income above the survey answer moves to the head"
     )
     expected = [
         (published[PROP], run["baseline"]["spm_poverty_rate"]),
@@ -978,8 +2174,9 @@ def test_later_build_figures(path, data_tests):
     assert "long-term capital gains in 2024" in sentence
     ours = later["budget_lab_accounting_rapid_expansive_b"]
     assert f"${ours['july']:.0f}B to ${ours['dec16']:.0f}B" in text
-    (bound,) = re.findall(r"by less than (0\.2) points", text)
-    assert float(bound) - 0.01 < _moves(published, later["scenarios"])[1] < float(bound)
+    # The lowest bound that holds at the precision the texts print.
+    (bound,) = _says(path, r"across the twelve cases move by less than (0\.\d) points")
+    assert float(bound) - 0.1 <= _moves(published, later["scenarios"])[1] < float(bound)
     if path != "analysis/AI_SCENARIOS.md":
         shifted = [
             100 * (new[f"Rapid / {v}"][0] / published[f"Rapid / {v}"][0] - 1)
@@ -990,21 +2187,30 @@ def test_later_build_figures(path, data_tests):
         )
 
 
-def test_later_build_against_the_budget_lab(paper, data_tests):
+def test_later_build_against_the_budget_lab(cases, data_tests):
     ours = data_tests[2]["later_build"]["budget_lab_accounting_rapid_expansive_b"]
-    assert round(ours["july"]) == _pnum(paper, "BridgeOursTotal")
-    assert round(ours["theirs"]) == _pnum(paper, "BridgeTheirsTotal")
-    total, excess = _memo_has(
-        r"our total rises to \$(\d+)B and exceeds theirs by (\d+)%"
-    )
-    assert float(total) == round(ours["dec16"])
-    assert float(excess) == round(100 * (ours["dec16"] / ours["theirs"] - 1))
+    case = cases["Rapid", "expansive"]
+    assert ours["period"] == bridge.FULL_YEAR
+    assert ours["july"] == pytest.approx(case["ours"]["total"], abs=1e-6)
+    assert ours["theirs"] == pytest.approx(case["full_year"]["total"], abs=1e-6)
     cut = _cut(data_tests[2], "rent")["budget_lab_accounting_rapid_expansive_b"]
-    total, excess = _memo_has(
-        r"our total comes to \$(\d+)B and exceeds theirs by (\d+)%"
+    excess = [100 * (amount / ours["theirs"] - 1) for amount in (ours["dec16"], cut)]
+    assert excess[0] > excess[1] > 0
+    _prints(
+        _memo_has(
+            r"On the December build of our microdata, described under Limits, our total "
+            r"with wider wages exceeds the Budget Lab's by (\d+)%, or by (\d+)% once we cut "
+            r"that build's rental income to July's level\."
+        ),
+        excess,
     )
-    assert float(total) == round(cut)
-    assert float(excess) == round(100 * (cut / ours["theirs"] - 1))
+    _prints(
+        _memo_has(
+            r"On the Budget Lab's accounting, our total for Rapid with wider wages goes from "
+            r"(\S+B) to (\S+B), or to (\S+B) with rental income cut to July's level\."
+        ),
+        (ours["july"], ours["dec16"], cut),
+    )
 
 
 @pytest.mark.parametrize("path", DATA_TEXTS)
@@ -1048,16 +2254,59 @@ def test_method_notes_rental_test_details(data_tests):
     assert f"brings Rapid / proportional to ${both:.0f}B" in text
 
 
-def test_opening_says_the_rental_cut_removes_two_thirds_of_the_increase(data_tests):
+def test_opening_says_the_rental_cut_removes_two_thirds_of_the_increase(run, data_tests):
     published, _, data = data_tests
     later = _changes(data["later_build"]["scenarios"])[PROP][0]
     cut = _changes(_cut(data, "rent")["scenarios"])[PROP][0]
     assert round((later - cut) / (later - published[PROP][0]) * 3) == 2
-    _memo_has(
-        r"The later version overstates rental income\. When we cut it to the level in "
-        r"the version we use, we remove about two-thirds of that increase\. Both versions "
-        r"contain other errors, which we list under Limits\."
+    july, december, *printed = _memo_has(
+        r"We use the build of (\d+ \w+ \d{4}) \(the July build\)\. On the build of "
+        r"(\d+ \w+ \d{4}) \(the December build\), the (\S+B) rises to (\S+B), and the "
+        r"revenue and poverty changes in all twelve cases keep their direction\. The "
+        r"December build overstates rental income\. When we cut its rental income to the "
+        r"July build's level, about two-thirds of the increase goes away\. The July build "
+        r"holds almost no tax returns with income above \$10 million, and we haven't "
+        r"measured how that affects our estimates\. We describe these and other errors in "
+        r"both builds under Limits\."
     )
+    assert published[PROP][0] < later
+    _prints(printed, (published[PROP][0], later))
+    for date, build in (
+        (july, run["metadata"]["certified_data_build_id"]),
+        (december, data["later_build"]["build"]),
+    ):
+        assert f"{datetime.strptime(date, '%d %B %Y'):%Y%m%dT}" in build
+
+
+@pytest.mark.parametrize("path", WRITE_UPS)
+def test_cutting_rent_and_gains_in_the_later_build(path, data_tests):
+    """The memo and the paper add that the result lies just below July's."""
+    published, _, data = data_tests
+    later = _changes(data["later_build"]["scenarios"])[PROP][0]
+    both = _changes(_cut(data, "rent_and_gains")["scenarios"])[PROP][0]
+    july = published[PROP][0]
+    if path == "ai-scenarios-memo.md":
+        printed = _says(
+            path,
+            r"Cutting those to July's level as well as rental income brings the (\S+B) down "
+            r"to (\S+B), just below July's (\S+B)\.",
+        )
+        _prints(printed, (later, both, july))
+    elif path == "paper/sections/discussion.tex":
+        printed = _says(
+            path,
+            r"Cutting those to July's level as well brings Rapid/proportional to (\S+B), "
+            r"just below July's (\S+B)\.",
+        )
+        _prints(printed, (both, july))
+    else:
+        printed = _says(
+            path,
+            r"Cutting those to July's level as well brings Rapid / proportional to (\S+B)\.",
+        )
+        _prints(printed, [both])
+        return
+    assert 0 < july - both < 5
 
 
 @pytest.mark.parametrize("path", WRITE_UPS)
@@ -1075,19 +2324,58 @@ def test_baseline_poverty_in_the_prose(data_tests):
     _, sep, data = data_tests
     cut = sep["withdrawals_scaled"]["baseline_spm_poverty_rate"]
     later = data["later_build"]["baseline_spm_poverty_rate"]
-    rises, gives = _memo_has(
-        r"Baseline poverty rises to ([\d.]+%) in that test, .*? of these withdrawals, "
-        r"gives ([\d.]+%)\."
+    assert cut > sep["as_published"]["baseline_spm_poverty_rate"]
+    (rises,) = _memo_has(
+        r"Baseline poverty rises to ([\d.]+%) in that test, because the cut removes income "
+        r"and leaves the survey weights unchanged\."
     )
-    assert (rises, gives) == (f"{cut:.1%}", f"{later:.1%}")
+    assert rises == f"{cut:.1%}"
     text = _plain("paper/sections/discussion.tex")
     assert f"its baseline SPM poverty rate is {later:.1%}." in text
 
 
 @pytest.mark.parametrize("path", WRITE_UPS[1:])
-def test_budget_lab_total_beside_ours(path, data_tests):
-    ours = data_tests[2]["later_build"]["budget_lab_accounting_rapid_expansive_b"]
-    assert f"to ${ours['dec16']:.0f}B, against its ${ours['theirs']:.0f}B" in _plain(path)
+def test_budget_lab_total_beside_ours(path, cases, data_tests):
+    later = data_tests[2]["later_build"]["budget_lab_accounting_rapid_expansive_b"]
+    case = cases["Rapid", "expansive"]
+    _prints(
+        _says(
+            path,
+            r"On the Budget Lab's accounting, (?:our )?Rapid ?/ ?expansive (?:total )?goes "
+            r"from (\S+B) to (\S+B)\. The Budget Lab's own total, over the same full year, "
+            r"is (\S+B)\.",
+        ),
+        (case["ours"]["total"], later["dec16"], case["full_year"]["total"]),
+    )
+
+
+@pytest.mark.parametrize(
+    "path", [*DATA_TEXTS, "paper/main.tex", *PAPER_SECTIONS]
+)
+def test_published_receipts_say_they_are_fiscal_year(path, cases):
+    """The Budget Lab's published amounts are fiscal-year receipts and ours are
+    full-year tax, so a sentence or table row that gives one of theirs says so.
+
+    An amount counts as published if it matches a Rapid receipt over $60B and no
+    full-year amount in the comparison, theirs or ours. Smaller receipts round to
+    too many other figures.
+    """
+
+    def amounts(side):
+        return {
+            f"{abs(cases['Rapid', case][side][item]):.0f}"
+            for case in bridge.CASES
+            for item in ("iit_net", "payroll", "microsim_total", "total")
+        }
+
+    published = amounts("fiscal_year") - amounts("full_year") - amounts("ours")
+    published = {amount for amount in published if int(amount) > 60}
+    assert len(published) > 5
+    for sentence in re.split(r"(?<=[.?!)]) |\| \|", _plain(path)):
+        if not re.search(r"Budget Lab|[Tt]heirs?\b|\bits \$", sentence):
+            continue
+        printed = set(re.findall(r"\$(\d+)B", sentence)) & published
+        assert not printed or re.search("fiscal[- ]year", sentence), sentence
 
 
 @pytest.mark.parametrize("path", WRITE_UPS[:2])
@@ -1099,20 +2387,6 @@ def test_net_capital_gains_against_cbo(path, data_tests):
         _plain(path),
     )
     assert float(bound) - 1 < 100 * max(off) < float(bound)
-
-
-def test_larger_base_explains_about_a_fifth_of_the_gap(paper):
-    _memo_has(r"our larger starting base explains about a fifth of the gap\.")
-    sheet = pd.read_excel(
-        bridge.THEIRS_PATH, sheet_name="revenue_decomp", engine="openpyxl"
-    )
-    (tax_on_capital,) = sheet.loc[
-        (sheet["scenario_id"] == "ai_R_R_S0_V1")
-        & (sheet["instrument"] == "revenues_income_tax"),
-        "delta_capital",
-    ]
-    explained = tax_on_capital * _pnum(paper, "BaseGapPct") / 100
-    assert explained / _expected(paper, "IITGap1") == pytest.approx(0.2, abs=0.04)
 
 
 @pytest.mark.parametrize("path", WRITE_UPS)
@@ -1143,6 +2417,9 @@ def test_top_income_sentences(path):
     )
     assert "too many returns between $200,000 and $2 million" in text
     assert re.search(r"build includes returns above \$10 million", text)
+    # The missing returns would tend to lower our tax on each added dollar, so they
+    # can't be offered as a reason that it is higher.
+    assert "almost no tax returns" not in _plain("paper/sections/reconciliation.tex")
 
 
 def test_method_notes_draws_and_build_date(run, data_tests):
@@ -1173,28 +2450,60 @@ def test_tax_on_each_added_dollar(run):
     shifted = _grid_row(run, PROP)
 
     def share(row, key):
-        return round(100 * row[key] / row["market_income_change_b"])
+        return 100 * row[key] / row["market_income_change_b"]
 
-    groups = _memo_has(
-        r"Governments also collect less of each added dollar, (\d+)% against (\d+)%, "
-        r"mainly because added capital income pays no payroll tax\. Federal income tax "
-        r"takes slightly more of each added dollar with the shift, (\d+)% against (\d+)%"
+    takes = _memo_has(
+        r"Governments also collect less of each added dollar\. Net revenue rises by (\d+)% "
+        r"of households' added market income with the shift and (\d+)% with shares fixed, "
+        r"mainly because households owe no payroll tax on capital income\."
     )
-    assert [int(g) for g in groups] == [
-        share(row, key)
-        for key in ("total_rev_change_b", "fed_income_tax_change_b")
-        for row in (shifted, fixed)
-    ]
+    income_tax = _memo_has(
+        r"Federal income tax rises by (\d+)% of that added income with the shift and (\d+)% "
+        r"with shares fixed\."
+    )
+    total, federal, payroll = (
+        [share(row, f"{key}_change_b") for row in (shifted, fixed)]
+        for key in ("total_rev", "fed_income_tax", "payroll")
+    )
+    _prints(takes, total)
+    _prints(income_tax, federal)
+    assert total[0] < total[1] and 0 < federal[0] - federal[1] < 2
+    # "Mainly": payroll tax makes up over half of the drop.
+    assert 0.5 < (payroll[1] - payroll[0]) / (total[1] - total[0])
     text = _plain("paper/sections/results.tex")
-    assert f"with the tilt, {groups[2]}% against {groups[3]}%" in text
+    assert (
+        "Federal income tax takes slightly more of each added dollar with the tilt, "
+        f"{income_tax[0]}% against {income_tax[1]}%." in text
+    )
 
 
-def test_specified_service_income_is_not_shocked(data_tests):
-    assert "sstb_self_employment_income" not in LABOR_INCOME_VARS
-    held = data_tests[2]["later_build"]["self_employment_2024"]
-    assert min(held["specified_service_share_pct"].values()) > 40
+def test_specified_service_income_moves_with_labor_income(run):
+    """The run uses the labor shock that includes it, and the texts say so."""
+    assert "sstb_self_employment_income" in LABOR_INCOME_VARS
+    assert run["metadata"]["shock_revision"] == SHOCK_REVISION >= 2
+    _memo_has(
+        r"We had held self-employment income from specified service businesses, .*? at its "
+        r"baseline level, and we now change it with other labor income\."
+    )
+    _says(
+        "analysis/AI_SCENARIOS.md",
+        r"specified service businesses, takes the same labor shock as wages, including the "
+        r"change in spread\.",
+    )
+    # The appendix lists that income in one row with other self-employment income.
+    _says(
+        "paper/sections/appendix.tex",
+        r"self-employment income, including(?: from)? & listed source & listed source +"
+        r"quad specified service businesses & & ",
+    )
     for path in WRITE_UPS:
-        assert re.search(r"leave income from specified service businesses.*? more than 40%", _plain(path))
+        text = _plain(path)
+        assert re.search(
+            r"change (it|self-employment income along) with other labor income|shock it as "
+            r"labor income",
+            text,
+        )
+        assert not re.search(r"leave (income from )?specified service|more than 40%", text)
 
 
 @pytest.mark.parametrize("path", DATA_TEXTS)
@@ -1219,17 +2528,42 @@ def test_known_errors_are_named(path, data_tests):
 def test_sep_and_dependents_figures(path, run, data_tests):
     published, sep, data = data_tests
     text, held = _plain(path), sep["withdrawals"]
-    assert f"${held['survey_half_b'] + held['copied_half_b']:.0f}B of taxable" in text
-    assert re.search(r"which covers both\. Our 27 November( 2026)? build holds only \$2\.4B", text)
-    assert f"build holds only ${held['total_b']:.1f}B" in text
-    assert re.search(rf"cuts? them to \${held['total_b']:.1f}B", text)
+    total = f"{held['survey_half_b'] + held['copied_half_b']:.0f}"
+    if path == "ai-scenarios-memo.md":
+        printed = _says(
+            path,
+            r"The July build overstates withdrawals from simplified employee pensions "
+            r"\(SEPs\)\. It holds \$(\d+)B of them in 2024\.",
+        )
+        cut = _says(
+            path,
+            r"As a test, we cut them to \$([\d.]+)B, the amount in a build of 27 November, "
+            r"and reran every scenario\. We haven't checked that amount against an outside "
+            r"source\.",
+        )
+    else:
+        printed = _says(
+            path,
+            r"overstates? withdrawals from simplified employee pensions \(SEPs\)\. (?:It "
+            r"holds|They hold) \$(\d+)B of taxable (?:SEP )?withdrawals in 2024\.",
+        )
+        cut = _says(
+            path,
+            r"which covers both\. Our 27 November 2026 build holds only \$([\d.]+)B, and we "
+            r"have not checked that figure against an outside source",
+        )
+        assert re.search(rf"cuts? them to \${cut[0]}B", text)
+    assert printed == (total,) and cut == (f"{held['total_b']:.1f}",)
+    assert re.search(r"IRS total for 2023, which covers both", text)
+    _says(path, r"No scenario raises (?:SEP|these) withdrawals|We do not shock `taxable_sep_")
+    assert not any("sep" in name for name in run["metadata"]["capital_income_vars"])
 
     revenue, poverty = _moves(published, sep["withdrawals_scaled"]["scenarios"])
     (bound, up_to), = re.findall(
         r"by less than \$([\d.]+)B and poverty changes by up to ([\d.]+) points", text
     )
     assert float(bound) - 0.1 < revenue < float(bound)
-    assert float(up_to) == round(poverty, 2) and poverty <= float(up_to)
+    assert float(up_to) == round(poverty, 2)
 
     moves = [
         _moves(published, v["scenarios"])

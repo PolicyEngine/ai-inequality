@@ -102,11 +102,23 @@ def test_same_runtime_data_and_accounting(after):
     )
 
 
+def _leaves(doc, path=""):
+    """{path: value} for every number or string in nested JSON."""
+    if not isinstance(doc, (dict, list)):
+        return {path: doc}
+    items = doc.items() if isinstance(doc, dict) else enumerate(doc)
+    return {k: v for key, value in items for k, v in _leaves(value, f"{path}/{key}").items()}
+
+
 def test_baseline_is_identical(after):
-    before = _july_run()
-    assert json.dumps(before["baseline"], sort_keys=True) == json.dumps(
-        after["baseline"], sort_keys=True
-    )
+    """Equal up to the last digits, where separate cloud machines round differently."""
+    ours, theirs = _leaves(_july_run()["baseline"]), _leaves(after["baseline"])
+    assert ours.keys() == theirs.keys()
+    for path, value in ours.items():
+        if isinstance(value, float):
+            assert value == pytest.approx(theirs[path], rel=1e-12, abs=0), path
+        else:
+            assert value == theirs[path], path
 
 
 def test_rows_pair_one_to_one(after):

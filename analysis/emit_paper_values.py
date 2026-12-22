@@ -898,7 +898,7 @@ def main(paper_dir=None):
     T.append(r"\begin{tabular}{lrrrr}")
     T.append(r"\toprule")
     T.append(
-        r"Rapid / expansive & IIT (net) & Payroll & Corporate wedge & Total \\"
+        r"Rapid / expansive & IIT (net) & Payroll & Corporate tax & Total \\"
     )
     T.append(r"\midrule")
 

@@ -33,8 +33,8 @@ self-employment income SNAP counts, Massachusetts's child care assistance) see
 unshocked earnings. Under "sweep", the current study's default,
 `labor_inputs.set_labor_income` sets the stored inputs to the same values,
 which is right because no labor supply response is modelled. Windfall's cells
-run under "sweep". Neither method shocks `sstb_self_employment_income`, which
-`LABOR_INCOME_VARS` leaves out.
+run under "sweep". Neither method shocks `sstb_self_employment_income` here, because
+`WINDFALL_LABOR_INCOME_VARS` leaves it out. The study's own runs shock it.
 
 The run reruns the study's Slow / Moderate / Rapid proportional scenarios, and
 Rapid without retirement income, under both methods, and refuses to start

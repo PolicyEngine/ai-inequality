@@ -83,7 +83,7 @@ def test_extract_names_its_source_and_is_unedited(version, extract):
 
 def test_git_keeps_the_comparison_inputs():
     names = [s["file"] for s in extractor.SOURCES.values()]
-    names.append(os.path.basename(bridge.ADDITIONAL_MEDICARE_PATH))
+    names += [os.path.basename(bridge.ADDITIONAL_MEDICARE_PATH), "fix_sizes.json"]
     for name in names:
         ignored = subprocess.run(
             ["git", "check-ignore", "-q", "--no-index", f"analysis/outputs/{name}"],
@@ -352,6 +352,7 @@ def test_full_year_amounts_drive_every_comparison(tmp_path, monkeypatch):
     assert not any("Published" in name for name in changed)
     assert {
         "AtrTheirsTriplet",
+        "BridgeExcessTriplet",
         "BridgeRatio",
         "BridgeRatioTriplet",
         "BridgeTheirsCboPct",
@@ -405,6 +406,16 @@ def test_paper_ratios_recompute_from_the_two_sources(run, tmp_path):
     assert values["TiltTheirsRapid"] == f"{theirs(fixed) / theirs(tilted):.2f}"
     kept = ours("Rapid / proportional", tilted) / ours("Rapid / shares fixed", fixed)
     assert values["KeptMatchedRapidPct"] == f"{100 * kept:.0f}"
+    # The share kept in the other two scenarios, which the memo's table prints too.
+    for name, letter, macro in (("Slow", "S", "Slow"), ("Moderate", "M", "Mod")):
+        fixed, tilted = f"ai_{letter}_F_S0_V1", f"ai_{letter}_R_S0_V1"
+        kept = {
+            "Theirs": theirs(tilted) / theirs(fixed),
+            "Matched": ours(f"{name} / proportional", tilted)
+            / ours(f"{name} / shares fixed", fixed),
+        }
+        for side, share in kept.items():
+            assert values[f"Kept{side}{macro}Pct"] == f"{100 * share:.0f}"
     slow = 1 - theirs("ai_S_R_S2_V1") / theirs("ai_S_F_S0_V1")
     assert values["SlowCompTheirsLowerPct"] == f"{100 * slow:.0f}"
 
@@ -481,7 +492,7 @@ def test_additional_medicare_shows_both_ways(
     # The comparison without the tax stays as it was.
     assert {k: v for k, v in after.items() if "AddMed" not in k} == before
     assert [t for t in tables if t not in tables_before] == [
-        t for t in tables if t.startswith("With the Additional Medicare Tax")
+        t for t in tables if t.startswith("This paper, with the Additional Medicare Tax")
     ]
 
     grid = bridge.load_theirs(bridge.THEIRS_PATH)

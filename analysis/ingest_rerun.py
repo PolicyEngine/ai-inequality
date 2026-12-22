@@ -417,8 +417,18 @@ def largest_moves(before, after):
     }
 
 
+def rapid_totals(run, theirs, side="ours"):
+    """Rapid's full-year total for each wage spread, on the Budget Lab's accounting."""
+    return {
+        case: bridge.compare(run, theirs, "Rapid", case)[side]["total"]
+        for case in bridge.CASES
+        if case != "shares fixed"
+    }
+
+
 def fix_sizes(before_fixes, july, october, once, code):
     """How far the code fixes, and counting population growth once, move the results."""
+    theirs = bridge.load_theirs(bridge.THEIRS_PATH)
     return {
         "what": "How far each fix moves the 2030 scenarios.",
         "fixes": {
@@ -451,6 +461,12 @@ def fix_sizes(before_fixes, july, october, once, code):
                     "positive_labor_income_t"
                 ],
                 "largest_moves": largest_moves(october, once),
+                "budget_lab_accounting_rapid_b": {
+                    "before": rapid_totals(october, theirs),
+                    "after": rapid_totals(once, theirs),
+                    "theirs": rapid_totals(october, theirs, "full_year"),
+                    "period": bridge.FULL_YEAR,
+                },
             },
         },
     }

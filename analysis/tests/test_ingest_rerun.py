@@ -237,6 +237,12 @@ def test_a_complete_rerun_is_written(artifacts, root):
     sizes = files["fix_sizes.json"]["fixes"]
     assert sizes["population_growth"]["income_excess_pct"] == pytest.approx(3.47)
     assert sizes["population_growth"]["after"]["run"] == ingest.RUN_URL + MEDICARE[0]
+    rapid = sizes["population_growth"]["budget_lab_accounting_rapid_b"]
+    assert rapid["period"] == bridge.FULL_YEAR
+    assert rapid["theirs"]["expansive"] == theirs["full_year"]["total"]
+    for side in ("before", "after"):
+        assert rapid[side]["expansive"] == totals["july"]
+        assert rapid[side].keys() == rapid["theirs"].keys() and len(rapid[side]) == 3
     assert sizes["code_errors"]["largest_moves"]["revenue_b"] > 0
 
     amounts = bridge.load_additional_medicare(
