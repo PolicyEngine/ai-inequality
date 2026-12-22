@@ -1,18 +1,16 @@
-name: Poverty sign
+name: Poverty noise
 
-# Does the Budget Lab memo's fall in poverty under Rapid keep its sign when tax-record income on dependents
-# (PolicyEngine/microcosm#2105) is moved or removed, alone and with SEP withdrawals cut (#2134)? And how large is sampling
-# error on it? A sensitivity test: this branch isn't meant to merge.
+# How large is sampling error on the Budget Lab memo's fall in poverty under Rapid? Prints weighted totals only. Not meant to merge.
 on:
   push:
     branches:
-      - poverty-sign
+      - poverty-noise
 
 permissions:
   contents: read
 
 concurrency:
-  group: poverty-sign
+  group: poverty-noise
   cancel-in-progress: true
 
 env:
@@ -29,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [noise-base, noise-sep-survey_cap, survey_cap, drop_income, survey_back, wide, filers_all_wide, sep-drop_income, sep-survey_back, sep-wide, sep-filers_all_wide]
+        variant: [noise-base, noise-sep, noise-sep-survey_cap]
     env:
       ANALYSIS_COMMIT: a4a623e38b1c1b6d8a84b7201a685c7812b668da
       DATA_REVISION: 26dcad66867687f15735dc4926523e3741920836
@@ -63,6 +61,7 @@ jobs:
           rule=${V#noise-}
           case "$rule" in
             base) cp -L "$src" d/data.h5; echo '{"variant": "base"}' > d/data.h5.json ;;
+            sep) python -I helpers/.github/sep-sensitivity/scale_sep.py "$src" d/data.h5 "$SEP_TARGET" ;;
             sep-*)
               python -I helpers/.github/sep-sensitivity/scale_sep.py "$src" d/one.h5 "$SEP_TARGET"
               python -I tests/analysis/sensitivity/dependents/build_data.py d/one.h5 d/data.h5 "${rule#sep-}"
@@ -73,7 +72,6 @@ jobs:
           cp d/data.h5.json out/data.json
           cp helpers/.github/sep-sensitivity/poverty_*.py code/analysis/
       - name: Measure sampling error
-        if: startsWith(matrix.variant, 'noise-')
         working-directory: code
         run: |
           set -euo pipefail
@@ -82,12 +80,6 @@ jobs:
             ../helpers/.github/ai-scenarios-rerun/unit.sh "$which" python -u -m analysis.poverty_noise one "$data" "$which" "$RUNNER_TEMP/$which.npz"
           done
           python -u -m analysis.poverty_noise summary "$data" "$RUNNER_TEMP/baseline.npz" "$RUNNER_TEMP/rapid.npz" ../out/noise.json
-      - name: Run the five scenarios
-        if: "!startsWith(matrix.variant, 'noise-')"
-        working-directory: code
-        run: >
-          ../helpers/.github/ai-scenarios-rerun/resume.sh "$V" analysis.poverty_grid --data "$GITHUB_WORKSPACE/d/data.h5"
-          --output ../out/ai_scenarios.json --checkpoint ../out/checkpoint.jsonl
       - uses: actions/upload-artifact@v7
         if: always()
         with:
