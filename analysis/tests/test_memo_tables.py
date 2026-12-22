@@ -2404,8 +2404,8 @@ def test_ira_withdrawals_exceed_the_irs_total(path, run, data_tests):
     printed = _says(
         path,
         r"The scenarios do raise IRA withdrawals\. (?:The July build holds|Our microdata hold) "
-        r"(\S+B) of those in 2024, (\d+)% more than the IRS total for IRAs and SEPs together "
-        r"in 2023, and we (?:haven't|have not) measured how that affects our estimates\.",
+        r"(\S+B) of taxable IRA withdrawals in 2024, (\d+)% more than the IRS total for "
+        r"taxable withdrawals from IRAs and SEPs together in 2023, and we (?:haven't|have not) measured how that affects our estimates\.",
     )
     _prints(printed, (held["july_ira"], 100 * (held["july_ira"] / held["irs_ira_and_sep_2023"] - 1)))
     assert "taxable_ira_distributions" in run["metadata"]["capital_income_vars"]

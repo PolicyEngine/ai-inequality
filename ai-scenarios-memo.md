@@ -405,9 +405,10 @@ gives a corrected estimate.
   than $1.2B and poverty changes by up to 0.12 points. Baseline poverty rises to
   12.6% in that test, because the cut removes income and leaves the survey
   weights unchanged. The December build holds $2.6B of these withdrawals. The
-  scenarios do raise IRA withdrawals. The July build holds $485B of those in
-  2024, 11% more than the IRS total for IRAs and SEPs together in 2023, and we
-  haven't measured how that affects our estimates.
+  scenarios do raise IRA withdrawals. The July build holds $485B of taxable
+  IRA withdrawals in 2024, 11% more than the IRS total for taxable withdrawals
+  from IRAs and SEPs together in 2023, and we haven't measured how that affects
+  our estimates.
 - **Dependents' income.** In both builds, we place some income from tax records,
   including pensions, retirement withdrawals and self-employment income, on
   dependents instead of the filers who claim them
