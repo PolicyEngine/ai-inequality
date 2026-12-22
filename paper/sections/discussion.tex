@@ -23,9 +23,9 @@ In Slow, where labor income falls, revenue rises and poverty edges up.
 
 \subsection{Limitations}
 
-\textbf{No corporate sector.} PolicyEngine-US models households.
-Section~\ref{sec:reconciliation} borrows the Budget Lab's corporate tax
-estimate.
+\textbf{Taxes we leave out.} Our net revenue leaves out corporate, sales,
+property and severance taxes. Section~\ref{sec:reconciliation} borrows the Budget
+Lab's corporate tax estimate.
 
 \textbf{No behavioral response.} Neither model changes labor supply, saving,
 avoidance or enforcement. We change what workers earn and keep every worker
@@ -33,7 +33,7 @@ employed, so our estimates leave out job losses.
 
 \textbf{Who receives the added capital income.} We give it to people who already
 realize capital income. The Budget Lab distributes it by wealth, so households
-that own assets and realize no income from them also receive some. It gives the
+that hold stocks or bonds and report no income from them also receive some. It gives the
 retirement part only to tax units that already draw taxable retirement income.
 
 \textbf{Pass-through income.} The Budget Lab assigns more of passive
@@ -73,7 +73,7 @@ estimates. The step that adds amounts from tax records, such as pensions,
 retirement withdrawals and self-employment income, can also give them to a
 dependent, because it does not check who files
 (\href{https://github.com/PolicyEngine/microcosm/issues/2105}{PolicyEngine/microcosm\#2105}).
-We do not know how much is misplaced. Five approximate fixes, each run on five
+We cannot yet say how much is misplaced. Five approximate fixes, each run on five
 of the twelve scenario cases, moved net revenue estimates by less than \$2B and
 poverty changes by less than \num{0.02} points. The microdata hold
 \href{https://github.com/PolicyEngine/us-model-version-drift/actions/runs/51008880881}{at
@@ -124,9 +124,9 @@ When we multiply December's rental gains and losses by one factor, so that they
 net to July's level, Rapid/proportional falls to \$284B, and Rapid/expansive on
 the Budget Lab's accounting falls to \$356B. The cut closes about two-thirds of
 the Rapid/proportional gap between the builds, and more than half of the gap in
-each of the five cases we reran. Rental gains, the part our scenarios raise,
-then total \$139B, against \$151B in July, so the test slightly overstates
-rent's share. The December build also holds more long-term capital gains in 2024
+each of the five cases we reran. Rental gains in 2024 then
+total \$139B, against \$151B in the July build. Our scenarios raise gains and leave losses
+unchanged, so the test slightly overstates rent's share. The December build also holds more long-term capital gains in 2024
 (\$1,340B against \$1,087B). Cutting those to July's level as well brings
 Rapid/proportional to \$270B, just below July's \$273B. The builds also differ
 in top incomes, retirement withdrawals and survey weights, and those differences

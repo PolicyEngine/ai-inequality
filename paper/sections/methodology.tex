@@ -38,7 +38,8 @@ microsimulation.
 
 \textbf{Accounting.} We define net government revenue as household taxes before
 refundable credits (federal and state, with the employee side of payroll tax)
-plus employer payroll tax, less refundable credits and benefit outlays. As a
+plus employer payroll tax, less refundable credits and benefit outlays. It leaves
+out corporate, sales, property and severance taxes. As a
 check, the change in market income less the change in household net income must
 equal the change in net revenue on the household side. The largest gap in any
 scenario rounds to \$\genIdentityMaxResidual B. We round each figure on its own,
@@ -106,8 +107,9 @@ variant ($\lambda<1$) narrows the distribution, the expansive variant
 The Budget Lab applies the transform to each tax unit's combined labor income,
 so both spouses' wages change by the same percentage. We apply it to each
 person's positive wages and nonfarm self-employment income, because the Social
-Security taxable maximum applies per person. The labor part of partnership and
-S-corporation profits grows at the same rate for everyone. We project a maximum
+Security taxable maximum applies per person. In our runs, the labor part of
+partnership and S-corporation profits grows at the same rate for everyone. The
+Budget Lab includes it in the labor income whose spread it changes. We project a maximum
 of \$\genSSCap{} in 2030; at baseline, \genShareWagesAboveCapPct\% of wage
 income lies above it and \genShareWorkersAboveCapPct\% of workers earn more than
 it. We write ``Rapid/expansive'' for Rapid growth with the expansive variant,

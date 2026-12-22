@@ -658,7 +658,7 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
           <p className="ai-scenarios-crossover">
             Under this variant, workers with less than{" "}
             <strong>${Math.round(crossover).toLocaleString("en-US")}</strong> in
-            wages and self-employment income in our runs{" "}
+            wages and self-employment income, before losses, in our runs{" "}
             {variantKey === "expansive" ? "lose" : "gain"} labor income against
             the CBO baseline.
           </p>
@@ -758,7 +758,9 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
             </p>
             <p>
               We change what workers earn and keep every worker employed, so our
-              poverty estimates leave out job losses. We model no behavioral
+              poverty estimates leave out job losses. In Rapid, if all wages change
+              proportionally, the 0.17-point fall in poverty has a 95% sampling
+              interval of 0.06 to 0.30 points. We model no behavioral
               responses, such as changes in hours or in when people sell assets. Our microdata include{" "}
               <a
                 href="https://github.com/PolicyEngine/microcosm/issues/958"
@@ -785,7 +787,7 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
               >
                 give them to a dependent
               </a>{" "}
-              instead of the person who files, and we don&apos;t know how much
+              instead of the person who files, and we can&apos;t yet say how much
               is misplaced. We are working to correct these errors. When we cut
               the withdrawals or moved the dependents&apos; amounts, net revenue
               estimates moved by less than $2B and poverty changes by up to 0.12

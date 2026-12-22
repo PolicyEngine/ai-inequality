@@ -727,7 +727,7 @@ function summaryForMetric(
         The SPM poverty rate rises from {shareTooltipFmt(startValue)} at
         baseline to {shareTooltipFmt(endValue)} at a 100% shift. Refundable
         credits and benefits cushion the very bottom, but as wages disappear an
-        increasing share of households fall below the SPM threshold.
+        increasing share of people fall below the SPM threshold.
       </>
     );
   }

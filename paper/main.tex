@@ -60,13 +60,18 @@ government revenue, benefit spending, poverty and inequality in 2030. The
 Budget Lab at Yale calibrated Slow, Moderate and Rapid scenarios to the
 economists' forecasts in \citet{karger2026}. We run them through
 PolicyEngine-US, an open-source static microsimulation of federal and state
-taxes and benefits, and keep every worker employed. If labor and capital keep today's shares of income, Rapid
+taxes and benefits. We keep every worker employed and hold poverty thresholds at
+their baseline values. Net revenue counts income and payroll taxes less
+refundable credits and benefits, and leaves out corporate, sales and property
+taxes. If labor and capital keep today's shares of income, Rapid
 growth raises net revenue by \amt{\genRapidFixedRev} and cuts Supplemental
 Poverty Measure (SPM) poverty by \absval{\genRapidFixedPovPp} percentage points.
 When income tilts toward capital as forecast and every wage grows
 at the same rate, \genKeptHouseholdRapidPct\% of that revenue gain remains, and SPM poverty falls
 \absval{\genRapidPropPovPp} points (95\% sampling interval \num{0.06} to \num{0.30}). Most of the
-lost revenue reflects slower growth in the income that households report. With the same
+lost revenue reflects slower growth in the income that households report. The Budget Lab also assumes how far
+AI might narrow or widen the spread of wages, and notes how little evidence
+bears on the size. With the same
 tilt toward capital, SPM poverty falls \absval{\genRapidCompPovPp} points and revenue
 rises \amt{\genRapidCompRev} if AI narrows the spread of wages. If AI widens it,
 poverty rises \absval{\genRapidExpPovPp} points and revenue rises
@@ -77,7 +82,8 @@ tax gain nearly doubles. Our microdata, built in July 2026, hold almost no tax r
 \$10~million. On our December 2026 build, which includes such returns but overstates rental
 income, the
 \amt{\genRapidPropRev} gain in Rapid with every wage growing at the same rate becomes
-\$308B, and every revenue and poverty change in the twelve cases keeps its direction.
+\$308B, and every revenue and poverty change keeps its direction in all twelve cases, four for
+each scenario.
 The model version we use counts population growth twice. Counting it once lowers the
 \amt{\genRapidPropRev} to \$260B.
 Revenue also depends on how much of the added capital income households realize: if every wage grows at the same rate, Rapid raises
@@ -138,7 +144,8 @@ medical practices, at its baseline level. We had counted Massachusetts's cash
 assistance twice, once as TANF and once as a state benefit. Gross taxes are
 higher in the expansive Rapid case than in the compressive one. With these fixes
 and the new inputs, governments pay out \genTransferAbsorbPct\% of that
-difference in transfers, against \genCorrTransferAbsorbPct\% before.
+difference as benefits and refundable credits, against
+\genCorrTransferAbsorbPct\% before.
 \item We reran the mechanism sweep, which moves 0\% to 100\% of labor income
 into capital income (Section~\ref{sec:sweep}), on 10 December 2026 with a newer
 model version. The sweep still leaves out self-employment income from specified

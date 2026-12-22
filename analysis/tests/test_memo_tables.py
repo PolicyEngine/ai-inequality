@@ -191,10 +191,6 @@ def test_capital_scope_table(run):
         assert _num(counted) == round(full[name]), name
         assert _num(excluded) == round(scope[name]), name
         assert _num(difference) == round(scope[name] - full[name]), name
-    gain, loss = _memo_has(
-        r"In Slow, leaving retirement income out turns a (\$\S+B) gain into a (\$\S+B) loss\."
-    )
-    _prints((gain, loss), (full["Slow"], -scope["Slow"]))
     assert [name for name in scope if full[name] > 0 > scope[name]] == ["Slow"]
 
 
@@ -474,7 +470,7 @@ def test_headline_findings_match_the_paper(run, paper, data_tests):
         r"\$(\d+)B\.\*\* Our \$(\d+)B estimate assumes that households realize the same "
         r"share of new capital income as they do of capital income today\. Lowering that "
         r"share to zero cuts the estimate by about \$(\d+)B\. We don't expect a share that low, "
-        r"because owners owe tax on pass-through profits as they earn them and retirees owe "
+        r"because owners owe tax on pass-through profits whether or not the business pays them out, and retirees owe "
         r"tax on what they withdraw\. The \$(\d+)B nearly matches the \$(\d+)B between our Rapid and Slow estimates, which differ in both growth and "
         r"the shift toward capital\."
     )
@@ -508,8 +504,9 @@ def test_opening_paragraph(run, paper):
         r"under rapid AI progress, the gain falls to (\$\d+B)\. On CBO's path, we estimate a poverty rate of ([\d.]+%) by the Supplemental Poverty "
         r"Measure \(SPM\)\. It falls ([\d.]+) percentage points in the first case and "
         r"([\d.]+) points in the second\. The spread of wages can matter more for poverty\. "
-        r"With the shift toward capital, and with changes in that spread whose size we take "
-        r"from the Budget Lab at Yale, poverty rises ([\d.]+) points if AI widens it and falls ([\d.]+) points if AI narrows it\."
+        r"The Budget Lab at Yale assumes how far AI might widen or narrow that spread, and notes how "
+        r"little evidence bears on the size\. With those assumed changes and the shift toward capital, "
+        r"poverty rises ([\d.]+) points if AI widens the spread and falls ([\d.]+) points if AI narrows it\."
     )
     labels = ("Rapid / shares fixed", PROP, "Rapid / expansive", "Rapid / compressive")
     revenue, poverty = _sizes(run, labels)
@@ -530,8 +527,9 @@ def test_opening_paragraph(run, paper):
     (fastest,) = _memo_has(
         r"CBO's path already includes a small effect from AI\. Growth of ([\d.]+)% is the "
         r"fastest of the three scenarios we run, which we call Rapid\. Net revenue counts "
-        r"household and payroll taxes, less refundable credits and benefits\. It leaves out corporate tax and health programs such as Medicaid\. "
-        r"We keep every worker employed, so our poverty estimates leave out job losses\."
+        r"income and payroll taxes, less refundable credits and benefits\. It leaves out corporate, sales and property taxes, and health programs such as Medicaid\. "
+        r"We keep every worker employed and hold poverty thresholds at their baseline values, so our "
+        r"poverty estimates leave out job losses and any rise in the poverty line\."
     )
     assert growth == fastest == paper["InputRapidGrowthPct"]
     speeds = [row["scenario"]["annual_gdp_growth"] for row in run["scenarios"]]
@@ -700,7 +698,7 @@ def test_the_abstracts_figures_and_directions(run, data_tests):
         r"Our microdata, built in July 2026, hold almost no tax returns with income above "
         r"\$10 million\. On our December 2026 build, which includes such returns but "
         r"overstates rental income, the (\S+B) gain in Rapid with every wage growing at the same rate becomes (\S+B), and every "
-        r"revenue and poverty change in the twelve cases keeps its direction\.",
+        r"revenue and poverty change keeps its direction in all twelve cases, four for each scenario\.",
     )
     published, _, data = data_tests
     later = _changes(data["later_build"]["scenarios"])
@@ -789,7 +787,7 @@ def test_the_papers_revision_notes(run):
         path,
         r"Gross taxes are higher in the expansive Rapid case than in the compressive one\. "
         r"With these fixes and the new inputs, governments pay out (\d+)% of that difference "
-        r"in transfers, against (\d+)% before\.",
+        r"as benefits and refundable credits, against (\d+)% before\.",
     )
     _prints(printed, (paid_out(run), paid_out(earlier)))
     printed = _says(
@@ -1459,7 +1457,7 @@ def test_states_named_match_the_run(run, paper):
         paper[f"State{n}"] for n in ("First", "Second", "Third", "Fourth", "Fifth")
     ]
     count, zeros = _memo_has(
-        r"(\w+) states levy no personal income tax in 2030\. (.*?) collect nothing more, "
+        r"(\w+) states levy no personal income tax in 2030\. In the taxes we count, we estimate no change for (.*?), "
         r"and Alaska's gain rounds to zero\."
     )
     zeros = re.split(r", | and ", zeros)
@@ -1561,7 +1559,9 @@ PROSE = [
     ),
     (r"Refundable credits account for the other \$(\d+)B", ["CreditSwing"]),
     (
-        r"states collect (\$\d+B) more in Rapid when the spread of wages holds\. Their "
+        r"states collect (\$\d+B) more in Rapid when the spread of wages holds, counting income "
+        r"and use taxes and Washington's tax on capital gains\. We count no sales, property, corporate "
+        r"or severance taxes, so we leave out any change in what states collect through them\. The states' "
         r"gain nearly doubles from (\$\d+B) when wages compress to (\$\d+B) when wages "
         r"spread",
         ["RapidPropState", "RapidCompState", "RapidExpState"],
@@ -1570,8 +1570,8 @@ PROSE = [
     (r"Washington collects (\$[\d.]+B) more from the two", ["WAState"]),
     (
         r"to the \$([\d.]+)B of corporate tax that CBO projects for 2030\. That gives "
-        r"\$(\d+)B in Rapid, and we add the same \$(\d+)B to our own total",
-        ["TheirCitAnchorB", "TheirRapidCit", "TheirRapidCit"],
+        r"\$(\d+)B in the three Rapid cases with the shift toward capital and ",
+        ["TheirCitAnchorB", "TheirRapidCit"],
     ),
 ]
 
@@ -1656,7 +1656,7 @@ def test_starting_capital_income(run, their_inputs):
         "paper/sections/intro.tex",
         r"Our capital base is (\d+)% larger, partly because we measure it before losses while "
         r"the Budget Lab nets some out, and partly because our baseline counts population "
-        r"growth twice\. We also collect more on each added dollar\.",
+        r"growth twice\. We also estimate more tax on each added dollar\.",
     )
     _prints([more], [excess])
     # The two write-ups that set the base beside our labor income.
@@ -1878,7 +1878,7 @@ def test_slow_compressive_loss_on_the_budget_lab_basis(path, cases):
     if path == "ai-scenarios-memo.md":
         printed = _says(
             path,
-            r"On that accounting, the gain shrinks most in Slow when income shifts toward "
+            r"On the Budget Lab's accounting over the full year, the gain shrinks most in Slow when income shifts toward "
             r"capital and the spread of wages also narrows\. It is (\d+)% smaller than with "
             r"shares and the spread unchanged in our estimates, and (\d+)% smaller in the "
             r"Budget Lab's\.",
@@ -1993,8 +1993,9 @@ def test_tax_on_each_added_dollar_of_capital_income(path, run, theirs):
     end = r"\s*(?:, or |\()(\d+)%\)?"
     printed = _says(
         path,
-        r"On that estimate, (?:it|the Budget Lab) collects (\S+B) on (\S+B) of added "
-        r"capital income" + end + r"[.,] (?:We|and we) collect (\S+B) on (\S+B)" + end,
+        r"(?:On that estimate, the Budget Lab collects|By that split, the Budget Lab's model puts) "
+        r"(\S+B) (?:of tax )?on (\S+B) of added capital income" + end
+        + r"[.,] (?:We estimate|and we collect) (\S+B) (?:of tax )?on (\S+B)" + end,
     )
     assert us["tax"] / us["income"] > them["tax"] / them["income"]
     _prints(
@@ -2009,12 +2010,12 @@ def test_tax_on_each_added_dollar_of_capital_income(path, run, theirs):
         ),
     )
     says_more = {
-        "ai-scenarios-memo.md": "we collect more tax on each added dollar of it.",
+        "ai-scenarios-memo.md": "we estimate more tax on each added dollar of it.",
         "paper/sections/reconciliation.tex": "We also estimate a higher tax on each added dollar",
         "analysis/AI_SCENARIOS.md": "We also estimate a higher tax on each added dollar",
     }
     assert says_more[path] in _plain(path)
-    assert "collect more on each added dollar" in _plain("paper/sections/intro.tex")
+    assert "estimate more tax on each added dollar" in _plain("paper/sections/intro.tex")
 
 
 @pytest.mark.parametrize("path", COMPARISONS)
@@ -2105,11 +2106,11 @@ def test_report_figure_for_slow_compressive(path, theirs, cases):
     if path == "ai-scenarios-memo.md":
         printed = _says(
             path,
-            r"The Budget Lab's report gives (\d+)% for that case, counting fiscal-year "
-            r"receipts\. On that basis, its workbook gives (\d+)% against the case with shares "
-            r"and the spread unchanged, and (\d+)% against a shares-fixed case in which the "
-            r"spread narrows too\.",
+            r"The Budget Lab's report gives (\d+)%, because it counts fiscal-year receipts and "
+            r"compares with a shares-fixed case in which the spread narrows too\. Against the case "
+            r"with shares and the spread unchanged, its workbook gives (\d+)% in fiscal-year receipts\.",
         )
+        printed = (*printed, printed[0])
     else:
         printed = _says(
             path,
@@ -2265,7 +2266,8 @@ def test_every_change_keeps_its_direction_in_every_data_test(run, data_tests):
         r"size\."
     )
     _memo_has(
-        r"the revenue and poverty changes in all twelve cases keep their direction\."
+        r"We run four cases in each of the three scenarios, and the revenue and poverty changes "
+        r"in all twelve keep their direction\."
     )
     for path in DATA_TEXTS[1:]:
         assert "scenario's revenue and poverty change keeps its direction" in _plain(path)
@@ -2525,10 +2527,45 @@ def test_method_notes_rental_test_details(data_tests):
     left = held["dec16"] * scaled["factor"]
     assert left < held["july"]
     for path, pattern in (
-        ("ai-scenarios-memo.md", r"That leaves (\S+B) of rental gains, .*? against (\S+B) in July, so"),
-        ("paper/sections/discussion.tex", r"then total (\S+B), against (\S+B) in July, so"),
+        ("ai-scenarios-memo.md", r"That leaves (\S+B) of rental gains in 2024, against (\S+B) in the July build\."),
+        ("paper/sections/discussion.tex", r"then total (\S+B), against (\S+B) in the July build\."),
     ):
-        _prints(_says(path, pattern + r" the test slightly overstates rent's share\."), (left, held["july"]))
+        _prints(_says(path, pattern + r" Our scenarios raise gains and leave losses unchanged, so the test slightly overstates rent's share\."), (left, held["july"]))
+
+
+def test_corporate_estimate_with_shares_fixed(theirs):
+    """The corporate estimate follows capital income, so it is smaller without the shift."""
+    cit = theirs["macro_cit_delta"]
+    (fixed,) = _memo_has(
+        r"in the three Rapid cases with the shift toward capital and (\$\d+B) in Rapid with "
+        r"shares fixed\. We add the same amounts to our own totals\."
+    )
+    _prints((fixed,), (cit["ai_R_F_S0_V1"],))
+    shifted = [cit[f"ai_R_R_{s}_V1"] for s in ("S0", "S2", "S3")]
+    assert max(shifted) - min(shifted) < 1e-6 and shifted[0] > cit["ai_R_F_S0_V1"]
+
+
+def test_panel_prints_the_sampling_interval(run, data_tests):
+    fall, low, high = _says(
+        "src/components/AIScenarios.jsx",
+        r"In Rapid, if all wages change proportionally, the ([\d.]+)-point fall in poverty has a "
+        r"95% sampling interval of ([\d.]+) to ([\d.]+) points\.",
+    )
+    fell = 100 * (run["baseline"]["spm_poverty_rate"] - _grid_row(run, PROP)["spm_poverty_rate"])
+    interval = sorted(-x for x in data_tests[2]["sampling"]["interval_95_points"])
+    _prints((fall, low, high), (fell, *interval), 2)
+
+
+def test_texts_name_the_taxes_we_leave_out():
+    """The state results' own scope note lists them, and each text repeats them."""
+    note = json.loads((ROOT / "analysis/outputs/state_exposure.json").read_text())["scope_note"]
+    assert "We count no sales, property, corporate or severance taxes" in note
+    for path in ("ai-scenarios-memo.md", "paper/sections/results.tex"):
+        _says(path, r"We count no sales, property, corporate or severance taxes, so we leave out any change in what states collect through them\.")
+    for path in ("paper/sections/discussion.tex", "paper/sections/methodology.tex"):
+        _says(path, r"leaves out corporate, sales, property and severance taxes\.")
+    _memo_has(r"It leaves out corporate, sales and property taxes, and health programs such as Medicaid\.")
+    _says("paper/main.tex", r"leaves out corporate, sales and property taxes\.")
 
 
 def test_texts_say_what_the_sweep_leaves_out():
@@ -2551,8 +2588,9 @@ def test_opening_says_the_rental_cut_removes_two_thirds_of_the_increase(run, dat
     assert round((later - cut) / (later - published[PROP][0]) * 3) == 2
     july, december, *printed = _memo_has(
         r"We use the build of (\d+ \w+ \d{4}) \(the July build\)\. On the build of "
-        r"(\d+ \w+ \d{4}) \(the December build\), the (\S+B) rises to (\S+B), and the "
-        r"revenue and poverty changes in all twelve cases keep their direction\. The "
+        r"(\d+ \w+ \d{4}) \(the December build\), the (\S+B) rises to (\S+B)\. We run "
+        r"four cases in each of the three scenarios, and the "
+        r"revenue and poverty changes in all twelve keep their direction\. The "
         r"December build overstates rental income\. When we cut its rental income, net of losses, to the "
         r"July build's level, about two-thirds of the increase goes away\. The July build "
         r"holds almost no tax returns with income above \$10 million, and we haven't "

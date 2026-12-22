@@ -463,7 +463,7 @@ describe("AIScenarios", () => {
     );
     const shown = Math.round(rapid.laborCrossoverIncome);
     expect(document.body.textContent).toContain(
-      `workers with less than $${shown.toLocaleString("en-US")} in wages and self-employment income in our runs lose labor income against the CBO baseline.`,
+      `workers with less than $${shown.toLocaleString("en-US")} in wages and self-employment income, before losses, in our runs lose labor income against the CBO baseline.`,
     );
     expect(document.body.textContent).not.toContain("relative to the proportional case");
   });

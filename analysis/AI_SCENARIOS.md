@@ -50,8 +50,9 @@ g_L)` times baseline. In levels, `Y1_i = C Y0_i^lambda`, so `C` has a closed
 form. The Budget Lab applies it to each tax unit's combined labor income, so
 both spouses' wages change by the same percentage. We apply it to each person's
 positive wages and nonfarm self-employment income, because the Social Security
-taxable maximum applies per person. The labor part of partnership and
-S-corporation profits grows at the same rate for everyone.
+taxable maximum applies per person. In our runs, the labor part of partnership
+and S-corporation profits grows at the same rate for everyone. The Budget Lab
+includes it in the labor income whose spread it changes.
 
 ### Inputs
 
@@ -202,7 +203,7 @@ and 25% of active profits up to a wage threshold at the 99.99th percentile, with
 75% above it. PolicyEngine-US has no passive or active flag, so we assign 25% of
 all pass-through income to capital, which is less than the Budget Lab assigns.
 
-**Business growth rates on household income.** The starting labor share of 55.5%
+**Forecast growth rates on household income.** The starting labor share of 55.5%
 describes the nonfarm business sector. The microdata record $16.4T of labor
 income and $5.3T of capital income in 2030, a much higher labor share. The two
 measures cover different income. Business output includes profits that
@@ -234,7 +235,7 @@ The step that adds amounts from tax records, such as pensions, retirement
 withdrawals and self-employment income, can give them to a dependent, because it
 splits each tax unit's total among its members without checking who files
 ([PolicyEngine/microcosm#2105](https://github.com/PolicyEngine/microcosm/issues/2105)).
-We do not know how much is misplaced. Five approximate fixes, each run on five
+We cannot yet say how much is misplaced. Five approximate fixes, each run on five
 of the twelve cases, move net revenue estimates by less than $2B and poverty
 changes by less than 0.02 points. In the main one, we move any amount above a
 dependent's survey answer, or all of it where the survey asks nothing, to the
@@ -269,7 +270,7 @@ that it nets to July's $92B, and reran five of the twelve cases. Rapid /
 proportional falls to $284B, which closes about two-thirds of the gap between
 the builds, and the cut closes more than half of the gap in each case. Rapid /
 expansive on the Budget Lab's accounting falls to $356B. Before losses, rental
-income falls from $410B to $139B in that test, against $151B in the July build,
+income in 2024 falls from $410B to $139B in that test, against $151B in the July build,
 so the test slightly overstates rental income's share. The December build also
 holds more long-term capital gains in 2024 ($1,340B against $1,087B). Cutting
 those to July's level as well brings Rapid / proportional to $270B.
@@ -370,7 +371,8 @@ collects on it, because the Budget Lab's workbook does not report that amount.
 
 **Distribute capital income by assets.** Microcosm carries `stock_assets` and
 `net_worth`, so we could distribute the added capital income by wealth, as the
-Budget Lab does, and reach households that own assets and realize nothing. We
+Budget Lab does, and reach households that hold stocks or bonds and report no
+income from them. We
 would first have to decide which person and which type of income receives the flow
 in a household that reports none.
 

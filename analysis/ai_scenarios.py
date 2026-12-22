@@ -31,7 +31,7 @@ Three channels, following their Table 1:
              g_L = (theta1_L (1 + g_Y) - theta0_L) / theta0_L.
 3. Labor     A log-scale spread transform with parameter lambda = 1 +/- g_Y:
    inequality  ln Y1_i = mu1 + lambda (ln Y0_i - mu0),
-                          compressive below 1, expansive above 1. The Budget Lab applies it
+             compressive below 1, expansive above 1. The Budget Lab applies it
              to each tax unit's combined labor income; we apply it to each
              person's.
 
@@ -620,7 +620,7 @@ def modelled_factor_shares(
 ):
     """Labor and capital shares of positive modelled market income.
 
-        These are shares of the positive income flows that the scenarios change.
+    These are shares of the positive income flows that the scenarios change.
     The 55.5% that the scenarios start from is labor's share of nonfarm
     business output, which covers different income: it includes retained
     corporate profits, for example, and leaves out capital gains and
