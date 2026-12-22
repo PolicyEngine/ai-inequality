@@ -9,21 +9,32 @@ memo is updated. The memo's generated copy must also match its source.
 
 import json
 import re
+from datetime import datetime
 from pathlib import Path
 
 import pytest
+
+from analysis import reconcile_budget_lab as bridge
+from analysis.ai_scenarios import rescale_labor_income
 
 ROOT = Path(__file__).resolve().parents[2]
 MEMO = ROOT / "ai-scenarios-memo.md"
 MEMO_JS = ROOT / "src" / "data" / "memoContent.js"
 RUN = ROOT / "analysis" / "outputs" / "ai_scenarios.json"
+#: The run behind the memo's previous version, whose figures the revision note
+#: quotes, and the July-inputs run on the current code.
+EARLIER_RUN = ROOT / "analysis" / "outputs" / "ai_scenarios_buildp_corrected.json"
+JULY_RUN = ROOT / "analysis" / "outputs" / "ai_scenarios_v1_0_0_inputs.json"
+#: The two data builds the limits section compares.
+BUILD_O_RUN = ROOT / "analysis" / "outputs" / "ai_scenarios_buildo.json"
+BUILD_P_RUN = ROOT / "analysis" / "outputs" / "ai_scenarios_buildp_published.json"
 VALUES = ROOT / "paper" / "values_generated.tex"
 
 HELD_BANNER = (
     "*Draft — HELD, not sent.*\n\n"
     "*PolicyEngine · prepared with the AV Tax Policy Roundtable of 30 July 2026 in mind*"
 )
-BYLINE = "*July 30, 2026 · Max Ghenis*"
+BYLINE = "*July 30, 2026 · Updated December 22, 2026 · Max Ghenis*"
 
 
 def _num(text):
@@ -64,7 +75,9 @@ def _grid_row(run, label):
 def test_baseline_line(run):
     text = MEMO.read_text()
     match = re.search(
-        r"Baseline SPM\s+poverty ([\d.]+)%, net Gini ([\d.]+)\.", text
+        r"In\s+the\s+baseline,\s+we\s+estimate\s+SPM\s+poverty\s+of\s+([\d.]+)%\s+and\s+a\s+"
+        r"net\s+Gini\s+of\s+([\d.]+)\.",
+        text,
     )
     assert match
     assert float(match.group(1)) == round(100 * run["baseline"]["spm_poverty_rate"], 2)
@@ -127,13 +140,16 @@ def test_capital_scope_table(run):
 
 
 def test_crossover_table(run):
-    rows = _table("| Rapid variant | λ | Crossover |")
+    rows = _table("| Rapid variant | λ | Crossover | Workers below it |")
     assert [r[0] for r in rows] == ["Compressive", "Expansive"]
-    for variant, lam, crossover in rows:
+    for variant, lam, crossover, below in rows:
         row = _grid_row(run, f"Rapid / {variant.lower()}")
-        assert float(lam) == round(row["diagnostics"]["inequality_lambda"], 3)
-        income = _num(crossover.split("—")[0])
-        assert income == round(row["diagnostics"]["labor_crossover_income"])
+        exponent = row["diagnostics"]["inequality_lambda"]
+        assert float(lam) == round(exponent, 3)
+        assert _num(crossover) == round(row["diagnostics"]["labor_crossover_income"])
+        # Y1 / Y0 = (Y0 / crossover) ** (lambda - 1): above 1 below the
+        # crossover exactly when lambda is below 1.
+        assert below == ("gain" if exponent < 1 else "lose")
 
 
 def test_site_copy_is_generated_from_the_memo():
@@ -153,25 +169,301 @@ def paper():
 
 
 def _memo_has(pattern):
-    match = re.search(pattern, MEMO.read_text(), flags=re.S)
-    assert match, pattern
-    return match.groups()
+    """Groups of the one match in the memo, read with its line breaks as spaces."""
+    text = re.sub(r"\s+", " ", MEMO.read_text())
+    matches = list(re.finditer(pattern, text))
+    assert len(matches) == 1, (len(matches), pattern)
+    return matches[0].groups()
 
 
 def _pnum(paper, name):
     return float(paper[name].replace(",", ""))
 
 
+def _pov_pp(run, row):
+    return 100 * (row["spm_poverty_rate"] - run["baseline"]["spm_poverty_rate"])
+
+
 def test_headline_findings_match_the_paper(paper):
-    fixed, prop = _memo_has(
-        r"poverty falls ([\d.]+)\s+points if the gains split at today's factor "
-        r"shares, and only ([\d.]+) points with"
+    """The three numbered findings: directions as well as amounts."""
+    revenue, poverty = _memo_has(
+        r"If Rapid growth raised labor and capital income equally, we estimate that "
+        r"governments would collect \$(\d+)B more in 2030, net of benefits and "
+        r"refundable credits, and poverty would fall ([\d.]+) percentage points"
     )
-    assert -float(fixed) == _pnum(paper, "RapidFixedPovPp")
-    assert -float(prop) == _pnum(paper, "RapidPropPovPp")
-    move, span = _memo_has(r"revenue moves (\d+)% while poverty moves \*\*([\d.]+) points\*\*")
-    assert move == paper["RapidRevRelMovePct"]
-    assert span == paper["RapidPovSpanPp"]
+    assert float(revenue) == _pnum(paper, "RapidFixedRev")
+    assert -float(poverty) == _pnum(paper, "RapidFixedPovPp")
+    revenue, poverty, kept, poverty_kept = _memo_has(
+        r"governments collect \$(\d+)B more and poverty falls ([\d.]+) points\. That "
+        r"keeps (\d+)% of the revenue gain and (\d+)% of the poverty reduction"
+    )
+    assert float(revenue) == _pnum(paper, "RapidPropRev")
+    assert -float(poverty) == _pnum(paper, "RapidPropPovPp")
+    assert kept == paper["RapidShareKeptPct"]
+    assert poverty_kept == paper["RapidPovGainKeptPct"]
+    _memo_has(
+        r"\*\*1\. The shift toward capital takes back about half of Rapid growth's "
+        r"revenue gain and most of its poverty reduction\.\*\*"
+    )
+    assert 45 <= _pnum(paper, "RapidShareKeptPct") <= 55
+    assert 0 < _pnum(paper, "RapidPovGainKeptPct") < 50
+
+    _memo_has(
+        r"\*\*2\. In Rapid, poverty falls if AI narrows the wage distribution and rises "
+        r"if AI widens it\.\*\*"
+    )
+    assert _pnum(paper, "RapidCompPovPp") < 0 < _pnum(paper, "RapidExpPovPp")
+    low, high, spread, fall, rise = _memo_has(
+        r"revenue rises \$(\d+)B if wages compress and \$(\d+)B if they spread, a "
+        r"(\d+)% difference\. Poverty falls ([\d.]+) points in the first case and "
+        r"rises ([\d.]+) points in the second"
+    )
+    assert float(low) == _pnum(paper, "RapidCompRev")
+    assert float(high) == _pnum(paper, "RapidExpRev")
+    assert spread == paper["RapidRevRelMovePct"]
+    assert -float(fall) == _pnum(paper, "RapidCompPovPp")
+    assert float(rise) == _pnum(paper, "RapidExpPovPp")
+
+    none, full, full_again, span, scenarios = _memo_has(
+        r"\*\*3\. If households realized none of AI's new capital income, governments "
+        r"would collect \$(\d+)B more in Rapid, not \$(\d+)B\.\*\* Our \$(\d+)B estimate "
+        r"assumes that households realize new capital income at today's rate\. Lowering "
+        r"that rate to zero cuts the estimate by about \$(\d+)B\. By comparison, "
+        r"\$(\d+)B separates the Slow and Rapid estimates, which differ in both growth "
+        r"and the shift toward capital"
+    )
+    assert float(none) == _pnum(paper, "RealZeroRev")
+    assert float(full) == float(full_again) == _pnum(paper, "RealFullRev")
+    assert span == paper["RealFullLessZeroB"]
+    assert scenarios == paper["ScenarioSpanB"]
+    # Slow and Rapid differ in growth and in the size of the shift.
+    assert _pnum(paper, "InputSlowGrowthPct") < _pnum(paper, "InputRapidGrowthPct")
+    assert _pnum(paper, "InputSlowLaborSharePct") > _pnum(
+        paper, "InputRapidLaborSharePct"
+    )
+
+
+def test_opening_paragraph(paper):
+    growth, revenue, poverty, swing = _memo_has(
+        r"If AI speeds growth to ([\d.]+)% a year and shifts income toward capital as "
+        r"economists forecast, we estimate that governments would collect "
+        r"\$(\d+)B more in 2030, net of benefits and refundable credits, and poverty "
+        r"would fall ([\d.]+) percentage points\. If AI also widens or narrows the spread of wages, poverty could instead rise or "
+        r"fall by more than ([\d.]+) points"
+    )
+    assert growth == paper["InputRapidGrowthPct"]
+    assert float(revenue) == _pnum(paper, "RapidPropRev")
+    assert -float(poverty) == _pnum(paper, "RapidPropPovPp")
+    assert _pnum(paper, "RapidExpPovPp") > float(swing)
+    assert -_pnum(paper, "RapidCompPovPp") > float(swing)
+
+
+def _revision_figures(run, bridge_ours, bridge_theirs):
+    """The revision table's rows, from one run."""
+
+    def revenue(label):
+        return round(_grid_row(run, label)["total_rev_change_b"])
+
+    def poverty(label):
+        return round(_pov_pp(run, _grid_row(run, label)), 2)
+
+    prop = _grid_row(run, "Rapid / proportional")
+    fixed = _grid_row(run, "Rapid / shares fixed")
+    (none_realized,) = [
+        r["total_rev_change_b"]
+        for r in run["sensitivities"]["realization"]
+        if r["scenario"]["realization_rate"] == 0
+    ]
+    (excluding_retirement,) = [
+        r["total_rev_change_b"]
+        for r in run["sensitivities"]["capital_scope_excluding_retirement"]
+        if r["scenario"]["name"] == "Rapid"
+    ]
+    return {
+        "Rapid / proportional: revenue": revenue("Rapid / proportional"),
+        "Rapid / proportional: poverty, points": poverty("Rapid / proportional"),
+        "Rapid: aggregate labor income": round(
+            100 * prop["scenario"]["labor_growth"], 2
+        ),
+        "Rapid: share of shares-fixed revenue kept": round(
+            100 * prop["total_rev_change_b"] / fixed["total_rev_change_b"]
+        ),
+        "Rapid / compressive: revenue": revenue("Rapid / compressive"),
+        "Rapid / expansive: revenue": revenue("Rapid / expansive"),
+        "Rapid / compressive: poverty, points": poverty("Rapid / compressive"),
+        "Rapid / expansive: poverty, points": poverty("Rapid / expansive"),
+        "Rapid, no new capital income realized: revenue": round(none_realized),
+        "Rapid, excluding retirement income: revenue": round(excluding_retirement),
+        "Moderate / proportional: revenue": revenue("Moderate / proportional"),
+        "Rapid / expansive, Budget Lab accounting: ours": bridge_ours,
+        "Rapid / expansive, Budget Lab accounting: theirs": bridge_theirs,
+    }
+
+
+def test_revision_table(run, paper):
+    """Earlier figures are the ones the previous version printed; current ones
+    are this run's."""
+    earlier = json.loads(EARLIER_RUN.read_text())
+    before = _revision_figures(
+        earlier, _pnum(paper, "RevBridgeOursOld"), _pnum(paper, "RevBridgeTheirsOld")
+    )
+    after = _revision_figures(
+        run, _pnum(paper, "BridgeOursTotal"), _pnum(paper, "BridgeTheirsTotal")
+    )
+    rows = _table("| Estimate | Earlier version | Now |")
+    assert [r[0] for r in rows] == list(after)
+    for label, old, new in rows:
+        assert _num(old) == before[label], label
+        assert _num(new) == after[label], label
+
+    spreads = _memo_has(
+        r"the revenue gain with wider wages now exceeds the gain with compressed wages "
+        r"by (\d+)%, down from (\d+)%"
+    )
+    for text, doc in zip(spreads, (run, earlier)):
+        wide = _grid_row(doc, "Rapid / expansive")["total_rev_change_b"]
+        narrow = _grid_row(doc, "Rapid / compressive")["total_rev_change_b"]
+        assert float(text) == round(100 * (wide / narrow - 1))
+
+
+def test_changed_conclusions(run, paper):
+    """Each conclusion the revision note says changed did change."""
+    earlier = json.loads(EARLIER_RUN.read_text())
+    prop = "Rapid / proportional"
+    assert _pov_pp(earlier, _grid_row(earlier, prop)) > 0
+    # A small reduction: under a quarter of a point, now as then.
+    _memo_has(
+        r"The shift toward capital now leaves a small poverty reduction in Rapid\. We "
+        r"had reported a small increase\."
+    )
+    assert -0.25 < _pov_pp(run, _grid_row(run, prop)) < 0
+    assert _pov_pp(earlier, _grid_row(earlier, prop)) < 0.25
+
+    (reported,) = _memo_has(
+        r"Rapid raises revenue at every realized share\. We had reported a loss below "
+        r"a ([\d.]+)% share"
+    )
+    grid = sorted(
+        (r["scenario"]["realization_rate"], r["total_rev_change_b"])
+        for r in earlier["sensitivities"]["realization"]
+    )
+    (breakeven,) = [
+        x0 - y0 * (x1 - x0) / (y1 - y0)
+        for (x0, y0), (x1, y1) in zip(grid, grid[1:])
+        if y0 < 0 <= y1
+    ]
+    assert float(reported) == round(100 * breakeven, 1)
+    assert all(
+        r["total_rev_change_b"] > 0 for r in run["sensitivities"]["realization"]
+    )
+
+    _memo_has(
+        r"Our two choices about the tax base, on realization and retirement income, no "
+        r"longer move revenue more than the choice between Slow and Rapid\."
+    )
+    for doc, outweighs in ((earlier, True), (run, False)):
+        rapid = _grid_row(doc, prop)["total_rev_change_b"]
+        cases = [rapid] + [
+            r["total_rev_change_b"]
+            for r in doc["sensitivities"]["realization"]
+            + doc["sensitivities"]["capital_scope_excluding_retirement"]
+            if r["scenario"]["name"] == "Rapid"
+        ]
+        scenarios = rapid - _grid_row(doc, "Slow / proportional")["total_rev_change_b"]
+        assert (max(cases) - min(cases) > scenarios) is outweighs
+
+    (cut,) = _memo_has(
+        r"Excluding retirement income cuts the Rapid estimate by (\d+)%\. We had "
+        r"reported half"
+    )
+    assert cut == paper["RapidScopeCutPct"]
+    (old_scope,) = [
+        r["total_rev_change_b"]
+        for r in earlier["sensitivities"]["capital_scope_excluding_retirement"]
+        if r["scenario"]["name"] == "Rapid"
+    ]
+    assert round(old_scope / _grid_row(earlier, prop)["total_rev_change_b"], 1) == 0.5
+
+
+def test_revision_note_sizes_the_stored_input_fix():
+    """On the July inputs, the previous code and this one differ only by it."""
+    revenue, poverty = _memo_has(
+        r"that fix alone moves revenue by up to \$([\d.]+)B and poverty changes by up "
+        r"to ([\d.]+) points"
+    )
+    earlier = json.loads(EARLIER_RUN.read_text())
+    july = json.loads(JULY_RUN.read_text())
+    pairs = [
+        (_grid_row(earlier, r["scenario"]["label"]), r) for r in july["scenarios"]
+    ]
+    assert len(pairs) == 12
+    revenue_moves = [
+        abs(b["total_rev_change_b"] - a["total_rev_change_b"]) for a, b in pairs
+    ]
+    poverty_moves = [abs(_pov_pp(july, b) - _pov_pp(earlier, a)) for a, b in pairs]
+    assert float(revenue) == round(max(revenue_moves), 1)
+    assert float(poverty) == round(max(poverty_moves), 2)
+
+
+def test_head_start_correction_figures(paper):
+    amount, low, high = _memo_has(
+        r"as enrolled and so added \$(\d+)B to 2030 baseline income\. That correction "
+        r"moved six of the twelve revenue estimates by \$(\d+)B to \$(\d+)B and no "
+        r"poverty estimate"
+    )
+    assert amount == paper["PubEarlyHeadStartB"]
+    before = json.loads(BUILD_P_RUN.read_text())
+    after = json.loads(EARLIER_RUN.read_text())
+    moves = []
+    for row in after["scenarios"]:
+        old = _grid_row(before, row["scenario"]["label"])
+        moves.append(abs(row["total_rev_change_b"] - old["total_rev_change_b"]))
+        assert abs(_pov_pp(after, row) - _pov_pp(before, old)) < 1e-9
+    moved = [m for m in moves if m > 0.5]
+    assert len(moves) == 12 and len(moved) == 6
+    assert float(low) == round(min(moved))
+    assert float(high) == round(max(moved)) == _pnum(paper, "CorrMaxRevMoveB")
+
+
+def test_data_build_sensitivity(paper):
+    revenue, poverty, prop_poverty, ny_old, ny_new = _memo_has(
+        r"moved revenue estimates by less than \$(\d+)B and poverty changes by up to "
+        r"([\d.]+) points\. In Rapid with the spread of wages unchanged, the poverty "
+        r"change moved ([\d.]+) points\. State estimates can move by a larger share: New "
+        r"York's gain in that case rose from \$([\d.]+)B to \$([\d.]+)B"
+    )
+    assert _pnum(paper, "StabMaxAbsRevB") < float(revenue)
+    assert poverty == paper["StabMaxPovChangePp"]
+    old = json.loads(BUILD_O_RUN.read_text())
+    new = json.loads(BUILD_P_RUN.read_text())
+    label = "Rapid / proportional"
+    move = abs(_pov_pp(new, _grid_row(new, label)) - _pov_pp(old, _grid_row(old, label)))
+    assert float(prop_poverty) == round(move, 2)
+    assert ny_old == paper["StabNYOld"]
+    assert ny_new == paper["StabNYNew"]
+    assert 100 * (float(ny_new) / float(ny_old) - 1) > _pnum(paper, "StabMaxRelPct")
+    # The two build dates the memo gives.
+    assert "20260722T" in old["metadata"]["certified_data_build_id"]
+    assert "20260728T" in new["metadata"]["certified_data_build_id"]
+
+
+def test_realization_step(run):
+    low, high = _memo_has(r"Each additional quarter adds \$(\d+)B to \$(\d+)B")
+    grid = sorted(
+        (r["scenario"]["realization_rate"], r["total_rev_change_b"])
+        for r in run["sensitivities"]["realization"]
+    )
+    steps = [b[1] - a[1] for a, b in zip(grid, grid[1:])]
+    assert len(steps) == 4
+    assert float(low) == round(min(steps))
+    assert float(high) == round(max(steps))
+
+
+def test_every_estimate_falls_without_retirement_income(run):
+    _memo_has(r"Leaving them out lowers every estimate")
+    for r in run["sensitivities"]["capital_scope_excluding_retirement"]:
+        full = _grid_row(run, f"{r['scenario']['name']} / proportional")
+        assert r["total_rev_change_b"] < full["total_rev_change_b"]
 
 
 def test_bridge_table_and_ratio_match_the_paper(paper):
@@ -184,34 +476,48 @@ def test_bridge_table_and_ratio_match_the_paper(paper):
             _pnum(paper, "BridgeWedge"),
             _pnum(paper, f"Bridge{source}Total"),
         ], source
-    ratio, ours_pct, theirs_pct = _memo_has(
-        r"\*\*We are ([\d.]+)× their estimate\*\* — ([\d.]+)% of CBO 2030 revenue "
-        r"against their ([\d.]+)%"
+    excess, ours_pct, theirs_pct = _memo_has(
+        r"Our total exceeds theirs by (\d+)%, and equals ([\d.]+)% of CBO's projected "
+        r"2030 revenue against their ([\d.]+)%"
     )
-    assert ratio == paper["BridgeRatio"]
+    assert float(excess) == round(100 * (_pnum(paper, "BridgeRatio") - 1))
     assert ours_pct == paper["BridgeOursCboPct"]
     assert theirs_pct == paper["BridgeTheirsCboPct"]
 
 
-def test_realization_prose_matches_the_paper(paper):
-    wedge, all_in = _memo_has(
-        r"would still collect about \$(\d+)B\s+on the same shock.*?to about \+\$(\d+)B"
+def test_states_named_match_the_run(run, paper):
+    """The five largest gains, in order, and the seven zeros."""
+    groups = _memo_has(
+        r"Five states collect (\d+)% of the net state gain when the spread holds: "
+        r"California \(\$([\d.]+)B\), New York \(\$([\d.]+)B\), New Jersey "
+        r"\(\$([\d.]+)B\), Massachusetts \(\$([\d.]+)B\) and Maryland "
+        r"\(\$([\d.]+)B\)"
     )
-    assert float(wedge) == _pnum(paper, "TheirRapidCit")
-    assert float(all_in) == _pnum(paper, "RealZeroAllIn")
-    low, high = _memo_has(r"Poverty is flat across the entire sweep, ([\d.]+)% to ([\d.]+)%")
-    assert low == paper["RealPovMinPct"]
-    assert high == paper["RealPovMaxPct"]
+    assert groups[0] == paper["StateTopFiveSharePct"]
+    named = zip(("CA", "NY", "NJ", "MA", "MD"), groups[1:])
+    assert [f"{code} +{amount}" for code, amount in named] == [
+        paper[f"State{n}"] for n in ("First", "Second", "Third", "Fourth", "Fifth")
+    ]
+    (zeros,) = _memo_has(r"and collect nothing more: (.*?)\. Alaska")
+    assert sorted(re.split(r", | and ", zeros)) == sorted(
+        re.split(r", | and ", paper["ZeroStatesList"])
+    )
+    alaska = _grid_row(run, "Rapid / proportional")["state_deltas"]["AK"]
+    assert abs(alaska["state_net_change_b"]) < 0.05
 
 
-def test_tilt_ratios_match_the_paper(paper):
-    ours, theirs = _memo_has(
-        r"our ratios are ([\d.]+× / [\d.]+× / [\d.]+×) against\s+their "
-        r"([\d.]+× / [\d.]+× / [\d.]+×)"
+def test_run_details_match_the_metadata(run, paper):
+    date, version, runner, commit = _memo_has(
+        r"We ran these scenarios on (\d+ \w+ \d{4}) \(UTC\) with policyengine-us "
+        r"\[([\d.]+)\]\(.*?\), policyengine ([\d.]+) and Microcosm's US 2024 build p "
+        r"\(commit `(\w+)`"
     )
-    names = ("Slow", "Mod", "Rapid")
-    assert ours == " / ".join(f"{paper['TiltOursMatched' + n]}×" for n in names)
-    assert theirs == " / ".join(f"{paper['TiltTheirs' + n]}×" for n in names)
+    assert datetime.strptime(date, "%d %B %Y").date().isoformat() == (
+        run["metadata"]["run_date"]
+    )
+    assert version == paper["ModelVersion"]
+    assert runner == paper["RunnerVersion"]
+    assert commit == paper["DataBuildShort"]
 
 
 #: Each memo sentence that quotes a figure, as a regex whose groups are the
@@ -219,135 +525,135 @@ def test_tilt_ratios_match_the_paper(paper):
 #: are normalized; the memo prints what the macro rounds to).
 PROSE = [
     (
-        r"Moderate labor share rises from ([\d.]+)% to\s+([\d.]+)% and the Rapid share "
-        r"from ([\d.]+)% to ([\d.]+)%",
+        r"labor share rises from ([\d.]+)% to ([\d.]+)% in Moderate and from ([\d.]+)% "
+        r"to ([\d.]+)% in Rapid",
         ["RevModLaborShareOld", "RevModLaborShareNew", "RevRapidLaborShareOld",
          "RevRapidLaborShareNew"],
     ),
     (
-        r"Rapid aggregate labor\s+income now grows ([\d.]+)% instead of falling ([\d.]+)%",
-        ["RevRapidLaborGrowthNew", "-RevRapidLaborGrowthOld"],
+        r"annual real GDP growth of ([\d.]+)%, ([\d.]+)% and ([\d.]+)% through 2030 and "
+        r"labor shares of ([\d.]+)%, ([\d.]+)% and ([\d.]+)% in 2030",
+        ["InputSlowGrowthPct", "InputModGrowthPct", "InputRapidGrowthPct",
+         "InputSlowLaborSharePct", "InputModLaborSharePct", "InputRapidLaborSharePct"],
     ),
     (
-        r"poverty falls ([\d.]+)\s+points where we had reported a ([\d.]+)-point rise",
-        ["-RevRapidPropPovPpNew", "RevRapidPropPovPpOld"],
+        r"labor income ends ([\d.]+)% above the baseline path and capital income "
+        r"([\d.]+)% above it",
+        ["RevRapidLaborGrowthNew", "RevRapidCapGrowthNew"],
     ),
     (
-        r"realized \((\+\$\d+B)\), where we had reported a\s+loss below a ([\d.]+)% realized",
-        ["RevRealZeroRevNew", "RevRealBreakevenOldPct"],
+        r"Security cap \(\$([\d,]+) in 2030\)\. In the baseline, ([\d.]+)% of workers "
+        r"earn more than the cap, and ([\d.]+)% of wages fall above it",
+        ["SSCap", "ShareWorkersAboveCapPct", "ShareWagesAboveCapPct"],
     ),
     (
-        r"Rapid / proportional revenue moves from (\+\$\d+B) to (\+\$\d+B)",
-        ["RevRapidPropRevOld", "RevRapidPropRevNew"],
+        r"grows by the same ([\d.]+)% in Rapid whichever way the spread moves, yet "
+        r"payroll receipts rise \$(\d+)B when wages compress, rise \$(\d+)B when the "
+        r"spread holds and fall \$(\d+)B when wages spread",
+        ["RapidCompLaborPct", "RapidCompPayroll", "RapidPropPayroll",
+         "-RapidExpPayroll"],
     ),
     (
-        r"headline moves from (\+\$\d+B) to (\+\$\d+B),\s+against\s+their \$(\d+)B, now "
-        r"\$(\d+)B",
-        ["RevBridgeOursOld", "RevBridgeOursNew", "RevBridgeTheirsOld",
-         "RevBridgeTheirsNew"],
+        r"holding shares fixed multiplies the gain by ([\d.]+) in Slow, ([\d.]+) in "
+        r"Moderate and ([\d.]+) in Rapid in our estimates, against ([\d.]+), ([\d.]+) "
+        r"and ([\d.]+) in theirs",
+        ["TiltOursMatchedSlow", "TiltOursMatchedMod", "TiltOursMatchedRapid",
+         "TiltTheirsSlow", "TiltTheirsMod", "TiltTheirsRapid"],
     ),
     (
-        r"takes Rapid revenue from\s+(\+\$\d+B) to (\+\$\d+B), a \$(\d+)B span against "
-        r"the \$(\d+)B",
-        ["RealFullRev", "RealZeroRev", "RealFullLessZeroB", "ScenarioSpanB"],
-    ),
-    (r"capital set cuts it to\s+(\+\$\d+B)", ["RapidScopeExcl"]),
-    (
-        r"payroll receipts\s+\*rise\* \$(\d+)B, against \$(\d+)B when.*?payroll loss of "
-        r"\$(\d+)B",
-        ["RapidCompPayroll", "RapidPropPayroll", "-RapidExpPayroll"],
-    ),
-    (r"the\s+same ([\d.]+)%; only its distribution differs", ["RapidCompLaborPct"]),
-    (
-        r"over\s+the \$(\d+)B of gross factor income their shock adds, (\d+)% / (\d+)% / "
-        r"(\d+)% for",
-        ["TheirRapidGrossIncomeB", "AtrTheirs0", "AtrTheirs1", "AtrTheirs2"],
+        r"holding shares fixed multiplies our Rapid gain by ([\d.]+)\.",
+        ["TiltOursHouseholdRapid"],
     ),
     (
-        r"our Rapid cells run (\d+)% / (\d+)% / (\d+)%, higher in every cell",
-        ["AtrOurs0", "AtrOurs1", "AtrOurs2"],
+        r"households' market income rises \$(\d+)B with the forecast shift and "
+        r"\$([\d,]+)B with shares fixed",
+        ["RapidPropMarketDelta", "RapidFixedMarketDelta"],
     ),
     (
-        r"gross tax collections swing \$(\d+)B, and automatic transfer responses absorb"
-        r"\s+\$(\d+)B",
-        ["GrossTaxSwing", "TransferSwing"],
+        r"average tax rate on Rapid's added income between (\d+)% and (\d+)%",
+        ["AtrTheirs0", "AtrTheirs2"],
     ),
     (
-        r"Non-credit transfers alone swing \*\*\$(\d+)B\*\*:\s+(−\$\d+B) under compressive"
-        r".*?to (\+\$\d+B) under expansive",
-        ["BenefitSwing", "RapidCompBenefits", "RapidExpBenefits"],
+        r"we estimate (\d+)% when wages compress, (\d+)% when the spread holds and "
+        r"(\d+)% when wages spread, against their (\d+)%, (\d+)% and (\d+)%",
+        ["AtrOurs0", "AtrOurs1", "AtrOurs2", "AtrTheirs0", "AtrTheirs1", "AtrTheirs2"],
     ),
     (
-        r"SNAP carries \$(\d+)B of the swing \((−\$\d+B) to (\+\$\d+B)\) and SSI \$(\d+)B;"
-        r" Moderate shows the\s+same shape at (−\$\d+B) to (\+\$\d+B)",
+        r"would add about \$(\d+)B at any realized share and bring the total at 0% to "
+        r"about (\$\d+B)",
+        ["TheirRapidCit", "RealZeroAllIn"],
+    ),
+    (
+        r"Poverty stays between ([\d.]+)% and ([\d.]+)% throughout",
+        ["RealPovMinPct", "RealPovMaxPct"],
+    ),
+    (
+        r"gross tax collections rise by \$(\d+)B\. Benefits and refundable credits also "
+        r"rise, by \$(\d+)B, and absorb (\d+)% of that difference",
+        ["GrossTaxSwing", "TransferSwing", "TransferAbsorbPct"],
+    ),
+    (
+        r"Benefit programs account for \$(\d+)B of the \$(\d+)B\. Their spending falls "
+        r"\$(\d+)B when wages compress, which raises low earners' incomes, and rises "
+        r"\$(\d+)B when wages spread",
+        ["BenefitSwing", "TransferSwing", "-RapidCompBenefits", "RapidExpBenefits"],
+    ),
+    (
+        r"SNAP accounts for \$(\d+)B of that range \((−\$\d+B) to (\+\$\d+B)\) and SSI "
+        r"for \$(\d+)B\. In Moderate, benefit spending ranges from (−\$\d+B) to "
+        r"(\+\$\d+B)",
         ["SnapSwing", "RapidCompSnap", "RapidExpSnap", "SsiSwing", "ModCompBenefits",
          "ModExpBenefits"],
     ),
-    (r"Refundable credits contribute the remaining \$(\d+)B", ["CreditSwing"]),
+    (r"Refundable credits account for the other \$(\d+)B", ["CreditSwing"]),
     (
-        r"our Rapid payroll gain is ([\d.]+)\s+times theirs \((\+\$\d+B) against "
-        r"(\+\$\d+B)\)",
-        ["PayrollFixedRapidRatio", "PayrollFixedRapidOurs", "PayrollFixedRapidTheirs"],
-    ),
-    (r"outlay side of the ([\d.]+)-point poverty span", ["RapidPovSpanPp"]),
-    (
-        r"\*\*(\+\$\d+B)\*\* under Rapid / proportional, nearly\s+doubling from (\+\$\d+B) "
-        r"to (\+\$\d+B)",
+        r"states collect (\$\d+B) more in Rapid when the spread of wages holds\. Their "
+        r"gain nearly doubles from (\$\d+B) when wages compress to (\$\d+B) when wages "
+        r"spread",
         ["RapidPropState", "RapidCompState", "RapidExpState"],
     ),
-    (
-        r"state credits adds \$(\d+)B — another \d+% on top of the (\+\$\d+B) federal take",
-        ["RapidExpStateNet", "BridgeOursTotal"],
-    ),
-    (
-        r"more than half of the (\+\$\d+B) \((\d+)%\) lands in five\s+states",
-        ["RapidPropState", "StateTopFiveSharePct"],
-    ),
     # Washington's modeled receipts also include its tax on millionaires.
-    (r"Washington\b(?:(?!\n\n).)*?collects?\s+\*\*(\+\$[\d.]+B)\*\*", ["WAState"]),
+    (r"Washington collects (\$[\d.]+B) more from the two", ["WAState"]),
     (
-        r"\(ours ([+−]\d+/[+−]\d+/[+−]\d+) against theirs ([+−]\d+/[+−]\d+/[+−]\d+)\s+"
-        r"across the\s+compressive, proportional and expansive",
-        ["PayrollTripletOurs", "PayrollTripletTheirs"],
+        r"by the \$([\d.]+)B of corporate tax that CBO projects for 2030",
+        ["TheirCitAnchorB"],
     ),
     (
-        r"ours is ([\d.]+)× theirs \(([\d.]+)× on this expansive cell\)",
-        ["IITRatioProp", "IITRatio"],
+        r"In Rapid, we estimate that payroll tax rises \$(\d+)B when wages compress, "
+        r"rises \$(\d+)B when the spread holds and falls \$(\d+)B when wages spread\. The "
+        r"Budget Lab estimates a \$(\d+)B rise, a \$(\d+)B rise and a \$(\d+)B fall",
+        ["PayrollOurs0", "PayrollOurs1", "-PayrollOurs2", "PayrollTheirs0",
+         "PayrollTheirs1", "-PayrollTheirs2"],
     ),
     (
-        r"nearly constant at \$(\d+)B / \$(\d+)B / \$(\d+)B",
+        r"our \$(\d+)B Rapid payroll gain exceeds their \$(\d+)B by",
+        ["PayrollFixedRapidOurs", "PayrollFixedRapidTheirs"],
+    ),
+    (
+        r"Our Rapid income tax estimates exceed theirs by \$(\d+)B when wages "
+        r"compress, \$(\d+)B when the spread holds and \$(\d+)B when wages spread",
         ["IITGap0", "IITGap1", "IITGap2"],
     ),
     (
-        r"capital base at \$([\d.]+)T against our \$[\d.]+T, (\d+)% larger",
-        ["TheirYZeroKT", "BaseGapPct"],
-    ),
-    (
-        r"tilt claim at ([\d.]+)× for\s+Rapid; on the same federal-plus-corporate basis "
-        r"ours is ([\d.]+)× \(Slow ([\d.]+)× vs\s+their ([\d.]+)×, Moderate ([\d.]+)× vs "
-        r"([\d.]+)×\).*?Our household-total ([\d.]+)×",
-        ["TiltTheirsRapid", "TiltOursMatchedRapid", "TiltOursMatchedSlow",
-         "TiltTheirsSlow", "TiltOursMatchedMod", "TiltTheirsMod",
-         "TiltOursHouseholdRapid"],
-    ),
-    (
-        r"\(their grid, against the shares-fixed proportional\s+cell, puts it at (\d+)%\); "
-        r"we get (\d+)% lower",
-        ["SlowCompTheirsLowerPct", "SlowCompOursLowerPct"],
+        r"taxable capital income, (\d+)% more than their \$([\d.]+)T",
+        ["BaseGapPct", "TheirYZeroKT"],
     ),
 ]
+
+TRIPLETS = {
+    "AtrTheirs": "AtrTheirsTriplet",
+    "AtrOurs": "AtrOursMatchedTriplet",
+    "IITGap": "IITGapTriplet",
+    "PayrollOurs": "PayrollTripletOurs",
+    "PayrollTheirs": "PayrollTripletTheirs",
+}
 
 
 def _expected(paper, name):
     sign = -1 if name.startswith("-") else 1
     name = name.lstrip("-")
-    for prefix, macro in (
-        ("AtrTheirs", "AtrTheirsTriplet"),
-        ("AtrOurs", "AtrOursMatchedTriplet"),
-        ("IITGap", "IITGapTriplet"),
-    ):
-        if name.startswith(prefix) and name[len(prefix) :].isdigit():
-            return sign * float(paper[macro].split("/")[int(name[len(prefix) :])])
+    if name[:-1] in TRIPLETS and name[-1].isdigit():
+        return sign * float(paper[TRIPLETS[name[:-1]]].split("/")[int(name[-1])])
     return sign * float(paper[name].replace(",", ""))
 
 
@@ -356,12 +662,160 @@ def test_memo_prose_figures_match_the_paper(paper, pattern, names):
     groups = _memo_has(pattern)
     assert len(groups) == len(names)
     for text, name in zip(groups, names):
-        if "/" in text:
-            assert text.replace("−", "-") == paper[name], name
-        else:
-            assert _num(text) == _expected(paper, name), name
+        assert _num(text) == _expected(paper, name), name
+
+
+def test_baseline_shares_and_capital_base(run):
+    """Two figures the paper's macros print at another precision."""
+    (labor_share,) = _memo_has(r"in 2030, down from ([\d.]+)%")
+    scenario = _grid_row(run, "Rapid / proportional")["scenario"]
+    assert float(labor_share) == round(100 * scenario["baseline_labor_share"], 1)
+    (capital,) = _memo_has(r"We start from \$([\d.]+)T of taxable capital income")
+    assert float(capital) == round(
+        run["baseline"]["context"]["positive_capital_income_t"], 2
+    )
+
+
+def test_payroll_agreement_claim(paper):
+    (gap,) = _memo_has(r"agree within about \$(\d+)B in all nine cases")
+    assert float(gap) == round(_pnum(paper, "PayrollMaxCellGap"))
+
+
+@pytest.fixture(scope="module")
+def theirs():
+    return bridge.load_theirs(bridge.THEIRS_PATH)
+
+
+def test_tilt_channels(run):
+    """Why the shift toward capital costs revenue: less income, taxed less."""
+    _memo_has(r"Most of Rapid's loss arises because household income grows less\.")
+    national, modelled = _memo_has(
+        r"labor earns ([\d.]+)% of income\. In our microdata labor earns (\d+)%, three "
+        r"times what capital does"
+    )
+    prop = _grid_row(run, "Rapid / proportional")
+    fixed = _grid_row(run, "Rapid / shares fixed")
+    context = run["baseline"]["context"]
+    assert float(national) == round(100 * prop["scenario"]["baseline_labor_share"], 1)
+    assert float(modelled) == round(100 * context["modelled_labor_share"])
+    assert (
+        round(
+            context["positive_labor_income_t"] / context["positive_capital_income_t"], 1
+        )
+        == 3.0
+    )
+
+    takes = _memo_has(
+        r"collect less of each added dollar, (\d+)% against (\d+)%, because"
+    )
+    rates = [r["total_rev_change_b"] / r["market_income_change_b"] for r in (prop, fixed)]
+    assert [float(t) for t in takes] == [round(100 * rate) for rate in rates]
+    # "Most": the income gap explains over half at either case's average take.
+    income_gap = fixed["market_income_change_b"] - prop["market_income_change_b"]
+    loss = fixed["total_rev_change_b"] - prop["total_rev_change_b"]
+    assert all(0.5 < rate * income_gap / loss < 1 for rate in rates)
+
+
+def test_slow_compressive_loss_on_the_budget_lab_basis(run, theirs):
+    """Both figures cover federal tax, theirs and ours, with their corporate tax."""
+    ours_pct, theirs_pct = _memo_has(
+        r"In Slow with compressed wages, where the shift takes the largest share of the "
+        r"gain, the gain falls (\d+)% below the shares-fixed case in our estimates and "
+        r"(\d+)% in theirs"
+    )
+    ours_lower, theirs_lower = {}, {}
+    for name, code in bridge.VARIANT.items():
+        fixed_id = f"ai_{code}_F_S0_V1"
+        fixed = (
+            bridge.our_side(bridge.our_row(run, name, "none", shares_fixed=True))[
+                "microsim_total"
+            ]
+            + theirs.loc[fixed_id, "macro_cit_delta"]
+        )
+        for variant, labor in bridge.LABOR.items():
+            cell_id = f"ai_{code}_R_{labor}_V1"
+            total = (
+                bridge.our_side(bridge.our_row(run, name, variant))["microsim_total"]
+                + theirs.loc[cell_id, "macro_cit_delta"]
+            )
+            ours_lower[name, variant] = 100 * (1 - total / fixed)
+            theirs_lower[name, variant] = 100 * (
+                1
+                - theirs.loc[cell_id, "total_with_macro_cit"]
+                / theirs.loc[fixed_id, "total_with_macro_cit"]
+            )
+    slow = ("Slow", "compressive")
+    assert float(ours_pct) == round(ours_lower[slow])
+    assert float(theirs_pct) == round(theirs_lower[slow])
+    assert max(ours_lower, key=ours_lower.get) == slow
+    assert max(theirs_lower, key=theirs_lower.get) == slow
+
+
+def test_payroll_and_income_tax_excess(run, theirs):
+    (payroll,) = _memo_has(r"Rapid payroll gain exceeds their \$\d+B by (\d+)%")
+    fixed = bridge.our_side(bridge.our_row(run, "Rapid", "none", shares_fixed=True))
+    ratio = fixed["payroll"] / theirs.loc["ai_R_F_S0_V1", "revenues_payroll_tax"]
+    assert float(payroll) == round(100 * (ratio - 1))
+
+    (income_tax,) = _memo_has(r"When the spread holds, ours exceeds theirs by (\d+)%")
+    ours = bridge.our_side(bridge.our_row(run, "Rapid", "proportional"))["iit_net"]
+    them = bridge.their_side(theirs.loc["ai_R_R_S0_V1"])["iit_net"]
+    assert float(income_tax) == round(100 * (ours / them - 1))
+
+
+def test_income_tax_explains_the_gap_between_totals(run, theirs):
+    _memo_has(r"Income tax explains nearly all of the gap between our totals\.")
+    for variant, labor in bridge.LABOR.items():
+        ours = bridge.our_side(bridge.our_row(run, "Rapid", variant))
+        them = bridge.their_side(theirs.loc[f"ai_R_R_{labor}_V1"])
+        gap = ours["microsim_total"] - them["microsim_total"]
+        assert (ours["iit_net"] - them["iit_net"]) / gap > 0.9, variant
+
+
+def test_job_losses_limit():
+    """The spread change moves no worker to zero earnings."""
+    _memo_has(
+        r"We change what workers earn and keep every worker employed, so our poverty "
+        r"estimates leave out job losses\."
+    )
+    values = [1.0, 20_000.0, 90_000.0, 1_000_000.0]
+    for lam in (0.928, 1.0, 1.072):
+        assert (rescale_labor_income(values, [1.0] * 4, 0.0041, lam) > 0).all()
+
+
+def test_household_ratio_gap_is_the_corporate_tax(paper):
+    """Our household ratio exceeds the matched one because of corporate tax;
+    without it, the federal keep-rate is close to the household one."""
+    _memo_has(
+        r"includes state taxes and benefits, which barely change the ratio\. It leaves "
+        r"out corporate tax"
+    )
+    household = _pnum(paper, "KeptHouseholdRapidPct")
+    assert abs(_pnum(paper, "KeptFederalNoWedgeRapidPct") - household) <= 1
+    assert _pnum(paper, "KeptMatchedRapidPct") - household >= 5
+
+
+def test_report_figure_for_slow_compressive(theirs):
+    """Their report prints 82%: its grid against the compressed shares-fixed cell."""
+    (printed,) = _memo_has(
+        r"Their report prints (\d+)%, measured against a shares-fixed case that also "
+        r"compresses wages"
+    )
+    totals = theirs["total_with_macro_cit"]
+    assert float(printed) == round(
+        100 * (1 - totals["ai_S_R_S2_V1"] / totals["ai_S_F_S2_V1"])
+    )
 
 
 def test_revision_note_untouched_cells_claim(paper):
-    _memo_has(r"Slow and the shares-fixed counterfactuals move by less\s+than \$0\.1B")
+    _memo_has(r"Slow and the shares-fixed counterfactuals move by less than \$0\.1B")
     assert float(paper["RevUntouchedMaxMoveB"]) < 0.1
+
+
+def test_known_microdata_limit_is_stated_once():
+    """The limits section names the open microdata issue and gives no figure."""
+    (effect,) = _memo_has(
+        r"PolicyEngine/microcosm#2105\]\(https://github\.com/PolicyEngine/microcosm/"
+        r"issues/2105\)\)\. (We are correcting this and haven't measured[^.]*)\."
+    )
+    assert not re.search(r"\d", effect)

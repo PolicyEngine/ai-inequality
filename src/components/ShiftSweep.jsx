@@ -1342,7 +1342,8 @@ function TiltComparison({ tilt }) {
       {" "}
       The match covers labor income only. The forecast scenarios above also add
       growth, and they raise households&apos; capital income at the economy-wide
-      capital rate rather than by the labor income households lose. Take{" "}
+      capital rate rather than by the amount the tilt takes from labor income.
+      Take{" "}
       {tilt.name}{" "}
       with proportional wage changes and all new capital income realized, the
       cards&apos; default. Against the same growth with factor
@@ -1578,8 +1579,8 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
           {forecastBand && (
             <p className="shift-sweep-description">
               For scale: compared with the same growth at fixed factor shares,
-              the tilt forecasters expect by 2030 lowers labor income by the
-              same share as shifting{" "}
+              the tilt economists forecast for 2030 in each scenario lowers
+              labor income by the same share as shifting{" "}
               {forecastBand.markers
                 .map(
                   (marker) => `${marker.shiftPct.toFixed(1)}% (${marker.name})`,

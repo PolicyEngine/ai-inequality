@@ -166,10 +166,11 @@ function IncomeShift() {
           <p className="policy-analysis-subtitle">
             {countryKey === "us" ? (
               <>
-                First, the three AI futures forecasters actually expect, scored
-                through the full tax and benefit system. Then the mechanism at
-                full range: shift 0–100% of {laborTerm} income into capital and
-                watch how current law responds.
+                First, we score three AI futures, built from economists&apos;
+                forecasts for slow, moderate and rapid AI adoption, through the
+                full tax and benefit system. Then we shift 0–100% of{" "}
+                {laborTerm} income into capital and show how current law
+                responds.
               </>
             ) : (
               <>

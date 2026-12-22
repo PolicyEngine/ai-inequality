@@ -116,7 +116,7 @@ def main():
         "forecast-equivalent range\n"
         f"(Slow {ks['Slow']:.1f}, Moderate {ks['Moderate']:.1f}, Rapid {ks['Rapid']:.1f})",
         xy=(band, ax.get_ylim()[0]),
-        xytext=(10, -880),
+        xytext=(10, 780),
         fontsize=7.5,
         color=TEAL,
     )

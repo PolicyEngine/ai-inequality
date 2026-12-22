@@ -4,337 +4,320 @@
 
 *PolicyEngine · prepared with the AV Tax Policy Roundtable of 30 July 2026 in mind*
 
-**Correction, 26 September 2026.** Earlier versions of this memo counted Head
-Start and Early Head Start in household net income. The model version they ran
-on, policyengine-us 1.764.6, values both programs at their per-enrollee cost.
-The microdata carry a modeled Head Start take-up flag but none for Early Head
-Start, so every eligible child under three and every eligible pregnant person counted as
-enrolled in Early Head Start. That put $124B of Early Head Start and $5B of
-Head Start into 2030 baseline net income, and because eligibility is
-income-tested, the amount rose and fell with the wage shocks. We reran every
-scenario on the same model and data with both programs kept out of net income,
-as current PolicyEngine does. Neither program counts toward SPM resources, so
-every poverty figure is unchanged. Every tax cell is also unchanged. Six of the
-twelve revenue cells move, by $2B to $8B; net Gini levels rise by about 0.005;
-across the Rapid wage-spread variants, revenue now moves 46%, not 36%; and the
-transfer system absorbs $43B of the Rapid gross-tax swing, about a third, where
-we had reported $57B, nearly half. This version also corrects one explanation:
-our household-total tilt ratio (2.72×) exceeds our ratio on their
-federal-plus-corporate basis (2.00×) mainly because that basis carries the
-Budget Lab's corporate wedge, not because of state taxes and transfers.
+If AI speeds growth to 3.3% a year and shifts income toward capital as
+economists forecast, we estimate that governments would collect $272B more in
+2030, net of benefits and refundable credits, and poverty would fall 0.17
+percentage points. If AI also widens or narrows the spread of wages, poverty
+could instead rise or fall by more than 1.5 points.
 
-**Note, 18 December 2026.** Every figure here uses the Budget Lab's July 2026
-inputs (AI-Fiscal v1.0.0) on policyengine-us 1.764.6. The Budget Lab revised
-those inputs on 9 October 2026 (v1.0.1). We haven't rerun this memo on the
-revision yet, so its figures, and its comparison with the Budget Lab's own
-numbers, describe the July inputs.
-
-The Budget Lab's [How potential AI futures would play out in the current tax
+The Budget Lab at Yale estimates how AI-driven growth would change federal
+revenue in 2030, in [How potential AI futures would play out in the current tax
 system](https://budgetlab.yale.edu/research/how-potential-ai-futures-would-play-out-current-tax-system)
-(Iselin and Nunn, 20 July) asks what AI-driven growth does to federal receipts,
-and finds the answer is less than you would hope, because growth skewed toward
-capital is growth the tax base collects less of.
+(Iselin and Nunn, 20 July 2026, updated 9 October 2026). Its Slow, Moderate and
+Rapid scenarios come from economists' forecasts in [Karger et al.
+(2026)](https://www.nber.org/papers/w35046). We run the same scenarios through
+PolicyEngine, which adds state taxes, benefit programs and the Supplemental
+Poverty Measure (SPM).
 
-PolicyEngine has been running an open labor-to-capital income-shift analysis
-since last fall — an experiment that sweeps a 0–100% shift of labor income into
-capital income and measures the revenue, poverty and inequality consequences at
-each step, live at
-[policyengine.org/us/ai-inequality/income-shift](https://policyengine.org/us/ai-inequality/income-shift).
-The Budget Lab's report gave that work an external anchor. We extended the same
-framework to the Karger et al. scenarios they calibrate to, deliberately
-adopting their calibration so that what differs is model coverage rather than
-assumptions. PolicyEngine carries the transfer system, the SPM poverty measure,
-and the state codes their tax model does not. Three things follow that a
-revenue-only score cannot show.
+Each scenario has four cases. One raises labor and capital income equally
+("shares fixed"). The other three shift income toward capital as the economists
+forecast, and leave the spread of wages unchanged ("proportional"), narrow it
+("compressive") or widen it ("expansive").
 
-**1. The tilt toward capital turns growth's poverty gain into a marginal
-loss.** In the Rapid scenario — 3.3% annual real GDP growth either way —
-poverty falls 1.09 points if the gains split at today's factor shares, and
-rises 0.11 points with the tilt forecasters expect under a
-distribution-neutral wage spread.
+**1. The shift toward capital takes back about half of Rapid growth's revenue
+gain and most of its poverty reduction.** If Rapid growth raised labor and
+capital income equally, we estimate that governments would collect $577B more in
+2030, net of benefits and refundable credits, and poverty would fall 1.09
+percentage points. With the shift the economists forecast, and no change in the
+spread of wages, we estimate that governments collect $272B more and poverty
+falls 0.17 points. That keeps 47% of the revenue gain and 16% of the poverty
+reduction.
 
-**2. The assumption with the least evidence behind it decides the household
-outcome.** The Budget Lab is explicit that nobody knows whether AI compresses or
-widens the wage distribution, so they span the range. Across that span in Rapid,
-revenue moves 46% while poverty moves **3.26 points**, from 10.59% to 13.85%.
+**2. In Rapid, poverty falls if AI narrows the wage distribution and rises if AI
+widens it.** The Budget Lab finds no compelling evidence on which will happen,
+so it models both. We estimate that revenue rises $235B if wages compress and
+$311B if they spread, a 33% difference. Poverty falls 1.58 points in the first
+case and rises 1.55 points in the second.
 
-**3. Two definitional choices about the tax base matter more than the choice
-between Slow, Moderate and Rapid.** How much AI capital income is realized, and
-whether taxable retirement distributions count as capital, together range the
-Rapid revenue estimate from −$60B to +$211B.
+**3. If households realized none of AI's new capital income, governments would
+collect $26B more in Rapid, not $272B.** Our $272B estimate assumes that
+households realize new capital income at today's rate. Lowering that rate to
+zero cuts the estimate by about $245B. By comparison, $265B separates the Slow
+and Rapid estimates, which differ in both growth and the shift toward capital.
+
+## Revision, 22 December 2026
+
+On 9 October 2026 the Budget Lab corrected its inputs ([AI-Fiscal
+v1.0.1](https://github.com/Budget-Lab-Yale/AI-Fiscal/releases/tag/v1.0.1)). It
+had taken GDP growth from the economists in the survey but the labor share from
+all respondents, and it now takes both from the economists. The 2030 labor share
+rises from 53.8% to 54.0% in Moderate and from 51.3% to 52.0% in Rapid. We reran
+every scenario on the corrected inputs, with the same model and microdata, and
+the table sets our new estimates beside those in the memo's [earlier
+version](https://github.com/PolicyEngine/ai-inequality/commits/main/ai-scenarios-memo.md).
+
+| Estimate | Earlier version | Now |
+| --- | --- | --- |
+| Rapid / proportional: revenue | +$211B | +$272B |
+| Rapid / proportional: poverty, points | +0.11 | −0.17 |
+| Rapid: aggregate labor income | −0.94% | +0.41% |
+| Rapid: share of shares-fixed revenue kept | 37% | 47% |
+| Rapid / compressive: revenue | +$173B | +$235B |
+| Rapid / expansive: revenue | +$252B | +$311B |
+| Rapid / compressive: poverty, points | −1.54 | −1.58 |
+| Rapid / expansive: poverty, points | +1.72 | +1.55 |
+| Rapid, no new capital income realized: revenue | −$60B | +$26B |
+| Rapid, excluding retirement income: revenue | +$106B | +$177B |
+| Moderate / proportional: revenue | +$144B | +$161B |
+| Rapid / expansive, Budget Lab accounting: ours | +$301B | +$344B |
+| Rapid / expansive, Budget Lab accounting: theirs | +$216B | +$246B |
+
+In Rapid, the revenue gain with wider wages now exceeds the gain with compressed
+wages by 33%, down from 46%.
+
+Four conclusions changed:
+
+- The shift toward capital now leaves a small poverty reduction in Rapid. We had
+  reported a small increase.
+- Rapid raises revenue at every realized share. We had reported a loss below a
+  22.5% share.
+- Our two choices about the tax base, on realization and retirement income, no
+  longer move revenue more than the choice between Slow and Rapid.
+- Excluding retirement income cuts the Rapid estimate by 35%. We had reported
+  half.
+
+Slow and the shares-fixed counterfactuals move by less than $0.1B on the new
+inputs. We also now pass wage changes to a few benefit rules, such as TANF's
+earned-income test, that had read unchanged earnings. On the July inputs, that
+fix alone moves revenue by up to $2.1B and poverty changes by up to 0.05 points.
+We also correct two statements that didn't depend on the inputs: we had compared
+average tax rates on different definitions of revenue, and we had credited all
+of Washington State's added revenue to its capital gains tax.
+
+On 26 September 2026 we took Head Start and Early Head Start out of household
+net income, because the model had counted everyone eligible for Early Head Start
+as enrolled and so added $124B to 2030 baseline income. That correction moved
+six of the twelve revenue estimates by $2B to $8B and no poverty estimate.
 
 ## Scenario results
 
-Change against the same-year current-law baseline, 2030, $B. Baseline SPM
-poverty 12.13%, net Gini 0.4678.
+Slow, Moderate and Rapid assume annual real GDP growth of 2.0%, 2.6% and 3.3%
+through 2030 and labor shares of 55.0%, 54.0% and 52.0% in 2030, down from
+55.5%. With Rapid's forecast shares, labor income ends 0.41% above the baseline
+path and capital income 15.60% above it.
+
+The table shows changes in 2030 from current law, in $B. Revenue counts
+household taxes and employer payroll taxes, less refundable credits and
+benefits. The income tax column covers federal tax, and it and the state column
+come before refundable credits. In the baseline, we estimate SPM poverty of
+12.13% and a net Gini of 0.4678.
 
 | Scenario | Revenue | Income tax | Payroll | State | Poverty | Δ pp | Net Gini |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Slow / shares fixed | +47 | +29 | +10 | +6 | 11.99% | −0.14 | 0.4680 |
+| Slow / shares fixed | +47 | +29 | +10 | +6 | 12.01% | −0.12 | 0.4680 |
 | Slow / compressive | +3 | +3 | −1 | +1 | 12.01% | −0.12 | 0.4675 |
 | Slow / proportional | +6 | +11 | −5 | +2 | 12.17% | +0.04 | 0.4685 |
 | Slow / expansive | +10 | +19 | −10 | +3 | 12.33% | +0.20 | 0.4695 |
-| Moderate / shares fixed | +287 | +178 | +61 | +35 | 11.46% | −0.67 | 0.4690 |
-| Moderate / compressive | +125 | +65 | +33 | +15 | 11.18% | −0.95 | 0.4646 |
-| Moderate / proportional | +144 | +114 | +7 | +21 | 12.00% | −0.13 | 0.4709 |
-| Moderate / expansive | +165 | +164 | −20 | +28 | 12.84% | +0.71 | 0.4771 |
-| Rapid / shares fixed | +576 | +358 | +121 | +71 | 11.04% | −1.09 | 0.4703 |
-| Rapid / compressive | +173 | +98 | +34 | +24 | 10.59% | −1.54 | 0.4630 |
-| Rapid / proportional | +211 | +193 | −16 | +36 | 12.24% | +0.11 | 0.4750 |
-| Rapid / expansive | +252 | +294 | −70 | +48 | 13.85% | +1.72 | 0.4875 |
+| Moderate / shares fixed | +287 | +178 | +61 | +35 | 11.48% | −0.65 | 0.4691 |
+| Moderate / compressive | +142 | +72 | +39 | +17 | 11.13% | −1.00 | 0.4644 |
+| Moderate / proportional | +161 | +121 | +13 | +22 | 11.89% | −0.24 | 0.4706 |
+| Moderate / expansive | +180 | +172 | −13 | +29 | 12.76% | +0.63 | 0.4769 |
+| Rapid / shares fixed | +577 | +358 | +121 | +71 | 11.04% | −1.09 | 0.4703 |
+| Rapid / compressive | +235 | +124 | +58 | +30 | 10.55% | −1.58 | 0.4621 |
+| Rapid / proportional | +272 | +220 | +7 | +42 | 11.96% | −0.17 | 0.4742 |
+| Rapid / expansive | +311 | +322 | −47 | +54 | 13.68% | +1.55 | 0.4866 |
 
-"Shares fixed" grows both factors at the scenario's GDP rate — the counterfactual
-behind their finding that revenue gains would be roughly twice as large with
-factor shares held at 2026 levels.
+As wages spread, income tax revenue rises because more income falls in higher
+brackets, and payroll tax revenue falls because more wages exceed the Social
+Security cap ($214,200 in 2030). In the baseline, 5.7% of workers earn more than
+the cap, and 15.8% of wages fall above it. Aggregate labor income grows by the
+same 0.41% in Rapid whichever way the spread moves, yet payroll receipts rise
+$58B when wages compress, rise $7B when the spread holds and fall $47B when
+wages spread.
 
-Both of their mechanisms reproduce. Within each scenario, moving compressive to
-expansive raises income tax revenue through progressivity and lowers payroll
-revenue as earnings cross the Social Security cap ($214,200 in 2030; at
-baseline, 15.8% of wage income and 5.7% of workers sit above it).
-
-The cap effect runs in both directions, which is worth stating because it is
-easy to get backwards: under Rapid / compressive, aggregate labor income *falls*
-0.94% and payroll receipts still *rise* $34B, because compression moves earnings
-from above the cap to below it.
-
-## What the tilt toward capital costs
+## The cost of the shift toward capital
 
 | Scenario | Shares fixed | As forecast | Share kept |
 | --- | --- | --- | --- |
 | Slow | +$47B | +$6B | 14% |
-| Moderate | +$287B | +$144B | 50% |
-| Rapid | +$576B | +$211B | 37% |
+| Moderate | +$287B | +$161B | 56% |
+| Rapid | +$577B | +$272B | 47% |
 
-Their "roughly twice as large" claim is specifically about Rapid; their grid
-puts it at exactly 2.11×. Our 2.7× above is not directly comparable — it is an
-all-government household total with no corporate wedge. Restated on their
-federal-plus-corporate basis, our ratios are 3.13× / 1.65× / 2.00× against
-their 3.62× / 1.71× / 2.11× — the two models agree on the tilt, scenario by
-scenario. The larger household-total ratio mostly reflects the missing wedge:
-their corporate wedge grows with the capital shock, so on their basis it
-cushions the as-forecast cell. State taxes and the transfer system add to what
-the tilt costs in dollars but leave the ratio essentially unchanged.
+Most of Rapid's loss arises because household income grows less. The scenarios
+set growth rates for a national economy in which labor earns 55.5% of income. In
+our microdata labor earns 75%, three times what capital does, so faster growth
+in capital income doesn't make up for slower growth in labor income. We estimate
+that households' market income rises $887B with the forecast shift and $1,519B
+with shares fixed. Governments also collect less of each added dollar, 31%
+against 38%, because added capital income pays no payroll tax and part of it
+faces lower income tax rates.
 
-Their most extreme case checks out too: for Slow with compressive labor
-inequality they report the gain 82% lower than with shares and distribution
-unchanged; we get 93% lower.
+The Budget Lab reports that Rapid's revenue gain would be nearly twice as large
+with factor shares fixed. Its total covers federal individual income tax,
+payroll tax and corporate tax. On that basis, holding shares fixed multiplies
+the gain by 3.16 in Slow, 1.53 in Moderate and 1.72 in Rapid in our estimates,
+against 3.68, 1.58 and 1.79 in theirs. In Slow with compressed wages, where the
+shift takes the largest share of the gain, the gain falls 76% below the
+shares-fixed case in our estimates and 84% in theirs. (Their report prints 82%,
+measured against a shares-fixed case that also compresses wages.)
 
-An independent cross-check: they report an average tax rate of 21%–34% on gross
-factor income in Rapid. Our Rapid / proportional turns a $760B market income
-increase into $211B of receipts — **27.8%**, inside their band, from a different
-model on different microdata.
+Our own total includes state taxes and benefits, which barely change the ratio.
+It leaves out corporate tax, which PolicyEngine doesn't model and which grows
+with capital income and so offsets part of the loss. Without it, holding shares
+fixed multiplies our Rapid gain by 2.12.
 
-## The two assumptions that dominate
+The Budget Lab puts the average tax rate on Rapid's added income between 21% and
+32%. Dividing added federal income, payroll and corporate tax by the income each
+model adds, we estimate 30% when wages compress, 34% when the spread holds and
+39% when wages spread, against their 21%, 26% and 32%.
 
-**Realization.** Their capital shock assumes AI does not change the realized
-share of capital income; they flag this as a limitation. Since unrealized gains,
-retained earnings and accruals inside retirement accounts never reach the
-individual tax base, it is doing real work. Holding Rapid / proportional fixed
-and varying only how much of the incremental capital flow lands on a tax return:
+## Two choices about the tax base
+
+**Realization.** The Budget Lab assumes that AI doesn't change the share of
+capital income that households realize, and names that as a limitation.
+Unrealized gains, retained earnings and growth inside retirement accounts don't
+appear on individual tax returns. We keep Rapid's growth and shift toward
+capital and today's spread of wages, and vary the share of the added capital
+income that does appear:
 
 | Realized share | Revenue |
 | --- | --- |
-| 0% | −$60B |
-| 25% | +$7B |
-| 50% | +$74B |
-| 75% | +$142B |
-| 100% (their assumption) | +$211B |
+| 0% | +$26B |
+| 25% | +$87B |
+| 50% | +$148B |
+| 75% | +$209B |
+| 100% (their assumption) | +$272B |
 
-Linear to within a percent, with **breakeven at 22.5%**. Below that, the
-household side of the fiscal system loses money on Rapid AI growth: labor
-income still falls, and there is not enough taxable capital income reaching
-returns to offset it. One important counterweight sits outside our model:
-corporate tax is levied upstream of household realization, so the Budget Lab's
-corporate wedge would still collect about $84B on the same shock regardless of
-realization — enough to keep the all-in total (household, state and
-corporate) positive, about +$24B, even at the 0% floor. Low realization shifts
-the entire fiscal burden of an AI boom onto the corporate side; it does not
-eliminate it.
+Each additional quarter adds $61B to $62B. Corporations pay their tax before
+households realize anything, so the Budget Lab's corporate estimate would add
+about $74B at any realized share and bring the total at 0% to about $101B.
+Poverty stays between 11.96% and 12.03% throughout.
 
-Poverty is flat across the entire sweep, 12.24% to 12.27%. Whether AI's capital
-gains are taxable moves the federal balance sheet by more than a
-quarter-trillion dollars and moves poor households essentially not at all.
-
-**What counts as capital.** Taxable pension and IRA distributions are taxed at
-ordinary rates. Counting them as capital — which the Budget Lab does, and we
-followed — raises the revenue estimate and softens the "capital is taxed
-lightly" conclusion:
+**Retirement income.** The Budget Lab counts retirement accounts as capital, and
+we follow it by including taxable pensions and IRA withdrawals, which face
+ordinary income tax rates. Leaving them out lowers every estimate:
 
 | Scenario | Full capital set | Excl. retirement | Difference |
 | --- | --- | --- | --- |
 | Slow | +$6B | −$4B | −$10B, sign flips |
-| Moderate | +$144B | +$98B | −$46B |
-| Rapid | +$211B | +$106B | −$105B |
+| Moderate | +$161B | +$118B | −$43B |
+| Rapid | +$272B | +$177B | −$95B |
 
-Excluding them halves the Rapid estimate and flips Slow negative.
+## Which workers gain
 
-## Who gains, in wage terms
+In the compressive and expansive cases, we raise each worker's labor income to
+the power λ and rescale the results to the scenario's total. One income level,
+the crossover, stays unchanged.
 
-The inequality parameter is a spread transform on log wages, so each variant has
-a crossover wage: below it workers lose, above it they gain.
+| Rapid variant | λ | Crossover | Workers below it |
+| --- | --- | --- | --- |
+| Compressive | 0.928 | $142,922 | gain |
+| Expansive | 1.072 | $139,212 | lose |
 
-| Rapid variant | λ | Crossover |
-| --- | --- | --- |
-| Compressive | 0.928 | $118,287 — workers below this gain |
-| Expansive | 1.072 | $168,205 — workers below this lose |
+## Benefits and refundable credits
 
-Under Rapid / expansive, that puts the great majority of workers on the losing
-side of a scenario that adds $252B to government net revenue.
+Between the compressive and expansive Rapid cases, gross tax collections rise by
+$123B. Benefits and refundable credits also rise, by $47B, and absorb 38% of
+that difference.
 
-## The transfer system
-
-The Revenue column above nets transfers out; pulling them apart shows the
-safety net doing exactly what it is built to do. Across the Rapid wage-spread
-variants — identical aggregate labor income, only its distribution varies —
-gross tax collections swing $122B, and automatic transfer responses absorb
-$43B of that swing, about a third. Non-credit transfers alone swing **$28B**:
-−$14B under compressive, as rising low-end wages pull households off
-means-tested programs, to +$14B under expansive, as falling ones push them on.
-SNAP carries $19B of the swing (−$9B to +$10B) and SSI $3B; Moderate shows the
-same shape at −$8B to +$6B. Refundable credits contribute the remaining $15B
-— a response their accounting does capture, through its tax-credit outlays
-line. The $28B of program spending is the piece outside their model's
-coverage.
-
-This is the outlay side of the 3.26-point poverty span: the variant
-uncertainty their report scores as a revenue question arrives at households as
-a benefits question, and transfers expand exactly when workers lose. One scope
-note: these totals carry no health-program response in either direction — the
-model values Medicaid, CHIP and ACA subsidies, but a simulation switch, off in
-these runs, keeps health coverage out of the net-income accounting.
+Benefit programs account for $32B of the $47B. Their spending falls $17B when
+wages compress, which raises low earners' incomes, and rises $15B when wages
+spread, which lowers them. SNAP accounts for $21B of that range (−$11B to +$10B)
+and SSI for $3B. In Moderate, benefit spending ranges from −$9B to +$7B.
+Refundable credits account for the other $15B. The Budget Lab also models
+federal refundable credits, but not benefit programs.
 
 ## States
 
-The State column of the scenario table is the other fiscal response their
-federal model does not carry: **+$36B** under Rapid / proportional, doubling
-from +$24B to +$48B across the wage-spread variants as progressive state codes
-concentrate collections at the top the way federal brackets do. On the
-Rapid / expansive cell we bridge to their headline below, state tax net of
-state credits adds $47B — another 16% on top of the +$301B federal take.
+We estimate that states collect $42B more in Rapid when the spread of wages
+holds. Their gain nearly doubles from $30B when wages compress to $54B when
+wages spread, because many states tax higher incomes at higher rates.
 
-That revenue concentrates almost entirely in a handful of states — California
-+$10.0B, New York +$5.8B, New Jersey +$1.6B, Massachusetts +$1.3B, Maryland
-+$1.2B.
+Five states collect 55% of the net state gain when the spread holds: California
+($11.6B), New York ($6.4B), New Jersey ($2.0B), Massachusetts ($1.5B) and
+Maryland ($1.4B). Seven states levy no personal income tax in 2030 and collect
+nothing more: Florida, Nevada, New Hampshire, South Dakota, Tennessee, Texas and
+Wyoming. Alaska, which levies none either, gains an amount that rounds to zero.
 
-Seven states collect **exactly nothing** from the capital shock: Florida,
-Nevada, New Hampshire, South Dakota, Tennessee, Texas and Wyoming. Alaska
-rounds to zero.
+Washington has no broad income tax. The model applies its tax on capital gains
+and its tax on household income above about $1 million, which is due to start in
+2028 and which opponents have [challenged in
+court](https://www.opb.org/article/2026/04/09/washington-new-income-tax-court/).
+We estimate that Washington collects $1.1B more from the two.
 
-Washington is the instructive exception. It has no income tax either, but its
-capital gains excise tax collects **+$1.1B** — more than all seven
-zero-collecting states combined, many times over. A state that taxes capital
-gains participates in an AI capital boom; a state that taxes only wages does
-not participate in an economy where wages are the shrinking share.
+## Comparison with the Budget Lab's estimates
 
-Whatever AI does to the federal fiscal picture, it does almost nothing for most
-of the states that would bear the cost of absorbing displaced workers — unless
-they have a capital tax to collect it with.
+The Budget Lab publishes its code and results
+([AI-Fiscal](https://github.com/Budget-Lab-Yale/AI-Fiscal)), so we can compare
+each case on its accounting: federal individual income tax net of refundable
+credits, plus payroll tax, plus its estimate of corporate tax. It multiplies
+growth in capital income by the $477.3B of corporate tax that CBO projects for
+2030, and we add the same amount to our total.
 
-## Scope and method
-
-We adopted their calibration exactly. Two inputs their report does not print —
-the cumulative CBO baseline (1.0976, against their stated 9.7%) and the
-pre-shock labor share (0.5550) — we recovered by inverting their published
-formulas, reproducing all nine of their Table 1 derived values to within
-0.005pp.
-
-**We model and they do not:** SPM poverty, the transfer system (SNAP, SSI, TANF,
-WIC — health programs, Head Start and Early Head Start are valued in the model
-but excluded from these runs' net-income accounting), and state tax and benefit
-codes.
-
-**They model and we cannot:** the corporate income tax. Their microsimulation
-covers federal individual income tax plus payroll; the corporate effect is a
-single aggregate wedge layered on top, not attributed to households. The wedge
-reduces to the capital growth rate times CBO's 2030 corporate anchor of $486B —
-the capital base cancels — which their committed results confirm on all
-eighteen cells.
-
-Their code and full result grid are public (`Budget-Lab-Yale/AI-Fiscal`, MIT),
-so the comparison can be made cell by cell on an identical accounting basis:
-federal individual income tax net of refundable credits, plus payroll, plus
-their wedge. On that basis:
-
-| Rapid + expansive | Fed income tax (net) | Payroll | + their wedge | Total |
+| Rapid + expansive | Fed income tax (net) | Payroll | + their corporate tax | Total |
 | --- | --- | --- | --- | --- |
-| ours | +$287B | −$70B | +$84B | **+$301B** |
-| theirs | +$195B | −$63B | +$84B | +$216B |
+| ours | +$316B | −$47B | +$74B | **+$344B** |
+| theirs | +$220B | −$48B | +$74B | +$246B |
 
-**We are 1.40× their estimate** — 4.6% of CBO 2030 revenue against their 3.3%.
-And the divergence has a clean anatomy: **payroll responses agree remarkably
-well in every cell** (ours −16/+34/−70 against theirs −11/+37/−63 across the
-Rapid variants — two independent models putting similar wage distributions
-against the same cap), while the gap is concentrated in the **income tax
-response to the capital shock**: on the proportional cell, where the wage
-spread is neutral and the income tax response is almost entirely the capital
-shock, ours is 1.97× theirs (1.47× on this expansive cell). The absolute gap
-says it more plainly: nearly constant at $93B / $95B / $91B across the three
-Rapid variants, which is what a difference in the shared capital shock —
-rather than in the varying wage channel — looks like. Three things point the
-same way: their committed cell parameters put their baseline realized taxable
-capital base at $4.51T against our $5.27T, 17% larger; allocation by realized
-income rather than SCF total wealth, which they note is the more
-top-concentrated choice; and our ordinary-rate retirement routing.
+Our total exceeds theirs by 39%, and equals 5.2% of CBO's projected 2030 revenue
+against their 3.7%.
 
-Their grid quantifies their "roughly twice as large" tilt claim at exactly
-2.11× for Rapid; on the same federal-plus-corporate basis ours is 2.00×
-(Slow 3.13× vs their 3.62×, Moderate 1.65× vs 1.71×) — agreement, not
-divergence, with the same ordering across scenarios. Our household-total 2.72×
-runs higher mainly because that basis has no corporate wedge, which grows with
-the capital shock and so cushions the as-forecast cell; states and transfers
-add to the tilt's dollar cost but barely move the ratio. One basis caveat:
-their "82% lower" figure for Slow/compressive uses a shares-fixed *compressive*
-counterfactual; ours uses shares-fixed proportional, so our 93% is not exactly
-the same comparison.
+The payroll estimates agree within about $5B in all nine cases that use the
+forecast labor shares. In Rapid, we estimate that payroll tax rises $58B when
+wages compress, rises $7B when the spread holds and falls $47B when wages
+spread. The Budget Lab estimates a $54B rise, a $5B rise and a $48B fall. The
+estimates diverge when labor income grows faster: with shares fixed, our $121B
+Rapid payroll gain exceeds their $84B by 44%.
 
-`reconcile_budget_lab.py` reproduces every number in this section from our run
-output and their committed workbook. The borrowed wedge is not PolicyEngine
-modelling corporate tax, and it inherits every constant-rate assumption they
-list.
+Income tax explains nearly all of the gap between our totals. Our Rapid income
+tax estimates exceed theirs by $98B when wages compress, $100B when the spread
+holds and $96B when wages spread. When the spread holds, ours exceeds theirs by
+82%. The gap holds steady as the spread of wages changes, which points to the
+capital income that all three cases add. We start from $5.27T of taxable capital
+income, 17% more than their $4.51T. We also add new capital income in proportion
+to what each household already realizes, while they allocate it by total assets,
+and their method splits pass-through income between labor and capital in more
+detail. We haven't measured how much of the gap each difference explains.
 
-**Both static:** no labor supply response, no behavioural response, no change in
-avoidance or enforcement.
+## Limits
 
-**Known limits of ours.** The incremental capital flow is apportioned in
-proportion to households' existing realized capital income; they apportion by
-SCF-imputed assets, which reaches households holding wealth but realizing
-nothing, so ours concentrates the shock more than theirs. Poverty is anchored,
-not relative — SPM thresholds do not respond to the simulated distribution, so a
-fully relative line would show larger increases. Gini is household-level and
-unequivalized, so changes are meaningful but levels are not comparable to
-published series.
-
-**Levels versus changes.** PolicyEngine's absolute SPM poverty level sits above
-the Census published rate — a known calibration gap, and one that moves whenever
-BLS revises thresholds (as it did for 2019–2024 in July 2026). Every poverty
-figure here is therefore reported as a change against a same-year baseline
-computed on the identical threshold. Because the threshold is identical in
-baseline and scenario, those changes are close to unaffected by the level gap;
-the levels are context, the deltas are the result.
-
-**Stability across data builds.** We first computed these results on build o
-(22 July) of our Microcosm microdata, then reran them on build p (28 July). For
-the rerun we kept policyengine-us at 1.764.6 but moved policyengine.py from
-4.22.3 to 5.0.1, so we can't attribute the differences to the data alone. Both
-runs predate the Head Start correction, so we compare them on the net-income
-accounting they shared. No scenario's revenue estimate moved by as much as $6B:
-Moderate and Rapid estimates by at most 2.8%, and Slow estimates, which run as
-low as $3B, by up to 12%. No poverty change moved by more than 0.11pp, and no
-conclusion changed. The baseline top-1% net income share rose
-from 8.77% to 9.00% (9.06% after the correction), and New York's state take
-under Rapid / proportional rose from $3.8B to $5.8B.
-
-**Diagnostics.** The net-income identity closes to $0.000B in every scenario,
-and the labor shock hits its target aggregate to within 2e-16.
+- Neither model includes changes in work, saving, tax avoidance or enforcement.
+- We change what workers earn and keep every worker employed, so our poverty
+  estimates leave out job losses.
+- Our microdata assign some income from tax records, including pensions,
+  retirement withdrawals and self-employment income, to dependents when it
+  belongs to their parents
+  ([PolicyEngine/microcosm#2105](https://github.com/PolicyEngine/microcosm/issues/2105)).
+  We are correcting this and haven't measured how it affects these scenarios.
+- We allocate new capital income only to households that already realize some.
+  That concentrates it more than the Budget Lab's method, which also reaches
+  households that hold assets but realize no income from them.
+- We hold SPM thresholds at their baseline values. If thresholds rose with
+  incomes, poverty would fall by less or rise by more than we show.
+- We measure the Gini index across households without adjusting for household
+  size, so its levels don't compare with published series that make that
+  adjustment.
+- Benefits exclude Medicaid, CHIP, Affordable Care Act subsidies, Head Start and
+  Early Head Start.
+- Estimates move with the microdata. On the July inputs, changing from the 22
+  July build of our microdata to the 28 July build, along with a newer version
+  of the policyengine package, moved revenue estimates by less than $6B and
+  poverty changes by up to 0.11 points. In Rapid with the spread of wages
+  unchanged, the poverty change moved 0.04 points. State estimates can move by a
+  larger share: New York's gain in that case rose from $3.8B to $5.8B.
 
 ## Reproducibility
 
-We computed these estimates with open-source code and openly published
-microdata: policyengine-us 1.764.6, policyengine.py 5.0.1 and Microcosm's US
-2024 build p (commit `cae8640`). We keep Head Start and Early Head Start out of
-household net income. The Budget Lab notes that it can't release its PUF-based
-data publicly. Anyone can rerun these scenarios on ours, or score a different
-reform against them.
+We ran these scenarios on 22 December 2026 (UTC) with policyengine-us
+[1.764.6](https://github.com/PolicyEngine/policyengine-us/commit/92e6052d3e057c4e03b955d01a7ee4e3c2fb3131),
+policyengine 5.0.1 and Microcosm's US 2024 build p (commit `cae8640`, 28 July
+2026). The code and the microdata are public, so anyone can rerun the scenarios
+or score a reform against them. The Budget Lab publishes its code but can't
+release its tax microdata.
 
-Code: `PolicyEngine/ai-inequality`, `analysis/ai_scenarios.py`.
-Method notes: `analysis/AI_SCENARIOS.md`.
+Our [interactive
+version](https://policyengine.org/us/ai-inequality/income-shift) shows these
+scenarios beside an experiment that moves 0% to 100% of labor income into
+capital income. The repository holds [the code and
+results](https://github.com/PolicyEngine/ai-inequality) and [notes on the
+method](https://github.com/PolicyEngine/ai-inequality/blob/main/analysis/AI_SCENARIOS.md).

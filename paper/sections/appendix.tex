@@ -3,53 +3,52 @@
 \begin{table}[h]
 \centering
 \tabRealization
-\caption{Net revenue under Rapid~/~proportional by realized share of the
-incremental capital flow, \$B, 2030.}
+\caption{Net revenue under Rapid/proportional by the realized share of the added
+capital income, \$B, 2030. ``Their assumption'' refers to the Budget Lab.}
 \label{tab:realization}
 \end{table}
 
 \begin{table}[h]
 \centering
 \tabCapitalScope
-\caption{Capital-scope sensitivity: net revenue with and without taxable
-pension and IRA distributions in the capital set (proportional variants),
-\$B, 2030.}
+\caption{Net revenue with and without taxable pension and IRA distributions in
+the capital shock, proportional wage spread, \$B, 2030.}
 \label{tab:scope}
 \end{table}
 
 \begin{table}[h]
 \centering
 \tabStates
-\caption{Top ten states by net state revenue change (state tax before
-refundable credits minus refundable state credits), Rapid~/~proportional,
-\$B, 2030.}
+\caption{Ten states with the largest net revenue gains (state tax less
+refundable state credits and state-funded benefits), Rapid/proportional, \$B, 2030.}
 \label{tab:states}
 \end{table}
 
 \begin{table}[h]
 \centering
 \tabSweep
-\caption{The mechanism sweep, \genSweepYear{}: net revenue, federal income
-tax, SPM poverty and net Gini by share of labor income shifted to capital.}
+\caption{The mechanism sweep, \genSweepYear{}: changes in net revenue and federal
+income tax (\$B), and levels of SPM poverty and the net-income Gini, by share of
+labor income shifted to capital.}
 \label{tab:sweep}
 \end{table}
 
 \clearpage
-\section{Shock routing into the tax base}\label{app:routing}
+\section{How the shocks reach taxes and benefits}\label{app:routing}
 
-Several shocked variables are aggregates rather than raw inputs, so the
-implementation verifies that overriding them moves taxable income rather
-than being recomputed away. Traced against the model's gross-income and
-market-income source registries (\texttt{gov.irs.gross\_income.sources} and
-\texttt{gov.household.market\_income\_sources} in policyengine-us
-\genModelVersion{}):
+PolicyEngine-US computes some of the variables we shock from other variables. We
+checked that setting each one changes both federal gross income and household
+market income, by tracing it through the model's two source lists
+(\path{gov.irs.gross_income.sources} and
+\path{gov.household.market_income_sources}) in policyengine-us
+\genModelVersion{}. Table~\ref{tab:routing} gives the routes.
 
 \begin{table}[h]
 \centering
 \small
 \begin{tabular}{lll}
 \toprule
-Shocked variable & Route into IRS gross income & Route into market income \\
+Shocked variable & Route into federal gross income & Route into market income \\
 \midrule
 employment income & via employment income, net of & listed source \\
  & pre-tax contributions & \\
@@ -63,65 +62,66 @@ taxable pension income & listed source & pension income \\
 taxable IRA distributions & taxable retirement distributions & retirement distributions \\
 \bottomrule
 \end{tabular}
-\caption{Every shocked variable reaches both the federal tax base and
-household market income. Qualified and non-qualified dividends are the two
-components of ordinary dividends; short- and long-term gains the two
-components of capital gains; tax-exempt interest is deliberately outside the
-shocked set.}
+\caption{Routes from each shocked variable to federal gross income and household
+market income. Qualified and non-qualified dividends add up to ordinary
+dividends, and short- and long-term gains to capital gains, so nothing counts
+twice. We do not shock tax-exempt interest.}
 \label{tab:routing}
 \end{table}
 
-Because every shocked variable reaches household market income, the
-net-income identity closes; the maximum residual across scenarios is
-\$\genIdentityMaxResidual B, and the labor aggregate lands on its target to
-within relative error \genLaborTargetMaxErr{}.
+Some benefit formulas read stored earnings that the data provide, before any
+labor supply response: the default TANF earned-income list, SNAP's
+self-employment income and Massachusetts child care assistance, among others.
+We set those stored values to the shocked earnings too, so the benefit formulas
+and the tax formulas see the same wages. In every scenario, total labor income
+lands on its target to within a relative error of \genLaborTargetMaxErr{}.
 
 \clearpage
 \section{Reproducibility}\label{app:repro}
 
-Everything in this paper runs from open source against openly published
-microdata:
+The model, microdata and code are public. The
+\href{https://github.com/PolicyEngine/ai-inequality}{PolicyEngine/ai-inequality repository on GitHub}
+holds every run output that the paper uses, so readers can regenerate each value
+and table without rerunning a simulation.
 
+\begingroup\raggedright
 \begin{itemize}
-\item \textbf{Model:} policyengine-us \genModelVersion{} via policyengine.py
-\genRunnerVersion{} (the runtime certifies the model--data pairing).
-\item \textbf{Data:} \texttt{populace-us} certified build
-\texttt{\genDataBuild}.
-\item \textbf{Code:} \texttt{github.com/PolicyEngine/ai-inequality} ---
-scenario engine in \texttt{analysis/ai\_scenarios.py}, runner in
-\texttt{analysis/compute\_ai\_scenarios.py}, sweep in
-\texttt{analysis/compute\_shift\_sweep.py}, reconciliation in
-\texttt{analysis/reconcile\_budget\_lab.py}. Every number and table in this
-paper is emitted from the run outputs by
-\texttt{analysis/emit\_paper\_values.py}; figures by
-\texttt{analysis/paper\_figures.py}.
-\item \textbf{Their side:} the Budget Lab's \texttt{AI-Fiscal} repository
-(MIT license) commits the complete published result grid
-(\texttt{results/aggregates/ai\_fiscal\_publishable\_2030\_latest.xlsx});
-the reconciliation reads it directly, and a copy is committed alongside this
-paper's own run outputs so the bridge is reproducible without a network
-fetch. Their PUF-based input microdata cannot be redistributed, so their
-pipeline is readable but not rerunnable by third parties; this paper's is
-both.
-\item \textbf{Canonical run outputs:} \texttt{analysis/outputs/ai\_scenarios.json}
-(build~p) is committed with three comparison files:
-\texttt{ai\_scenarios\_buildp\_published.json} (build~p as first published,
-with Head Start and Early Head Start in net income) and
-\texttt{ai\_scenarios\_buildo.json} (build~o), the stability comparison of
-Section~\ref{sec:stability}; and \texttt{transfer\_detail\_buildp\_published.json},
-program-by-program benefit totals on the published runtime, the source of the
-Head Start amounts in the correction note. Every value and table in this
-paper regenerates from the repository alone --- the full simulation need only
-be rerun to change a scenario, not to check a number.
-\item \textbf{Interactive companion:}
-\url{https://policyengine.org/us/ai-inequality/income-shift} (scenario
-explorer) and \url{https://policyengine.org/us/ai-inequality/budget-lab}
-(memo-length summary).
+\item \textbf{Model.} The scenarios use policyengine-us \genModelVersion{}
+(\href{https://github.com/PolicyEngine/policyengine-us/commit/92e6052d3e057c4e03b955d01a7ee4e3c2fb3131}{commit
+92e6052}) through \path{policyengine.py} \genRunnerVersion{}. The sweep uses
+policyengine-us 2.201.4 and \path{policyengine.py} 6.25.0;
+\path{analysis/requirements-shift-sweep.txt} pins its packages.
+\item \textbf{Data.} The scenarios use the \path{populace-us} build
+\texttt{\seqsplit{\genDataBuild}}. The sweep uses the release
+\path{populace-us-2024-spm-20260915}.
+\item \textbf{Code.} \path{analysis/ai_scenarios.py} defines the scenarios,
+\path{analysis/compute_ai_scenarios.py} runs them, and
+\path{analysis/compute_shift_sweep.py} runs the sweep.
+\path{analysis/reconcile_budget_lab.py} builds the comparison in
+Section~\ref{sec:reconciliation}. \path{analysis/emit_paper_values.py} writes
+the paper's generated values and tables, and \path{analysis/paper_figures.py}
+draws its figures.
+\item \textbf{Budget Lab results.} The Budget Lab publishes its result grid in
+its \path{AI-Fiscal} repository under the MIT license. We commit the corrected
+workbook (\path{yale_publishable_2030_v101.xlsx}) and the July one
+(\path{yale_publishable_2030.xlsx}) in \path{analysis/outputs/}. Its model
+runs on the IRS Public Use File, which the Budget Lab cannot redistribute.
+\item \textbf{Run outputs.} \path{analysis/outputs/ai_scenarios.json} holds the
+results in this paper. The same folder holds the runs we compare them with:
+\path{ai_scenarios_v1_0_0_inputs.json} (the Budget Lab's July inputs, same
+model, data and code), \path{ai_scenarios_buildp_corrected.json} (the
+September correction), and \path{ai_scenarios_buildp_published.json} and
+\path{ai_scenarios_buildo.json} (the two builds in
+Section~\ref{sec:stability}). \path{transfer_detail_buildp_published.json}
+holds the Head Start amounts in the September correction.
+\item \textbf{Online companion.} An
+\href{https://policyengine.org/us/ai-inequality/income-shift}{interactive page}
+shows the sweep and scenarios, and a
+\href{https://policyengine.org/us/ai-inequality/budget-lab}{shorter memo}
+summarizes the comparison with the Budget Lab.
 \end{itemize}
+\par\endgroup
 
-Calibration unit tests reproduce all nine of the Budget Lab's published
-derived scenario values to within 0.005\,pp from the two recovered
-constants ($G_{\mathrm{CBO}}=1.0976$, $\theta^0_L=0.5550$) and re-derive the
-labor share by grid search. The scenario runner checkpoints per-scenario
-results and is resumable; run logs and build-o archives are kept under
-\texttt{analysis/outputs/}.
+Unit tests check that our calibration reproduces the growth rates and wage-spread
+parameters in every cell of the Budget Lab's July and October grids. They also
+check selected comparisons in the text against the generated values.

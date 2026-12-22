@@ -66,6 +66,17 @@ const COLOR_GOOD = FALL_IS_GOOD.fall;
 const COLOR_BAD = FALL_IS_GOOD.rise;
 const COLOR_BREAKEVEN = LINE.comparison;
 
+// Rapid / proportional on the basis both models share: federal individual
+// income tax net of refundable credits, plus payroll tax, in $B. Both figures
+// come from analysis/reconcile_budget_lab.py ("ms ours" and "ms them"), and
+// the scope note prints them only beside the run and inputs behind them.
+export const MATCHED_FEDERAL_RAPID = {
+  budgetLabVersion: "v1.0.1",
+  runDate: "2026-12-22",
+  ours: 228,
+  budgetLab: 126,
+};
+
 // Each chart's margin, which its tooltip's cap reads too. The y-axes keep
 // Recharts' default width, which fitTooltipProps assumes when given none.
 const TILT_COST_MARGIN = { left: 20, right: 30, top: 10 };
@@ -77,6 +88,9 @@ const fmtBillions = (value) =>
 const fmtPp = (value) =>
   `${value >= 0 ? "+" : "−"}${Math.abs(value).toFixed(2)}pp`;
 const fmtPct1 = (value) => `${(value * 100).toFixed(1)}%`;
+// A poverty change in words: "falls 1.58 percentage points".
+const povertyMove = (change) =>
+  `${change <= 0 ? "falls" : "rises"} ${Math.abs(change * 100).toFixed(2)} percentage points`;
 
 function findRow(scenarios, name, variant) {
   return scenarios.find(
@@ -87,6 +101,28 @@ function findRow(scenarios, name, variant) {
 
 function findSharesFixed(scenarios, name) {
   return scenarios.find((row) => row.name === name && row.holdSharesFixed);
+}
+
+/**
+ * One scenario's three wage variants, and what holds across them: whether
+ * revenue rises in all three, and whether poverty falls when wages compress
+ * and rises when they spread. The chart titles and the text below them say
+ * either only when it holds. Null when a variant is missing.
+ */
+export function variantSpan(scenarios, name) {
+  const [compressive, proportional, expansive] = VARIANT_KEYS.map((key) =>
+    findRow(scenarios, name, key),
+  );
+  if (!compressive || !proportional || !expansive) return null;
+  return {
+    compressive,
+    expansive,
+    revenueRises: [compressive, proportional, expansive].every(
+      (row) => row.revenueChange > 0,
+    ),
+    povertyFlips:
+      compressive.povertyRateChange < 0 && expansive.povertyRateChange > 0,
+  };
 }
 
 /** Linear interpolation of the realization rate at which revenue crosses 0. */
@@ -188,11 +224,15 @@ function VariantPairCharts({ scenarios, scenarioName }) {
     };
   }).filter(Boolean);
   if (rows.length === 0) return null;
+  const span = variantSpan(scenarios, scenarioName);
+  const contrast = span?.revenueRises && span.povertyFlips;
 
   return (
     <div className="analysis-charts-grid ai-scenarios-pair">
       <div>
-        <h3 className="analysis-chart-title">Revenue stays positive…</h3>
+        <h3 className="analysis-chart-title">
+          {contrast ? "Revenue stays positive…" : "Revenue change"}
+        </h3>
         <ResponsiveContainer
           id="chart-variant-revenue"
           width="100%"
@@ -215,7 +255,9 @@ function VariantPairCharts({ scenarios, scenarioName }) {
         </ResponsiveContainer>
       </div>
       <div>
-        <h3 className="analysis-chart-title">…while poverty flips sign</h3>
+        <h3 className="analysis-chart-title">
+          {contrast ? "…while poverty flips sign" : "Poverty change"}
+        </h3>
         <ResponsiveContainer
           id="chart-variant-poverty"
           width="100%"
@@ -396,12 +438,30 @@ function CapitalScopeTable({ scenarios, scopeRows }) {
   );
 }
 
-// How the state tax note words a change in $B, so a change that rounds to $0B
-// doesn't read "rise by $0B".
-export function stateTaxMove(changeB) {
+// How the text words a change in $B, so a change that rounds to $0B doesn't
+// read "rise by $0B".
+export function billionsMove(changeB) {
   if (Math.abs(changeB) < 0.5) return "change by less than $0.5B";
   return `${changeB >= 0 ? "rise" : "fall"} by $${Math.abs(changeB).toFixed(0)}B`;
 }
+
+// Payroll receipts in the two wage-spread cases: "rise by $58B if wages
+// compress and fall by $47B if they spread". The second verb drops out when
+// both cases move the same way.
+export function payrollMoves(compressiveB, expansiveB) {
+  const first = billionsMove(compressiveB);
+  const second = billionsMove(expansiveB);
+  const verb = first.split(" ")[0];
+  const rest =
+    verb !== "change" && second.startsWith(`${verb} `)
+      ? second.slice(verb.length + 1)
+      : second;
+  return `${first} if wages compress and ${rest} if they spread`;
+}
+
+// A factor's growth against the CBO baseline: "rises 15.6%".
+const growthMove = (growth) =>
+  `${growth >= 0 ? "rises" : "falls"} ${fmtPct1(Math.abs(growth))}`;
 
 function AIScenarios({ scenariosData = defaultScenariosData }) {
   const [scenarioName, setScenarioName] = useState("Rapid");
@@ -430,6 +490,12 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
   const unrealizedRevenue = realizationRows.find(
     (row) => row.realizationRate === 0,
   )?.revenueChange;
+  const rapidLaborGrowth = findRow(
+    scenarios,
+    "Rapid",
+    "proportional",
+  )?.laborGrowth;
+  const span = variantSpan(scenarios, scenarioName);
   const povertyPp = (selected.povertyRateChange ?? 0) * 100;
   // The wage the variant's transform, C * Y ** lambda, leaves unchanged from
   // the CBO baseline (analysis/ai_scenarios.py, labor_crossover_income). The
@@ -446,22 +512,37 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
       ? Math.round((100 * rapidForecast) / rapidFixed)
       : null;
 
+  const matchedFederal =
+    metadata.budgetLabVersion === MATCHED_FEDERAL_RAPID.budgetLabVersion &&
+    metadata.runDate === MATCHED_FEDERAL_RAPID.runDate
+      ? MATCHED_FEDERAL_RAPID
+      : null;
+
   return (
     <div id="ai-scenarios" className="analysis-section">
       <div className="analysis-header">
         <div className="analysis-icon-wrapper">
           <IconTimeline size={28} stroke={1.5} />
         </div>
-        <h2>What forecasters expect, under current law</h2>
+        <h2>Three AI futures under current law</h2>
         <p className="analysis-subtitle">
-          Three AI futures from the Karger et al. (2026) forecaster survey, as
-          calibrated by Yale&apos;s Budget Lab, run through PolicyEngine&apos;s
-          full tax and benefit model for {scenariosData.year}.
+          <a
+            href="https://www.nber.org/papers/w35046"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Karger et al. (2026)
+          </a>{" "}
+          asked economists what they would expect if AI advanced slowly,
+          moderately or rapidly. Yale&apos;s Budget Lab turned the answers into
+          growth and labor-share inputs, and we run them through
+          PolicyEngine&apos;s tax and benefit model for {scenariosData.year}.
         </p>
         {metadata.budgetLabVersion === "v1.0.1" && (
           <p className="analysis-subtitle">
-            The Budget Lab&apos;s 9 October 2026 revision raised the Moderate and
-            Rapid labor shares. See <Link to="/budget-lab">the write-up</Link>.
+            We use the inputs the Budget Lab revised on 9 October 2026, when it
+            raised the Moderate and Rapid labor shares. See{" "}
+            <Link to="/budget-lab">the write-up</Link>.
           </p>
         )}
       </div>
@@ -527,10 +608,9 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
                 by 2030 (survey inputs).{" "}
               </>
             )}
-            Against the CBO baseline, that means capital income{" "}
-            {fmtPct1(selected.capitalGrowth)} higher and labor income{" "}
-            {fmtPct1(Math.abs(selected.laborGrowth))}{" "}
-            {selected.laborGrowth >= 0 ? "higher" : "lower"}.
+            Against the CBO baseline, capital income{" "}
+            {growthMove(selected.capitalGrowth)} and labor income{" "}
+            {growthMove(selected.laborGrowth)}.
           </p>
         </div>
 
@@ -549,7 +629,7 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
           <StatTile
             label="Payroll receipts"
             value={fmtBillions(selected.payrollChange)}
-            delta="Social Security cap effect"
+            delta="Social Security and Medicare taxes"
           />
           <StatTile
             label="Net income Gini"
@@ -566,10 +646,11 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
           refundable CTC − benefits such as SNAP, SSI, TANF, WIC and school
           meals. We count no sales, property or excise taxes, and we leave out
           health coverage such as Medicaid, CHIP and ACA premium tax credits.
-          Under {scenarioName.toLowerCase()} adoption with{" "}
+          Payroll receipts leave out the Additional Medicare Tax, which net
+          government revenue counts. Under {scenarioName} adoption with{" "}
           {VARIANT_PHRASES[variantKey]}, we estimate that state income and use
           taxes before refundable credits{" "}
-          {stateTaxMove(selected.stateTaxChange)}. Those state taxes include New
+          {billionsMove(selected.stateTaxChange)}. Those state taxes include New
           York City&apos;s income tax and Maryland&apos;s county income taxes.
         </p>
 
@@ -585,7 +666,8 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
         <TiltCostChart scenarios={scenarios} />
         <p className="shift-sweep-description">
           The blue bars grow both factors at the scenario&apos;s GDP rate; the
-          teal bars tilt the same growth toward capital as forecasters expect.
+          teal bars tilt the same growth toward capital, as the economists
+          forecast.
           {tiltKeptPct != null && (
             <>
               {" "}
@@ -596,8 +678,8 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
                   {" "}
                   On the narrower federal basis, which adds the Budget
                   Lab&apos;s corporate-tax estimate, it keeps{" "}
-                  {metadata.rapidFederalKeptPct}%. The corporate estimate rises
-                  with capital income, cushioning the as-forecast case.
+                  {metadata.rapidFederalKeptPct}%, because corporate tax rises
+                  with capital income and offsets part of the loss.
                 </>
               )}
             </>
@@ -606,32 +688,81 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
 
         <VariantPairCharts scenarios={scenarios} scenarioName={scenarioName} />
         <p className="shift-sweep-description">
-          Whether AI compresses or spreads the wage distribution is the
-          assumption forecasters flag as least evidenced. Revenue stays
-          positive across the whole range; the poverty outcome flips sign.
+          The Budget Lab found no compelling evidence or survey forecasts on
+          whether AI will compress or spread wages, so it runs all three cases.
+          {span && (
+            <>
+              {" "}
+              Under {scenarioName} adoption, we estimate that poverty{" "}
+              {povertyMove(span.compressive.povertyRateChange)} if wages
+              compress and {povertyMove(span.expansive.povertyRateChange)} if
+              they spread. Total labor income is the same in each case, but
+              spreading wages puts more of it above the Social Security cap, so
+              payroll receipts{" "}
+              {payrollMoves(
+                span.compressive.payrollChange,
+                span.expansive.payrollChange,
+              )}
+              .
+            </>
+          )}
         </p>
 
         <RealizationChart rows={realizationRows} breakeven={breakeven} />
         <p className="shift-sweep-description">
-          The Budget Lab assumes the realized share of capital income is
-          unchanged by AI (the 100% point). If less of the new capital income
-          reaches tax returns — accruing instead as unrealized gains or inside
-          retirement accounts — the revenue gain shrinks linearly
+          The Budget Lab assumes AI leaves the realized share of capital income
+          unchanged (the 100% point). If less of the new capital income reaches
+          tax returns, because it accrues as unrealized gains or inside
+          retirement accounts, the revenue gain shrinks almost linearly
           {breakeven != null
             ? " and turns negative below the breakeven."
             : unrealizedRevenue != null
               ? `, to ${fmtBillions(unrealizedRevenue)} if none of it does.`
               : "."}
+          {breakeven == null &&
+            unrealizedRevenue > 0 &&
+            rapidLaborGrowth > 0 &&
+            ` That remainder comes from Rapid's ${fmtPct1(rapidLaborGrowth)} rise in labor income.`}
         </p>
 
         <CapitalScopeTable scenarios={scenarios} scopeRows={scopeRows} />
 
         <div className="analysis-callout">
           <IconInfoCircle size={20} stroke={1.75} />
-          <span>
-            {metadata.corporateTaxScopeNote ??
-              "PolicyEngine-US models the household sector; totals exclude corporate income tax."}
-          </span>
+          <div>
+            <p>
+              PolicyEngine-US models household taxes and benefits. It has no
+              corporate income tax, which contributes a large share of the
+              Budget Lab&apos;s headline figure. Our totals also count state
+              taxes and subtract benefits, which the Budget Lab leaves out.
+              {matchedFederal && (
+                <>
+                  {" "}
+                  Counting only federal individual income tax, net of
+                  refundable credits, and payroll tax, we estimate{" "}
+                  {fmtBillions(matchedFederal.ours)}{" "}
+                  under Rapid adoption if all wages change proportionally,
+                  against the Budget Lab&apos;s{" "}
+                  {fmtBillions(matchedFederal.budgetLab)}.
+                </>
+              )}
+            </p>
+            <p>
+              We model no behavioral responses, such as changes in work or in
+              when people sell assets. Our microdata place some income from tax
+              records, such as pensions, retirement withdrawals and
+              self-employment income, on dependents instead of their parents. We
+              are{" "}
+              <a
+                href="https://github.com/PolicyEngine/microcosm/issues/2105"
+                target="_blank"
+                rel="noreferrer"
+              >
+                correcting that
+              </a>{" "}
+              and have not measured its effect on these scenarios.
+            </p>
+          </div>
         </div>
 
         <RunLine

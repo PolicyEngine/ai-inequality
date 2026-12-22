@@ -1,87 +1,85 @@
 # AI scenarios: method
 
-How the forecaster-calibrated AI scenarios in `ai_scenarios.py` are built, what
-they inherit from The Budget Lab's analysis, and where this model can say things
-theirs cannot.
+`ai_scenarios.py` defines the AI scenarios for 2030 and `compute_ai_scenarios.py`
+runs them. This document covers how we build them, what we take from the Budget
+Lab at Yale, what our model adds, and what it leaves out.
 
-## What changed, and why
+The committed results (`analysis/outputs/ai_scenarios.json`) come from a run on
+22 December 2026 (UTC) with policyengine-us 1.764.6, policyengine 5.0.1 and
+Microcosm's US 2024 build p (published as `populace-us`, commit `cae8640`).
 
-The original experiment (`labor_capital_shift.py`, `compute_shift_sweep.py`)
-sweeps a grid: move 10%, 20% ... 100% of positive labor income into capital
-income, holding modelled market income constant. It isolates a composition
-effect cleanly, but two things limit what it can support:
+## Two experiments
 
-- **No external referent.** "A 40% shift" is not a quantity anyone forecasts, so
-  the sweep cannot be placed against anyone else's estimate, or against history.
-- **Output is held fixed.** The channel forecasters consider most likely is that
-  AI raises output *and* tilts its composition toward capital. A pure
-  reallocation rules that out by construction, and the revenue answer is
-  dominated by the missing growth term.
+The income-shift sweep (`compute_shift_sweep.py`) moves 10%, 20% ... 100% of
+positive labor income into capital income and holds market income fixed. It
+shows how current law responds to a change in income type. No one forecasts a
+40% shift, and forecasters expect AI to raise output while it changes the mix of
+income, so the sweep is not a forecast.
 
-`ai_scenarios.py` keeps the sweep (it still answers "what does composition alone
-do?") and adds a scenario set calibrated to the same forecasts The Budget Lab
-used in [How potential AI futures would play out in the current tax
+The scenarios change output and its mix together. They use the calibration in
+the Budget Lab's [How potential AI futures would play out in the current tax
 system](https://budgetlab.yale.edu/research/how-potential-ai-futures-would-play-out-current-tax-system)
-(Iselin and Nunn, 20 July 2026), whose macro inputs come from the forecaster
+(Iselin and Nunn, 20 July 2026, corrected 9 October 2026), which draws on the
 survey in Karger et al. (2026), [NBER w35046](https://www.nber.org/papers/w35046).
-
-Matching their calibration is deliberate: it makes the remaining differences
-differences in *model coverage*, not in assumptions.
+Sharing one calibration means that differences between our results and the Budget
+Lab's come from the models and their data.
 
 ## The three channels
 
 | Channel | Parameter | Source |
 | --- | --- | --- |
-| Output | `g_Y = (1 + r_ai)^5 / G_CBO - 1` | Karger et al. survey GDP growth |
-| Factor shares | `g_K`, `g_L` implied by a 2030 labor-share target | Karger et al. labor share |
-| Labor inequality | `lambda = 1 +/- g_Y` on log labor income | Budget Lab stylisation |
+| Output | `g_Y = (1 + r_ai)^5 / G_CBO - 1` | Karger et al. GDP growth, economists' median |
+| Factor shares | `g_K`, `g_L` implied by a 2030 labor share | Karger et al. labor share, economists' median |
+| Wage inequality | `lambda = 1 +/- g_Y` on log labor income | The Budget Lab's stylized variants |
 
-Given a target labor share `theta1_L` and pre-shock shares `theta0_L`,
-`theta0_K`:
+A target labor share `theta1_L` and starting shares `theta0_L` and `theta0_K`
+give the factor growth rates:
 
 ```
 g_K = (theta1_K (1 + g_Y) - theta0_K) / theta0_K
 g_L = (theta1_L (1 + g_Y) - theta0_L) / theta0_L
 ```
 
-The inequality channel is a spread transform on log labor income,
-`ln Y1_i = mu1 + lambda (ln Y0_i - mu0)`, with `mu1` pinned so the weighted
-positive-labor aggregate lands on `(1 + g_L)` times baseline. In levels this is
-`Y1_i = C Y0_i^lambda`, so `C` has a closed form and no solver is needed.
-Applied at the person level, because the Social Security taxable maximum — the
-margin the payroll result turns on — is a per-person threshold.
+The wage channel transforms log labor income,
+`ln Y1_i = mu1 + lambda (ln Y0_i - mu0)`, with `mu1` set so that weighted
+positive labor income lands on `(1 + g_L)` times baseline. In levels,
+`Y1_i = C Y0_i^lambda`, so `C` has a closed form. We apply the transform to each
+person, because the Social Security taxable maximum applies per person.
 
-### Scenario inputs
+### Inputs
 
 | | Slow | Moderate | Rapid |
 | --- | --- | --- | --- |
-| Annual real GDP growth under AI | 2.0% | 2.6% | 3.3% |
-| 2030 labor share of factor income | 55.0% | 53.8% | 51.3% |
+| Annual real GDP growth | 2.0% | 2.6% | 3.3% |
+| 2030 labor share of factor income | 55.0% | 54.0% | 52.0% |
 
-## Two recovered constants
+The Budget Lab's July release (AI-Fiscal v1.0.0) took the labor shares from all
+survey respondents pooled: 53.8% in Moderate and 51.3% in Rapid. Its
+[v1.0.1](https://github.com/Budget-Lab-Yale/AI-Fiscal/blob/main/CHANGELOG.md)
+takes them from the economists, the group that already supplied the growth rates.
+`analysis/outputs/ai_scenarios_v1_0_0_inputs.json` holds a run on the July inputs
+with the same model, data and code, and `compare_scenario_vintages.py` prints
+both runs side by side.
 
-The report prints its derived growth rates but not two inputs they depend on:
-the cumulative CBO baseline growth factor and the pre-shock factor shares. Both
-are recoverable by inverting the published formulas against the nine derived
-values in their Table 1:
+Two more inputs come from the Budget Lab's configuration
+(`config/scenario_params.yaml`):
 
-- `CBO_CUMULATIVE_GROWTH_FACTOR = 1.0976` — the report states 9.7% cumulative.
-- `BASELINE_LABOR_SHARE = 0.5550` — least-squares fit over all six published
-  factor growth rates.
+- `CBO_CUMULATIVE_GROWTH_FACTOR` compounds CBO growth of 2.2% in 2026 and 1.8% a
+  year after that, or 9.76% over five years.
+- `BASELINE_LABOR_SHARE = 0.555` is the starting labor share, the nonfarm business
+  figure from Karger et al. The report also cites the share measured in the first
+  quarter of 2026, 53.7%, as context. That figure does not enter the calculation.
 
-`test_ai_scenarios.py` reproduces all nine published values from these two
-constants to within 0.005 percentage points, and re-derives the labor share by
-grid search so the constants cannot be quietly nudged. Note that 55.5% is *not*
-the 53.7% nonfarm business labor share the report cites for historical context;
-that series has a narrower denominator.
+`tests/test_ai_scenarios.py` checks that these inputs reproduce the growth rates
+and `lambda` in every cell of the Budget Lab's committed grids, for v1.0.0 and
+v1.0.1.
 
-## Every shocked variable reaches the tax base
+## Where the shocks enter the model
 
-Several of the variables the shock writes to are aggregates rather than raw
-inputs, so it is worth confirming that overriding them actually moves taxable
-income rather than being recomputed away. Traced against
-`gov.irs.gross_income.sources` and `gov.household.market_income_sources` in
-policyengine-us 1.764.6:
+PolicyEngine-US computes some of the variables we shock from other variables. We
+traced each one through `gov.irs.gross_income.sources` and
+`gov.household.market_income_sources` in policyengine-us 1.764.6 to check that
+setting it changes taxable income:
 
 | Shocked variable | Route into `irs_gross_income` | Route into `household_market_income` |
 | --- | --- | --- |
@@ -95,182 +93,195 @@ policyengine-us 1.764.6:
 | `taxable_pension_income` | listed source | `pension_income` |
 | `taxable_ira_distributions` | `taxable_retirement_distributions` | `retirement_distributions` |
 
-No double counting: qualified and non-qualified dividends are the two
-components of ordinary dividends, and short- and long-term gains are the two
-components of capital gains. `tax_exempt_interest_income` is deliberately
-outside the shocked set — it is not gross income. Because every shocked
-variable reaches `household_market_income`, the net-income identity in
-`fiscal.py` still closes; each run reports its residual.
+Qualified and non-qualified dividends add up to ordinary dividends, and short-
+and long-term gains to capital gains, so nothing counts twice. We do not shock
+`tax_exempt_interest_income`. A quarter of `partnership_s_corp_income` takes the
+capital growth rate and the rest takes the labor growth rate.
+
+Some benefit formulas read stored earnings instead of the variables above: the
+default TANF earned-income list and SNAP's self-employment income read
+`employment_income_before_lsr` or `self_employment_income_before_lsr`, as do some
+state programs. `labor_inputs.py` sets those stored inputs to the shocked
+earnings too. Runs before December 2026 set only the variables in the table, so
+those formulas kept reading baseline earnings.
+
+Every run reports the residual of the net-income identity in `fiscal.py`: the
+change in market income, less the change in household net income, less the change
+in household-side net revenue.
 
 ## What this model adds
 
-**Benefits and poverty.** The Budget Lab models federal taxes plus tax-code
-outlays. This model carries SNAP, SSI, TANF, WIC, Medicaid, CHIP and ACA premium
-tax credits, and reports the SPM poverty rate. A scenario that raises federal
-revenue and raises poverty is a scenario their model cannot express.
+**Benefits and poverty.** The Budget Lab models federal taxes and tax credits. We
+also model SNAP, SSI, TANF, WIC and other transfer programs, and report the
+Supplemental Poverty Measure (SPM) rate.
 
-**What household net income leaves out.** Two sets of programs are valued in the
-model but kept out of household net income, and so out of the benefits and
-revenue totals. Health programs (Medicaid, CHIP, ACA premium tax credits) are
-out because `gov.simulation.include_health_benefits_in_net_income` defaults to
-false. Head Start and Early Head Start are out because
-`analysis/policyengine_runtime.py` drops `NET_INCOME_EXCLUDED_BENEFITS` from
-`gov.household.household_benefits`, through a prebuilt tax-benefit system in
-`managed_us_microsimulation` (`RUNTIME_REVISION` 3). policyengine-us 1.764.6
-lists both programs there and values them at per-enrollee cost. Build p records
-Head Start take-up (`takes_up_head_start_if_eligible`) but carries no Early
-Head Start take-up flag, so the default counts every eligible person as
-enrolled in Early Head Start. On the published runtime that came to $124B of
-Early Head Start and $5B of Head Start in 2030 baseline net income
-(`analysis/outputs/transfer_detail_buildp_published.json`). Each run records the names it removed as
-`net_income_excluded_benefits` in its metadata. policyengine-us 2.x does not
-list the two programs and counts them only when
-`gov.simulation.include_head_start_benefits_in_net_income` is set (default
-false), so there the runtime removes nothing. A 1.764.6 run built without this
-runtime counts both and will not match the committed outputs. Neither program
-is in SPM resources, so poverty is the same either way. The committed mechanism
-sweep (`src/data/shiftSweepData.json`, committed 30 July 2026) predates the exclusion and
-still counts both.
+**States.** We report each state's change in taxes, refundable credits and
+state-funded benefits. The Budget Lab's model has no state taxes.
 
-**State systems.** Per-state tax, refundable credit and benefit deltas. They do
-not model states at all.
+**Realized share.** The Budget Lab assumes that households realize the added
+capital income at today's rate, and names that as a limitation. Unrealized gains,
+retained earnings and growth inside retirement accounts do not reach the
+individual tax base. `realization_rate` sets the share of the added capital
+income that does; `1.0` reproduces the Budget Lab's assumption.
 
-**Realization rate.** Their capital shock assumes the realized share of capital
-income is unchanged by AI, which they flag as a limitation. Because unrealized
-gains, retained earnings and accruals inside retirement accounts never reach the
-individual tax base, that assumption carries weight in the revenue estimate.
-`realization_rate` routes the corresponding fraction of the incremental capital
-flow outside the taxable base; `1.0` reproduces their assumption.
+**Capital scope.** The Budget Lab counts taxable pension and IRA distributions as
+capital income, and so do we. The income tax applies the same ordinary rates to
+them as to wages, so we also run each scenario without them.
 
-**Capital scope sensitivity.** Taxable pension and IRA distributions are taxed at
-ordinary rates, so including them in the capital set raises measured revenue and
-works against the "capital is taxed lightly" result. Both variants are reported
-rather than chosen.
+**Shares held fixed.** Growing labor and capital income both at `g_Y` shows what
+the shift toward capital costs. The Budget Lab runs the same counterfactual, and
+its Rapid revenue gain is 1.79 times as large with shares fixed (proportional
+wage spread).
 
-**Shares-fixed counterfactual.** Both factors grown at `g_Y`, isolating what the
-composition tilt costs. This is the comparison behind their finding that revenue
-gains would be roughly twice as large with shares held at 2026 levels.
+## What net income leaves out
 
-## What this model cannot say
+We value two sets of programs but keep them out of household net income, and so
+out of benefits and net revenue.
 
-**No corporate income tax.** PolicyEngine-US models the household sector. The
-Budget Lab's headline number includes a corporate wedge computed outside their
-microsimulation as `Delta R_CIT = X * (R_CIT_baseline / Y0_K)`. Totals here are
-not comparable to their all-in figure — compare to their individual income tax
-and payroll lines.
+- Health programs (Medicaid, CHIP, ACA premium tax credits), because
+  `gov.simulation.include_health_benefits_in_net_income` defaults to false.
+- Head Start and Early Head Start. policyengine-us 1.764.6 lists both in
+  `gov.household.household_benefits`; `policyengine_runtime.py` removes them
+  (`NET_INCOME_EXCLUDED_BENEFITS`, `RUNTIME_REVISION` 3). Build p carries no
+  take-up flag for Early Head Start, so the model enrolls every eligible person.
+  Counting both programs would add $124B of Early Head Start and $5B of Head Start
+  to 2030 baseline net income
+  (`analysis/outputs/transfer_detail_buildp_published.json`). SPM resources
+  include neither program, so poverty does not change.
 
-**Static.** No labor supply response, no behavioural response, no change in
-avoidance or enforcement. The same is true of their tax microsimulation.
+Each run lists the programs it removed as `net_income_excluded_benefits` in its
+metadata. A 1.764.6 run built without this runtime counts both programs and will
+not match the committed results.
 
-**Apportionment is narrower than theirs.** The incremental capital flow is
-distributed proportional to households' existing positive capital income. Their
-methodology document is explicit that they apportion by SCF-imputed *total*
-wealth — cash, equities, bonds, retirement balances, life insurance, annuities,
-trusts, real-estate funds, home equity and pass-through equity — and that
-"pinning to a narrower base would push the distributional incidence further
-toward the top". Ours is that narrower base, so it concentrates the shock more
-than theirs by their own account. The data would support their approach:
-`stock_assets` is populated for 31% of households and `net_worth` for 99.7%.
+The sweep in `src/data/shiftSweepData.json` leaves both programs out too. It ran
+on policyengine-us 2.201.4 and policyengine 6.25.0 with Microcosm's release of 15
+September 2026 (`populace-us-2024-spm-20260915`). policyengine-us 2.x counts Head
+Start only when `gov.simulation.include_head_start_benefits_in_net_income` is
+set, and it defaults to false.
 
-**Pass-through split is coarser than theirs.** Their rule is active/passive
-aware — passive 25% labor / 75% capital, active 75% labor below the 99.99th wage
-percentile and 25% on the excess. PolicyEngine-US carries no active/passive
-flag, so we apply the single active-below-threshold rule throughout, which
-under-assigns the passive portion to capital.
+## Limits
 
-**Modelled shares are not national shares.** The scenarios are calibrated on
-national factor shares (55.5% labor pre-shock). The microdata's own positive
-market income is far more labor-weighted, because survey and tax data miss
-unrealized gains, retained earnings and imputed returns. Growth rates derived
-from national accounts are applied to the observed taxable flows — the same
-choice the Budget Lab makes with the PUF. Both baseline shares are reported in
-every run so the gap is visible rather than assumed away.
+**No corporate tax.** PolicyEngine-US models households. The Budget Lab adds a
+corporate tax estimate outside its microsimulation. Compare our federal totals
+with its individual income tax and payroll lines, or use the bridge below.
 
-**Uprating.** Scenario growth is defined as growth *in excess of* the CBO
-baseline path, applied on top of PolicyEngine's own uprating of the 2024
-microdata to the target year. That is only exactly right where PolicyEngine's
-uprating factors track CBO's projection; they are not guaranteed to.
+**No behavioral response.** Labor supply, saving, avoidance and enforcement do
+not change. The Budget Lab's tax microsimulation makes the same assumption. We
+change what workers earn and keep every worker employed, so the results leave out
+job losses.
 
-**Gini is household-level and unequivalized.** `extract_results` takes the Gini
-of `household_net_income` weighted by household weights, without an equivalence
-scale. Changes against the same-year baseline are meaningful; the levels are not
-comparable to published equivalized-income Ginis.
+**Who receives the added capital income.** We distribute it in proportion to the
+capital income that people already have. The Budget Lab distributes it by total
+wealth imputed from the Survey of Consumer Finances, including home equity and
+retirement balances, and says that "pinning to a narrower base would push the
+distributional incidence further toward the top". We use such a base. The Budget
+Lab gives the retirement part only to tax units that already draw taxable
+retirement income, weighted by their retirement wealth.
 
-**Poverty is anchored, not relative.** `spm_unit_spm_threshold` is rebuilt from
-each unit's composition, tenure and geography against base reference thresholds;
-it does not respond to the income distribution inside the simulation. So the
-poverty results hold the poverty line fixed at its baseline-uprated level while
-incomes move. Over a five-year horizon in which output grows several percent
-faster than baseline, a fully relative threshold would drift upward and poverty
-would rise by more than reported here.
+**Pass-through income.** The Budget Lab assigns 75% of passive profits to capital,
+and 25% of active profits up to a wage threshold at the 99.99th percentile, with
+75% above it. PolicyEngine-US has no passive or active flag, so we assign 25% of
+all pass-through income to capital, which is less than the Budget Lab assigns.
 
-## Comparing totals with The Budget Lab
+**National growth on household income.** The starting labor share of 55.5% describes
+the nonfarm business sector. The microdata record $15.9T of labor income and $5.3T of capital
+income in 2030, a much higher labor share, because surveys and tax returns miss
+unrealized gains, retained earnings and imputed returns. We apply the national
+growth rates to the income we observe, as the Budget Lab does with tax returns.
+Part of the forecast growth in capital income therefore never enters the model.
 
-Their total is federal individual income tax plus payroll plus a corporate
-wedge, with no states and no non-tax benefits. Ours is the household sector
-across federal and state, net of refundable credits and the benefit programs in
-household net income (everything but the health programs, Head Start and Early
-Head Start; see above). Setting the two
-side by side without an explicit bridge is wrong, so `reconcile_budget_lab.py`
-builds one, using only our run output and parameters they publish.
+**Income recorded for dependents.** Microcosm places some tax-record income, such
+as pensions, retirement withdrawals and self-employment income, on dependents
+instead of their parents
+([PolicyEngine/microcosm#2105](https://github.com/PolicyEngine/microcosm/issues/2105)).
+We are correcting it, and have not measured its effect on these scenarios.
 
-The bridge rests on their corporate wedge, which their methodology document
-states in full: `dR_CIT = X * (R_CIT_CBO / Y0_K) = X * tau_stat * eta * kappa`,
-with a 21% statutory rate, `kappa` about 0.50 from NIPA, a CBO 2030 CIT anchor
-near $486B, and `eta` "roughly one in practice" — an effective 10.5% on the
-excess capital flow. Applying their formula to our capital flow estimates what
-their corporate line would add to our estimate. It is not PolicyEngine
-modelling corporate tax, and it inherits every constant-rate assumption they
-list.
+**Uprating.** The scenarios define growth as growth above CBO's baseline path,
+and we apply it on top of PolicyEngine's uprating of the 2024 microdata to 2030.
+The match is exact only where that uprating tracks CBO's projection.
 
-Inverting the same identity recovers the baseline realized taxable capital
-income their run starts from, which they do not publish: about **$4.6T** against
-our **$5.3T**, so our capital base is roughly 14% larger. That is the single
-most useful cross-check available on our capital aggregate, and it explains most
-of why our bridged totals exceed theirs.
+**Gini.** `extract_results` computes the Gini of `household_net_income` across
+households, without an equivalence scale. Compare changes with the same-year
+baseline, and do not compare levels with published equivalized Ginis.
 
-## Identified next steps
+**Poverty line.** `spm_unit_spm_threshold` depends on each unit's composition,
+tenure and location, and does not respond to incomes in the simulation. The
+results leave out any rise in the poverty line as living standards grow.
 
-**Asset-based apportionment.** Distribute the incremental capital flow by
-household assets rather than by existing realized capital income, matching the
-Budget Lab's SCF-imputed approach and reaching households that hold wealth but
-realize nothing. The data supports it: in Microcosm's US 2024 build at 2030,
-`stock_assets` totals $35.7T and is non-zero for 31.2% of households,
-`net_worth` totals $202.0T and is non-zero for 99.7%. (`bond_assets` is thin at
-0.9% of households, and `household_business_assets_value` is not populated.)
-The open modelling question is which person and which income type receives the
-new flow in a household that currently reports none.
+## Comparing totals with the Budget Lab
 
-**Structural inequality channel.** The `lambda` parameter is a stylised stand-in
-for "AI widens or narrows the wage distribution" with no evidence behind the
-magnitude — the Budget Lab says as much. `compute_occupation_shock.py` in this
-repo already maps Yale AI-Employment-Model task exposure scores onto CPS
-occupation codes. Distributing the labor shock by measured exposure instead of
-by a scalar spread parameter would replace an assumption with a measurement, and
-would let the implied `lambda` be an output rather than an input.
+The Budget Lab's total is federal individual income tax net of refundable
+credits, plus payroll tax, plus a corporate tax estimate. Our net revenue covers
+federal and state taxes less refundable credits and benefits. `reconcile_budget_lab.py`
+puts both on the Budget Lab's basis. It takes our federal income tax net of
+refundable credits, adds payroll tax, and adds the Budget Lab's own corporate
+estimate.
 
-This is also on their roadmap. Their methodology numbers the redistribution
-rules S0 (proportional), S2 (compressive) and S3 (expansive), and notes that
-"the omitted S1 is a planned future expansion involving occupation-level AI
-exposure". We already hold the exposure mapping.
+That estimate multiplies the added capital income by the ratio of CBO's 2030
+corporate tax to baseline capital income, `X * (R_CIT_CBO / Y0_K)`. Since
+`X = Y0_K * g_K`, the base cancels and the estimate equals `g_K * R_CIT_CBO`, with
+`R_CIT_CBO` at $477.3B in v1.0.1 ($486.1B in v1.0.0). Every cell in the committed
+grid matches. PolicyEngine does not model corporate tax, so our bridged totals
+carry the Budget Lab's assumption that the effective corporate rate stays
+constant.
 
-**Policy response.** `labor_capital_shift.py` recycles the net fiscal gain into a
-flat UBI. Running that on the calibrated scenarios would answer the question the
-revenue estimate raises but does not settle: whether the additional receipts are
-enough to hold the bottom of the distribution harmless.
+The two models' payroll responses agree within $5.1B in all nine as-forecast
+cells. With factor shares fixed in Rapid, ours exceeds the Budget Lab's by 44%.
+
+Nearly all of the gap in the totals comes from the income tax on added capital
+income. Our baseline capital income is $5.3T and the Budget Lab's is $4.51T
+(`y0_k_B` in its `cell_params` sheet), so ours is 17% larger. In
+Rapid/proportional, applying the Budget Lab's own yield on added capital income
+(its `revenue_decomp` sheet) to our base would close about a fifth of the gap.
+Most of the rest reflects the higher tax we estimate on each added dollar.
+Several differences could contribute to that higher rate, and we have not
+separated them:
+
+- who receives the added capital income, as [Limits](#limits) describes;
+- how each model splits pass-through income between labor and capital;
+- the microdata: the Budget Lab ages the 2015 IRS Public Use File to 2030, and we
+  use Microcosm;
+- tax-exempt interest, which receives part of the Budget Lab's flow and which we
+  leave out of the shock.
+
+Both models send about two fifths of the flow through retirement distributions,
+so that share does not explain the gap. We cannot compare the tax that each model
+collects on it, because the Budget Lab's workbook does not report that amount.
+
+## Next steps
+
+**Distribute capital income by assets.** Microcosm carries `stock_assets` and
+`net_worth`, so we could distribute the added capital income by wealth, as the
+Budget Lab does, and reach households that own assets and realize nothing. We
+would first have to decide which person and which type of income receives the flow
+in a household that reports none.
+
+**Measure the wage channel.** The Budget Lab found no survey evidence to set
+`lambda`. `compute_occupation_shock.py` maps task-exposure scores to CPS
+occupations. Distributing the labor shock by exposure would turn `lambda` into a
+result. The Budget Lab's methodology lists the same extension as planned work.
+
+**Spend the revenue.** `labor_capital_shift.py` returns the net fiscal gain as a
+flat payment. Running it on the scenarios would show whether the added revenue
+could offset the losses of the poorest households.
 
 ## Running it
 
 ```bash
-python -m analysis.compute_ai_scenarios
+python -m analysis.compute_ai_scenarios --max-new-units 1
 ```
 
-Writes `analysis/outputs/ai_scenarios.json`: per scenario, the revenue
-decomposition, inequality and poverty metrics, decile shares, per-state deltas,
-Social Security cap diagnostics, and the shock diagnostics needed to confirm the
-labor aggregate landed on its target.
+Each call computes one simulation and saves it to a checkpoint. Exit status 3
+means that work remains, so repeat the command until it returns 0. Add
+`--inputs v1.0.0` for the July comparison.
 
-Unit tests need no PolicyEngine install:
+The run writes `analysis/outputs/ai_scenarios.json`, with revenue by source,
+inequality and poverty measures, decile shares, state changes, Social Security
+maximum diagnostics, and a check that labor income landed on its target.
+`python -m analysis.report_ai_scenarios` prints the tables, and
+`python -m analysis.emit_paper_values` regenerates the paper's values.
+
+The unit tests need no PolicyEngine install:
 
 ```bash
 pytest analysis/tests/test_ai_scenarios.py -q

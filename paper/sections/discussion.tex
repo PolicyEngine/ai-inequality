@@ -1,111 +1,99 @@
 \section{Discussion}\label{sec:discussion}
 
-\subsection{What the results say}
+\subsection{What the results show}
 
-Three readings of the results bear directly on policy questions the AI-fiscal
-conversation is starting to ask. First, the fiscal and household questions
-decouple. Capital-side tax design (the realization margin) moves the budget
-by hundreds of billions while leaving poverty untouched; the wage-side
-distribution moves poverty by \genRapidPovSpanPp pp while net revenue stays
-positive throughout. A revenue estimate, however good, is not a household
-forecast. Second, the automatic stabilizers are already in the scenario
-arithmetic: transfers absorb \genTransferAbsorbPct\% of the gross-tax swing
-across the wage-spread variants, which means deficit projections that stop
-at the tax code overstate how much the wage-distribution assumption matters
-fiscally --- and understate the program-side costs when workers lose. Third,
-the state layer is not a rounding error: \genRapidPropState B under
-proportional Rapid growth, doubling across wage-spread variants,
-concentrated in a handful of states, and available only to states whose
-codes reach capital income at all.
+Revenue and poverty respond to different parts of an AI scenario. If households
+realize all of the added capital income in Rapid instead of none, governments
+collect \amt{\genRealFullLessZeroB} more and poverty hardly changes. If wages
+spread out instead of compressing, poverty turns from a
+\absval{\genRapidCompPovPp}-point fall into a \absval{\genRapidExpPovPp}-point
+rise, while revenue rises in both cases. A revenue estimate alone does not show
+whether poverty rises or falls.
+
+A federal tax model leaves out state taxes and most transfers. States collect
+\amt{\genRapidPropState} more in Rapid/proportional, more than half of it in five
+states. When wages spread out in Rapid, tax collections rise, but low-wage
+workers lose earnings and claim more in benefits and credits. Between the
+compressive and expansive cases, governments pay out \genTransferAbsorbPct\% of
+the difference in gross taxes that way.
+
+With a proportional wage spread and the forecast tilt, revenue still rises and
+poverty still falls in Moderate and Rapid, each by less than with shares fixed.
+In Slow, where labor income falls, revenue rises and poverty edges up.
 
 \subsection{Limitations}
 
-\textbf{No corporate sector.} PolicyEngine-US models households; the
-corporate wedge in Section~\ref{sec:reconciliation} is borrowed from the
-Budget Lab, not modelled.
+\textbf{No corporate sector.} PolicyEngine-US models households.
+Section~\ref{sec:reconciliation} borrows the Budget Lab's corporate tax
+estimate.
 
-\textbf{Static.} No labor supply, saving, avoidance or enforcement
-responses on either side of the comparison.
+\textbf{No behavioral response.} Neither model changes labor supply, saving,
+avoidance or enforcement. We change what workers earn and keep every worker
+employed, so our estimates leave out job losses.
 
-\textbf{Apportionment is narrower than theirs.} The incremental capital flow
-follows existing realized capital income; their SCF-wealth apportionment
-reaches households that hold wealth but realize nothing. By their own
-account the narrower base is more top-concentrated, so this choice
-concentrates the shock more than theirs. The model carries household
-balance-sheet variables (\texttt{net\_worth}, \texttt{stock\_assets}), so an
-asset-based variant is feasible and is identified future work; the open
-modelling question is which person and which income type receives the new
-flow in a household that currently realizes none.
+\textbf{Who receives the added capital income.} We give it to people who
+already realize capital income. The Budget Lab distributes it
+by wealth, so households that own assets and realize no income from them also
+receive some. It gives the retirement part only to tax units that already draw
+taxable retirement income. By its account, a narrower base such as ours pushes
+more of the income to the top.
 
-\textbf{Pass-through split is coarser than theirs.} Their active/passive-%
-aware rule is approximated by a single rule because the microdata carries no
-active/passive flag, under-assigning the passive portion to capital.
+\textbf{Pass-through income.} The Budget Lab assigns more of passive
+pass-through profits, and of active profits above a high wage threshold, to
+capital. Our microdata do not separate passive from active profits, so we treat
+a quarter of all pass-through income as capital.
 
-\textbf{National shares versus modelled shares.} Scenario calibration uses
-national factor shares ($\theta^0_L = 0.5550$); observed taxable microdata
-flows are more labor-weighted (\$\genModelledLaborShareT T labor against
-\$\genModelledCapitalShareT T capital), because survey and tax data miss
-unrealized gains, retained earnings and imputed returns. Growth rates from
-national accounts are applied to observed taxable flows --- the same choice
-the Budget Lab makes with the PUF --- and both baseline shares are reported
-so the gap is visible rather than assumed away. One implication is worth
-stating for the headline tilt result: under Rapid, the as-forecast scenario
-raises modelled market income by \genRapidPropMarketDelta B while the
-shares-fixed counterfactual raises it by \genRapidFixedMarketDelta B,
-because much of the forecast capital growth accrues to income the taxable
-microdata does not observe. The tilt's revenue cost therefore combines a
-composition effect with growth landing outside the modelled base; the
-realization sweep of Section~\ref{sec:realization} is the sensitivity that
-spans this margin.
+\textbf{National and household factor shares.} The scenarios start from the
+nonfarm business labor share, \num{55.5}\%. The microdata record
+\$\genModelledLaborShareT T of labor income and
+\$\genModelledCapitalShareT T of capital income, a much higher labor share,
+because surveys and tax returns miss unrealized gains, retained earnings and
+imputed returns. We apply national growth rates to the income we observe, as
+the Budget Lab does. Part of the forecast growth in capital income therefore
+never enters the model, and our estimate of what the tilt costs counts the tax on
+that missing growth as lost revenue.
 
-\textbf{No sampling uncertainty.} Estimates carry survey-sampling and
-imputation error that is not quantified here. The build-to-build comparison
-of Section~\ref{sec:stability} bounds sensitivity to data calibration ---
-material for sub-national and program-level cells --- but not sampling
-error; small cells such as individual state takes and single-program
-responses should be read to the nearest billion, not the decimal shown.
+\textbf{Income recorded for dependents.} Our microdata place some tax-record
+income, such as pensions, retirement withdrawals and self-employment income, on
+dependents instead of their parents
+(\href{https://github.com/PolicyEngine/microcosm/issues/2105}{PolicyEngine/microcosm\#2105}).
+We are correcting it, and have not measured its effect on these scenarios.
 
-\textbf{Anchored poverty, unequivalized Gini.} SPM thresholds do not respond
-to the simulated distribution, so a fully relative poverty line would rise
-with five years of above-baseline growth and show larger increases. The
-Gini is household-level and unequivalized: changes are meaningful, levels
-are not comparable to published equivalized series. Poverty levels sit above
-the published Census SPM rate \citep{census2025} --- a known calibration gap
---- so every poverty figure is a change against a same-year baseline on
-identical thresholds.
+\textbf{Sampling and imputation error.} We do not quantify either one.
+Between the two data builds in Section~\ref{sec:stability}, New York's gain moved
+by \$2.0B and poverty changes moved by up to \genStabMaxPovChangePp{} points.
+Readers should treat single-state amounts, and poverty changes of a tenth or two
+of a point, as approximate.
 
-\textbf{No health-program response.} Medicaid, CHIP and ACA subsidies are
-excluded from net-income accounting in these runs by the model's default
-switch; the transfer responses reported here would not shrink, and could
-grow, with that channel on --- but this paper does not measure it.
+\textbf{Poverty and inequality measures.} SPM thresholds stay at their baseline
+values in every scenario, so our estimates leave out any rise in the poverty
+line as living standards grow. The Gini covers households without an equivalence
+scale. We report changes in both from a baseline for the same year; the baseline
+levels are projections, and are not comparable with published Census estimates
+\citep{census2025}.
+
+\textbf{Health programs.} We leave Medicaid, CHIP and Affordable Care Act
+subsidies out of net income and revenue, and do not estimate how they would
+respond.
 
 \subsection{Next steps}
 
-The wage-inequality parameter $\lambda$ is a stylization with, as the Budget
-Lab says plainly, little evidence behind its magnitude. The natural
-replacement is measured occupation-level exposure
-\citep{felten2021, eloundou2024}: distributing the labor shock by exposure
-scores mapped to CPS occupations would make the implied $\lambda$ an output
-rather than an input --- the design of the UK companion paper
-\citep{ahmadi2026}, and the ``S1'' expansion the Budget Lab's methodology
-names as planned future work. Asset-based capital apportionment and a
-policy-response layer (recycling the net revenue gain into transfers to test
-whether the receipts can hold the bottom of the distribution harmless) are
-the other two identified extensions.
+The Budget Lab notes how little evidence bears on the size of $\lambda$.
+Measures of occupational exposure to AI \citep{felten2021, eloundou2024} could
+replace it: mapping exposure to workers' occupations would turn the change in
+wage inequality from an input into a result, as \citet{ahmadi2026} does for the
+UK and as the Budget Lab plans to do. The microdata also carry household wealth,
+which would let us distribute capital income by assets. A third extension would
+spend the added revenue on transfers and measure what happens to the incomes of
+the poorest households.
 
 \subsection{Conclusion}
 
-Whether AI pays for itself fiscally depends on where its income lands ---
-between factors, across the wage distribution, and on or off the individual
-tax base. Running forecaster-calibrated scenarios through the full United
-States tax and transfer system, the tilt toward capital keeps
-\genKeptMatchedRapidPct\% of the revenue that balanced growth would deliver
-on the federal basis and \genKeptHouseholdRapidPct\% on the household basis
-(states and transfers, no corporate wedge), and it turns growth's poverty
-gain into a marginal loss; the wage-distribution assumption nobody can yet
-pin down flips the household verdict while the revenue verdict stands; and
-the channels a tax-only model omits --- automatic transfers and state codes
---- carry a material share of the response. Where this model and
-the Budget Lab's overlap, they agree closely; where they diverge, the
-anatomy is identifiable and mostly definitional. All of it is open:
-anyone can rerun these scenarios, or score a different future against them.
+In the forecasts we model, governments collect more in 2030 when AI speeds up
+growth, and the gain is smaller when income shifts toward capital. In
+Rapid, \genKeptHouseholdRapidPct\% of the all-government gain remains, or
+\genKeptMatchedRapidPct\% on the Budget Lab's federal basis. If every wage
+changes by the same proportion, \genRapidPovGainKeptPct\% of the poverty
+reduction remains. Poverty falls when wages compress and rises when they spread
+out, revenue rises in both cases, and the Budget Lab found no survey
+expectations about which way wages will move.

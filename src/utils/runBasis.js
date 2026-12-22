@@ -19,8 +19,8 @@ export const SCENARIO_CAPITAL =
 export const SCENARIO_REVENUE = "net revenue leaves out health coverage";
 
 // The scenarios take their GDP growth and 2030 labor shares from the Budget
-// Lab's calibration of the Karger et al. (2026) survey (the labor shares in
-// AIScenarios' SCENARIO_INPUTS). The Budget Lab revised those inputs on 9
+// Lab's calibration of the Karger et al. (2026) survey (SCENARIO_INPUTS
+// in analysis/ai_scenarios.py). The Budget Lab revised those inputs on 9
 // October 2026 (AI-Fiscal v1.0.1, CHANGELOG.md). A run on the revision records
 // budgetLabVersion "v1.0.1" and the date it ran. The 26 September 2026 run on
 // the July inputs (dd16fee) predates both fields.

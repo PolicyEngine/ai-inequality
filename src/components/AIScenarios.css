@@ -61,6 +61,17 @@
   margin: var(--space-4) 0 var(--space-6);
 }
 
+/* The scope callout's two paragraphs: what the totals count, then the limits
+   of the model and data. */
+#ai-scenarios .analysis-callout p {
+  line-height: inherit;
+  margin: 0;
+}
+
+#ai-scenarios .analysis-callout p + p {
+  margin-top: var(--space-3);
+}
+
 .ai-scenarios-pair {
   margin-top: var(--space-8);
 }
