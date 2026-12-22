@@ -12,13 +12,20 @@ amounts to the unit's head in two ways that bracket the effect:
 - **wide:** every amount the step wrote on a copied dependent, wages and Social Security aside. It overcorrects, since
   some of those people reported the income themselves.
 
-Neither is Microcosm's fix. `run.py` then runs the paper's own sweep on the whole file, at 0, 10, 50 and 100%.
+The branch `data-gaps-sensitivity` adds:
+
+- **survey:** each copied dependent goes back to what they reported in the survey, read from the raw survey columns every
+  copy carries, and gives up every amount of a kind the survey doesn't ask about. This is the closest to a correction.
+- **survey-acs** and **wide-acs:** the same, after owners' missing property tax is filled to the ACS total
+  (`../property_tax/build_data.py`, the `acs` fill at `df312d9`), so both known gaps are closed at once.
+
+None is Microcosm's fix. `run.py` then runs the paper's own sweep on the whole file, at 0, 10, 50 and 100%.
 
 ## Limits set before the first run
 
 1. `base` must match the paper's published federal revenue and change in all governments' revenue within $0.01B at
    every level. If it doesn't, no other result here counts.
 2. The move leaves each tax unit's totals, the weights and the survey half unchanged (`check` in `build_data.py`).
-3. The paper's claims stand if, under both versions, the paper generator's wording checks pass, no state changes sign
+3. The paper's claims stand if, under every version, the paper generator's wording checks pass, no state changes sign
    at 10%, and the change in all governments' revenue at 10% moves by less than $1B. Otherwise the result goes to the
    paper's owner as a reason to hold it.

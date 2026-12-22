@@ -1,18 +1,21 @@
 """Write the paper's household file with tax-record income moved off copied dependents, or not.
 
-usage: build_data.py SOURCE.h5 OUT.h5 base|narrow|wide
+usage: build_data.py SOURCE.h5 OUT.h5 base|narrow|survey|wide
 
 The Microcosm file behind the paper adds a copy of each survey household with predicted tax-record amounts. A step
 splits each tax unit's predicted total across its people by what each reported; where nobody reported any, the first
 person listed gets all of it, even a dependent (PolicyEngine/microcosm#2105). ``base`` leaves the file as it is.
 ``narrow`` moves an amount only where that fallback shows: a copied dependent who is listed first in the unit and holds
 all of it. ``wide`` moves every amount the step wrote on any copied dependent, wages and Social Security aside,
-including amounts the person may really have. Both move it to the tax unit's head.
+including amounts the person may really have. ``survey`` sits between them: each copied dependent goes back to what
+they reported in the survey, which every copy still carries in the raw survey columns, and gives up every amount of a
+kind the survey doesn't ask about. All three move the difference to the tax unit's head, so unit totals hold.
 
 This is an approximation made to bracket the effect on the paper. It isn't Microcosm's fix.
 """
 
 import json
+import os
 import shutil
 import sys
 
@@ -49,6 +52,43 @@ FLAGS = {
     "sstb_self_employment_income_before_lsr": "sstb_self_employment_income_would_be_qualified",
 }
 
+# What the survey asked, for ``survey``: raw survey columns, the model's columns of that kind, and whether losses count.
+# Wages are left out because copied dependents' wages already equal their survey wages.
+ASKED = [
+    (["SEMP_VAL"], ["self_employment_income_before_lsr", "sstb_self_employment_income_before_lsr"], False),
+    (["INT_VAL"], ["taxable_interest_income", "tax_exempt_interest_income"], False),
+    (["DIV_VAL"], ["qualified_dividend_income", "non_qualified_dividend_income"], False),
+    (["CAP_VAL"], ["long_term_capital_gains_before_response", "short_term_capital_gains"], False),
+    (["PNSN_VAL"], ["taxable_private_pension_income", "tax_exempt_private_pension_income"], False),
+    (["DST_VAL1", "DST_VAL2", "DST_VAL1_YNG", "DST_VAL2_YNG"],
+     ["taxable_ira_distributions", "taxable_sep_distributions", "taxable_401k_distributions",
+      "taxable_403b_distributions", "tax_exempt_ira_distributions"], False),
+    (["RNT_VAL"], ["rental_income"], True),
+    (["FRSE_VAL"], ["farm_operations_income"], True),
+    (["SS_VAL"], ["social_security_retirement", "social_security_disability", "social_security_survivors",
+                  "social_security_dependents"], False),
+]
+# Amounts the step ties to the person's own wages or studies, which stay put under ``survey``.
+OWN = ["educator_expense", "qualified_tuition_expenses", "casualty_loss", "traditional_ira_contributions_desired"]
+
+
+def kept_under_survey(person):
+    """The amount of each column a copied dependent keeps when they go back to what they reported."""
+    asked = {c for _, columns, _ in ASKED for c in columns}
+    keep = {c: person[c].astype(float) if c in OWN else 0.0 * person[c].astype(float) for c in COLUMNS if c not in asked}
+    for raw, columns, losses in ASKED:
+        reported = person[raw].astype(float).fillna(0).sum(axis=1)
+        held = person[columns].astype(float)
+        if losses:
+            keep[columns[0]] = reported
+            continue
+        total = held.sum(axis=1)
+        share = (reported.clip(lower=0) / total.where(total > 0)).clip(upper=1).fillna(1.0)
+        share = share.where((total - reported.clip(lower=0)) > 1, 1.0)
+        for c in columns:
+            keep[c] = held[c] * share
+    return keep
+
 
 def move(household, person, variant):
     """``person`` with the misplaced amounts on each tax unit's head, and a summary."""
@@ -64,8 +104,9 @@ def move(household, person, variant):
     weight = person["person_household_id"].map(household.set_index("household_id")["household_weight"])
     result = person.copy()
     moved = {}
-    for column in COLUMNS:
-        values = person[column].astype(float)
+    keep = kept_under_survey(person) if variant == "survey" else {c: 0.0 * person[c].astype(float) for c in COLUMNS}
+    for column in keep:
+        values = person[column].astype(float) - keep[column]
         take = dependent & (values != 0)
         if variant == "narrow":
             holders = (values != 0).groupby(unit).transform("sum")
@@ -74,8 +115,8 @@ def move(household, person, variant):
         if not len(rows):
             continue
         to = head_of[unit[rows]].to_numpy()
-        new = values.copy()
-        new[rows] = 0.0
+        new = person[column].astype(float)
+        new[rows] = keep[column][rows]
         new = new.add(pd.Series(values[rows].to_numpy(), index=to).groupby(level=0).sum(), fill_value=0.0)
         result[column] = new
         flag = FLAGS.get(column)
@@ -86,26 +127,29 @@ def move(household, person, variant):
             "abs_b": float((values.abs() * weight)[rows].sum() / 1e9),
             "people": int(len(rows)),
         }
-    check(person, result, unit, copied, weight)
+    check(person, result, unit, copied, weight, list(keep))
     return result, moved
 
 
-def check(before, after, unit, copied, weight):
+def check(before, after, unit, copied, weight, columns):
     """Only copied people change, and no tax unit or national total does."""
     assert before.index.equals(after.index) and list(before.columns) == list(after.columns)
-    kept = [c for c in before.columns if c not in COLUMNS and c not in FLAGS.values()]
+    kept = [c for c in before.columns if c not in columns and c not in FLAGS.values()]
     assert before[kept].equals(after[kept])
     assert before[~copied].astype(object).equals(after[~copied].astype(object))
-    for c in COLUMNS:
+    for c in columns:
         a, b = before[c].astype(float), after[c].astype(float)
         assert np.allclose(a.groupby(unit).sum(), b.groupby(unit).sum(), rtol=1e-9, atol=1e-4), c
         assert np.isclose((a * weight).sum(), (b * weight).sum(), rtol=1e-9, atol=1), c
 
 
 def main(source, out, variant):
-    if variant not in ("base", "narrow", "wide"):
+    if variant not in ("base", "narrow", "survey", "wide"):
         raise SystemExit(f"unknown variant {variant}")
     note = {"variant": variant}
+    if os.path.exists(f"{source}.json"):
+        with open(f"{source}.json") as f:
+            note["applied_first"] = json.load(f)
     shutil.copyfile(source, out)
     if variant != "base":
         with pd.HDFStore(out, "a") as st:
