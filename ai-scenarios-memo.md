@@ -3,11 +3,11 @@
 *July 30, 2026 · Updated December 22, 2026 · Max Ghenis*
 
 If AI speeds real GDP growth to 3.3% a year and raises labor and capital income
-at the same rate, we estimate that governments' net revenue in 2030 would be
-$590B higher than on the Congressional Budget Office's (CBO's) growth path of
-about 1.9% a year. If income also shifts toward capital, as economists expect
-under rapid AI progress, the gain falls to $273B. On CBO's path, we estimate a
-poverty rate of 12.1% by the Supplemental Poverty Measure (SPM). It falls 1.11
+at the same rate, we estimate that governments' net revenue in 2030 would exceed
+its level on the Congressional Budget Office's (CBO's) growth path, about 1.9% a
+year, by $590B. If income also shifts toward capital, as economists expect under
+rapid AI progress, the gain falls to $273B. On CBO's path, we estimate a poverty
+rate of 12.1% by the Supplemental Poverty Measure (SPM). It falls 1.11
 percentage points in the first case and 0.17 points in the second. The spread of
 wages can matter more for poverty. The Budget Lab at Yale assumes how far AI
 might widen or narrow that spread, and notes how little evidence bears on the
@@ -31,9 +31,9 @@ income, net of losses, to the July build's level, about two-thirds of the
 increase goes away. The July build holds almost no tax returns with income above
 $10 million, and we haven't measured how that affects our estimates. The model
 version we use also counts population growth twice, which later versions fix.
-Counting it once lowers the $590B to $567B and the $273B to $260B, raises
-baseline poverty from 12.1% to 12.8%, and deepens the 1.60-point fall in poverty
-to 1.86 points. We describe these and other errors under Limits.
+When we count it once, the $590B falls to $567B and the $273B to $260B, baseline
+poverty rises from 12.1% to 12.8%, and the 1.60-point fall in poverty deepens to
+1.86 points. We describe these and other errors under Limits.
 
 The Budget Lab estimates how AI-driven growth would change federal revenue in
 2030, in [How potential AI futures would play out in the current tax
@@ -56,11 +56,11 @@ To compare the two models, we count federal income and payroll tax over the same
 twelve months. In Rapid with the shift toward capital, our totals exceed the
 Budget Lab's by 88% when wages compress, 49% when the spread holds and 26% when
 wages spread. The Budget Lab's payroll tax includes the Additional Medicare Tax,
-which ours leaves out here. Adding it to ours would make the gaps 84%, 49% and
-28%. The Budget Lab also estimates corporate tax, which our model leaves out.
-Adding its $74B to both totals narrows the 88%, 49% and 26% to 50%, 33% and 20%.
-When the spread holds, we estimate that nearly all of the gap comes from income
-tax on added capital income.
+which ours leaves out here. If we added it to ours, the gaps would be 84%, 49%
+and 28%. The Budget Lab also estimates corporate tax, which our model leaves
+out. When we add its $74B to both totals, the 88%, 49% and 26% narrow to 50%,
+33% and 20%. When the spread holds, we estimate that nearly all of the gap comes
+from income tax on added capital income.
 
 **1. The shift toward capital takes back about half of Rapid growth's revenue
 gain and most of its poverty reduction.** With the spread of wages unchanged,
@@ -79,9 +79,9 @@ Poverty falls 1.60 points in the first case and rises 1.63 points in the second.
 **3. If households realized none of AI's new capital income and the spread of
 wages held, governments' net revenue would rise $27B in Rapid, not $273B.** Our
 $273B estimate assumes that households realize the same share of new capital
-income as they do of capital income today. Lowering that share to zero cuts the
-estimate by about $245B. We don't expect a share that low, because owners owe
-tax on pass-through profits whether or not the business pays them out, and
+income as they do of capital income today. When we lower that share to zero, the
+estimate falls by about $245B. We don't expect a share that low, because owners
+owe tax on pass-through profits whether or not the business pays them out, and
 retirees owe tax on what they withdraw. The $245B nearly matches the $267B
 between our Rapid and Slow estimates, which differ in both growth and the shift
 toward capital.
@@ -173,9 +173,9 @@ unchanged. Less of it remains in the Budget Lab's estimates in every scenario.
 | Rapid | 57% | 50% |
 
 On the Budget Lab's accounting over the full year, the gain shrinks most in Slow
-when income shifts toward capital and the spread of wages also narrows. It is
-78% smaller than with shares and the spread unchanged in our estimates, and 95%
-smaller in the Budget Lab's. The Budget Lab's report gives 82%, because it
+when income shifts toward capital and the spread of wages also narrows. It falls
+short of the gain with shares and the spread unchanged by 78% in our estimates
+and 95% in the Budget Lab's. The Budget Lab's report gives 82%, because it
 counts fiscal-year receipts and compares with a shares-fixed case in which the
 spread narrows too. Against the case with shares and the spread unchanged, its
 workbook gives 84% in fiscal-year receipts.
@@ -217,8 +217,8 @@ added capital income does little to reduce it.
 
 **Retirement income.** The Budget Lab counts retirement accounts as capital, and
 we follow it by including taxable pensions and IRA withdrawals, which face
-ordinary income tax rates. With the spread of wages unchanged, leaving them out
-lowers every estimate:
+ordinary income tax rates. With the spread of wages unchanged, every estimate
+falls when we leave them out:
 
 | Scenario | Counting retirement income as capital | Leaving it out | Difference |
 | --- | --- | --- | --- |
@@ -254,29 +254,30 @@ Between the compressive and expansive Rapid cases, gross tax collections rise by
 $131B. Benefits and refundable credits also rise, by $49B, and absorb 37% of
 that difference.
 
-Benefit programs account for $33B of the $49B. Governments spend $18B less on
-them when wages compress, because low earners earn more, and $15B more when
-wages spread, because low earners earn less. SNAP accounts for $22B of that
-range (−$12B to +$10B) and SSI for $3B. In Moderate, benefit spending ranges
-from −$10B to +$7B. Refundable credits account for the other $16B. The Budget
-Lab also models federal refundable credits, but not benefit programs.
+Benefit programs, which the Budget Lab doesn't model, account for $33B of the
+$49B. Governments spend $18B less on them when wages compress, because low
+earners earn more, and $15B more when wages spread, because low earners earn
+less. SNAP accounts for $22B of that range (−$12B to +$10B) and SSI for $3B. In
+Moderate, benefit spending ranges from −$10B to +$7B. Refundable credits, which
+the Budget Lab models at the federal level, account for the other $16B.
 
 ## States
 
 We estimate that states collect $42B more in Rapid when the spread of wages
 holds, counting income and use taxes and Washington's tax on capital gains. We
 count no sales, property, corporate or severance taxes, so we leave out any
-change in what states collect through them. The states' gain nearly doubles from
-$29B when wages compress to $55B when wages spread, because many states tax
-higher incomes at higher rates.
+change in what states collect through them. Our net revenue also counts state
+payroll taxes, which this state total leaves out. The states' gain nearly
+doubles from $29B when wages compress to $55B when wages spread, because many
+states tax higher incomes at higher rates.
 
 Five states collect 55% of the net state gain when the spread holds: California
 ($11.6B), New York ($6.4B), New Jersey ($2.0B), Massachusetts ($1.5B) and
 Maryland ($1.4B). New York's figure includes New York City's income tax, and
 Maryland's includes its counties' income taxes. Eight states levy no personal
-income tax in 2030. In the taxes we count, we estimate no change for Florida,
-Nevada, New Hampshire, South Dakota, Tennessee, Texas and Wyoming, and Alaska's
-gain rounds to zero.
+income tax in 2030. In the taxes this state total counts, we estimate no change
+for Florida, Nevada, New Hampshire, South Dakota, Tennessee, Texas and Wyoming,
+and Alaska's gain rounds to zero.
 
 Washington has no broad income tax. The model applies its tax on capital gains
 and its tax on household income above about $1 million, which is due to start in
@@ -335,7 +336,7 @@ payroll figures and totals in this section leave it out, though our net revenue
 estimates, such as the $273B for Rapid, include it. We measured it separately,
 for the Rapid cases only. With it, our payroll figures would be +$57B with
 compressed wages and −$45B with wider wages, slightly further from the Budget
-Lab's, and our totals, corporate estimate included, would exceed the Budget
+Lab's. Our totals, corporate estimate included, would then exceed the Budget
 Lab's by 48%, 33% and 21%, instead of 50%, 33% and 20%. With shares fixed, where
 labor income grows faster, our $124B exceeds the Budget Lab's $113B by 10%, or
 by 14% with that tax added.
@@ -402,15 +403,15 @@ gives a corrected estimate.
   and royalty income, net of losses, as the IRS total it should match, while the
   July build matches it
   ([PolicyEngine/microcosm#2254](https://github.com/PolicyEngine/microcosm/issues/2254)).
-  Cutting December's net rental income to July's level closes about two-thirds
-  of the $35B gap between the builds in the table, and more than half of the gap
-  in each of the five cases we reran. We scaled gains and losses by the same
-  factor. That leaves $139B of rental gains in 2024, against $151B in the July
-  build. Our scenarios raise gains and leave losses unchanged, so the test
-  slightly overstates rent's share.
+  When we cut December's net rental income to July's level, about two-thirds of
+  the $35B gap between the builds in the table closes, and so does more than
+  half of the gap in each of the five cases we reran. We scaled gains and losses
+  by the same factor. That leaves $139B of rental gains in 2024, against $151B
+  in the July build. Our scenarios raise gains and leave losses unchanged, so
+  the test slightly overstates rent's share.
 - **Long-term capital gains.** The December build also holds more long-term
-  capital gains in 2024, $1,340B against $1,087B in July's. Cutting those to
-  July's level as well as net rental income brings the $308B down to $270B, just
+  capital gains in 2024, $1,340B against $1,087B in July's. When we cut those to
+  July's level as well as net rental income, the $308B falls to $270B, just
   below July's $273B. The builds also differ in top incomes, retirement
   withdrawals and survey weights, and those differences could offset one
   another. In both builds, net capital gains come within 5% of CBO's 2024
@@ -460,8 +461,8 @@ gives a corrected estimate.
 - **Baseline growth.** The model version we use counts population growth twice.
   It grows each person's income at the rate CBO projects for the national total,
   which already includes population growth, and it also grows the number of
-  people. Total income in the 2030 baseline is therefore 3.5% higher than CBO's
-  growth rates would make it. Later versions [count population growth
+  people. Total income in the 2030 baseline therefore exceeds the level that
+  CBO's growth rates would give by 3.5%. Later versions [count population growth
   once](https://github.com/PolicyEngine/policyengine-us/pull/9526), after a fix
   on 18 September 2026. When we counted it once here, every revenue and poverty
   change in our 12 cases kept its direction, and baseline poverty rose from
@@ -543,8 +544,8 @@ Four conclusions changed, all with the spread of wages unchanged:
   share.
 - The choice between Slow and Rapid now moves revenue more than the choice
   between full and zero realization. We had reported the reverse.
-- Leaving taxable pensions and IRA withdrawals out of capital income cuts the
-  Rapid estimate by 35%. We had reported half.
+- When we leave taxable pensions and IRA withdrawals out of capital income, the
+  Rapid estimate falls by 35%. We had reported half.
 
 These are the three errors we fixed in our scenario code. We had calculated a
 few benefits, such as TANF, from workers' earnings before the scenario changed
@@ -558,15 +559,16 @@ shares fixed and up to $2.6B in the other cases, and poverty changes by up to
 
 We also correct three errors in how we described the results:
 
-- The earlier version compared our full-year estimates with the Budget Lab's
-  fiscal-year receipts. It put our total for Rapid with wider wages, corporate
-  estimate included, 40% above theirs. On the same inputs, a full-year
-  comparison gives 23%, and on the corrected inputs it gives 20%. The same
-  mismatch led it to say that the two models nearly matched on payroll tax,
-  agreed on what the shift toward capital costs, and differed on income tax by a
-  nearly constant amount. Full-year figures support none of those findings.
-- It compared average tax rates on different definitions of revenue.
-- It credited all of Washington State's added revenue to its capital gains tax.
+- We had compared our full-year estimates with the Budget Lab's fiscal-year
+  receipts. We put our total for Rapid with wider wages, corporate estimate
+  included, 40% above theirs. On the same inputs, a full-year comparison gives
+  23%, and on the corrected inputs it gives 20%. Because of the same mismatch,
+  we said that the two models nearly matched on payroll tax, agreed on what the
+  shift toward capital costs, and differed on income tax by a nearly constant
+  amount. Full-year figures support none of those findings.
+- We had compared average tax rates on different definitions of revenue.
+- We had credited all of Washington State's added revenue to its capital gains
+  tax.
 
 On 26 September 2026 we took Head Start and Early Head Start out of household
 net income, because the model had counted everyone eligible for Early Head Start

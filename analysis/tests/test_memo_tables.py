@@ -468,8 +468,7 @@ def test_headline_findings_match_the_paper(run, paper, data_tests):
         r"\*\*3\. If households realized none of AI's new capital income and the spread "
         r"of wages held, governments' net revenue would rise \$(\d+)B in Rapid, not "
         r"\$(\d+)B\.\*\* Our \$(\d+)B estimate assumes that households realize the same "
-        r"share of new capital income as they do of capital income today\. Lowering that "
-        r"share to zero cuts the estimate by about \$(\d+)B\. We don't expect a share that low, "
+        r"share of new capital income as they do of capital income today\. When we lower that share to zero, the estimate falls by about \$(\d+)B\. We don't expect a share that low, "
         r"because owners owe tax on pass-through profits whether or not the business pays them out, and retirees owe "
         r"tax on what they withdraw\. The \$(\d+)B nearly matches the \$(\d+)B between our Rapid and Slow estimates, which differ in both growth and "
         r"the shift toward capital\."
@@ -498,9 +497,7 @@ def test_opening_paragraph(run, paper):
     """Revenue and poverty in the four Rapid cases, each with its direction."""
     growth, equal, shifted, rate, first, second, wider, narrower = _memo_has(
         r"If AI speeds real GDP growth to ([\d.]+)% a year and raises labor and capital "
-        r"income at the same rate, we estimate that governments' net revenue in 2030 would "
-        r"be (\$\d+B) higher than on the Congressional Budget Office's \(CBO's\) growth path of "
-        r"about 1\.9% a year\. If income also shifts toward capital, as economists expect "
+        r"income at the same rate, we estimate that governments' net revenue in 2030 would exceed its level on the Congressional Budget Office's \(CBO's\) growth path, about 1\.9% a year, by (\$\d+B)\. If income also shifts toward capital, as economists expect "
         r"under rapid AI progress, the gain falls to (\$\d+B)\. On CBO's path, we estimate a poverty rate of ([\d.]+%) by the Supplemental Poverty "
         r"Measure \(SPM\)\. It falls ([\d.]+) percentage points in the first case and "
         r"([\d.]+) points in the second\. The spread of wages can matter more for poverty\. "
@@ -523,7 +520,7 @@ def test_opening_paragraph(run, paper):
     both = _grid_row(run, labels[0])["scenario"]
     assert both["labor_growth"] == pytest.approx(both["capital_growth"], abs=1e-12)
 
-    (baseline,) = _memo_has(r"growth path of about ([\d.]+)% a year\. If income also")
+    (baseline,) = _memo_has(r"growth path, about ([\d.]+)% a year, by")
     (fastest,) = _memo_has(
         r"CBO's path already includes a small effect from AI\. Growth of ([\d.]+)% is the "
         r"fastest of the three scenarios we run, which we call Rapid\. Net revenue counts "
@@ -571,9 +568,8 @@ def test_openings_compare_the_models_with_and_without_corporate_tax(run, theirs,
         r"with the shift toward capital, our totals exceed the Budget Lab's by (\d+)% when "
         r"wages compress, (\d+)% when the spread holds and (\d+)% when wages spread\. The "
         r"Budget Lab's payroll tax includes the Additional Medicare Tax, which ours leaves "
-        r"out here\. Adding it to ours would make the gaps (\d+)%, (\d+)% and (\d+)%\. The "
-        r"Budget Lab also estimates corporate tax, which our model leaves out\. Adding its "
-        r"(\$\d+B) to both totals narrows the (\d+)%, (\d+)% and (\d+)% to (\d+)%, (\d+)% "
+        r"out here\. If we added it to ours, the gaps would be (\d+)%, (\d+)% and (\d+)%\. The "
+        r"Budget Lab also estimates corporate tax, which our model leaves out\. When we add its (\$\d+B) to both totals, the (\d+)%, (\d+)% and (\d+)% narrow to (\d+)%, (\d+)% "
         r"and (\d+)%\."
     )
     medicare = bridge.load_additional_medicare(run)
@@ -937,8 +933,7 @@ def test_changed_conclusions(run, paper):
             assert (max(tested) - min(tested) > scenarios) is outweighs
 
     (cut,) = _memo_has(
-        r"Leaving taxable pensions and IRA withdrawals out of capital income cuts the "
-        r"Rapid estimate by (\d+)%\. We had reported half\."
+        r"When we leave taxable pensions and IRA withdrawals out of capital income, the Rapid estimate falls by (\d+)%\. We had reported half\."
     )
     assert cut == paper["RapidScopeCutPct"]
 
@@ -1050,8 +1045,7 @@ def test_population_growth_size(run):
         ), path
         (printed,) = _says(
             path,
-            r"Total income in (?:the 2030 baseline|2030) is therefore ([\d.]+)% higher "
-            r"than CBO's growth rates would make it",
+            r"Total income in (?:the 2030 baseline|2030) (?:is )?therefore (?:exceeds the level that CBO's growth rates would give by )?([\d.]+)%(?: higher than CBO's growth rates would make it|\.)",
         )
         assert float(printed) == round(excess, 1) > 0, path
     revenue, poverty = after[PROP]
@@ -1133,9 +1127,7 @@ def test_population_growth_moves_every_case(run):
     assert printed == rates
     *revenue, was, now, fell, deeper = _memo_has(
         r"The model version we use also counts population growth twice, which later versions "
-        r"fix\. Counting it once lowers the (\$\d+B) to (\$\d+B) and the (\$\d+B) to (\$\d+B), "
-        r"raises baseline poverty from ([\d.]+%) to ([\d.]+%), and deepens the ([\d.]+)-point "
-        r"fall in poverty to ([\d.]+) points\."
+        r"fix\. When we count it once, the (\$\d+B) falls to (\$\d+B) and the (\$\d+B) to (\$\d+B), baseline poverty rises from ([\d.]+%) to ([\d.]+%), and the ([\d.]+)-point fall in poverty deepens to ([\d.]+) points\."
     )
     _prints(revenue, (before[fixed][0], after[fixed][0], before[PROP][0], after[PROP][0]))
     assert [was, now] == rates
@@ -1187,11 +1179,11 @@ def test_revision_note_withdraws_what_the_mixed_periods_showed(cases):
     """Set beside fiscal-year receipts, the previous version's estimates gave each
     of the three statements. Over the full year, none holds."""
     mixed, same, corrected = _memo_has(
-        r"The earlier version compared our full-year estimates with the Budget Lab's "
-        r"fiscal-year receipts\. It put our total for Rapid with wider wages, corporate "
+        r"We had compared our full-year estimates with the Budget Lab's "
+        r"fiscal-year receipts\. We put our total for Rapid with wider wages, corporate "
         r"estimate included, (\d+)% above "
         r"theirs\. On the same inputs, a full-year comparison gives (\d+)%, and on the "
-        r"corrected inputs it gives (\d+)%\. The same mismatch led it to say that the two "
+        r"corrected inputs it gives (\d+)%\. Because of the same mismatch, we said that the two "
         r"models nearly matched on payroll tax, agreed on what the shift toward capital "
         r"costs, and differed on income tax by a nearly constant amount\. Full-year figures "
         r"support none of those findings\."
@@ -1302,7 +1294,7 @@ def test_realized_share_scales_the_growth_in_capital_income(run):
 
 def test_every_estimate_falls_without_retirement_income(run):
     _memo_has(
-        r"With the spread of wages unchanged, leaving them out lowers every estimate"
+        r"With the spread of wages unchanged, every estimate falls when we leave them out"
     )
     for r in run["sensitivities"]["capital_scope_excluding_retirement"]:
         full = _grid_row(run, f"{r['scenario']['name']} / proportional")
@@ -1457,7 +1449,7 @@ def test_states_named_match_the_run(run, paper):
         paper[f"State{n}"] for n in ("First", "Second", "Third", "Fourth", "Fifth")
     ]
     count, zeros = _memo_has(
-        r"(\w+) states levy no personal income tax in 2030\. In the taxes we count, we estimate no change for (.*?), "
+        r"(\w+) states levy no personal income tax in 2030\. In the taxes this state total counts, we estimate no change for (.*?), "
         r"and Alaska's gain rounds to zero\."
     )
     zeros = re.split(r", | and ", zeros)
@@ -1545,7 +1537,7 @@ PROSE = [
         ["GrossTaxSwing", "TransferSwing", "TransferAbsorbPct"],
     ),
     (
-        r"Benefit programs account for \$(\d+)B of the \$(\d+)B\. Governments spend "
+        r"Benefit programs, which the Budget Lab doesn't model, account for \$(\d+)B of the \$(\d+)B\. Governments spend "
         r"\$(\d+)B less on them when wages compress, because low earners earn more, and "
         r"\$(\d+)B more when wages spread, because low earners earn less\.",
         ["BenefitSwing", "TransferSwing", "-RapidCompBenefits", "RapidExpBenefits"],
@@ -1557,11 +1549,11 @@ PROSE = [
         ["SnapSwing", "RapidCompSnap", "RapidExpSnap", "SsiSwing", "ModCompBenefits",
          "ModExpBenefits"],
     ),
-    (r"Refundable credits account for the other \$(\d+)B", ["CreditSwing"]),
+    (r"Refundable credits, which the Budget Lab models at the federal level, account for the other \$(\d+)B", ["CreditSwing"]),
     (
         r"states collect (\$\d+B) more in Rapid when the spread of wages holds, counting income "
         r"and use taxes and Washington's tax on capital gains\. We count no sales, property, corporate "
-        r"or severance taxes, so we leave out any change in what states collect through them\. The states' "
+        r"or severance taxes, so we leave out any change in what states collect through them\. Our net revenue also counts state payroll taxes, which this state total leaves out\. The states' "
         r"gain nearly doubles from (\$\d+B) when wages compress to (\$\d+B) when wages "
         r"spread",
         ["RapidPropState", "RapidCompState", "RapidExpState"],
@@ -1743,8 +1735,7 @@ def test_totals_with_the_additional_medicare_tax(run, theirs, cases):
         r"though our net revenue estimates, such as the (\S+B) for Rapid, include it\. We "
         r"measured it separately, for the Rapid cases only\. With it, our payroll figures "
         r"would be (\S+B) with compressed wages and (\S+B) with wider wages, slightly "
-        r"further from the Budget Lab's, and our totals, corporate estimate included, "
-        r"would exceed the Budget Lab's by (\d+)%, (\d+)% and (\d+)%, instead of (\d+)%, "
+        r"further from the Budget Lab's\. Our totals, corporate estimate included, would then exceed the Budget Lab's by (\d+)%, (\d+)% and (\d+)%, instead of (\d+)%, "
         r"(\d+)% and (\d+)%\."
     )
     _prints(excesses[3:], _excess(cases))
@@ -1879,9 +1870,7 @@ def test_slow_compressive_loss_on_the_budget_lab_basis(path, cases):
         printed = _says(
             path,
             r"On the Budget Lab's accounting over the full year, the gain shrinks most in Slow when income shifts toward "
-            r"capital and the spread of wages also narrows\. It is (\d+)% smaller than with "
-            r"shares and the spread unchanged in our estimates, and (\d+)% smaller in the "
-            r"Budget Lab's\.",
+            r"capital and the spread of wages also narrows\. It falls short of the gain with shares and the spread unchanged by (\d+)% in our estimates and (\d+)% in the Budget Lab's\.",
         )
     else:
         printed = _says(
@@ -2413,7 +2402,7 @@ def test_rental_income_share_of_the_gap(path, data_tests):
         basis = _cut(data, "rent")["budget_lab_accounting_rapid_expansive_b"]
         assert f"on the Budget Lab's accounting falls to ${basis:.0f}B" in text
     both = _changes(_cut(data, "rent_and_gains")["scenarios"])[PROP][0]
-    assert re.search(rf"brings [^.]* to \${both:.0f}B", text)
+    assert re.search(rf"(?:brings [^.]*|falls) to \${both:.0f}B", text)
 
 
 @pytest.mark.parametrize("path", ["ai-scenarios-memo.md", "paper/sections/discussion.tex"])
@@ -2615,8 +2604,7 @@ def test_cutting_rent_and_gains_in_the_later_build(path, data_tests):
     if path == "ai-scenarios-memo.md":
         printed = _says(
             path,
-            r"Cutting those to July's level as well as net rental income brings the (\S+B) down "
-            r"to (\S+B), just below July's (\S+B)\.",
+            r"When we cut those to July's level as well as net rental income, the (\S+B) falls to (\S+B), just below July's (\S+B)\.",
         )
         _prints(printed, (later, both, july))
     elif path == "paper/sections/discussion.tex":
