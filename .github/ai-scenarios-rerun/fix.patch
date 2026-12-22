@@ -1,0 +1,521 @@
+diff --git a/analysis/ai_scenarios.py b/analysis/ai_scenarios.py
+index c12abf9..1a1f104 100644
+--- a/analysis/ai_scenarios.py
++++ b/analysis/ai_scenarios.py
+@@ -113,14 +113,26 @@ INEQUALITY_SENSITIVITY = 1.0
+ CORPORATE_TAX_SCOPE_NOTE = (
+     "PolicyEngine-US models household taxes and benefits. It has no corporate "
+     "income tax, so revenue totals here exclude the corporate channel that "
+-    "contributes a large share of the Budget Lab's headline figure. Compare "
+-    "our totals to their individual income tax plus payroll lines, not to "
+-    "their all-in number."
++    "contributes a large share of the Budget Lab's headline figure. Our totals "
++    "also include state and local taxes and subtract benefits, which the Budget "
++    "Lab's leave out. To compare the two, use our federal income and payroll tax "
++    "lines, and first convert the Budget Lab's fiscal-year receipts to full-year "
++    "taxes."
+ )
+ 
+ #: Labor income sources. Positive values only: a loss is not income that AI can
+-#: redistribute.
+-LABOR_INCOME_VARS = ("employment_income", "self_employment_income")
++#: redistribute. policyengine-us records nonfarm self-employment income from a
++#: specified service trade or business (26 U.S.C. 199A(d)(2)) apart from other
++#: self-employment income; both count in market income and self-employment tax.
++LABOR_INCOME_VARS = (
++    "employment_income",
++    "self_employment_income",
++    "sstb_self_employment_income",
++)
++
++#: The labor income the Windfall study moves. That study of record left
++#: specified service income out, and its reruns must reproduce it.
++WINDFALL_LABOR_INCOME_VARS = ("employment_income", "self_employment_income")
+ 
+ #: Capital income sources. Wider than the list used by the pure-shift
+ #: experiment, which omitted passthrough business income and taxable retirement
+@@ -440,10 +452,10 @@ def labor_crossover_income(values, weights, growth, lam):
+     return float(crossover) if 0 < crossover < np.inf else None
+ 
+ 
+-def _labor_totals(sim, year):
+-    """Person-level positive labor income and its employment/SE split."""
++def _labor_totals(sim, year, labor_income_vars=LABOR_INCOME_VARS):
++    """Person-level positive labor income and its split across sources."""
+     components = {}
+-    for var in LABOR_INCOME_VARS:
++    for var in labor_income_vars:
+         values, weights = _weighted(sim.calculate(var, period=year))
+         components[var] = (values, weights)
+ 
+@@ -462,7 +474,8 @@ def apply_ai_scenario(
+     year=TARGET_YEAR,
+     capital_income_vars=CAPITAL_INCOME_VARS,
+     *,
+-    legacy_built_labor_only=False,
++    labor_income_vars=None,
++    legacy_built_labor_only=None,
+ ):
+     """Create a branch with the scenario's labor and capital shocks applied.
+ 
+@@ -470,22 +483,38 @@ def apply_ai_scenario(
+     experiment, modelled market income is not conserved, because the scenario
+     includes output growth.
+ 
+-    The inequality transform applies to wage and self-employment income only.
++    The inequality transform applies to each person's wages and nonfarm
++    self-employment income together (``LABOR_INCOME_VARS``), and to nothing else.
+     The labor portion of passthrough profits takes the aggregate labor growth
+     rate without a spread change, because the passthrough split is itself an
+     approximation and compounding a distributional assumption onto it would
+     claim more precision than the split supports.
+ 
+-    Only Windfall's historical control uses ``legacy_built_labor_only`` to
+-    leave stored labor inputs at their baseline values.
++    ``labor_income_vars`` defaults to ``LABOR_INCOME_VARS``. Only the Windfall
++    runner passes ``legacy_built_labor_only``: True, for its historical
++    control, leaves stored labor inputs at their baseline values, and False
++    sets them. Either value keeps that study's own labor income sources
++    (``WINDFALL_LABOR_INCOME_VARS``) unless ``labor_income_vars`` is given.
+ 
+     Returns:
+         (branch, diagnostics) where diagnostics records the aggregates that
+         went in and out, so callers can verify the shock hit its targets.
++        ``passthrough_parts`` holds the shocked labor and capital parts of
++        positive passthrough profits, which ``modelled_factor_shares`` needs:
++        the branch stores only their sum. It is None when passthrough income
++        is outside ``capital_income_vars``.
+     """
++    if labor_income_vars is None:
++        labor_income_vars = (
++            LABOR_INCOME_VARS
++            if legacy_built_labor_only is None
++            else WINDFALL_LABOR_INCOME_VARS
++        )
+     branch = baseline.get_branch(branch_name)
+ 
+-    components, combined_labor, labor_weights = _labor_totals(baseline, year)
++    components, combined_labor, labor_weights = _labor_totals(
++        baseline, year, labor_income_vars
++    )
+     baseline_labor_total = float((combined_labor * labor_weights).sum())
+ 
+     shocked_labor = rescale_labor_income(
+@@ -495,8 +524,8 @@ def apply_ai_scenario(
+         scenario.inequality_lambda,
+     )
+ 
+-    # Split the new person-level total back across employment and
+-    # self-employment in each person's original proportions, so that
++    # Split the new person-level total back across wages and each kind of
++    # self-employment income in each person's original proportions, so that
+     # self-employment tax treatment is preserved. Negative self-employment
+     # income passes through untouched.
+     with np.errstate(divide="ignore", invalid="ignore"):
+@@ -513,6 +542,8 @@ def apply_ai_scenario(
+ 
+     capital_growth = scenario.effective_capital_growth
+     baseline_capital_total = 0.0
++    shocked_capital_total = 0.0
++    passthrough_parts = None
+     for var in capital_income_vars:
+         values, weights = _weighted(baseline.calculate(var, period=year))
+         positive = np.where(values > 0, values, 0)
+@@ -525,13 +556,18 @@ def apply_ai_scenario(
+         if var == PASSTHROUGH_VAR:
+             capital_part = positive * PASSTHROUGH_CAPITAL_SHARE
+             labor_part = positive * (1 - PASSTHROUGH_CAPITAL_SHARE)
+-            shocked = capital_part * (1 + capital_growth) + labor_part * (
+-                1 + scenario.labor_growth
+-            )
++            shocked_capital = capital_part * (1 + capital_growth)
++            shocked_labor_part = labor_part * (1 + scenario.labor_growth)
++            shocked = shocked_capital + shocked_labor_part
+             baseline_capital_total += float((capital_part * weights).sum())
++            passthrough_parts = {
++                "labor": float((shocked_labor_part * weights).sum()),
++                "capital": float((shocked_capital * weights).sum()),
++            }
+         else:
+-            shocked = positive * (1 + capital_growth)
++            shocked = shocked_capital = positive * (1 + capital_growth)
+             baseline_capital_total += float((positive * weights).sum())
++        shocked_capital_total += float((shocked_capital * weights).sum())
+ 
+         branch.set_input(var, year, np.where(values > 0, shocked, values))
+ 
+@@ -540,10 +576,13 @@ def apply_ai_scenario(
+         "baseline_positive_labor": baseline_labor_total,
+         "shocked_positive_labor": float((shocked_labor * labor_weights).sum()),
+         "baseline_positive_capital": baseline_capital_total,
++        "shocked_positive_capital": shocked_capital_total,
++        "passthrough_parts": passthrough_parts,
+         "target_labor_growth": scenario.labor_growth,
+         "target_capital_growth": scenario.capital_growth,
+         "effective_capital_growth": capital_growth,
+         "inequality_lambda": scenario.inequality_lambda,
++        "labor_income_vars": list(labor_income_vars),
+         "capital_income_vars": list(capital_income_vars),
+         "labor_crossover_income": labor_crossover_income(
+             combined_labor,
+@@ -563,8 +602,18 @@ def apply_ai_scenario(
+     return branch, diagnostics
+ 
+ 
++#: Largest relative gap ``modelled_factor_shares`` accepts between a branch's
++#: positive passthrough income and the parts it is given. policyengine-core
++#: stores the shocked values as float32, which moves the total by about 1e-7.
++PASSTHROUGH_PARTS_TOLERANCE = 1e-5
++
++
+ def modelled_factor_shares(
+-    sim, year=TARGET_YEAR, capital_income_vars=CAPITAL_INCOME_VARS
++    sim,
++    year=TARGET_YEAR,
++    capital_income_vars=CAPITAL_INCOME_VARS,
++    labor_income_vars=LABOR_INCOME_VARS,
++    passthrough_parts=None,
+ ):
+     """Labor and capital shares of positive modelled market income.
+ 
+@@ -575,16 +624,32 @@ def modelled_factor_shares(
+     two concepts is visible rather than assumed away.
+ 
+     The labor portion of passthrough profits counts toward labor, matching
+-    how the shock treats it.
++    how the shock treats it. In the baseline that portion is a fixed share of
++    positive profits (``PASSTHROUGH_CAPITAL_SHARE`` goes to capital). A
++    scenario grows the two parts at different rates, so the fixed share no
++    longer splits a branch's profits: pass ``apply_ai_scenario``'s
++    ``passthrough_parts`` for a branch. Refuses parts that don't add up to
++    the simulation's positive passthrough income.
+     """
+-    _, combined_labor, labor_weights = _labor_totals(sim, year)
++    _, combined_labor, labor_weights = _labor_totals(sim, year, labor_income_vars)
+     labor_total = float((combined_labor * labor_weights).sum())
+ 
+     capital_total = 0.0
+     for var in capital_income_vars:
+         values, weights = _weighted(sim.calculate(var, period=year))
+         positive_total = float((np.where(values > 0, values, 0) * weights).sum())
+-        if var == PASSTHROUGH_VAR:
++        if var == PASSTHROUGH_VAR and passthrough_parts is not None:
++            parts_total = passthrough_parts["labor"] + passthrough_parts["capital"]
++            if not np.isclose(
++                parts_total, positive_total, rtol=PASSTHROUGH_PARTS_TOLERANCE, atol=0
++            ):
++                raise ValueError(
++                    f"passthrough parts add up to {parts_total:,.0f}, not the "
++                    f"simulation's positive {PASSTHROUGH_VAR} of {positive_total:,.0f}"
++                )
++            capital_total += passthrough_parts["capital"]
++            labor_total += passthrough_parts["labor"]
++        elif var == PASSTHROUGH_VAR:
+             capital_total += positive_total * PASSTHROUGH_CAPITAL_SHARE
+             labor_total += positive_total * (1 - PASSTHROUGH_CAPITAL_SHARE)
+         else:
+diff --git a/analysis/compute_ai_scenarios.py b/analysis/compute_ai_scenarios.py
+index 1ac1b2c..81ba703 100644
+--- a/analysis/compute_ai_scenarios.py
++++ b/analysis/compute_ai_scenarios.py
+@@ -42,7 +42,7 @@ try:
+ except ImportError:  # pragma: no cover - non-POSIX fallback
+     fcntl = None
+ 
+-from . import branch_arrays
++from . import branch_arrays, health_tanf
+ from .ai_scenarios import (
+     CAPITAL_INCOME_VARS,
+     CAPITAL_INCOME_VARS_EXCL_RETIREMENT,
+@@ -51,6 +51,7 @@ from .ai_scenarios import (
+     PASSTHROUGH_CAPITAL_SHARE,
+     PASSTHROUGH_VAR,
+     TARGET_YEAR,
++    WINDFALL_LABOR_INCOME_VARS,
+     apply_ai_scenario,
+     build_scenario,
+     default_scenario_grid,
+@@ -93,9 +94,16 @@ INPUT_VERSIONS = ("v1.0.0", "v1.0.1")
+ 
+ BASELINE_KEY = "baseline"
+ 
+-#: Bump when changing how the AI shock is applied. Revision 1 sets the stored
+-#: *_before_lsr inputs as well as the public labor variables.
+-SHOCK_REVISION = 1
++#: Bump when changing how the AI shock is applied or what this runner counts, so
++#: a checkpoint can't mix units from before and after: every unit's key carries
++#: it, the baseline's included. Revision 1 sets the stored *_before_lsr inputs
++#: as well as the public labor variables. Revision 2 also moves specified
++#: service self-employment income, counts each state's TANF once
++#: (``count_tanf_once``) and reports each scenario's factor totals from the
++#: labor and capital parts of passthrough income it grew. It is separate from
++#: ``policyengine_runtime.RUNTIME_REVISION``, which pins what a managed
++#: simulation computes for every study and which none of this changes.
++SHOCK_REVISION = 2
+ 
+ #: Exit status of a run that stopped after its unit budget with work left, so
+ #: a wrapper can relaunch it (fresh process, fresh memory) to resume.
+@@ -341,9 +349,115 @@ def _metrics_row(metrics):
+     }
+ 
+ 
+-def _baseline_context(sim, year, capital_income_vars):
+-    """Aggregates that make the calibration mapping auditable."""
+-    shares = modelled_factor_shares(sim, year, capital_income_vars)
++#: The list ``household_state_benefits`` adds.
++STATE_BENEFITS_PARAMETER = "gov.household.household_state_benefits"
++
++
++def count_tanf_once(sim, year):
++    """Take state TANF programs out of ``sim``'s state benefits list.
++
++    policyengine-us 1.764.6 adds Massachusetts's TAFDC to
++    ``household_benefits`` twice: through ``tanf``, for families that take TANF
++    up, and through ``household_state_benefits``, at the full amount for every
++    eligible family. This drops the second copy, so ``household_benefits``,
++    household net income and everything built from them hold TAFDC once, as
++    ``tanf`` pays it. ``household_state_benefits`` then holds no TANF for
++    Massachusetts, as for every other state. SPM resources never held the
++    second copy: ``spm_unit_benefits`` adds ``tanf`` and no state TANF program.
++
++    Call it on a new simulation, before calculating anything or making a
++    branch. It edits the dated lists of the parameter on the simulation's own
++    tax-benefit system. policyengine-core looks up an ``adds`` parameter there
++    each time it runs the variable, and a branch shares the system or clones
++    its parameters, so branches read the same list. A simulation running
++    policyengine-us's shared default system gets its own copy first, as
++    ``Simulation.get_branch(clone_system=True)`` does, so no other simulation
++    in the process changes.
++
++    Returns what it did: the parameter and the programs removed, none when the
++    list holds no state TANF program. Refuses a simulation that has already
++    calculated a benefit total, and a model whose ``household_benefits``
++    doesn't add ``tanf``, where dropping the program would lose it. A stand-in
++    without a tax-benefit system passes.
++    """
++    record = {"parameter": STATE_BENEFITS_PARAMETER, "programs_removed": []}
++    system = getattr(sim, "tax_benefit_system", None)
++    if system is None:
++        return record
++    node = _state_benefits_node(system)
++    if node is None:
++        return record
++    listed = {name for dated in node.values_list for name in dated.value or ()}
++    programs = health_tanf.tanf_programs_in_state_benefits(
++        health_tanf.state_tanf_variables(sim), listed
++    )
++    if not programs:
++        return record
++
++    added = health_tanf.adds(sim, "household_benefits", year)
++    if added.count(health_tanf.TANF_VARIABLE) != 1:
++        raise ValueError(
++            f"household_benefits adds {health_tanf.TANF_VARIABLE} "
++            f"{added.count(health_tanf.TANF_VARIABLE)} times, so taking {programs} "
++            f"out of {STATE_BENEFITS_PARAMETER} would not count them once"
++        )
++    for name in ("household_state_benefits", "household_benefits"):
++        if len(sim.get_holder(name).get_known_periods()):
++            raise ValueError(
++                f"{name} is already calculated with {programs} counted twice; "
++                "call count_tanf_once on a new simulation"
++            )
++    if getattr(sim, "branches", None):
++        raise ValueError("call count_tanf_once before making a branch")
++
++    if system is getattr(type(sim), "default_tax_benefit_system_instance", None):
++        system = sim.tax_benefit_system = system.clone()
++        node = _state_benefits_node(system)
++
++    def drop(parameters):
++        for dated in node.values_list:
++            dated.value = [name for name in dated.value or () if name not in programs]
++        # Lists already read at an instant are cached on each parent node;
++        # modify_parameters clears only the system's own cache.
++        node.parent.clear_parent_cache()
++        return parameters
++
++    system.modify_parameters(drop)
++    left = set(programs) & set(health_tanf.adds(sim, "household_state_benefits", year))
++    if left:
++        raise RuntimeError(f"household_state_benefits still adds {sorted(left)}")
++    record["programs_removed"] = programs
++    return record
++
++
++def _state_benefits_node(system):
++    """The parameter ``household_state_benefits`` adds, or None if undefined."""
++    node = getattr(system, "parameters", None)
++    for part in STATE_BENEFITS_PARAMETER.split("."):
++        node = getattr(node, part, None)
++    return node
++
++
++def _removed_tanf_b(sim, year, programs):
++    """What the programs ``count_tanf_once`` removed would have added, $B."""
++    return (
++        sum(
++            float(sim.calculate(name, map_to="household", period=year).sum())
++            for name in programs
++        )
++        / 1e9
++    )
++
++
++def _baseline_context(
++    sim, year, capital_income_vars, labor_income_vars=WINDFALL_LABOR_INCOME_VARS
++):
++    """Aggregates that make the calibration mapping auditable.
++
++    The Windfall runner calls this without ``labor_income_vars``, so the
++    default is that study's labor income; this module passes its own.
++    """
++    shares = modelled_factor_shares(sim, year, capital_income_vars, labor_income_vars)
+     context = {
+         "modelled_labor_share": shares["modelled_labor_share"],
+         "modelled_capital_share": shares["modelled_capital_share"],
+@@ -553,12 +667,14 @@ def _run_one(
+         print(f"  {scenario.label} ...", flush=True)
+ 
+     sim = microsim_factory()
++    counted_once = count_tanf_once(sim, year)
+     branch, diagnostics = apply_ai_scenario(
+         sim,
+         _branch_name(scenario),
+         scenario,
+         year=year,
+         capital_income_vars=capital_income_vars,
++        labor_income_vars=LABOR_INCOME_VARS,
+     )
+ 
+     metrics = extract_results(branch, scenario.label, year=year)
+@@ -569,7 +685,19 @@ def _run_one(
+     row = {
+         "scenario": scenario.to_dict(),
+         "diagnostics": diagnostics,
+-        "factor_shares": modelled_factor_shares(branch, year, capital_income_vars),
++        "factor_shares": modelled_factor_shares(
++            branch,
++            year,
++            capital_income_vars,
++            LABOR_INCOME_VARS,
++            diagnostics["passthrough_parts"],
++        ),
++        "tanf_counted_once": {
++            **counted_once,
++            "amount_removed_b": _removed_tanf_b(
++                branch, year, counted_once["programs_removed"]
++            ),
++        },
+         "social_security_cap": social_security_cap_diagnostics(branch, year),
+         "state_deltas": _state_delta_rows(states, baseline_states),
+     }
+@@ -647,13 +775,25 @@ def run_ai_scenarios(
+     else:
+         budget.spend()
+         baseline = microsim_factory()
++        counted_once = count_tanf_once(baseline, year)
+         baseline_metrics = extract_results(baseline, "Baseline", year=year)
+         baseline_revenue = revenue_components(baseline, year=year, local_lines=False)
+         baseline_states = state_revenue_components(baseline, year=year)
+-        metadata = _metadata(baseline, year, capital_income_vars)
++        metadata = {
++            **_metadata(baseline, year, capital_income_vars),
++            "labor_income_vars": list(LABOR_INCOME_VARS),
++            "tanf_counted_once": {
++                **counted_once,
++                "amount_removed_b": _removed_tanf_b(
++                    baseline, year, counted_once["programs_removed"]
++                ),
++            },
++        }
+         baseline_row = {
+             "scenario": {"name": "Baseline", "label": "Baseline"},
+-            "context": _baseline_context(baseline, year, capital_income_vars),
++            "context": _baseline_context(
++                baseline, year, capital_income_vars, LABOR_INCOME_VARS
++            ),
+         }
+         baseline_row.update(_metrics_row(baseline_metrics))
+         del baseline
+diff --git a/analysis/compute_state_exposure.py b/analysis/compute_state_exposure.py
+index 1745f7b..9bcf460 100644
+--- a/analysis/compute_state_exposure.py
++++ b/analysis/compute_state_exposure.py
+@@ -50,6 +50,7 @@ import warnings
+ 
+ from . import branch_arrays
+ from .ai_scenarios import TARGET_YEAR
++from .compute_ai_scenarios import SHOCK_REVISION, count_tanf_once
+ from .fiscal import state_revenue_components
+ from .policyengine_runtime import managed_us_microsimulation, runtime_fingerprint
+ 
+@@ -125,12 +126,13 @@ def baseline_state_levels(year=TARGET_YEAR, verbose=True, cache_path=None):
+             and cached.get("fingerprint") == fingerprint
+             and cached.get("year") == year
+             and cached.get("branch_arrays") == branch_arrays.metadata()
++            and cached.get("shock_revision") == SHOCK_REVISION
+         ):
+             if verbose:
+                 print("baseline state levels ... (cached)", flush=True)
+             return cached["per_state"]
+         warnings.warn(
+-            f"{cache_path} was written by another runtime, year or branch setting; "
++            f"{cache_path} was written by another runtime, year, branch setting or revision; "
+             "recomputing.",
+             stacklevel=2,
+         )
+@@ -138,6 +140,7 @@ def baseline_state_levels(year=TARGET_YEAR, verbose=True, cache_path=None):
+     if verbose:
+         print("baseline state levels ... (running simulation)", flush=True)
+     sim = managed_us_microsimulation()
++    count_tanf_once(sim, year)
+     _verify_capital_only_states(sim)
+     per_state = state_revenue_components(sim, year=year)
+ 
+@@ -149,6 +152,7 @@ def baseline_state_levels(year=TARGET_YEAR, verbose=True, cache_path=None):
+                     "fingerprint": fingerprint,
+                     "year": year,
+                     "branch_arrays": branch_arrays.metadata(),
++                    "shock_revision": SHOCK_REVISION,
+                     "per_state": per_state,
+                 },
+                 handle,
+diff --git a/analysis/compute_transfer_detail.py b/analysis/compute_transfer_detail.py
+index c1c85a7..ff9726a 100644
+--- a/analysis/compute_transfer_detail.py
++++ b/analysis/compute_transfer_detail.py
+@@ -57,6 +57,7 @@ from .compute_ai_scenarios import (
+     UnitBudgetExhausted,
+     _package_version,
+     append_checkpoint,
++    count_tanf_once,
+     load_checkpoint,
+     parse_unit_args,
+     scenario_checkpoint_key,
+@@ -194,7 +195,8 @@ def run(
+     checkpoint = load_checkpoint(checkpoint_path, stamp)
+ 
+     baseline_key, programs_key, bundle_key = (
+-        f"{name}@{year}" for name in ("baseline", "programs", "bundle")
++        f"{name}@{year}@shock{SHOCK_REVISION}"
++        for name in ("baseline", "programs", "bundle")
+     )
+     if all(key in checkpoint for key in (baseline_key, programs_key, bundle_key)):
+         baseline_totals = checkpoint[baseline_key]
+@@ -207,6 +209,7 @@ def run(
+         if verbose:
+             print("baseline ...", flush=True)
+         sim = managed_us_microsimulation()
++        count_tanf_once(sim, year)
+         programs = benefit_programs(sim, year)
+         baseline_totals = program_totals(sim, year, programs)
+         bundle = policyengine_bundle(sim)
+@@ -232,6 +235,7 @@ def run(
+         if verbose:
+             print(f"Rapid / {variant} ...", flush=True)
+         sim = managed_us_microsimulation()
++        count_tanf_once(sim, year)
+         branch, _diagnostics = apply_ai_scenario(
+             sim,
+             f"transfer_detail_{variant}",

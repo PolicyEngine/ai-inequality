@@ -27,7 +27,7 @@ except UnitBudgetExhausted:
 with open(f"{args.data}.json") as f:
     data = json.load(f)
 result["sensitivity"] = {
-    "test": "specified service business income shocked as labor income",
+    "test": "the memo's data tests, rerun with the accounting fixes",
     "data": data,
     "source_dataset": os.environ["SOURCE_URL"],
     "source_sha256": os.environ["SOURCE_SHA256"],
