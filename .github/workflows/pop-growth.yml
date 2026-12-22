@@ -1,0 +1,86 @@
+name: AI scenarios, population growth counted once
+
+# The AI scenarios behind PolicyEngine/ai-inequality#108 with incomes that grow at the per-capita rate, so population
+# growth isn't counted twice (PolicyEngine/policyengine-us#9526), and the Additional Medicare Tax in each Rapid case.
+# Not meant to merge.
+on:
+  push:
+    branches:
+      - pop-growth
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pop-growth
+  cancel-in-progress: true
+
+env:
+  ANALYSIS_COMMIT: a4a623e38b1c1b6d8a84b7201a685c7812b668da
+  DATA_REVISION: 26dcad66867687f15735dc4926523e3741920836
+  DATA_SHA256: 48b9d479fb4fd1c3537f9383ce4697d130b6f618658409d74f6233c43b994c7e
+  POLICYENGINE_US_FILES: 398dfe7d302fb978877f573a33ceb58a135fa496d0e111dee70e9408d7e13a47
+  SEP_TARGET: "2.4"
+  HF: https://huggingface.co/datasets/policyengine/populace-us/resolve
+  DEC16: 2155df16b8cae2c30b30000355835a3a2d2c2a19/releases/microcosm-us-2024-national/populace-us-2024-3b3de63-5f8ee819d241-20261216T170247Z/microcosm_us_2024.h5
+  DEC16_SHA256: 23f749c812fca2c4674a51ec82d9e03c223816d26f72f3617f3856d602647f08
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+jobs:
+  run:
+    name: ${{ matrix.variant }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [july-per-capita, dec16-per-capita, medicare]
+    env:
+      UNITS_LOG: ${{ github.workspace }}/out/units.log
+      V: ${{ matrix.variant }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: helpers
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.ANALYSIS_COMMIT }}
+          fetch-depth: 0
+          path: code
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Apply the fixes
+        run: helpers/.github/ai-scenarios-rerun/get_code.sh
+      - name: Install the July runtime, add swap and fetch the study's file
+        run: helpers/.github/ai-scenarios-rerun/setup.sh
+      - name: Run
+        run: |
+          set -euo pipefail
+          s=helpers/.github/sep-sensitivity
+          case "$V" in
+            dec16*)
+              url="$HF/$DEC16"; sha=$DEC16_SHA256
+              curl -fsSL --retry 8 --retry-all-errors -o d/data.h5 "$url"
+              echo "$sha  d/data.h5" | sha256sum -c ;;
+            *)
+              url="$HF/$DATA_REVISION/populace_us_2024.h5"; sha=$DATA_SHA256
+              cp -L "$(python helpers/.github/ai-scenarios-rerun/fetch.py | cut -d' ' -f1)" d/data.h5 ;;
+          esac
+          echo "{\"variant\": \"$V\"}" > d/data.h5.json; cp d/data.h5.json out/data.json
+          export SOURCE_URL="$url" SOURCE_SHA256="$sha"
+          cp $s/scenarios.py code/analysis/sep_scenarios.py
+          cp $s/population_growth.py $s/medicare_tax.py code/analysis/
+          data="$PWD/d/data.h5"; cd code; h=../helpers/.github/ai-scenarios-rerun
+          if [ "$V" = medicare ]; then
+            for case in baseline compressive proportional expansive shares_fixed; do
+              $h/unit.sh "$case" python -u -m analysis.medicare_tax "$data" "$case" "../out/$case.json"
+            done
+          else
+            $h/resume.sh "$V" analysis.population_growth analysis.sep_scenarios --data "$data" --output ../out/ai_scenarios.json --checkpoint ../out/checkpoint.jsonl
+          fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pop-${{ matrix.variant }}
+          path: out
