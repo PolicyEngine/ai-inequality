@@ -15,7 +15,11 @@ YEAR = 2026
 NAMES = (
     "taxable_sep_distributions", "taxable_retirement_distributions", "adjusted_gross_income", "income_tax",
     "income_tax_before_refundable_credits", "income_tax_main_rates", "dependent_income_tax", "state_income_tax",
-    "household_market_income", "household_net_income",
+    "household_market_income", "household_net_income", "household_benefits", "household_tax",
+    "household_tax_before_refundable_credits", "household_refundable_tax_credits", "household_state_benefits",
+    "employee_payroll_tax", "self_employment_tax", "snap", "ssi", "tanf", "wic", "free_school_meals",
+    "reduced_price_school_meals", "social_security", "spm_unit_capped_housing_subsidy", "eitc", "refundable_ctc",
+    "aca_ptc", "medicaid", "state_refundable_credits", "local_income_tax",
 )
 data, out = sys.argv[1:3]
 try:

@@ -25,7 +25,7 @@ jobs:
       fail-fast: false
       matrix:
         variant: [stored, sep]
-        engine: ["2.238.11", "2.230.2"]
+        engine: ["2.230.2", "2.230.2-core-3.43.0"]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -43,7 +43,7 @@ jobs:
           if [ "${{ matrix.engine }}" = 2.238.11 ]; then
             python -m pip install --no-deps -r code/analysis/sensitivity/dependents/requirements-frozen.txt
           else
-            python -m pip install "policyengine-us==${{ matrix.engine }}" tables
+            python -m pip install policyengine-us==2.230.2 policyengine-core==${{ endsWith(matrix.engine, '3.43.0') && '3.43.0' || '3.49.37' }} tables
           fi
           python -m pip freeze > "$GITHUB_WORKSPACE/packages.txt"
       - name: Add swap
