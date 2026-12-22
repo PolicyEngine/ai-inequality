@@ -641,7 +641,7 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
         </div>
 
         <p className="ai-scenarios-stat-note">
-          Net government revenue = federal, state and local income and payroll
+          Net government revenue = federal, state and some local income and payroll
           taxes + state use taxes − refundable credits such as the EITC and
           refundable CTC − benefits such as SNAP, SSI, TANF, WIC and school
           meals. We count Washington&apos;s tax on capital gains but no sales,

@@ -109,8 +109,8 @@ points in Rapid with shares fixed and \absval{\genRapidPropPovPp} points as
 forecast. Labor income grows as fast as output in the first case and
 \genRapidCompLaborPct\% in the second. The added capital income does little to
 reduce poverty: removing all of it changes the poverty rate by no more than
-\genRealPovSpanPp{} points (Section~\ref{sec:realization}). In Slow, labor
-income falls and poverty edges up.
+\genRealPovSpanPp{} points (Section~\ref{sec:realization}). In Slow/proportional,
+labor income falls and poverty edges up.
 
 \textbf{Wage inequality.} The Rapid revenue gain grows from \amt{\genRapidCompRev} when wages compress to \amt{\genRapidExpRev} when they
 spread out, a \genRapidRevRelMovePct\% difference. Poverty moves from a
@@ -184,9 +184,10 @@ Rapid/proportional (Figure~\ref{fig:states}). California collects
 \stateamt{\genStateThird}, Massachusetts \stateamt{\genStateFourth} and Maryland
 \stateamt{\genStateFifth}. New York's figure includes New York City's income tax, and Maryland's
 includes its counties' income taxes. In \genNZeroStates{} states
-(\genZeroStatesList), net revenue does not change, because those states levy no
-individual income tax in 2030. Alaska levies none either, and its net revenue
-changes by less than \$\num{0.1}M through state-funded benefits. Washington has no broad income tax, but it
+(\genZeroStatesList), this state total does not change, because those states levy
+no individual income tax in 2030. It leaves out state unemployment taxes, which can
+change there. Alaska levies none either, and its total, net of state-funded benefits,
+changes by less than \$\num{0.1}M. Washington has no broad income tax, but it
 collects \amt{\genWAState} through its excise tax on long-term capital gains and
 its 9.9\% tax on income above about \$1~million per individual or couple, which
 is due to start in 2028 and which
@@ -203,7 +204,8 @@ Section~\ref{sec:transfers}.
 \begin{figure}[t]
 \centering
 \includegraphics[width=0.8\textwidth]{figures/states.pdf}
-\caption{Ten states with the largest net revenue gains, Rapid/proportional,
-2030.}
+\caption{Ten states with the largest gains in state tax less refundable state
+credits and state-funded benefits, Rapid/proportional, 2030. State tax here means
+income and use taxes and Washington's tax on capital gains.}
 \label{fig:states}
 \end{figure}

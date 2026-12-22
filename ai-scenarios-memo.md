@@ -95,7 +95,12 @@ the end lists the estimates and conclusions that changed.
 Slow, Moderate and Rapid assume annual real GDP growth of 2.0%, 2.6% and 3.3%
 through 2030 and labor shares of 55.0%, 54.0% and 52.0% in 2030, down from
 55.5%. With Rapid's forecast shares, labor income ends 0.41% above the baseline
-path and capital income 15.60% above it.
+path and capital income 15.60% above it. We apply these rates to positive
+amounts only. Labor income means wages, nonfarm self-employment income and
+three-quarters of partnership and S-corporation profits. Capital income means
+the other quarter, capital gains, taxable interest, dividends, rent, taxable
+pensions and taxable IRA withdrawals. Losses, farm income, tax-exempt interest
+and other retirement withdrawals stay at their baseline amounts.
 
 The table shows changes in 2030, in $B. For the baseline, we project our 2024
 microdata to 2030, mostly at growth rates from CBO. Each scenario then adds its
@@ -128,10 +133,11 @@ figure on its own, so a sum or difference in this memo can look off by one.
 
 As wages spread, income tax revenue rises because more income falls in higher
 brackets, and payroll tax revenue falls because more wages exceed the Social
-Security cap ($214,200 in 2030). In the baseline, 5.7% of workers earn more than
-the cap, and 15.8% of wages fall above it. Aggregate labor income grows by the
-same 0.41% in all three Rapid cases that follow the forecast shift, so the move
-in payroll tax from +$61B to −$50B comes from the spread of wages alone.
+Security cap ($214,200 in 2030). In the baseline, 5.7% of people with wages have
+wages above the cap, and 15.8% of wages fall above it. Aggregate labor income
+grows by the same 0.41% in all three Rapid cases that follow the forecast shift,
+so the move in payroll tax from +$61B to −$50B comes from the spread of wages
+alone.
 
 ## The cost of the shift toward capital
 
@@ -148,11 +154,11 @@ change, about three times what capital earns, so faster growth in capital income
 doesn't make up for slower growth in labor income. We estimate that households'
 market income rises $889B with the forecast shift and $1,552B with shares fixed,
 although GDP grows by the same amount in both. The two labor shares cover
-different kinds of income. Business output includes profits that corporations
-keep, for example, and households don't report those. Growth in those profits
-adds nothing to our revenue estimate. The Budget Lab's income tax estimates
-share this limit, because it too applies the forecast growth rates to the income
-on tax returns.
+different kinds of income. Business output includes profits kept by corporations
+that pay corporate tax, for example, and households don't report those. Growth
+in those profits adds nothing to our revenue estimate. The Budget Lab's income
+tax estimates share this limit, because it too applies the forecast growth rates
+to the income on tax returns.
 
 Governments also collect less of each added dollar. Net revenue rises by 31% of
 households' added market income with the shift and 38% with shares fixed, mainly
@@ -195,11 +201,11 @@ of 21% to 32%, because it counts fiscal-year receipts.
 
 **Realization.** The Budget Lab assumes that AI doesn't change the share of
 capital income that households realize, and names that as a limitation.
-Unrealized gains, retained earnings and growth inside retirement accounts don't
-appear on individual tax returns. In the table below, we use Rapid with today's
-spread of wages and scale the increase in the capital income that households
-report. At 100%, households realize capital income at today's rate. At 0%, the
-capital income they report doesn't grow.
+Unrealized gains, profits retained by corporations that pay corporate tax, and
+growth inside retirement accounts don't appear on individual tax returns. In the
+table below, we use Rapid with today's spread of wages and scale the increase in
+the capital income that households report. At 100%, households realize capital
+income at today's rate. At 0%, the capital income they report doesn't grow.
 
 | Realization, as a percentage of today's rate | Revenue |
 | --- | --- |
@@ -279,8 +285,8 @@ Five states collect 55% of the net state gain when the spread holds: California
 Maryland ($1.4B). New York's figure includes New York City's income tax, and
 Maryland's includes its counties' income taxes. Eight states levy no personal
 income tax in 2030. In the taxes this state total counts, we estimate no change
-for Florida, Nevada, New Hampshire, South Dakota, Tennessee, Texas and Wyoming,
-and Alaska's gain rounds to zero.
+for Alaska, Florida, Nevada, New Hampshire, South Dakota, Tennessee, Texas and
+Wyoming.
 
 Washington has no broad income tax. The model applies its tax on capital gains
 and its 9.9% tax on income above about $1 million per individual or couple,

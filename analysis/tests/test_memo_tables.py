@@ -7,6 +7,7 @@ precision each column prints, so a rerun that changes a cell fails CI until the
 memo is updated. The memo's generated copy must also match its source.
 """
 
+import ast
 import json
 import re
 from datetime import datetime, timedelta
@@ -1440,7 +1441,7 @@ NO_INCOME_TAX = {  # the states without a personal income tax in 2030
 
 def test_states_named_match_the_run(run, paper):
     """The five largest gains, in order, and the eight states without an income
-    tax: seven zeros and Alaska, whose gain rounds to zero."""
+    tax. In Alaska only state-funded benefits move, by an amount that rounds to zero."""
     groups = _memo_has(
         r"Five states collect (\d+)% of the net state gain when the spread holds: "
         r"California \(\$([\d.]+)B\), New York \(\$([\d.]+)B\), New Jersey "
@@ -1453,10 +1454,9 @@ def test_states_named_match_the_run(run, paper):
         paper[f"State{n}"] for n in ("First", "Second", "Third", "Fourth", "Fifth")
     ]
     count, zeros = _memo_has(
-        r"(\w+) states levy no personal income tax in 2030\. In the taxes this state total counts, we estimate no change for (.*?), "
-        r"and Alaska's gain rounds to zero\."
+        r"(\w+) states levy no personal income tax in 2030\. In the taxes this state total counts, we estimate no change for (.*?)\."
     )
-    zeros = re.split(r", | and ", zeros)
+    zeros = [state for state in re.split(r", | and ", zeros) if state != "Alaska"]
     assert sorted(zeros) == sorted(re.split(r", | and ", paper["ZeroStatesList"]))
     assert {*zeros, "Alaska"} == NO_INCOME_TAX.keys()
     assert count == {7: "Seven", 8: "Eight", 9: "Nine"}[len(zeros) + 1]
@@ -1507,8 +1507,8 @@ PROSE = [
         ["RevRapidLaborGrowthNew", "RevRapidCapGrowthNew"],
     ),
     (
-        r"Security cap \(\$([\d,]+) in 2030\)\. In the baseline, ([\d.]+)% of workers "
-        r"earn more than the cap, and ([\d.]+)% of wages fall above it",
+        r"Security cap \(\$([\d,]+) in 2030\)\. In the baseline, ([\d.]+)% of people "
+        r"with wages have wages above the cap, and ([\d.]+)% of wages fall above it",
         ["SSCap", "ShareWorkersAboveCapPct", "ShareWagesAboveCapPct"],
     ),
     (
@@ -2959,3 +2959,44 @@ def test_sampling_interval(path, data_tests):
     assert f"{-sampling['change_points']:.2f}-point fall" in text
     moved, groups = sampling["clusters_that_move"], sampling["clusters"]
     assert re.search(rf"only {moved} of the {groups:,} groups", text)
+
+
+@pytest.mark.parametrize(
+    "path, pattern",
+    [
+        ("analysis/AI_SCENARIOS.md", r"A quarter of positive `partnership_s_corp_income` takes the"),
+        ("analysis/AI_SCENARIOS.md", r"Losses in every variable stay at their baseline level\."),
+        ("analysis/AI_SCENARIOS.md", r"subtracts losses from profits first, and we leave losses unchanged\."),
+        ("paper/sections/methodology.tex", r"already receives and leaves losses unchanged:"),
+        ("paper/sections/methodology.tex", r"A quarter of positive partnership and S-corporation income"),
+        ("paper/sections/results.tex", r"We count a worker's positive wages and nonfarm self-employment income as earnings\."),
+        ("paper/sections/results.tex", r"this state total does not change, because those states levy no individual income tax"),
+        ("paper/sections/results.tex", r"income above about \$1 million per individual or couple"),
+        ("ai-scenarios-memo.md", r"income above about \$1 million per individual or couple"),
+        ("ai-scenarios-memo.md", r"We apply these rates to positive amounts only\. Labor income means wages, nonfarm"),
+        ("paper/sections/sensitivity.tex", r"retirees generally owe tax on what they withdraw from pensions and"),
+    ],
+)
+def test_texts_keep_the_limits_on_what_the_runs_show(path, pattern):
+    _says(path, pattern)
+
+
+@pytest.mark.parametrize(
+    "script, name, export, keys",
+    [
+        ("compute_shift_sweep.py", "SHIFT_SWEEP_DESCRIPTION", "shiftSweepData.json", ("metadata", "description")),
+        ("compute_state_exposure.py", "SCOPE_NOTE", "stateExposureData.json", ("scope_note",)),
+    ],
+)
+def test_exports_carry_their_generators_text(script, name, export, keys):
+    # Read the constant without importing the simulation engine.
+    tree = ast.parse((ROOT / "analysis" / script).read_text())
+    (text,) = (
+        ast.literal_eval(node.value)
+        for node in tree.body
+        if isinstance(node, ast.Assign) and node.targets[0].id == name
+    )
+    held = json.loads((ROOT / "src" / "data" / export).read_text())
+    for key in keys:
+        held = held[key]
+    assert held == text

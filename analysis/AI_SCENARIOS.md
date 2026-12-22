@@ -136,7 +136,8 @@ state-funded benefits. The Budget Lab's model has no state taxes.
 
 **Realized share.** The Budget Lab assumes that households realize the added
 capital income at today's rate, and names that as a limitation. Unrealized gains,
-retained earnings and growth inside retirement accounts do not reach the
+profits retained by corporations that
+pay corporate tax, and growth inside retirement accounts do not reach the
 individual tax base. `realization_rate` scales the growth in the capital income
 that households report. At `1.0`, they realize capital income at today's rate, as
 the Budget Lab assumes. At `0.0`, the capital income they report does not grow.
