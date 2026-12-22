@@ -53,11 +53,21 @@ the Budget Lab does. Part of the forecast growth in capital income therefore
 never enters the model, and our estimate of what the tilt costs counts the tax on
 that missing growth as lost revenue.
 
+\textbf{Withdrawals from self-employed retirement accounts.} Our microdata hold
+\$322B of taxable withdrawals from simplified employee pensions (SEPs) in 2024,
+and a later build holds \$2.4B
+(\href{https://github.com/PolicyEngine/microcosm/issues/2134}{PolicyEngine/microcosm\#2134}).
+We cut them to \$2.4B, left the weights and every other amount unchanged, and
+reran every scenario. No revenue estimate moved by more than \$1.1B, and no
+poverty change by more than \num{0.11} points. Baseline SPM poverty rose from
+\num{12.1}\% to \num{12.6}\%. This tests how much the error matters and does
+not correct it: a rebuilt file will also have different weights.
+
 \textbf{Income recorded for dependents.} Our microdata place some tax-record
 income, such as pensions, retirement withdrawals and self-employment income, on
 dependents instead of their parents
 (\href{https://github.com/PolicyEngine/microcosm/issues/2105}{PolicyEngine/microcosm\#2105}).
-We are correcting it, and have not measured its effect on these scenarios.
+We are correcting both errors, and have not measured this one separately.
 
 \textbf{Sampling and imputation error.} We do not quantify either one.
 Between the two data builds in Section~\ref{sec:stability}, New York's gain moved

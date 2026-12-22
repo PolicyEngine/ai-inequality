@@ -284,11 +284,19 @@ detail. We haven't measured how much of the gap each difference explains.
 - Neither model includes changes in work, saving, tax avoidance or enforcement.
 - We change what workers earn and keep every worker employed, so our poverty
   estimates leave out job losses.
+- Our microdata overstate withdrawals from retirement accounts for the
+  self-employed (SEPs). They hold $322B of taxable withdrawals in 2024, and a
+  later build holds $2.4B
+  ([PolicyEngine/microcosm#2134](https://github.com/PolicyEngine/microcosm/issues/2134)).
+  When we cut them to $2.4B and reran every scenario, no revenue estimate moved
+  by more than $1.1B and no poverty change by more than 0.11 points. Baseline
+  SPM poverty rose from 12.1% to 12.6%. This tests how much the error matters
+  and doesn't correct it.
 - Our microdata assign some income from tax records, including pensions,
   retirement withdrawals and self-employment income, to dependents when it
   belongs to their parents
   ([PolicyEngine/microcosm#2105](https://github.com/PolicyEngine/microcosm/issues/2105)).
-  We are correcting this and haven't measured how it affects these scenarios.
+  We are correcting both errors, and haven't measured this one separately.
 - We allocate new capital income only to households that already realize some.
   That concentrates it more than the Budget Lab's method, which also reaches
   households that hold assets but realize no income from them.

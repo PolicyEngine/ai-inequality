@@ -749,18 +749,29 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
             </p>
             <p>
               We model no behavioral responses, such as changes in work or in
-              when people sell assets. Our microdata place some income from tax
-              records, such as pensions, retirement withdrawals and
-              self-employment income, on dependents instead of their parents. We
-              are{" "}
+              when people sell assets. Our microdata{" "}
+              <a
+                href="https://github.com/PolicyEngine/microcosm/issues/2134"
+                target="_blank"
+                rel="noreferrer"
+              >
+                overstate withdrawals
+              </a>{" "}
+              from retirement accounts for the self-employed. When we cut them
+              to the level in a later build and reran every scenario, no
+              revenue estimate moved by more than $1.1B and no poverty change by
+              more than 0.11 points. The microdata also place some income from
+              tax records, such as pensions, retirement withdrawals and
+              self-employment income,{" "}
               <a
                 href="https://github.com/PolicyEngine/microcosm/issues/2105"
                 target="_blank"
                 rel="noreferrer"
               >
-                correcting that
-              </a>{" "}
-              and have not measured its effect on these scenarios.
+                on dependents instead of their parents
+              </a>
+              . We are correcting both errors, and have not measured the second
+              one separately.
             </p>
           </div>
         </div>

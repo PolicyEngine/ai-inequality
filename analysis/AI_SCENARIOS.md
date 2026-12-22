@@ -190,11 +190,20 @@ unrealized gains, retained earnings and imputed returns. We apply the national
 growth rates to the income we observe, as the Budget Lab does with tax returns.
 Part of the forecast growth in capital income therefore never enters the model.
 
+**Withdrawals from self-employed retirement accounts.** Microcosm holds $322B of
+taxable SEP withdrawals in 2024, and a later build holds $2.4B
+([PolicyEngine/microcosm#2134](https://github.com/PolicyEngine/microcosm/issues/2134)).
+`scale_sep_withdrawals.py` cuts them to $2.4B and leaves the weights and every
+other amount unchanged. Rerunning every scenario on that file moves no revenue
+estimate by more than $1.1B and no poverty change by more than 0.11 points, and
+raises baseline SPM poverty from 12.1% to 12.6%. `outputs/sep_sensitivity.json`
+records the results and the run. This is a test of size, not a corrected file.
+
 **Income recorded for dependents.** Microcosm places some tax-record income, such
 as pensions, retirement withdrawals and self-employment income, on dependents
 instead of their parents
 ([PolicyEngine/microcosm#2105](https://github.com/PolicyEngine/microcosm/issues/2105)).
-We are correcting it, and have not measured its effect on these scenarios.
+We are correcting both errors, and have not measured this one separately.
 
 **Uprating.** The scenarios define growth as growth above CBO's baseline path,
 and we apply it on top of PolicyEngine's uprating of the 2024 microdata to 2030.

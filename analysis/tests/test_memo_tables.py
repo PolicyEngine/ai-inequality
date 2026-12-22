@@ -28,6 +28,8 @@ JULY_RUN = ROOT / "analysis" / "outputs" / "ai_scenarios_v1_0_0_inputs.json"
 #: The two data builds the limits section compares.
 BUILD_O_RUN = ROOT / "analysis" / "outputs" / "ai_scenarios_buildo.json"
 BUILD_P_RUN = ROOT / "analysis" / "outputs" / "ai_scenarios_buildp_published.json"
+#: Every scenario rerun with the SEP withdrawals scaled down (microcosm#2134).
+SEP_TEST = ROOT / "analysis" / "outputs" / "sep_sensitivity.json"
 VALUES = ROOT / "paper" / "values_generated.tex"
 
 HELD_BANNER = (
@@ -813,9 +815,62 @@ def test_revision_note_untouched_cells_claim(paper):
 
 
 def test_known_microdata_limit_is_stated_once():
-    """The limits section names the open microdata issue and gives no figure."""
+    """The limits section names the dependents issue and gives no figure for it."""
     (effect,) = _memo_has(
         r"PolicyEngine/microcosm#2105\]\(https://github\.com/PolicyEngine/microcosm/"
-        r"issues/2105\)\)\. (We are correcting this and haven't measured[^.]*)\."
+        r"issues/2105\)\)\. (We are correcting both errors, and haven't measured[^.]*)\."
     )
     assert not re.search(r"\d", effect)
+
+
+#: The prose about the SEP test, wherever it is printed. AI_SCENARIOS.md and the
+#: paper state the baseline poverty rates as the memo does; the page doesn't.
+SEP_TEXTS = {
+    "ai-scenarios-memo.md": True,
+    "paper/sections/discussion.tex": True,
+    "analysis/AI_SCENARIOS.md": True,
+    "src/components/AIScenarios.jsx": False,
+}
+
+
+@pytest.mark.parametrize("path, gives_baseline", SEP_TEXTS.items())
+def test_sep_withdrawal_test_figures(run, path, gives_baseline):
+    """The texts quote the committed SEP test, whose unchanged arm is this run."""
+    test = json.loads(SEP_TEST.read_text())
+    before, after = test["as_published"], test["withdrawals_scaled"]
+    baseline = run["baseline"]["spm_poverty_rate"]
+    assert before["baseline_spm_poverty_rate"] == pytest.approx(baseline, abs=1e-12)
+    assert test["policyengine_us"] == run["metadata"]["country_model_version"]
+    assert test["data_build"] == run["metadata"]["certified_data_build_id"]
+    revenue, poverty = [], []
+    assert len(before["scenarios"]) == len(run["scenarios"]) == 12
+    for row, old, new in zip(
+        run["scenarios"], before["scenarios"], after["scenarios"], strict=True
+    ):
+        assert row["scenario"]["label"] == old["label"] == new["label"]
+        assert old["total_rev_change_b"] == pytest.approx(
+            row["total_rev_change_b"], abs=1e-6
+        )
+        assert old["spm_poverty_change_points"] == pytest.approx(
+            100 * (row["spm_poverty_rate"] - baseline), abs=1e-9
+        )
+        revenue.append(abs(new["total_rev_change_b"] - old["total_rev_change_b"]))
+        poverty.append(
+            abs(new["spm_poverty_change_points"] - old["spm_poverty_change_points"])
+        )
+
+    text = " ".join((ROOT / path).read_text().split())
+    text = re.sub(r"\\num\{([^}]*)\}", r"\1", text).replace("\\", "")
+    held = test["withdrawals"]
+    if gives_baseline:
+        assert (
+            f"${held['survey_half_b'] + held['copied_half_b']:.0f}B of taxable" in text
+        )
+        assert f"later build holds ${held['total_b']:.1f}B" in text
+        rates = (
+            before["baseline_spm_poverty_rate"],
+            after["baseline_spm_poverty_rate"],
+        )
+        assert "from {:.1%} to {:.1%}".format(*rates) in text
+    assert f"by more than ${max(revenue):.1f}B" in text
+    assert re.search(rf"no poverty change by more than {max(poverty):.2f} points", text)

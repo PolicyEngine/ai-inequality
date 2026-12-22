@@ -341,7 +341,7 @@ describe("AIScenarios", () => {
     );
   });
 
-  it("states the dependents' income limit once, with its issue", () => {
+  it("states each microdata limit once, with its issue", () => {
     render(
       <MemoryRouter>
         <AIScenarios />
@@ -350,9 +350,22 @@ describe("AIScenarios", () => {
     expect(
       document.body.textContent.match(/on dependents instead of their parents/g),
     ).toHaveLength(1);
-    expect(screen.getByRole("link", { name: "correcting that" })).toHaveAttribute(
+    expect(
+      document.body.textContent.match(/overstate withdrawals/g),
+    ).toHaveLength(1);
+    expect(
+      screen.getByRole("link", {
+        name: "on dependents instead of their parents",
+      }),
+    ).toHaveAttribute(
       "href",
       "https://github.com/PolicyEngine/microcosm/issues/2105",
+    );
+    expect(
+      screen.getByRole("link", { name: "overstate withdrawals" }),
+    ).toHaveAttribute(
+      "href",
+      "https://github.com/PolicyEngine/microcosm/issues/2134",
     );
   });
 
