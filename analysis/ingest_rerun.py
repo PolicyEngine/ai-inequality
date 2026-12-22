@@ -1,7 +1,8 @@
 """Check a cloud rerun of the AI scenarios and write its results into the repo.
 
-Each cloud job uploads one folder. ``r2-<variant>`` holds a scenario run and
-``pop-medicare`` holds the Additional Medicare Tax in each Rapid case. The jobs
+Each cloud job uploads one folder. ``r2-<variant>`` holds a scenario run,
+``pop-july-per-capita`` one whose baseline counts population growth once, and
+``pop-medicare`` the Additional Medicare Tax in each Rapid case. The jobs
 run ANALYSIS_COMMIT with one patch applied, so every output records the patch's
 hash, the cloud branch's commit and the run beside that commit.
 
@@ -81,7 +82,9 @@ SCALED_TO_B = {"rental_income": 92.3, _GAINS: 1087.4}
 SEP_TO_B = 2.4
 DATA_TESTS = ("dec16", *SCALED, "sep", *DEPENDENTS)
 JOBS = [f"r2-{v}" for v in ("october", "july", "transfers", *DATA_TESTS, "noise")]
-JOBS.append("pop-medicare")
+JOBS += ["pop-medicare", "pop-july-per-capita"]
+#: The published run on the Budget Lab's July inputs, before the code fixes.
+BEFORE_FIXES = "analysis/outputs/ai_scenarios_buildp_corrected.json"
 
 #: Largest gap ($B) between a change in household net income and the sum of its
 #: parts. float32 totals leave about 0.00004.
@@ -371,6 +374,88 @@ def load_medicare(folder, october):
     return amounts
 
 
+def load_once(folder, october, run_url):
+    """The run that counts population growth once, on October's data and inputs."""
+    job = "pop-july-per-capita"
+    run = read(folder, job, "ai_scenarios.json")
+    check_scenarios(job, run)
+    record = run["sensitivity"]
+    for field, value in {
+        "analysis_commit": ANALYSIS_COMMIT,
+        "source_sha256": JULY_SHA256,
+        "run": run_url,
+        "data": {"variant": "july-per-capita"},
+    }.items():
+        found = record.get(field)
+        require(found == value, f"{job}: {field} is {found!r}, not {value!r}")
+    excess = income_excess(october, run)
+    require(
+        all(3.4 < pct < 3.55 for pct in excess.values()),
+        f"{job}: baseline income falls by {excess}%, not by the population growth",
+    )
+    return run
+
+
+def income_excess(twice, once):
+    """Percent by which counting population growth twice raises each 2030 income."""
+    fields = ("positive_labor_income_t", "positive_capital_income_t")
+    before, after = (run["baseline"]["context"] for run in (twice, once))
+    return {field: 100 * (before[field] / after[field] - 1) for field in fields}
+
+
+def largest_moves(before, after):
+    was, now = (
+        {row["label"]: row for row in changes(run)["scenarios"]} for run in (before, after)
+    )
+    require(was.keys() == now.keys(), "the runs to compare have different cases")
+    return {
+        name: max(abs(now[label][field] - was[label][field]) for label in now)
+        for name, field in (
+            ("revenue_b", "total_rev_change_b"),
+            ("poverty_points", "spm_poverty_change_points"),
+        )
+    }
+
+
+def fix_sizes(before_fixes, july, october, once, code):
+    """How far the code fixes, and counting population growth once, move the results."""
+    return {
+        "what": "How far each fix moves the 2030 scenarios.",
+        "fixes": {
+            "code_errors": {
+                "what": (
+                    "Benefits read shocked earnings; specified service income moves "
+                    "with labor income; Massachusetts's TAFDC counts once. On the "
+                    "Budget Lab's July inputs."
+                ),
+                "before": BEFORE_FIXES,
+                "after": "analysis/outputs/ai_scenarios_v1_0_0_inputs.json",
+                "largest_moves": largest_moves(before_fixes, july),
+            },
+            "population_growth": {
+                "what": (
+                    "The baseline counts population growth once, as policyengine-us "
+                    "does from PolicyEngine/policyengine-us#9526. No committed "
+                    "scenario run includes this fix."
+                ),
+                "before": "analysis/outputs/ai_scenarios.json",
+                "after": {
+                    **code,
+                    "metadata": {f: once["metadata"][f] for f in bridge.RUN_FIELDS},
+                    "positive_capital_income_t": once["baseline"]["context"][
+                        "positive_capital_income_t"
+                    ],
+                    **changes(once),
+                },
+                "income_excess_pct": income_excess(october, once)[
+                    "positive_labor_income_t"
+                ],
+                "largest_moves": largest_moves(october, once),
+            },
+        },
+    }
+
+
 def stamp(patch_sha256, run_id, cloud_commit):
     require(re.fullmatch(r"\d+", run_id), f"bad run ID {run_id!r}")
     require(
@@ -510,6 +595,7 @@ def build(folder, root, scenario_run, medicare_run):
     transfers = load_transfers(folder, october)
     states = load_states(folder, october)
     medicare = load_medicare(folder, october)
+    once = load_once(folder, october, medicare_code["run"])
 
     for run in (october, july):
         run["metadata"]["corporate_tax_scope_note"] = CORPORATE_TAX_SCOPE_NOTE
@@ -542,6 +628,9 @@ def build(folder, root, scenario_run, medicare_run):
             "metadata": stamped(fields, medicare_code),
             "additional_medicare_tax_change_b": medicare,
         },
+        outputs + "fix_sizes.json": fix_sizes(
+            current(BEFORE_FIXES), july, october, once, medicare_code
+        ),
         site + "aiScenariosData.json": ai_scenarios_website_payload(october),
         site + "stateExposureData.json": states,
     }

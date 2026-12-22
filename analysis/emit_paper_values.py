@@ -502,6 +502,10 @@ def main(paper_dir=None):
     V["BridgeRatioTriplet"] = triplet(
         (bridge.ratio(c["ours"], c["full_year"], "total") for c in rapid), "{:.2f}"
     )
+    V["BridgeExcessTriplet"] = triplet(
+        (100 * (bridge.ratio(c["ours"], c["full_year"], "total") - 1) for c in rapid),
+        "{:.0f}",
+    )
     V["PayrollTripletOurs"] = triplet(c["ours"]["payroll"] for c in rapid)
     V["PayrollTripletTheirs"] = triplet(c["full_year"]["payroll"] for c in rapid)
     V["PayrollTripletTheirsPublished"] = triplet(
@@ -906,7 +910,7 @@ def main(paper_dir=None):
 
     bridge_line("This paper, full year", us)
     if medicare is not None:
-        bridge_line("With the Additional Medicare Tax", added["expansive"])
+        bridge_line("This paper, with the Additional Medicare Tax", added["expansive"])
     bridge_line("Budget Lab, full year", them)
     T.append(r"\addlinespace")
     bridge_line("Budget Lab, fiscal-year receipts as published", published)

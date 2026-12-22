@@ -21,6 +21,7 @@ from analysis.ai_scenarios import (
 
 ROOT = Path(__file__).resolve().parents[2]
 SENSITIVITIES = ("sep_sensitivity.json", "data_sensitivity.json")
+BEFORE_FIXES = Path(ingest.BEFORE_FIXES).name
 SCENARIOS, MEDICARE = ("123", "c" * 40), ("456", "d" * 40)
 RUN = ingest.RUN_URL + SCENARIOS[0]
 OCTOBER = "r2-october/ai_scenarios.json"
@@ -83,7 +84,7 @@ def _run(labels=ingest.GRID, version="v1.0.1"):
         "metadata": _metadata(version),
         "baseline": {
             "spm_poverty_rate": 0.12,
-            "context": {"positive_capital_income_t": 5.0},
+            "context": {"positive_capital_income_t": 5.0, "positive_labor_income_t": 16.0},
         },
         "scenarios": [row(grid[label]) for label in labels],
         "sensitivities": {
@@ -152,6 +153,18 @@ def artifacts(tmp_path):
         put(f"r2-{variant}", "ai_scenarios.json", run)
         put(f"r2-{variant}", "data.json", _edit_record(variant))
     old = json.loads((ROOT / "analysis/outputs/data_sensitivity.json").read_text())
+    once = _run()
+    once["baseline"]["context"] = {
+        "positive_capital_income_t": 5.0 / 1.0347,
+        "positive_labor_income_t": 16.0 / 1.0347,
+    }
+    once["sensitivity"] = {
+        "data": {"variant": "july-per-capita"},
+        "source_sha256": ingest.JULY_SHA256,
+        "analysis_commit": ingest.ANALYSIS_COMMIT,
+        "run": ingest.RUN_URL + MEDICARE[0],
+    }
+    put("pop-july-per-capita", "ai_scenarios.json", once)
     noise = {
         **dict.fromkeys(old["sampling"], 7.0),
         "change_points": 1.0,
@@ -174,7 +187,7 @@ def root(tmp_path):
     outputs = tmp_path / "root" / "analysis" / "outputs"
     outputs.mkdir(parents=True)
     (tmp_path / "root" / "src" / "data").mkdir(parents=True)
-    for name in SENSITIVITIES:
+    for name in (*SENSITIVITIES, BEFORE_FIXES):
         shutil.copy(ROOT / "analysis" / "outputs" / name, outputs)
     return tmp_path / "root"
 
@@ -192,9 +205,11 @@ def test_a_complete_rerun_is_written(artifacts, root):
     before = json.loads(_files(root)["data_sensitivity.json"])
     assert _ingest(artifacts, root) == 0
     files = {name: json.loads(text) for name, text in _files(root).items()}
-    assert len(files) == 9
+    assert len(files) == 11
 
     for name, doc in files.items():
+        if name in (BEFORE_FIXES, "fix_sizes.json"):
+            continue
         if name == "aiScenariosData.json":  # built from ai_scenarios.json
             assert doc["metadata"]["corporateTaxScopeNote"] == (
                 ingest.CORPORATE_TAX_SCOPE_NOTE
@@ -218,6 +233,11 @@ def test_a_complete_rerun_is_written(artifacts, root):
     theirs = bridge.their_side(bridge.load_theirs(bridge.THEIRS_PATH).loc["ai_R_R_S3_V1"])
     assert totals["period"] == bridge.FULL_YEAR
     assert totals["theirs"] == theirs["full_year"]["total"]
+
+    sizes = files["fix_sizes.json"]["fixes"]
+    assert sizes["population_growth"]["income_excess_pct"] == pytest.approx(3.47)
+    assert sizes["population_growth"]["after"]["run"] == ingest.RUN_URL + MEDICARE[0]
+    assert sizes["code_errors"]["largest_moves"]["revenue_b"] > 0
 
     amounts = bridge.load_additional_medicare(
         files["ai_scenarios.json"],
@@ -269,8 +289,8 @@ def _swap_edit(folder):
 
 
 def _add_unpatched_job(folder):
-    shutil.copytree(folder / "r2-july", folder / "pop-july-per-capita")
-    (folder / "pop-july-per-capita" / "fix_sha256").write_text("b" * 64)
+    shutil.copytree(folder / "r2-july", folder / "pop-dec16-per-capita")
+    (folder / "pop-dec16-per-capita" / "fix_sha256").write_text("b" * 64)
 
 
 def _wrong_target(folder):
@@ -293,6 +313,14 @@ def _another_patch_everywhere(folder):
 
 NOISE = "r2-noise/noise.json"
 FAULTS = {
+    "population growth still counted twice": (
+        _change(
+            "pop-july-per-capita/ai_scenarios.json",
+            *("baseline", "context", "positive_labor_income_t"),
+            value=16.0,
+        ),
+        "not by the population growth",
+    ),
     "missing case": (_drop_case, "r2-wide: scenarios are"),
     "missing job": (lambda f: shutil.rmtree(f / "r2-rent"), "no folder for r2-rent"),
     "missing file": (lambda f: (f / NOISE).unlink(), "r2-noise/noise.json"),
