@@ -80,8 +80,8 @@
   margin-top: var(--space-8);
 }
 
-/* The table's four columns need about 340px, more than a 375px phone's card
-   gives them, so the table scrolls inside this box there. */
+/* If the table's four columns outgrow a narrow phone's card, the table scrolls
+   inside this box. */
 .ai-scenarios-scope-table-wrap {
   overflow-x: auto;
 }
@@ -124,6 +124,12 @@
 @media (max-width: 480px) {
   .ai-scenarios-stat {
     padding: var(--space-3);
+  }
+
+  .ai-scenarios-scope-table th,
+  .ai-scenarios-scope-table td {
+    padding-left: var(--space-1);
+    padding-right: var(--space-1);
   }
 }
 
