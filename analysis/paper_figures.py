@@ -43,6 +43,7 @@ plt.rcParams.update(
         "axes.spines.right": False,
         "grid.color": GRID,
         "grid.linewidth": 0.6,
+        "axes.axisbelow": True,
         "legend.frameon": False,
         "figure.dpi": 150,
     }
