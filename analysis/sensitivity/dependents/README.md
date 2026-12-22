@@ -21,10 +21,11 @@ The branch `data-gaps-sensitivity` adds:
 
 The branch `data-gaps-sensitivity-2` adds:
 
-- **filers:** Microcosm's rule. The head and spouse hold the whole predicted total, and dependents keep what they
-  reported on top of it.
 - **drop:** as `survey`, but the difference is removed instead of moved, in case it doesn't belong in that home.
-- **filers-acs:** `filers` with owners' property tax filled to the ACS total first.
+- **filers_all_wide:** Microcosm's own rule for this file, run from its code in `microcosm/` (copied unchanged on
+  2026-12-22; `tax_effect.py` 0096962281937cbf, `routes.py` c593f30e9c76bea1). Its `filers_all` arm is the rule
+  `survey` applies to every copied dependent; the build step records how far the two are apart where both can run.
+- **filers_all_wide-acs:** the same, with owners' property tax filled to the ACS total first.
 
 None is a rebuilt file. `run.py` then runs the paper's own sweep on the whole file, at 0, 10, 50 and 100%.
 

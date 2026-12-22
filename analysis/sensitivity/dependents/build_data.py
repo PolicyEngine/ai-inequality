@@ -1,6 +1,6 @@
 """Write the paper's household file with tax-record income moved off copied dependents, or not.
 
-usage: build_data.py SOURCE.h5 OUT.h5 base|narrow|survey|filers|drop|wide
+usage: build_data.py SOURCE.h5 OUT.h5 base|narrow|survey|drop|filers_all_wide|wide
 
 The Microcosm file behind the paper adds a copy of each survey household with predicted tax-record amounts. A step
 splits each tax unit's predicted total across its people by what each reported; where nobody reported any, the first
@@ -11,11 +11,10 @@ including amounts the person may really have. ``survey`` sits between them: each
 they reported in the survey, which every copy still carries in the raw survey columns, and gives up every amount of a
 kind the survey doesn't ask about. All three move the difference to the tax unit's head, so unit totals hold.
 
-``filers`` is Microcosm's rule: the head and spouse hold the whole predicted total, and dependents keep what they
-reported on top of it. It applies to the kinds the step predicted afresh in this file (self-employment, pensions,
-retirement withdrawals, rent, farm and the kinds the survey doesn't ask about). Copies' wages, dividends, interest and
-gains already add up to the survey's, so giving the head a dependent's survey amount there would count it twice.
 ``drop`` is ``survey`` with the difference removed instead of moved, in case that income doesn't belong in the home.
+``filers_all_wide`` is Microcosm's own rule, run from its own code (microcosm/): where a copy's whole unit is found on its
+survey record, dependents keep no more than they reported there; elsewhere, their whole amount of each kind that reaches
+matched dependents almost only by the fallback moves to the head.
 
 This is an approximation made to bracket the effect on the paper. It isn't Microcosm's fix.
 """
@@ -96,23 +95,44 @@ def kept_under_survey(person):
     return keep
 
 
-# Kinds predicted afresh in this file, where ``filers`` gives the head the dependent's whole amount.
-PREDICTED = ["SEMP_VAL", "PNSN_VAL", "DST_VAL1", "RNT_VAL", "FRSE_VAL"]
+def microcosm_rule(household, person, arm):
+    """``person`` after one arm of Microcosm's tax_effect.py, its columns, and which people that arm can compare."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "microcosm"))
+    from tax_effect import COLUMNS as THEIRS, KEYS, SIGNED, moved, places, survey_of, widened
 
-
-def reported_on_top(person):
-    """What each copied dependent keeps under ``filers``, by column: the survey amount of each predicted kind."""
-    extra = {}
-    for raw, columns, losses in ASKED:
-        if raw[0] in PREDICTED:
-            reported = person[raw].astype(float).fillna(0).sum(axis=1)
-            extra[columns[0]] = reported if losses else reported.clip(lower=0)
-            extra.update({c: 0.0 * reported for c in columns[1:]})
-    return extra
+    h = household.set_index("household_id")
+    at = places(person[KEYS].reset_index(drop=True), person["person_household_id"].map(h["household_source_id"]).to_numpy())
+    columns = [c for c in THEIRS if c in person.columns]
+    inputs = {c: person[c].astype(float).fillna(0).to_numpy() for c in columns}
+    kinds = widened(inputs, at, person["person_household_id"].map(h["household_weight"]).to_numpy(float))
+    result = person.copy()
+    for c in columns:
+        new = moved(inputs[c], at, arm, c in SIGNED, survey_of(c, inputs), c in kinds)
+        changed = new != inputs[c]
+        if changed.any():
+            result[c] = np.where(changed, new, person[c].astype(float).to_numpy())
+    return result, columns, kinds, at["use"]
 
 
 def move(household, person, variant):
     """``person`` with the misplaced amounts on each tax unit's head, and a summary."""
+    if variant == "filers_all_wide":
+        weight = person["person_household_id"].map(household.set_index("household_id")["household_weight"])
+        copied = person["person_support_channel"].astype(str) == "puf_tax_detail"
+        result, columns, kinds, matched = microcosm_rule(household, person, variant)
+        check(person, result, person["person_tax_unit_id"], copied, weight, {c: 0.0 * weight for c in columns})
+        note = {"kinds_moved_on_unmatched_copies": kinds, "matched_people": int(matched.sum())}
+        half = lambda t, c: float(((t[c].astype(float) - person[c].astype(float)).abs() * weight).sum() / 2e9)
+        note["moved_b"] = {c: half(result, c) for c in columns if half(result, c) > 0}
+        # How far ``survey``, which reads each copy's own raw answers, is from Microcosm's filers_all where both apply.
+        survey, _ = move(household, person, "survey")
+        theirs = microcosm_rule(household, person, "filers_all")[0]
+        apart = {c: ((survey[c].astype(float) - theirs[c].astype(float)).abs() * weight)[matched].sum() / 1e9 for c in columns}
+        note["survey_against_filers_all_on_matched_people_b"] = {c: float(v) for c, v in apart.items() if v > 1e-6}
+        note["survey_moved_on_matched_people_b"] = {
+            c: float(((survey[c].astype(float) - person[c].astype(float)).abs() * weight)[matched].sum() / 1e9) for c in columns
+        }
+        return result, note
     unit = person["person_tax_unit_id"]
     role = person["tax_unit_role_input"].astype(str)
     copied = person["person_support_channel"].astype(str) == "puf_tax_detail"
@@ -125,16 +145,10 @@ def move(household, person, variant):
     weight = person["person_household_id"].map(household.set_index("household_id")["household_weight"])
     result = person.copy()
     moved = {}
-    if variant in ("survey", "filers", "drop"):
-        keep = kept_under_survey(person)
-    else:
-        keep = {c: 0.0 * person[c].astype(float) for c in COLUMNS}
-    on_top = reported_on_top(person) if variant == "filers" else {}
-    keep.update(on_top)
+    keep = kept_under_survey(person) if variant in ("survey", "drop") else {c: 0.0 * person[c].astype(float) for c in COLUMNS}
     for column in keep:
-        held = person[column].astype(float)
-        values = held if column in on_top else held - keep[column]
-        take = dependent & ((values != 0) | (keep[column] != held))
+        values = person[column].astype(float) - keep[column]
+        take = dependent & (values != 0)
         if variant == "narrow":
             holders = (values != 0).groupby(unit).transform("sum")
             take &= first & (holders == 1)
@@ -155,7 +169,7 @@ def move(household, person, variant):
             "abs_b": float((values.abs() * weight)[rows].sum() / 1e9),
             "people": int(len(rows)),
         }
-    gain = {c: (keep[c].where(dependent, 0.0) if c in on_top else 0.0 * weight) for c in keep}
+    gain = {c: 0.0 * weight for c in keep}
     if variant == "drop":
         gain = {c: (keep[c] - person[c].astype(float)).where(dependent, 0.0) for c in keep}
     check(person, result, unit, copied, weight, gain)
@@ -176,7 +190,7 @@ def check(before, after, unit, copied, weight, gain):
 
 
 def main(source, out, variant):
-    if variant not in ("base", "narrow", "survey", "filers", "drop", "wide"):
+    if variant not in ("base", "narrow", "survey", "drop", "filers_all_wide", "wide"):
         raise SystemExit(f"unknown variant {variant}")
     note = {"variant": variant}
     if os.path.exists(f"{source}.json"):
