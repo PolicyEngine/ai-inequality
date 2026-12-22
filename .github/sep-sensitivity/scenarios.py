@@ -27,7 +27,7 @@ except UnitBudgetExhausted:
 with open(f"{args.data}.json") as f:
     data = json.load(f)
 result["sensitivity"] = {
-    "test": "taxable SEP withdrawals, PolicyEngine/microcosm#2134",
+    "test": "specified service business income shocked as labor income",
     "data": data,
     "source_dataset": os.environ["SOURCE_URL"],
     "source_sha256": os.environ["SOURCE_SHA256"],
