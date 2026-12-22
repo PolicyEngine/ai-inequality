@@ -1,35 +1,36 @@
-name: Poverty sign
+name: December file dependents
 
-# Does the Budget Lab memo's fall in poverty under Rapid keep its sign when tax-record income on dependents
-# (PolicyEngine/microcosm#2105) is moved or removed, alone and with SEP withdrawals cut (#2134)? And how large is sampling
-# error on it? A sensitivity test: this branch isn't meant to merge.
+# How much of the Budget Lab memo's higher Rapid revenue on the 16 December build comes from tax-record income that build puts
+# on dependents (PolicyEngine/microcosm#2105)? A sensitivity test: this branch isn't meant to merge.
 on:
   push:
     branches:
-      - poverty-sign
+      - dec16-dependents
 
 permissions:
   contents: read
 
 concurrency:
-  group: poverty-sign
+  group: dec16-dependents
   cancel-in-progress: true
 
 env:
   TESTS_COMMIT: 33b3d77c1689e00220ad5fa00f74b76c4b9e5a2b # the dependents and property tax edits, on the paper's commit
   SEP_TARGET: "2.4"
   HF: https://huggingface.co/datasets/policyengine/populace-us/resolve
+  DEC16: 2155df16b8cae2c30b30000355835a3a2d2c2a19/releases/microcosm-us-2024-national/populace-us-2024-3b3de63-5f8ee819d241-20261216T170247Z/microcosm_us_2024.h5
+  DEC16_SHA256: 23f749c812fca2c4674a51ec82d9e03c223816d26f72f3617f3856d602647f08
   RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
 jobs:
   scenarios:
-    name: ${{ matrix.variant }}
+    name: dec16 ${{ matrix.variant }}
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     strategy:
       fail-fast: false
       matrix:
-        variant: [noise-base, noise-sep-survey_cap, survey_cap, drop_income, survey_back, wide, filers_all_wide, sep-drop_income, sep-survey_back, sep-wide, sep-filers_all_wide]
+        variant: [survey_cap, drop_income, wide]
     env:
       ANALYSIS_COMMIT: a4a623e38b1c1b6d8a84b7201a685c7812b668da
       DATA_REVISION: 26dcad66867687f15735dc4926523e3741920836
@@ -58,32 +59,15 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p out d
-          url="$HF/$DATA_REVISION/populace_us_2024.h5"; sha=$DATA_SHA256
-          src=$(python helpers/.github/ai-scenarios-rerun/fetch.py | cut -d' ' -f1)
-          rule=${V#noise-}
-          case "$rule" in
-            base) cp -L "$src" d/data.h5; echo '{"variant": "base"}' > d/data.h5.json ;;
-            sep-*)
-              python -I helpers/.github/sep-sensitivity/scale_sep.py "$src" d/one.h5 "$SEP_TARGET"
-              python -I tests/analysis/sensitivity/dependents/build_data.py d/one.h5 d/data.h5 "${rule#sep-}"
-              rm d/one.h5 ;;
-            *) python -I tests/analysis/sensitivity/dependents/build_data.py "$src" d/data.h5 "$rule" ;;
-          esac
+          url="$HF/$DEC16"; sha=$DEC16_SHA256
+          curl -fsSL --retry 8 --retry-all-errors -o d/source.h5 "$url"
+          echo "$sha  d/source.h5" | sha256sum -c
+          python -I tests/analysis/sensitivity/dependents/build_data.py d/source.h5 d/data.h5 "$V"
+          rm d/source.h5
           echo "SOURCE_URL=$url" >> "$GITHUB_ENV"; echo "SOURCE_SHA256=$sha" >> "$GITHUB_ENV"
           cp d/data.h5.json out/data.json
           cp helpers/.github/sep-sensitivity/poverty_*.py code/analysis/
-      - name: Measure sampling error
-        if: startsWith(matrix.variant, 'noise-')
-        working-directory: code
-        run: |
-          set -euo pipefail
-          data="$GITHUB_WORKSPACE/d/data.h5"
-          for which in baseline rapid; do
-            ../helpers/.github/ai-scenarios-rerun/unit.sh "$which" python -u -m analysis.poverty_noise one "$data" "$which" "$RUNNER_TEMP/$which.npz"
-          done
-          python -u -m analysis.poverty_noise summary "$data" "$RUNNER_TEMP/baseline.npz" "$RUNNER_TEMP/rapid.npz" ../out/noise.json
       - name: Run the five scenarios
-        if: "!startsWith(matrix.variant, 'noise-')"
         working-directory: code
         run: >
           ../helpers/.github/ai-scenarios-rerun/resume.sh "$V" analysis.poverty_grid --data "$GITHUB_WORKSPACE/d/data.h5"
@@ -91,5 +75,5 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: ${{ matrix.variant }}
+          name: dec16-${{ matrix.variant }}
           path: out
