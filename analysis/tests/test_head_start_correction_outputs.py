@@ -97,6 +97,8 @@ MAY_CHANGE = (
     "net_bottom_10_share",
     "net_bottom_20_share",
     "decile_shares",
+    # A record of how the run counted TANF, not a result.
+    "tanf_counted_once",
 )
 
 #: $B. Row sums are float32 totals over weighted households; the pipeline's

@@ -87,8 +87,8 @@ SCOPE_NOTE = (
     "New York's and Maryland's figures include New York City's income tax and "
     "refundable credits, Maryland's county income taxes and Montgomery "
     "County's earned income credit. California's include San Francisco's "
-    "Working Families Tax Credit. We leave out Medicaid, CHIP and TANF, apart "
-    "from Massachusetts's TAFDC. We count no sales, property, corporate or "
+    "Working Families Tax Credit. We leave out Medicaid, CHIP and TANF. "
+    "We count no sales, property, corporate or "
     "severance taxes, so we measure no exposure through them."
 )
 

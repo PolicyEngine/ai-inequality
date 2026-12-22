@@ -66,16 +66,20 @@ const COLOR_GOOD = FALL_IS_GOOD.fall;
 const COLOR_BAD = FALL_IS_GOOD.rise;
 const COLOR_BREAKEVEN = LINE.comparison;
 
-// Rapid / proportional on the basis both models share: federal individual
-// income tax net of refundable credits, plus payroll tax, in $B. Both figures
-// come from analysis/reconcile_budget_lab.py ("ms ours" and "ms them"), and
-// the scope note prints them only beside the run and inputs behind them.
-export const MATCHED_FEDERAL_RAPID = {
-  budgetLabVersion: "v1.0.1",
-  runDate: "2026-12-22",
-  ours: 228,
-  budgetLab: 126,
-};
+// Rapid / proportional on the basis both models share, in $B: federal
+// individual income tax net of refundable credits, plus payroll tax.
+// analysis/website_exports.py writes both amounts for the full year 2030 with
+// each run. It also writes the fiscal-year receipts the Budget Lab publishes,
+// which cover a different period from ours, so nothing here reads them. Null
+// when a payload lacks either amount or ran on other Budget Lab inputs.
+function matchedFederalRapid(metadata) {
+  const { oursFullYear, budgetLabFullYear } = metadata?.rapidFederalTax ?? {};
+  return metadata?.budgetLabVersion === "v1.0.1" &&
+    Number.isFinite(oursFullYear) &&
+    Number.isFinite(budgetLabFullYear)
+    ? { ours: oursFullYear, budgetLab: budgetLabFullYear }
+    : null;
+}
 
 // Each chart's margin, which its tooltip's cap reads too. The y-axes keep
 // Recharts' default width, which fitTooltipProps assumes when given none.
@@ -303,7 +307,7 @@ function RealizationChart({ rows, breakeven }) {
     <>
       <h3 className="analysis-chart-title">
         Rapid-scenario revenue with proportional wages vs the realized share of
-        new capital income (100% = today&apos;s rate)
+        new capital income
       </h3>
       <ResponsiveContainer id="chart-realization" width="100%" height={300}>
         <LineChart data={data} margin={REALIZATION_MARGIN}>
@@ -316,7 +320,7 @@ function RealizationChart({ rows, breakeven }) {
             ticks={[0, 25, 50, 75, 100]}
             tickFormatter={(v) => `${v}%`}
             label={{
-              value: "Share of the AI capital flow reaching tax returns",
+              value: "Realized share of new capital income (100% = today's rate)",
               position: "bottom",
               offset: 0,
               style: AXIS_LABEL_STYLE,
@@ -352,7 +356,7 @@ function RealizationChart({ rows, breakeven }) {
           <Tooltip
             {...fitTooltipProps(REALIZATION_MARGIN)}
             formatter={(value) => [fmtBillions(value), "Revenue change"]}
-            labelFormatter={(value) => `${value}% realized`}
+            labelFormatter={(value) => `${value}% of today's rate`}
           />
           <Line
             type="monotone"
@@ -512,11 +516,7 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
       ? Math.round((100 * rapidForecast) / rapidFixed)
       : null;
 
-  const matchedFederal =
-    metadata.budgetLabVersion === MATCHED_FEDERAL_RAPID.budgetLabVersion &&
-    metadata.runDate === MATCHED_FEDERAL_RAPID.runDate
-      ? MATCHED_FEDERAL_RAPID
-      : null;
+  const matchedFederal = matchedFederalRapid(metadata);
 
   return (
     <div id="ai-scenarios" className="analysis-section">
@@ -741,10 +741,13 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
                   {" "}
                   Counting only federal individual income tax, net of
                   refundable credits, and payroll tax, we estimate{" "}
-                  {fmtBillions(matchedFederal.ours)}{" "}
-                  under Rapid adoption if all wages change proportionally,
-                  against the Budget Lab&apos;s{" "}
-                  {fmtBillions(matchedFederal.budgetLab)}.
+                  {fmtBillions(matchedFederal.ours)} for the full year{" "}
+                  {scenariosData.year}{" "}
+                  under Rapid adoption if all wages change proportionally. From
+                  the Budget Lab&apos;s results, we calculate{" "}
+                  {fmtBillions(matchedFederal.budgetLab)} for the same full
+                  year. Their payroll tax includes the Additional Medicare Tax,
+                  which ours leaves out.
                 </>
               )}
             </p>
@@ -803,8 +806,8 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
               >
                 rental income
               </a>
-              . When we cut it to the earlier version&apos;s level, we close about
-              two-thirds of the gap.
+              . When we cut it to the earlier version&apos;s level, we remove
+              about two-thirds of that increase.
             </p>
           </div>
         </div>

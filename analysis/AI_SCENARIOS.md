@@ -122,8 +122,9 @@ state-funded benefits. The Budget Lab's model has no state taxes.
 **Realized share.** The Budget Lab assumes that households realize the added
 capital income at today's rate, and names that as a limitation. Unrealized gains,
 retained earnings and growth inside retirement accounts do not reach the
-individual tax base. `realization_rate` sets the share of the added capital
-income that does; `1.0` reproduces the Budget Lab's assumption.
+individual tax base. `realization_rate` scales the growth in the capital income
+that households report. At `1.0`, they realize capital income at today's rate, as
+the Budget Lab assumes. At `0.0`, the capital income they report does not grow.
 
 **Capital scope.** The Budget Lab counts taxable pension and IRA distributions as
 capital income, and so do we. The income tax applies the same ordinary rates to
@@ -163,8 +164,9 @@ set, and it defaults to false.
 ## Limits
 
 **No corporate tax.** PolicyEngine-US models households. The Budget Lab adds a
-corporate tax estimate outside its microsimulation. Compare our federal totals
-with its individual income tax and payroll lines, or use the bridge below.
+corporate tax estimate outside its microsimulation. To compare our
+federal totals with its estimates, use the bridge below, which puts both on the
+full year.
 
 **No behavioral response.** Labor supply, saving, avoidance and enforcement do
 not change. The Budget Lab's tax microsimulation makes the same assumption. We
@@ -200,8 +202,8 @@ $200,000 and $2 million, so its total income still lands within 0.3% of its targ
 The build also overstates withdrawals from simplified employee pensions
 (SEPs). It holds $322B of taxable SEP withdrawals in 2024. Added to
 its IRA withdrawals, they come to 1.84 times the IRS total for 2023, which covers
-both, and our 27 November 2026 build holds only $2.4B, which we have not checked
-against an outside source
+both. Our 27 November 2026 build holds only $2.4B, and we have not checked that
+figure against an outside source
 ([PolicyEngine/microcosm#2134](https://github.com/PolicyEngine/microcosm/issues/2134)).
 We do not shock `taxable_sep_distributions`. `scale_sep_withdrawals.py` cuts them
 to $2.4B and leaves the weights and every other amount unchanged. Rerunning every
@@ -215,8 +217,10 @@ self-employment income, on dependents instead of the filers who claim them
 We do not know how much. Five approximate fixes, each run on five of the twelve
 cases, move net revenue estimates by less than $2B and poverty changes by less than
 0.02 points. In the main one, we move any amount above a dependent's survey answer,
-or all of it where the survey asks nothing, to the head of the tax unit. We move
-deductions too and leave wages alone.
+or all of it where the survey asks nothing, to the head of the tax unit. We also
+move most deductions, such as mortgage interest, property tax and donations. We
+leave wages alone, along with educator expenses, tuition, casualty losses and
+traditional IRA contributions.
 
 It holds [at least 75%
 more](https://github.com/PolicyEngine/us-model-version-drift/actions/runs/51008880881)

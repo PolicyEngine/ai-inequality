@@ -48,7 +48,7 @@ const SAMPLES = {
   decileX: "Baseline market-income decile",
   stateX: "Change in state net revenue vs baseline ($B)",
   aiY: "Revenue change ($B)",
-  realizationX: "Share of the AI capital flow reaching tax returns",
+  realizationX: "Realized share of new capital income (100% = today's rate)",
   incomeDistributionX: "Percent of group total",
 };
 const ROTATED = new Set(["rotated", "decompositionY", "decileY", "aiY"]);

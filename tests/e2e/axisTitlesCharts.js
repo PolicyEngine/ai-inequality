@@ -107,7 +107,8 @@ export function readCharts() {
 }
 
 const SWEEP_X = /^Share of (labor|labour) income shifted to capital$/;
-const REALIZATION_X = /^Share of the AI capital flow reaching tax returns$/;
+const REALIZATION_X =
+  /^Realized share of new capital income \(100% = today's rate\)$/;
 const DECOMPOSITION_Y = /^Change vs baseline/;
 const DECILE_Y = /^Change in (decile-total|mean household) net income/;
 const INCOME_DISTRIBUTION_X =

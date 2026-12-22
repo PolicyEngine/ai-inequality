@@ -3,13 +3,11 @@ import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import AIScenarios, {
-  MATCHED_FEDERAL_RAPID,
   billionsMove,
   payrollMoves,
   realizationBreakeven,
   variantSpan,
 } from "./AIScenarios";
-import scenarioRun from "../../analysis/outputs/ai_scenarios.json";
 import scenariosData from "../data/aiScenariosData.json";
 import { microcosmBuildLabel } from "../utils/modelMetadata";
 
@@ -75,6 +73,33 @@ const signed = (value, digits) =>
   `${value >= 0 ? "+" : "\u2212"}${Math.abs(value).toFixed(digits)}`;
 const pct1 = (value) => `${(Math.abs(value) * 100).toFixed(1)}%`;
 const riseOrFall = (value) => (value >= 0 ? "rises" : "falls");
+
+// The comparison analysis/website_exports.py writes, with the made-up amounts
+// analysis/tests/test_ai_scenarios_export.py checks it on.
+const RAPID_FEDERAL_TAX = {
+  oursFullYear: 85,
+  budgetLabFullYear: 49,
+  budgetLabPublishedFiscalYear: 39,
+};
+const withComparison = (metadata) => ({
+  ...scenariosData,
+  metadata: {
+    ...scenariosData.metadata,
+    budgetLabVersion: "v1.0.1",
+    rapidFederalTax: RAPID_FEDERAL_TAX,
+    ...metadata,
+  },
+});
+function calloutOf(payload) {
+  const { container, unmount } = render(
+    <MemoryRouter>
+      <AIScenarios scenariosData={payload} />
+    </MemoryRouter>,
+  );
+  const text = container.querySelector(".analysis-callout").textContent;
+  unmount();
+  return text;
+}
 
 describe("AIScenarios", () => {
   it("renders the section with scenario and variant controls", () => {
@@ -513,37 +538,51 @@ describe("AIScenarios", () => {
     expect(callout).toContain(
       "Our totals also count state taxes and subtract benefits, which the Budget Lab leaves out.",
     );
-    // Our side, rebuilt from the run as analysis/reconcile_budget_lab.py does.
-    // The Budget Lab's side comes from that script's "ms them" column.
-    const run = scenarioRun.scenarios.find(
-      (row) => row.scenario.label === "Rapid / proportional",
-    );
-    const federalCredits =
-      run.refundable_credits_change_b - run.state_refundable_credits_change_b;
-    const ours =
-      run.fed_income_tax_change_b - federalCredits + run.payroll_change_b;
-    expect(MATCHED_FEDERAL_RAPID.ours).toBe(Math.round(ours));
-    expect(scenarioRun.metadata.run_date).toBe(MATCHED_FEDERAL_RAPID.runDate);
-    expect(callout).toContain(
-      `we estimate ${fmtBillions(ours)} under Rapid adoption if all wages change proportionally, against the Budget Lab's +$126B.`,
-    );
-    expect(callout).not.toContain("Compare our totals");
+    // Our full-year totals don't belong beside fiscal-year receipts.
+    expect(callout).not.toMatch(/Compare our totals|published|fiscal/i);
   });
 
-  it("drops the matched figures when the payload comes from another run", () => {
-    const { container } = render(
-      <MemoryRouter>
-        <AIScenarios
-          scenariosData={{
-            ...scenariosData,
-            metadata: { ...scenariosData.metadata, runDate: "2027-01-05" },
-          }}
-        />
-      </MemoryRouter>,
+  it("prints both models' federal tax for the same full year", () => {
+    expect(calloutOf(withComparison())).toContain(
+      "Counting only federal individual income tax, net of refundable credits, and payroll tax, we estimate +$85B for the full year 2030 under Rapid adoption if all wages change proportionally. From the Budget Lab's results, we calculate +$49B for the same full year. Their payroll tax includes the Additional Medicare Tax, which ours leaves out.",
     );
-    const callout = container.querySelector(".analysis-callout").textContent;
+    // The published fiscal-year amount covers another period.
+    expect(calloutOf(withComparison())).not.toContain("$39B");
+  });
+
+  it.each([
+    ["other Budget Lab inputs", { budgetLabVersion: "v1.0.0" }],
+    ["no Budget Lab version", { budgetLabVersion: undefined }],
+    ["no comparison", { rapidFederalTax: undefined }],
+    ...["oursFullYear", "budgetLabFullYear"].flatMap((key) =>
+      [undefined, null].map((value) => [
+        `${key} ${value}`,
+        { rapidFederalTax: { ...RAPID_FEDERAL_TAX, [key]: value } },
+      ]),
+    ),
+  ])("leaves the federal comparison out of a payload with %s", (_, metadata) => {
+    const callout = calloutOf(withComparison(metadata));
     expect(callout).toContain("which the Budget Lab leaves out.");
-    expect(callout).not.toContain("+$126B");
+    expect(callout).not.toMatch(/Counting only federal|the same full year/);
+  });
+
+  it("reads the federal comparison from the committed payload", () => {
+    const { metadata } = scenariosData;
+    const callout = calloutOf(scenariosData);
+    if (metadata.rapidFederalTax === undefined) {
+      expect(callout).not.toContain("Counting only federal");
+      return;
+    }
+    expect(Object.keys(metadata.rapidFederalTax)).toEqual(
+      Object.keys(RAPID_FEDERAL_TAX),
+    );
+    const { oursFullYear, budgetLabFullYear } = metadata.rapidFederalTax;
+    expect(callout).toContain(
+      `we estimate ${fmtBillions(oursFullYear)} for the full year ${scenariosData.year}`,
+    );
+    expect(callout).toContain(
+      `we calculate ${fmtBillions(budgetLabFullYear)} for the same full year`,
+    );
   });
 
   it("says the scenarios model no behavioral responses", () => {

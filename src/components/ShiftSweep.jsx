@@ -1345,8 +1345,8 @@ function TiltComparison({ tilt }) {
       capital rate rather than by the amount the tilt takes from labor income.
       Take{" "}
       {tilt.name}{" "}
-      with proportional wage changes and all new capital income realized, the
-      cards&apos; default. Against the same growth with factor
+      with proportional wage changes and new capital income realized at
+      today&apos;s rate, the cards&apos; default. Against the same growth with factor
       shares held fixed, the tilt lowers household market income by{" "}
       {dollars(tilt.marketIncomeCostB)}{" "}
       and net revenue by {dollars(tilt.revenueCostB)} in {tilt.year}, leaving

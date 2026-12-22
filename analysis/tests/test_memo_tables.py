@@ -332,6 +332,11 @@ def test_revision_table(run, paper):
     )
     rows = _table("| Estimate | Earlier version | Now |")
     assert [r[0] for r in rows] == list(after)
+    _memo_has(r"Rows that name no wage case keep the spread of wages unchanged\.")
+    for doc in (earlier, run):
+        kinds = doc["sensitivities"]
+        for kind in ("realization", "capital_scope_excluding_retirement"):
+            assert all(r["scenario"]["inequality_lambda"] == 1 for r in kinds[kind])
     for label, old, new in rows:
         assert _num(old) == before[label], label
         assert _num(new) == after[label], label
@@ -482,8 +487,22 @@ def test_realization_step(run):
     assert float(high) == round(max(steps))
 
 
+def test_realized_share_scales_the_growth_in_capital_income(run):
+    _memo_has(
+        r"scale the increase in the capital income that households report\. At 100%, "
+        r"households realize capital income at today's rate\. At 0%, the capital income "
+        r"they report doesn't grow\."
+    )
+    for row in run["sensitivities"]["realization"]:
+        s = row["scenario"]
+        scaled = s["realization_rate"] * s["capital_growth"]
+        assert s["effective_capital_growth"] == pytest.approx(scaled, abs=1e-12)
+
+
 def test_every_estimate_falls_without_retirement_income(run):
-    _memo_has(r"Leaving them out lowers every estimate")
+    _memo_has(
+        r"With the spread of wages unchanged, leaving them out lowers every estimate"
+    )
     for r in run["sensitivities"]["capital_scope_excluding_retirement"]:
         full = _grid_row(run, f"{r['scenario']['name']} / proportional")
         assert r["total_rev_change_b"] < full["total_rev_change_b"]
@@ -923,7 +942,7 @@ def test_data_tests_table(run, data_tests):
     names = (
         "This memo: 28 July 2026 build",
         "July build, simplified employee pension (SEP) withdrawals cut",
-        "July build, dependents' imputed income moved to the filer",
+        "July build, dependents' tax-record income above their survey answers moved to the filer",
         "16 December 2026 build",
         "December build, rental income cut to July's level",
     )
@@ -1029,14 +1048,14 @@ def test_method_notes_rental_test_details(data_tests):
     assert f"brings Rapid / proportional to ${both:.0f}B" in text
 
 
-def test_opening_says_the_rental_cut_closes_two_thirds_of_the_gap(data_tests):
+def test_opening_says_the_rental_cut_removes_two_thirds_of_the_increase(data_tests):
     published, _, data = data_tests
     later = _changes(data["later_build"]["scenarios"])[PROP][0]
     cut = _changes(_cut(data, "rent")["scenarios"])[PROP][0]
     assert round((later - cut) / (later - published[PROP][0]) * 3) == 2
     _memo_has(
         r"The later version overstates rental income\. When we cut it to the level in "
-        r"the version we use, we close about two-thirds of the gap\. Both versions "
+        r"the version we use, we remove about two-thirds of that increase\. Both versions "
         r"contain other errors, which we list under Limits\."
     )
 
@@ -1201,7 +1220,7 @@ def test_sep_and_dependents_figures(path, run, data_tests):
     published, sep, data = data_tests
     text, held = _plain(path), sep["withdrawals"]
     assert f"${held['survey_half_b'] + held['copied_half_b']:.0f}B of taxable" in text
-    assert re.search(r"which covers both, and our 27 November( 2026)? build holds only \$2\.4B", text)
+    assert re.search(r"which covers both\. Our 27 November( 2026)? build holds only \$2\.4B", text)
     assert f"build holds only ${held['total_b']:.1f}B" in text
     assert re.search(rf"cuts? them to \${held['total_b']:.1f}B", text)
 

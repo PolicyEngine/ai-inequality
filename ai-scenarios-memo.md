@@ -15,9 +15,9 @@ fall 1.58 points.
 
 On a later version of our microdata, every scenario's revenue and poverty change
 keeps its direction, and the $272B rises to $307B. The later version overstates
-rental income. When we cut it to the level in the version we use, we close about
-two-thirds of the gap. Both versions contain other errors, which we list under
-Limits.
+rental income. When we cut it to the level in the version we use, we remove about
+two-thirds of that increase. Both versions contain other errors, which we list
+under Limits.
 
 The Budget Lab at Yale estimates how AI-driven growth would change federal
 revenue in 2030, in [How potential AI futures would play out in the current tax
@@ -65,6 +65,7 @@ rises from 53.8% to 54.0% in Moderate and from 51.3% to 52.0% in Rapid. We reran
 every scenario on the corrected inputs, with the same model and microdata, and
 the table sets our new estimates beside those in the memo's [earlier
 version](https://github.com/PolicyEngine/ai-inequality/commits/main/ai-scenarios-memo.md).
+Rows that name no wage case keep the spread of wages unchanged.
 
 | Estimate | Earlier version | Now |
 | --- | --- | --- |
@@ -195,8 +196,9 @@ model adds, we estimate 30% when wages compress, 34% when the spread holds and
 capital income that households realize, and names that as a limitation.
 Unrealized gains, retained earnings and growth inside retirement accounts don't
 appear on individual tax returns. We keep Rapid's growth and shift toward
-capital and today's spread of wages, and vary the share of the added capital
-income that does appear:
+capital and today's spread of wages, and scale the increase in the capital
+income that households report. At 100%, households realize capital income at
+today's rate. At 0%, the capital income they report doesn't grow.
 
 | Realized share | Revenue |
 | --- | --- |
@@ -213,7 +215,8 @@ Poverty stays between 11.96% and 12.03% throughout.
 
 **Retirement income.** The Budget Lab counts retirement accounts as capital, and
 we follow it by including taxable pensions and IRA withdrawals, which face
-ordinary income tax rates. Leaving them out lowers every estimate:
+ordinary income tax rates. With the spread of wages unchanged, leaving them out
+lowers every estimate:
 
 | Scenario | Full capital set | Excl. retirement | Difference |
 | --- | --- | --- | --- |
@@ -315,7 +318,7 @@ to correct, so no row below gives a corrected estimate.
 | --- | --- | --- | --- |
 | This memo: 28 July 2026 build | +$272B | −0.17 | 12.1% |
 | July build, simplified employee pension (SEP) withdrawals cut | +$271B | −0.18 | 12.6% |
-| July build, dependents' imputed income moved to the filer | +$273B | −0.18 | 12.1% |
+| July build, dependents' tax-record income above their survey answers moved to the filer | +$273B | −0.18 | 12.1% |
 | 16 December 2026 build | +$307B | −0.17 | 12.2% |
 | December build, rental income cut to July's level | +$283B | −0.16 | 12.0% |
 
@@ -345,8 +348,8 @@ to correct, so no row below gives a corrected estimate.
 - **Retirement withdrawals.** The July build overstates withdrawals from
   simplified employee pensions (SEPs). It holds $322B of taxable withdrawals in
   2024. Added to its IRA withdrawals, they come to 1.84 times the IRS total for
-  2023, which covers both, and our 27 November build holds only $2.4B, which we
-  haven't checked against an outside source
+  2023, which covers both. Our 27 November build holds only $2.4B, and we haven't
+  checked that figure against an outside source
   ([PolicyEngine/microcosm#2134](https://github.com/PolicyEngine/microcosm/issues/2134)).
   No scenario raises these withdrawals. When we cut them to $2.4B and reran every
   scenario, net revenue estimates moved by less than $1.2B and poverty changes by

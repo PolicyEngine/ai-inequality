@@ -128,7 +128,7 @@ test("the sweep's scale note ties the largest forecast to the sliver in the scen
     "at the economy-wide capital rate rather than by the amount the tilt takes from labor income.",
   );
   expect(text).toContain(
-    `Take ${tilt.name} with proportional wage changes and all new capital income realized, the cards' default. Against the same growth with factor shares held fixed, the tilt lowers household market income by ${dollars(
+    `Take ${tilt.name} with proportional wage changes and new capital income realized at today's rate, the cards' default. Against the same growth with factor shares held fixed, the tilt lowers household market income by ${dollars(
       tilt.marketIncomeCostB,
     )} and net revenue by ${dollars(tilt.revenueCostB)} in ${
       tilt.year

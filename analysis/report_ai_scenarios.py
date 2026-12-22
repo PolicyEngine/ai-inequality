@@ -110,8 +110,9 @@ for name in ("Slow", "Moderate", "Rapid"):
             f"{row['spm_poverty_rate']:>7.2%} "
             f"{row['net_gini']:>8.4f}"
         )
-print("\nCrossover = the wage at which the spread transform leaves a worker")
-print("unchanged. Below it workers lose, above it they gain.")
+print("\nCrossover = the labor income at which the spread transform leaves a worker")
+print("unchanged. When wages spread, workers below it lose and those above it gain. When")
+print("wages compress, the reverse holds.")
 
 sensitivities = data.get("sensitivities", {})
 
