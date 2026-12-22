@@ -82,8 +82,8 @@ NARROW_INCOME_TAX_STATES = {"WA"}
 SCOPE_NOTE = (
     "Net = state income and use tax − refundable state credits − state-paid "
     "benefits. Washington's tax base is narrow: we count its excise tax on "
-    "capital gains and its tax on income above $1 million, which starts in "
-    "2028. We count state supplements to SSI, child care subsidies and "
+    "capital gains and its tax on income above about $1 million per individual "
+    "or couple, which is due to start in 2028. We count state supplements to SSI, child care subsidies and "
     "other programs, such as New Jersey's property tax relief, as state-paid. "
     "New York's and Maryland's figures include New York City's income tax and "
     "refundable credits, Maryland's county income taxes and Montgomery "

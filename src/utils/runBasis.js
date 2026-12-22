@@ -14,7 +14,7 @@ export const SWEEP_CAPITAL_US =
 // distributions and partnership and S corporation income, of which
 // PASSTHROUGH_CAPITAL_SHARE (a quarter) counts as capital.
 export const SCENARIO_CAPITAL =
-  "capital income: capital gains, interest, dividends, rent, taxable pensions, IRA distributions and a quarter of partnership and S corporation income";
+  "capital income: capital gains, interest, dividends, rent, taxable pensions, IRA distributions and a quarter of positive partnership and S corporation income";
 
 export const SCENARIO_REVENUE = "net revenue leaves out health coverage";
 

@@ -276,8 +276,8 @@ MICRODATA_OUTPUT_DIR = os.path.join(
 )
 MODEL_URL = "https://policyengine.github.io/policyengine-us/"
 SHIFT_SWEEP_DESCRIPTION = (
-    "Positive employment and self-employment income fall by the selected "
-    "share, and the same weighted total goes to positive capital income: "
+    "Positive employment income and positive self-employment income outside "
+    "specified service businesses fall by the selected share, and the same weighted total goes to positive capital income: "
     "long- and short-term capital gains, taxable interest, qualified and "
     "non-qualified dividends, and rental income. We scale every positive "
     "amount by one common factor, so each person gains in proportion to the "

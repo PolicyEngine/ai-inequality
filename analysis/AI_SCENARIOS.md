@@ -108,9 +108,9 @@ Qualified and non-qualified dividends add up to ordinary dividends, and short-
 and long-term gains to capital gains, so nothing counts twice.
 `sstb_self_employment_income`, the self-employment income of specified service
 businesses, takes the same labor shock as wages, including the change in spread.
-We do not shock `tax_exempt_interest_income`. A quarter of
+We do not shock `tax_exempt_interest_income`. A quarter of positive
 `partnership_s_corp_income` takes the capital growth rate and the rest takes the
-labor growth rate.
+labor growth rate. Losses in every variable stay at their baseline level.
 
 Some benefit formulas read stored earnings instead of the variables above: the
 default TANF earned-income list and SNAP's self-employment income read
@@ -201,8 +201,10 @@ income, weighted by their retirement wealth.
 **Pass-through income.** The Budget Lab assigns 75% of passive profits to capital,
 and 25% of active profits up to a wage threshold at the 99.99th percentile, with
 75% above it. PolicyEngine-US has no passive or active flag, so we assign 25% of
-positive partnership and S-corporation income to capital. On the same records, that
-is less than the Budget Lab's rule would assign.
+positive partnership and S-corporation income to capital. That is a
+smaller share than the Budget Lab gives to passive profits and to active profits
+above the threshold. The Budget Lab also subtracts losses from profits first, and we
+leave losses unchanged.
 
 **Forecast growth rates on household income.** The starting labor share of 55.5%
 describes the nonfarm business sector. The microdata record $16.4T of labor
@@ -264,12 +266,13 @@ taxable SEP withdrawals, but its tax-record step can still give amounts to
 dependents, and it still overstates self-employment income.
 
 Its net rental and royalty income is nearly three times the IRS total it should
-match, while the July build matches that total
-([PolicyEngine/microcosm#2254](https://github.com/PolicyEngine/microcosm/issues/2254)).
-Those totals come from the builds' calibration records and include royalties: $96B in
-July's and $276B in December's, against a target of $96B. Our scenarios use
-a narrower amount, rental income, which nets to less in both builds. We multiplied
-December's rental income, gains and losses alike, by one factor so that it nets to
+match ([PolicyEngine/microcosm#2254](https://github.com/PolicyEngine/microcosm/issues/2254)).
+The July build matches that total
+([its calibration record](https://huggingface.co/datasets/policyengine/populace-us/blob/populace-us-2024-buildp-sparse-rmloss100-cae8640-20260728T011454Z/releases/populace-us-2024-buildp-sparse-rmloss100-cae8640-20260728T011454Z/calibration_diagnostics.json)).
+Those totals come from the builds' calibration records: $96B in July's and $276B in
+December's, against a target of $96B. July's also counts farm rent. This test
+changes only the model's `rental_income`, which includes royalties. We multiplied
+December's `rental_income`, gains and losses alike, by one factor so that it nets to
 July's $92B, and reran five of the twelve cases. Rapid /
 proportional falls to $284B, which closes about two-thirds of the gap between
 the builds, and the cut closes more than half of the gap in each case. Rapid /

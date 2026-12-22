@@ -82,9 +82,9 @@ $273B estimate assumes that households realize the same share of new capital
 income as they do of capital income today. When we lower that share to zero, the
 estimate falls by about $245B. We don't expect a share that low, because owners
 owe tax on pass-through profits whether or not the business pays them out, and
-retirees owe tax on what they withdraw. The $245B nearly matches the $267B
-between our Rapid and Slow estimates, which differ in both growth and the shift
-toward capital.
+retirees generally owe tax on what they withdraw from pensions and traditional
+retirement accounts. The $245B nearly matches the $267B between our Rapid and
+Slow estimates, which differ in both growth and the shift toward capital.
 
 This version replaces our earlier estimates. The Budget Lab corrected its inputs
 on 9 October 2026, and we fixed three errors in our code. The revision note near
@@ -226,27 +226,27 @@ falls when we leave them out:
 | Moderate | +$162B | +$120B | −$43B |
 | Rapid | +$273B | +$178B | −$95B |
 
-## Which workers gain
+## Whose earnings rise
 
-In the compressive and expansive cases, we raise each worker's labor income to
-the power λ and rescale the results to the scenario's total. The Budget Lab uses
-the same λ on each tax unit's combined labor income, so both spouses' wages
-change by the same percentage in its runs. We count each person's wages and
-nonfarm self-employment income, positive amounts only. In our runs, the labor
+In the compressive and expansive cases, we raise each worker's earnings to the
+power λ and rescale the results to the scenario's total. We count a worker's
+wages and nonfarm self-employment income as earnings, positive amounts only. The
+Budget Lab uses the same λ on each tax unit's combined labor income, so both
+spouses' wages change by the same percentage in its runs. In our runs, the labor
 part of partnership and S-corporation profits grows at the same rate for
 everyone. The Budget Lab includes it in the labor income whose spread it
 changes. In the compressive case, λ is one minus the scenario's added GDP growth
 through 2030, and in the expansive case it is one plus that growth, which is
-7.2% in Rapid. A λ below one raises low incomes and lowers high ones, and a λ
-above one does the reverse. At one income level, the crossover, labor income
-doesn't change. The Budget Lab chose the size of λ as a stylized assumption and
+7.2% in Rapid. A λ below one raises low earnings and lowers high ones, and a λ
+above one does the reverse. At one level, the crossover, a worker's earnings
+don't change. The Budget Lab chose the size of λ as a stylized assumption and
 notes how little evidence bears on it, so AI could move wages by more or less
 than these two cases do.
 
-| Rapid variant | λ | Crossover | Workers below it, in our runs |
+| Rapid variant | λ | Crossover | Earnings below it, in our runs |
 | --- | --- | --- | --- |
-| Compressive | 0.928 | $146,169 | gain |
-| Expansive | 1.072 | $142,660 | lose |
+| Compressive | 0.928 | $146,169 | rise |
+| Expansive | 1.072 | $142,660 | fall |
 
 ## Benefits and refundable credits
 
@@ -283,8 +283,8 @@ for Florida, Nevada, New Hampshire, South Dakota, Tennessee, Texas and Wyoming,
 and Alaska's gain rounds to zero.
 
 Washington has no broad income tax. The model applies its tax on capital gains
-and its tax on household income above about $1 million, which is due to start in
-2028 and which opponents have [challenged in
+and its 9.9% tax on income above about $1 million per individual or couple,
+which is due to start in 2028 and which opponents have [challenged in
 court](https://www.opb.org/article/2026/04/09/washington-new-income-tax-court/).
 We estimate that Washington collects $1.1B more from the two.
 
@@ -403,9 +403,10 @@ gives a corrected estimate.
   with wider wages goes from $347B to $376B, or to $356B with net rental income
   cut to July's level.
 - **Rental income.** The December build holds nearly three times as much rental
-  and royalty income, net of losses, as the IRS total it should match, while the
-  July build matches it
+  and royalty income, net of losses, as the IRS total it should match
   ([PolicyEngine/microcosm#2254](https://github.com/PolicyEngine/microcosm/issues/2254)).
+  The July build matches that total ([notes on the
+  method](https://github.com/PolicyEngine/ai-inequality/blob/main/analysis/AI_SCENARIOS.md)).
   When we cut December's net rental income to July's level, about two-thirds of
   the $35B gap between the builds in the table closes, and so does more than
   half of the gap in each of the five cases we reran. We scaled gains and losses

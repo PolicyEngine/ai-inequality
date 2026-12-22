@@ -175,8 +175,9 @@ CAPITAL_INCOME_VARS_EXCL_RETIREMENT = tuple(
 #: 25% labor on the excess. PolicyEngine-US carries no active/passive flag and
 #: no percentile refinement is worth the survey data's resolution, so we apply
 #: the single active-below-threshold rule to all positive partnership and
-#: S-corporation income. On the same records, that assigns less to capital than
-#: their rule does.
+#: S-corporation income. That is a smaller capital share than
+#: theirs for passive profits and for active profits above the threshold. They
+#: also net losses first, and we leave losses unchanged.
 PASSTHROUGH_VAR = "partnership_s_corp_income"
 PASSTHROUGH_CAPITAL_SHARE = 0.25
 

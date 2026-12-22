@@ -195,7 +195,7 @@ def test_capital_scope_table(run):
 
 
 def test_crossover_table(run):
-    rows = _table("| Rapid variant | λ | Crossover | Workers below it, in our runs |")
+    rows = _table("| Rapid variant | λ | Crossover | Earnings below it, in our runs |")
     assert [r[0] for r in rows] == ["Compressive", "Expansive"]
     for variant, lam, crossover, below in rows:
         row = _grid_row(run, f"Rapid / {variant.lower()}")
@@ -204,7 +204,7 @@ def test_crossover_table(run):
         assert _num(crossover) == round(row["diagnostics"]["labor_crossover_income"])
         # Y1 / Y0 = (Y0 / crossover) ** (lambda - 1): above 1 below the
         # crossover exactly when lambda is below 1.
-        assert below == ("gain" if exponent < 1 else "lose")
+        assert below == ("rise" if exponent < 1 else "fall")
 
 
 def test_lambda_is_one_less_or_plus_rapids_added_growth(run):
@@ -225,8 +225,12 @@ def test_lambda_is_one_less_or_plus_rapids_added_growth(run):
 def test_what_lambda_does_to_low_and_high_incomes(run):
     """The run's own exponents, on incomes either side of one crossover."""
     _memo_has(
-        r"A λ below one raises low incomes and lowers high ones, and a λ above one does "
-        r"the reverse\. At one income level, the crossover, labor income doesn't change\."
+        r"We count a worker's wages and nonfarm self-employment income as earnings, positive "
+        r"amounts only\."
+    )
+    _memo_has(
+        r"A λ below one raises low earnings and lowers high ones, and a λ above one does "
+        r"the reverse\. At one level, the crossover, a worker's earnings don't change\."
     )
     incomes = pd.Series([5_000.0, 20_000.0, 60_000.0, 140_000.0, 400_000.0, 2_000_000.0])
     for case, below in (("compressive", 1), ("expansive", -1)):
@@ -469,8 +473,8 @@ def test_headline_findings_match_the_paper(run, paper, data_tests):
         r"of wages held, governments' net revenue would rise \$(\d+)B in Rapid, not "
         r"\$(\d+)B\.\*\* Our \$(\d+)B estimate assumes that households realize the same "
         r"share of new capital income as they do of capital income today\. When we lower that share to zero, the estimate falls by about \$(\d+)B\. We don't expect a share that low, "
-        r"because owners owe tax on pass-through profits whether or not the business pays them out, and retirees owe "
-        r"tax on what they withdraw\. The \$(\d+)B nearly matches the \$(\d+)B between our Rapid and Slow estimates, which differ in both growth and "
+        r"because owners owe tax on pass-through profits whether or not the business pays them out, and retirees "
+        r"generally owe tax on what they withdraw from pensions and traditional retirement accounts\. The \$(\d+)B nearly matches the \$(\d+)B between our Rapid and Slow estimates, which differ in both growth and "
         r"the shift toward capital\."
     )
     assert float(none) == _pnum(paper, "RealZeroRev")
@@ -2088,7 +2092,7 @@ def test_household_ratio_gap_is_the_corporate_tax(run, paper, cases):
 
 @pytest.mark.parametrize("path", COMPARISONS)
 def test_report_figure_for_slow_compressive(path, theirs, cases):
-    """Their report prints 82%: its receipts against the compressed shares-fixed cell.
+    """Their report prints 82%, which their workbook gives against the compressed shares-fixed cell.
     Each of the two differences that the texts name lowers the figure."""
     totals = theirs["total_with_macro_cit"]
     report = 1 - totals["ai_S_R_S2_V1"] / totals["ai_S_F_S2_V1"]
@@ -2731,7 +2735,18 @@ def test_net_capital_gains_against_cbo(path, data_tests):
 def test_july_rental_income_matches_the_irs_total(path, data_tests):
     held = data_tests[2]["later_build"]["rental_and_royalty_2024_net_b"]
     assert abs(held["july"] / held["irs_target"] - 1) < 0.01
-    assert re.search(r"while the July build matches (it|that total)", _plain(path))
+    assert "The July build matches that total" in _plain(path)
+    # Each figure cites a record that holds it: July's release has its own.
+    build = "populace-us-2024-buildp-sparse-rmloss100-cae8640-20260728T011454Z"
+    record = f"{build}/releases/{build}/calibration_diagnostics.json"
+    assert held["july_source"].endswith(record)
+    # The site shows the memo, where the release's retired dataset name can't appear,
+    # so the memo links to the notes, which link to the record.
+    memo = path == "ai-scenarios-memo.md"
+    link = "blob/main/analysis/AI_SCENARIOS.md" if memo else held["july_source"]
+    sentence = (ROOT / path).read_text().split("The July build matches that total")[1][:400]
+    assert link in sentence
+    assert held["dec16_source"] in (ROOT / path).read_text()
 
 
 @pytest.mark.parametrize("path", WRITE_UPS)

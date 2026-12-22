@@ -52,7 +52,7 @@ test("the scenarios' capital phrase matches their capital income variables", () 
   );
   expect(SCENARIO_CAPITAL).toContain("taxable pensions, IRA distributions");
   expect(SCENARIO_CAPITAL).toContain(
-    "a quarter of partnership and S corporation income",
+    "a quarter of positive partnership and S corporation income",
   );
 });
 

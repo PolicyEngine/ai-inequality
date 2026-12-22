@@ -312,9 +312,10 @@
       "note": "Net ordinary and specified-service self-employment income against the IRS total; business_all arms."
     },
     "rental_and_royalty_2024_net_b": {
-      "issue": "https://github.com/PolicyEngine/microcosm/issues/2254",
       "july": 96.0,
+      "july_source": "https://huggingface.co/datasets/policyengine/populace-us/blob/populace-us-2024-buildp-sparse-rmloss100-cae8640-20260728T011454Z/releases/populace-us-2024-buildp-sparse-rmloss100-cae8640-20260728T011454Z/calibration_diagnostics.json",
       "dec16": 275.8,
+      "dec16_source": "https://github.com/PolicyEngine/microcosm/issues/2254",
       "irs_target": 95.9
     },
     "budget_lab_accounting_rapid_b": {

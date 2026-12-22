@@ -644,8 +644,9 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
           Net government revenue = federal, state and local income and payroll
           taxes + state use taxes − refundable credits such as the EITC and
           refundable CTC − benefits such as SNAP, SSI, TANF, WIC and school
-          meals. We count Washington&apos;s tax on capital gains but no
-          sales, property, corporate or severance taxes, and we leave out health coverage such as Medicaid, CHIP and ACA premium tax credits.
+          meals. We count Washington&apos;s tax on capital gains but no sales,
+          property, corporate or severance taxes, and we leave out health
+          coverage such as Medicaid, CHIP and ACA premium tax credits.
           Payroll receipts leave out the Additional Medicare Tax, which net
           government revenue counts. Under {scenarioName} adoption with{" "}
           {VARIANT_PHRASES[variantKey]}, we estimate that state income and use
@@ -656,11 +657,11 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
 
         {crossover != null && (
           <p className="ai-scenarios-crossover">
-            Under this variant, workers with less than{" "}
+            Under this variant, in our runs, workers with less than{" "}
             <strong>${Math.round(crossover).toLocaleString("en-US")}</strong> in
-            wages and self-employment income, before losses, in our runs{" "}
-            {variantKey === "expansive" ? "lose" : "gain"} labor income against
-            the CBO baseline.
+            wages and nonfarm self-employment income, before losses, earn{" "}
+            {variantKey === "expansive" ? "less" : "more"} from the two combined
+            than in the CBO baseline.
           </p>
         )}
 
