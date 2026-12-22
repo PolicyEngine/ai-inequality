@@ -60,8 +60,8 @@ that we cannot:
 The `realization_rate` parameter is ours, not theirs. Their capital shock
 assumes the realized share of capital income is unchanged by AI, which they
 flag as a limitation: a wealthier post-AI world could realize more or less of
-its capital income. Because unrealized gains, retained earnings and
-accruals inside retirement accounts never reach the individual tax base,
+its capital income. Because unrealized gains, profits retained by corporations that pay
+corporate tax, and growth inside retirement accounts do not reach the individual tax base,
 that assumption is doing real work in the revenue estimate. Setting
 realization_rate < 1 routes the corresponding fraction of the incremental
 capital flow outside the taxable base entirely.

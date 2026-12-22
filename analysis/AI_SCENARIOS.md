@@ -210,8 +210,8 @@ leave losses unchanged.
 **Forecast growth rates on household income.** The starting labor share of 55.5%
 describes the nonfarm business sector. The microdata record $16.4T of labor
 income and $5.3T of capital income in 2030, a much higher labor share. The two
-measures cover different income. Business output includes profits that
-corporations retain, for example, and households do not report those. We apply
+measures cover different income. Business output includes profits retained by
+corporations that pay corporate tax, for example, and households do not report those. We apply
 the forecast growth rates to the income we observe, as the Budget Lab does with
 tax returns, so growth in retained profits adds nothing to our revenue
 estimates.
