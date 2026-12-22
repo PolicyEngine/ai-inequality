@@ -2317,8 +2317,8 @@ def test_later_build_against_the_budget_lab(cases, data_tests):
     without = [_less_the_corporate_estimate(cases, x) for x in (later, rent)]
     _prints(
         _memo_has(
-            r"On the December build of our microdata, described under Limits, those gaps are "
-            r"wider: (\d+)%, (\d+)% and (\d+)% without the corporate estimate, and (\d+)%, "
+            r"On the December build of our microdata, described under Limits, the gaps in "
+            r"those three cases are wider: (\d+)%, (\d+)% and (\d+)% without the corporate estimate, and (\d+)%, "
             r"(\d+)% and (\d+)% with it\. Once we cut that build's rental income to July's "
             r"level, they are (\d+)%, (\d+)% and (\d+)% without it and (\d+)%, (\d+)% and "
             r"(\d+)% with it\."

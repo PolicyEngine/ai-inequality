@@ -307,10 +307,10 @@ Without the corporate estimate that both totals share, the gaps are 88%, 49% and
 26%. With shares fixed, our total, corporate estimate included, is $532B against
 the Budget Lab's $459B, 16% more. The Budget Lab's own report gives $161B, $201B
 and $246B for the three cases with the shift, as fiscal-year receipts. On the
-December build of our microdata, described under Limits, those gaps are wider:
-121%, 69% and 40% without the corporate estimate, and 69%, 46% and 30% with it.
-Once we cut that build's rental income to July's level, they are 101%, 56% and
-31% without it and 58%, 37% and 23% with it.
+December build of our microdata, described under Limits, the gaps in those three
+cases are wider: 121%, 69% and 40% without the corporate estimate, and 69%, 46%
+and 30% with it. Once we cut that build's rental income to July's level, they
+are 101%, 56% and 31% without it and 58%, 37% and 23% with it.
 
 **Payroll tax.** Payroll tax falls as the spread of wages widens, and it falls
 by less in our estimates than in the Budget Lab's. We haven't established why.
