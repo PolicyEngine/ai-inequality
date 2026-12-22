@@ -1,0 +1,31 @@
+name: Income by type in two public files
+# Which kinds of capital income make the memo's Rapid revenue higher on the 16 December file? Totals only. Not meant to merge.
+on:
+  push:
+    branches: [capital-by-type]
+permissions:
+  contents: read
+env:
+  HF: https://huggingface.co/datasets/policyengine/populace-us/resolve
+jobs:
+  totals:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: |
+          set -euo pipefail
+          python -m pip install -q "pandas==2.3.3" "tables==3.10.2" "numpy==2.3.5"
+          mkdir d
+          curl -fsSL --retry 8 --retry-all-errors -o d/july.h5 "$HF/26dcad66867687f15735dc4926523e3741920836/populace_us_2024.h5"
+          curl -fsSL --retry 8 --retry-all-errors -o d/dec16.h5 "$HF/2155df16b8cae2c30b30000355835a3a2d2c2a19/releases/microcosm-us-2024-national/populace-us-2024-3b3de63-5f8ee819d241-20261216T170247Z/microcosm_us_2024.h5"
+          echo "48b9d479fb4fd1c3537f9383ce4697d130b6f618658409d74f6233c43b994c7e  d/july.h5" | sha256sum -c
+          echo "23f749c812fca2c4674a51ec82d9e03c223816d26f72f3617f3856d602647f08  d/dec16.h5" | sha256sum -c
+          python -I .github/sep-sensitivity/capital_by_type.py july=d/july.h5 dec16=d/dec16.h5
+      - uses: actions/upload-artifact@v7
+        with:
+          name: capital-by-type
+          path: capital_by_type.json
