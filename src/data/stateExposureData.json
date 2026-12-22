@@ -38,7 +38,7 @@
       "exposure_pct_min": 22.865264104437056,
       "exposure_pct_max": 37.78805228430883,
       "modelled_base_per_household": 1239.4473752302372,
-      "modelled_base_kind": "capital_only",
+      "modelled_base_kind": "narrow",
       "comparable_percentage": false
     },
     {

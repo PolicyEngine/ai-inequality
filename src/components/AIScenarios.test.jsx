@@ -509,7 +509,7 @@ describe("AIScenarios", () => {
       "income, payroll and use taxes, net of transfers",
     );
     expect(document.body.textContent).toContain(
-      "Net government revenue = federal, state and local income and payroll taxes + state use taxes − refundable credits such as the EITC and refundable CTC − benefits such as SNAP, SSI, TANF, WIC and school meals. We count no sales, property or excise taxes, and we leave out health coverage such as Medicaid, CHIP and ACA premium tax credits.",
+      "Net government revenue = federal, state and local income and payroll taxes + state use taxes − refundable credits such as the EITC and refundable CTC − benefits such as SNAP, SSI, TANF, WIC and school meals. We count Washington's tax on capital gains but no sales, property, corporate or severance taxes, and we leave out health coverage such as Medicaid, CHIP and ACA premium tax credits.",
     );
   });
 

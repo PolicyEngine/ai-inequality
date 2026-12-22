@@ -1,14 +1,14 @@
-"""Record which sources paper/main.pdf was built from.
+"""Record which sources paper/main.pdf was built from, and which PDF they built.
 
 The digest is one sha256 over the name and contents of every file the PDF is
 built from: main.tex, sections/*.tex, any *.bib, the generated values and
 tables, and figures/*.pdf. ``make paper`` stores it in paper/main.pdf.inputs
-after the PDF builds, and a test recomputes it, so a source that changes
-without a rebuild fails.
+after the PDF builds, with the PDF's own sha256. A test recomputes both, so a
+source that changes without a rebuild fails, and so does a PDF swapped later.
 
 Usage:
-    python analysis/paper_inputs.py            # print the digest
-    python analysis/paper_inputs.py --write    # store it, after a build
+    python analysis/paper_inputs.py            # print both
+    python analysis/paper_inputs.py --write    # store them, after a build
 """
 
 import argparse
@@ -48,16 +48,22 @@ def digest(paper_dir=PAPER):
     return total.hexdigest()
 
 
+def stamp(paper_dir=PAPER):
+    """The two lines ``make paper`` stores: the sources' digest and the PDF's sha256."""
+    pdf = hashlib.sha256((Path(paper_dir) / "main.pdf").read_bytes()).hexdigest()
+    return f"inputs_sha256 {digest(paper_dir)}\npdf_sha256 {pdf}\n"
+
+
 def main(argv=None, paper_dir=PAPER):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
-        "--write", action="store_true", help=f"store the digest in paper/{STAMP}"
+        "--write", action="store_true", help=f"store both in paper/{STAMP}"
     )
     args = parser.parse_args(argv)
-    value = digest(paper_dir)
+    value = stamp(paper_dir)
     if args.write:
-        (Path(paper_dir) / STAMP).write_text(value + "\n")
-    print(value)
+        (Path(paper_dir) / STAMP).write_text(value)
+    print(value, end="")
 
 
 if __name__ == "__main__":

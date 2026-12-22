@@ -40,7 +40,7 @@ retirement part only to tax units that already draw taxable retirement income.
 \textbf{Pass-through income.} The Budget Lab assigns more of passive
 pass-through profits, and of active profits above a high wage threshold, to
 capital. Our microdata do not separate passive from active profits, so we treat
-a quarter of all pass-through income as capital.
+a quarter of positive partnership and S-corporation income as capital.
 
 \textbf{Business and household factor shares.} The scenarios start from the
 nonfarm business labor share, \num{55.5}\%. The microdata record
@@ -54,8 +54,8 @@ nothing to our revenue estimates.
 \textbf{Errors in the microdata.} Our microdata hold almost no tax returns with
 adjusted gross income above \$10~million. The IRS counted about 30,400 for 2023,
 with \$908B of income. Our microdata also hold too many returns between
-\$200,000 and \$2~million, so total income still lands within \num{0.3}\% of its
-target
+\$200,000 and \$2~million, and their total
+adjusted gross income comes within \num{0.3}\% of its target
 (\href{https://github.com/PolicyEngine/microcosm/issues/958}{PolicyEngine/microcosm\#958}).
 They also overstate withdrawals from simplified employee pensions (SEPs). They
 hold \$322B of taxable withdrawals in 2024. Added to IRA withdrawals, they come
@@ -127,7 +127,7 @@ the Budget Lab's accounting falls to \$356B. The cut closes about two-thirds of
 the Rapid/proportional gap between the builds, and more than half of the gap in
 each of the five cases we reran. Rental gains in 2024 then
 total \$139B, against \$151B in the July build. Our scenarios raise gains and leave losses
-unchanged, so the test slightly overstates rent's share. The December build also holds more long-term capital gains in 2024
+unchanged, so the test may overstate rent's share. The December build also holds more long-term capital gains in 2024
 (\$1,340B against \$1,087B). Cutting those to July's level as well brings
 Rapid/proportional to \$270B, just below July's \$273B. The builds also differ
 in top incomes, retirement withdrawals and survey weights, and those differences

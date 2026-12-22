@@ -644,8 +644,8 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
           Net government revenue = federal, state and local income and payroll
           taxes + state use taxes − refundable credits such as the EITC and
           refundable CTC − benefits such as SNAP, SSI, TANF, WIC and school
-          meals. We count no sales, property or excise taxes, and we leave out
-          health coverage such as Medicaid, CHIP and ACA premium tax credits.
+          meals. We count Washington&apos;s tax on capital gains but no
+          sales, property, corporate or severance taxes, and we leave out health coverage such as Medicaid, CHIP and ACA premium tax credits.
           Payroll receipts leave out the Additional Medicare Tax, which net
           government revenue counts. Under {scenarioName} adoption with{" "}
           {VARIANT_PHRASES[variantKey]}, we estimate that state income and use

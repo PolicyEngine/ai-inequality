@@ -74,11 +74,10 @@ VARIANTS = ["compressive", "proportional", "expansive"]
 #: from the variable composition at policyengine-us 1.764.6:
 #: `wa_income_tax_before_refundable_credits` adds exactly
 #: `wa_capital_gains_tax` and `wa_millionaires_tax`. From 2028 the second
-#: taxes income above $1 million, wages included, so the data's
-#: "capital_only" label is out of date for 2030; the next refresh renames it.
+#: taxes income above $1 million, wages included.
 #: Low-rate broad-base states (AZ, LA, MS) are NOT in this category: their
 #: percentages are comparable, they simply tax at lower rates.
-CAPITAL_ONLY_INCOME_TAX_STATES = {"WA"}
+NARROW_INCOME_TAX_STATES = {"WA"}
 
 SCOPE_NOTE = (
     "Net = state income and use tax − refundable state credits − state-paid "
@@ -93,18 +92,18 @@ SCOPE_NOTE = (
 )
 
 
-def _verify_capital_only_states(sim):
-    """Re-check, on the running engine, that each capital-only state's income
-    tax adds only capital-income taxes; the constant was read at 1.764.6."""
+def _verify_narrow_tax_states(sim):
+    """Re-check, on the running engine, that each narrow-tax state's income tax
+    adds only the taxes named here; the constant was read at 1.764.6."""
     expected = {"WA": {"wa_capital_gains_tax", "wa_millionaires_tax"}}
     variables = sim.tax_benefit_system.variables
-    for state in CAPITAL_ONLY_INCOME_TAX_STATES:
+    for state in NARROW_INCOME_TAX_STATES:
         name = f"{state.lower()}_income_tax_before_refundable_credits"
         adds = set(getattr(variables.get(name), "adds", None) or ())
         if adds != expected[state]:
             raise ValueError(
-                f"{name} adds {sorted(adds)} on this engine, not the capital-only "
-                f"{sorted(expected[state])}; revisit CAPITAL_ONLY_INCOME_TAX_STATES."
+                f"{name} adds {sorted(adds)} on this engine, not "
+                f"{sorted(expected[state])}; revisit NARROW_INCOME_TAX_STATES."
             )
 
 
@@ -141,7 +140,7 @@ def baseline_state_levels(year=TARGET_YEAR, verbose=True, cache_path=None):
         print("baseline state levels ... (running simulation)", flush=True)
     sim = managed_us_microsimulation()
     count_tanf_once(sim, year)
-    _verify_capital_only_states(sim)
+    _verify_narrow_tax_states(sim)
     per_state = state_revenue_components(sim, year=year)
 
     if cache_path:
@@ -255,8 +254,8 @@ def build(
         )
         if base <= 0:
             kind = "none"
-        elif entry["state"] in CAPITAL_ONLY_INCOME_TAX_STATES:
-            kind = "capital_only"
+        elif entry["state"] in NARROW_INCOME_TAX_STATES:
+            kind = "narrow"
         else:
             kind = "broad"
         entry["modelled_base_kind"] = kind
@@ -330,9 +329,9 @@ def _report(payload):
             f"{e['exposure_pct_min']:>8.2f}% – {e['exposure_pct_max']:.2f}%"
         )
 
-    narrow = [e for e in payload["states"] if e["modelled_base_kind"] == "capital_only"]
+    narrow = [e for e in payload["states"] if e["modelled_base_kind"] == "narrow"]
     if narrow:
-        print("\nCapital-only modelled income tax — percentage NOT comparable:")
+        print("\nNarrow modelled income tax — percentage NOT comparable:")
         for e in narrow:
             print(
                 f"  {e['state']}: {e['deltas_b'].get('proportional', 0.0):+.2f}B, "

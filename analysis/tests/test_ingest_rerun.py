@@ -128,8 +128,12 @@ def artifacts(tmp_path):
         "scope_note": "an old note",
         "metadata": {},
         "states": [
-            {"state": code, "deltas_b": dict.fromkeys(ingest.VARIANTS, 1.5)}
-            for code in ("NY", "CA")
+            {
+                "state": code,
+                "deltas_b": dict.fromkeys(ingest.VARIANTS, 1.5),
+                "modelled_base_kind": kind,
+            }
+            for code, kind in (("NY", "broad"), ("CA", "capital_only"))
         ],
     }
     put("r2-october", "state_exposure.json", states)
@@ -224,6 +228,8 @@ def test_a_complete_rerun_is_written(artifacts, root):
         assert code["fix_patch_sha256"] == ingest.FIX_PATCH_SHA256
         assert (code["cloud_commit"], code["run"]) == (commit, ingest.RUN_URL + run_id)
     assert files["stateExposureData.json"] == files["state_exposure.json"]
+    kinds = [state["modelled_base_kind"] for state in files["state_exposure.json"]["states"]]
+    assert kinds == ["broad", "narrow"]
 
     data, later = files["data_sensitivity.json"], before["later_build"]
     for fact in ("rental_and_royalty_2024_net_b", "self_employment_2024", "build"):

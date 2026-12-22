@@ -258,8 +258,8 @@ class TestStateExposureProvenance:
             )
         assert levels == {"CA": {"x": 1.0}} and runs == [1]
 
-    def test_capital_only_premise_is_checked_on_the_engine(self):
-        from analysis.compute_state_exposure import _verify_capital_only_states
+    def test_narrow_tax_premise_is_checked_on_the_engine(self):
+        from analysis.compute_state_exposure import _verify_narrow_tax_states
 
         sim = SimpleNamespace(
             tax_benefit_system=SimpleNamespace(
@@ -270,8 +270,8 @@ class TestStateExposureProvenance:
                 }
             )
         )
-        with pytest.raises(ValueError, match="capital-only"):
-            _verify_capital_only_states(sim)
+        with pytest.raises(ValueError, match="on this engine, not"):
+            _verify_narrow_tax_states(sim)
 
     def test_scenarios_from_another_runtime_are_refused(self, monkeypatch, tmp_path):
         exposure = self._patch(monkeypatch, "current", [])
@@ -489,7 +489,7 @@ class TestScenarioScriptsShareBranchArrays:
 
         # A baseline cached under another setting is recomputed, not relabelled.
         runs = []
-        monkeypatch.setattr(exposure, "_verify_capital_only_states", lambda sim: None)
+        monkeypatch.setattr(exposure, "_verify_narrow_tax_states", lambda sim: None)
         monkeypatch.setattr(
             exposure, "state_revenue_components", lambda sim, year: runs.append(1) or {"CA": {"x": 1.0}}
         )

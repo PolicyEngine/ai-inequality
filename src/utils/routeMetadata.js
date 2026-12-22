@@ -49,7 +49,7 @@ export function policyAnalysisDescription(data = sweepData) {
     value === 0
       ? "would break even"
       : `would come out ${amount} ${value < 0 ? "behind" : "ahead"}`;
-  return `If AI shifted 10% of US wages and most self-employment income to capital income in ${year}, with household market income unchanged, we estimate federal, state and local governments ${outcome}, leaving aside corporate taxes.`;
+  return `If AI shifted 10% of US wages and 10% of most self-employment income to capital income in ${year}, with household market income unchanged, we estimate federal, state and local governments ${outcome}, leaving aside corporate taxes.`;
 }
 
 // The card's scope, as scripts/make_og_card.py words it from the same test.
@@ -97,7 +97,7 @@ export function policyAnalysisCardAlt(data = sweepData) {
     );
     list = `${clauses.slice(0, -1).join(", ")} and ${clauses.at(-1)}`;
   }
-  return `Line chart of the change in US federal, state and local net revenue in ${year} by share of labor income shifted to capital income, ${cardScope(data)}. We estimate it ${list}.`;
+  return `Line chart of the change in US federal, state and local net revenue in ${year} by share of wages and most self-employment income shifted to capital income, ${cardScope(data)}. We estimate it ${list}.`;
 }
 
 const POLICY_ANALYSIS_TITLE = "What if AI shifts income from labor to capital?";

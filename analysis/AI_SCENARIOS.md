@@ -201,7 +201,8 @@ income, weighted by their retirement wealth.
 **Pass-through income.** The Budget Lab assigns 75% of passive profits to capital,
 and 25% of active profits up to a wage threshold at the 99.99th percentile, with
 75% above it. PolicyEngine-US has no passive or active flag, so we assign 25% of
-all pass-through income to capital, which is less than the Budget Lab assigns.
+positive partnership and S-corporation income to capital. On the same records, that
+is less than the Budget Lab's rule would assign.
 
 **Forecast growth rates on household income.** The starting labor share of 55.5%
 describes the nonfarm business sector. The microdata record $16.4T of labor
@@ -215,8 +216,8 @@ estimates.
 **Errors in the microdata.** The build we use, of 28 July 2026, holds almost no
 tax returns with adjusted gross income above $10 million. The IRS counted about
 30,400 for 2023, with $908B of income. The build also holds too many returns
-between $200,000 and $2 million, so its total income still lands within 0.3% of
-its target
+between $200,000 and $2 million, and its total adjusted gross
+income comes within 0.3% of its target
 ([PolicyEngine/microcosm#958](https://github.com/PolicyEngine/microcosm/issues/958)).
 
 The build also overstates withdrawals from simplified employee pensions (SEPs).
@@ -271,7 +272,7 @@ proportional falls to $284B, which closes about two-thirds of the gap between
 the builds, and the cut closes more than half of the gap in each case. Rapid /
 expansive on the Budget Lab's accounting falls to $356B. Before losses, rental
 income in 2024 falls from $410B to $139B in that test, against $151B in the July build,
-so the test slightly overstates rental income's share. The December build also
+so the test may overstate rental income's share. The December build also
 holds more long-term capital gains in 2024 ($1,340B against $1,087B). Cutting
 those to July's level as well brings Rapid / proportional to $270B.
 
@@ -393,7 +394,9 @@ python -m analysis.compute_ai_scenarios --max-new-units 1
 
 Each call computes one simulation and saves it to a checkpoint. Exit status 3
 means that work remains, so repeat the command until it returns 0. Add
-`--inputs v1.0.0` for the July comparison.
+`--inputs v1.0.0` for the July comparison. The scenarios run on policyengine 5.0.1,
+policyengine-core 3.30.3 and policyengine-us 1.764.6 at commit 92e6052, not on the
+versions in `requirements.txt`.
 
 The run writes `analysis/outputs/ai_scenarios.json`, with revenue by source,
 inequality and poverty measures, decile shares, state changes, Social Security

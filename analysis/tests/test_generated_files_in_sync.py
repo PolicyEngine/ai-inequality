@@ -70,6 +70,16 @@ def test_state_exposure_deltas_are_the_runs(run):
             ), (state["state"], variant)
 
 
+def test_washingtons_narrow_base_is_named():
+    """Its two taxes cover gains and, above $1 million, wages: not capital alone."""
+    states = json.loads((ROOT / "src" / "data" / "stateExposureData.json").read_text())["states"]
+    kinds = {state["state"]: state["modelled_base_kind"] for state in states}
+    assert set(kinds.values()) == {"none", "narrow", "broad"}
+    assert [code for code, kind in kinds.items() if kind == "narrow"] == ["WA"]
+    for state in states:
+        assert state["comparable_percentage"] == (state["modelled_base_kind"] == "broad")
+
+
 @pytest.mark.parametrize("name", SCENARIO_RUNS)
 def test_state_fields_sum_to_the_national_field_of_the_same_name(name):
     """A state field under another tax's name would not add up to that tax."""

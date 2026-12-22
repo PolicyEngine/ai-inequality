@@ -346,6 +346,10 @@ def load_states(folder, october):
         f"{job}: state_exposure.json holds {len(codes)} states",
     )
     for state in doc["states"]:
+        # The run named Washington's base "capital_only", but one of its two taxes
+        # also covers wages above $1 million.
+        if state.get("modelled_base_kind") == "capital_only":
+            state["modelled_base_kind"] = "narrow"
         for variant in VARIANTS:
             row = rapid(october, variant)["state_deltas"][state["state"]]
             check_same(
