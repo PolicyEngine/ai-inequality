@@ -190,20 +190,33 @@ unrealized gains, retained earnings and imputed returns. We apply the national
 growth rates to the income we observe, as the Budget Lab does with tax returns.
 Part of the forecast growth in capital income therefore never enters the model.
 
-**Withdrawals from self-employed retirement accounts.** Microcosm holds $322B of
-taxable SEP withdrawals in 2024, and a later build holds $2.4B
+**Errors in the microdata.** Microcosm holds $322B of taxable SEP withdrawals in
+2024, and its 27 November 2026 build holds $2.4B
 ([PolicyEngine/microcosm#2134](https://github.com/PolicyEngine/microcosm/issues/2134)).
-`scale_sep_withdrawals.py` cuts them to $2.4B and leaves the weights and every
-other amount unchanged. Rerunning every scenario on that file moves no revenue
-estimate by more than $1.1B and no poverty change by more than 0.11 points, and
-raises baseline SPM poverty from 12.1% to 12.6%. `outputs/sep_sensitivity.json`
-records the results and the run. This is a test of size, not a corrected file.
+We do not shock `taxable_sep_distributions`. `scale_sep_withdrawals.py` cuts them
+to $2.4B and leaves the weights and every other amount unchanged. Rerunning every
+scenario on that file moves net revenue estimates by less than $1.2B and poverty
+changes by up to 0.11 points, and raises baseline SPM poverty from 12.1% to 12.6%.
+`outputs/sep_sensitivity.json` records the results and the run.
 
-**Income recorded for dependents.** Microcosm places some tax-record income, such
-as pensions, retirement withdrawals and self-employment income, on dependents
-instead of their parents
+Microcosm also places some tax-record income, such as pensions, retirement
+withdrawals and self-employment income, on dependents instead of their parents
 ([PolicyEngine/microcosm#2105](https://github.com/PolicyEngine/microcosm/issues/2105)).
-We are correcting both errors, and have not measured this one separately.
+Five approximate fixes, each run on five of the scenarios, move net revenue
+estimates by less than $2B and poverty changes by less than 0.02 points. We are
+correcting both errors.
+
+**A later data build.** On Microcosm's 16 December 2026 build, every scenario's
+revenue and poverty change keeps its direction, and Rapid / proportional goes from
+$272B to $307B. That build holds more long-term capital gains in 2024 ($1,340B
+against $1,087B) and more rental income ($410B against $151B). We do not yet know
+which levels are more accurate.
+
+**Sampling.** Resampling survey households, each with its copies, 4,000 times gives
+a 95% interval of 0.06 to 0.30 points for the 0.17-point fall in poverty in
+Rapid / proportional. People cross the poverty line in only 127 of the 47,277 groups.
+The interval covers sampling only. `outputs/data_sensitivity.json` records the
+dependents, build and sampling tests with their runs.
 
 **Uprating.** The scenarios define growth as growth above CBO's baseline path,
 and we apply it on top of PolicyEngine's uprating of the 2024 microdata to 2030.

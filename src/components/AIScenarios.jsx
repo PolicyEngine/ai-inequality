@@ -757,12 +757,9 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
               >
                 overstate withdrawals
               </a>{" "}
-              from retirement accounts for the self-employed. When we cut them
-              to the level in a later build and reran every scenario, no
-              revenue estimate moved by more than $1.1B and no poverty change by
-              more than 0.11 points. The microdata also place some income from
-              tax records, such as pensions, retirement withdrawals and
-              self-employment income,{" "}
+              from retirement accounts for the self-employed, and place some
+              income from tax records, such as pensions, retirement withdrawals
+              and self-employment income,{" "}
               <a
                 href="https://github.com/PolicyEngine/microcosm/issues/2105"
                 target="_blank"
@@ -770,8 +767,12 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
               >
                 on dependents instead of their parents
               </a>
-              . We are correcting both errors, and have not measured the second
-              one separately.
+              . We are correcting both errors. When we adjusted for either one,
+              net revenue estimates moved by less than $2B and poverty changes
+              by up to 0.11 points. On a later version of the microdata, every
+              scenario&apos;s revenue and poverty change keeps its direction, and
+              our Rapid estimate with the spread of wages unchanged rises from
+              $272B to $307B.
             </p>
           </div>
         </div>

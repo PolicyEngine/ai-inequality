@@ -8,7 +8,9 @@ If AI speeds growth to 3.3% a year and shifts income toward capital as
 economists forecast, we estimate that governments would collect $272B more in
 2030, net of benefits and refundable credits, and poverty would fall 0.17
 percentage points. If AI also widens or narrows the spread of wages, poverty
-could instead rise or fall by more than 1.5 points.
+could instead rise or fall by more than 1.5 points. On a later version of our
+microdata, every scenario's revenue and poverty change keeps its direction, and
+the $272B rises to $307B.
 
 The Budget Lab at Yale estimates how AI-driven growth would change federal
 revenue in 2030, in [How potential AI futures would play out in the current tax
@@ -281,22 +283,51 @@ detail. We haven't measured how much of the gap each difference explains.
 
 ## Limits
 
+### Our microdata
+
+We reran the scenarios on other versions of the microdata, with the same model.
+Every revenue and poverty change kept its direction, but some moved in size.
+
+| Rapid / proportional | Revenue | Poverty, points | Baseline poverty |
+| --- | --- | --- | --- |
+| As published, on our 28 July 2026 build | +$272B | −0.17 | 12.1% |
+| On our 16 December 2026 build | +$307B | −0.17 | 12.2% |
+| Retirement withdrawals cut | +$271B | −0.18 | 12.6% |
+| Dependents' income moved to parents | +$273B | −0.18 | 12.1% |
+
+- **The December build.** It raises our Rapid estimates with the forecast shift
+  by 13% to 14%, mostly because it records more of two kinds of income that the
+  scenarios grow. In 2024 it holds $1,340B of long-term capital gains, against
+  $1,087B in July's, and $410B of rental income, against $151B. We don't yet know
+  which levels come closer to the truth.
+- **Retirement withdrawals.** Our microdata overstate withdrawals from
+  retirement accounts for the self-employed (SEPs). They hold $322B of taxable
+  withdrawals in 2024, and our 27 November build holds $2.4B
+  ([PolicyEngine/microcosm#2134](https://github.com/PolicyEngine/microcosm/issues/2134)).
+  No scenario raises these withdrawals. When we cut them to $2.4B, without
+  resetting the survey weights, and reran every scenario, net revenue estimates
+  moved by less than $1.2B and poverty changes by up to 0.11 points.
+- **Dependents' income.** Our microdata assign some income from tax records,
+  including pensions, retirement withdrawals and self-employment income, to
+  dependents when it belongs to their parents
+  ([PolicyEngine/microcosm#2105](https://github.com/PolicyEngine/microcosm/issues/2105)).
+  We tried five approximate fixes on five of the scenarios. Net revenue
+  estimates moved by less than $2B and poverty changes by less than 0.02 points.
+  We are correcting both errors.
+- **Sampling.** The 0.17-point fall in poverty in Rapid has a 95% interval of
+  0.06 to 0.30 points. We resampled survey households, each grouped with its
+  copies in our microdata, so the interval leaves out errors in the data and the
+  model. People cross the poverty line in only 127 of the 47,277 groups.
+- **States.** State estimates can move by a larger share. On the July inputs,
+  changing from the 22 July build of our microdata to the 28 July build, along
+  with a newer version of the policyengine package, raised New York's gain in
+  Rapid with the spread of wages unchanged from $3.8B to $5.8B.
+
+### What we leave out
+
 - Neither model includes changes in work, saving, tax avoidance or enforcement.
 - We change what workers earn and keep every worker employed, so our poverty
   estimates leave out job losses.
-- Our microdata overstate withdrawals from retirement accounts for the
-  self-employed (SEPs). They hold $322B of taxable withdrawals in 2024, and a
-  later build holds $2.4B
-  ([PolicyEngine/microcosm#2134](https://github.com/PolicyEngine/microcosm/issues/2134)).
-  When we cut them to $2.4B and reran every scenario, no revenue estimate moved
-  by more than $1.1B and no poverty change by more than 0.11 points. Baseline
-  SPM poverty rose from 12.1% to 12.6%. This tests how much the error matters
-  and doesn't correct it.
-- Our microdata assign some income from tax records, including pensions,
-  retirement withdrawals and self-employment income, to dependents when it
-  belongs to their parents
-  ([PolicyEngine/microcosm#2105](https://github.com/PolicyEngine/microcosm/issues/2105)).
-  We are correcting both errors, and haven't measured this one separately.
 - We allocate new capital income only to households that already realize some.
   That concentrates it more than the Budget Lab's method, which also reaches
   households that hold assets but realize no income from them.
@@ -307,12 +338,6 @@ detail. We haven't measured how much of the gap each difference explains.
   adjustment.
 - Benefits exclude Medicaid, CHIP, Affordable Care Act subsidies, Head Start and
   Early Head Start.
-- Estimates move with the microdata. On the July inputs, changing from the 22
-  July build of our microdata to the 28 July build, along with a newer version
-  of the policyengine package, moved revenue estimates by less than $6B and
-  poverty changes by up to 0.11 points. In Rapid with the spread of wages
-  unchanged, the poverty change moved 0.04 points. State estimates can move by a
-  larger share: New York's gain in that case rose from $3.8B to $5.8B.
 
 ## Reproducibility
 

@@ -42,6 +42,7 @@ analysis/outputs/*
 !analysis/outputs/ai_scenarios_v1_0_0_inputs.json
 !analysis/outputs/ai_scenarios_buildp_corrected.json
 !analysis/outputs/sep_sensitivity.json
+!analysis/outputs/data_sensitivity.json
 # The Medicaid employer-coverage multiplier runs (analysis/esi_sensitivity.py).
 !analysis/outputs/esi_sensitivity/
 analysis/outputs/esi_sensitivity/*

@@ -30,6 +30,7 @@ BUILD_O_RUN = ROOT / "analysis" / "outputs" / "ai_scenarios_buildo.json"
 BUILD_P_RUN = ROOT / "analysis" / "outputs" / "ai_scenarios_buildp_published.json"
 #: Every scenario rerun with the SEP withdrawals scaled down (microcosm#2134).
 SEP_TEST = ROOT / "analysis" / "outputs" / "sep_sensitivity.json"
+DATA_TEST = ROOT / "analysis" / "outputs" / "data_sensitivity.json"
 VALUES = ROOT / "paper" / "values_generated.tex"
 
 HELD_BANNER = (
@@ -427,20 +428,14 @@ def test_head_start_correction_figures(paper):
     assert float(high) == round(max(moved)) == _pnum(paper, "CorrMaxRevMoveB")
 
 
-def test_data_build_sensitivity(paper):
-    revenue, poverty, prop_poverty, ny_old, ny_new = _memo_has(
-        r"moved revenue estimates by less than \$(\d+)B and poverty changes by up to "
-        r"([\d.]+) points\. In Rapid with the spread of wages unchanged, the poverty "
-        r"change moved ([\d.]+) points\. State estimates can move by a larger share: New "
-        r"York's gain in that case rose from \$([\d.]+)B to \$([\d.]+)B"
+def test_july_builds_state_sensitivity(paper):
+    ny_old, ny_new = _memo_has(
+        r"changing from the 22 July build of our microdata to the 28 July build, along "
+        r"with a newer version of the policyengine package, raised New York's gain in "
+        r"Rapid with the spread of wages unchanged from \$([\d.]+)B to \$([\d.]+)B"
     )
-    assert _pnum(paper, "StabMaxAbsRevB") < float(revenue)
-    assert poverty == paper["StabMaxPovChangePp"]
     old = json.loads(BUILD_O_RUN.read_text())
     new = json.loads(BUILD_P_RUN.read_text())
-    label = "Rapid / proportional"
-    move = abs(_pov_pp(new, _grid_row(new, label)) - _pov_pp(old, _grid_row(old, label)))
-    assert float(prop_poverty) == round(move, 2)
     assert ny_old == paper["StabNYOld"]
     assert ny_new == paper["StabNYNew"]
     assert 100 * (float(ny_new) / float(ny_old) - 1) > _pnum(paper, "StabMaxRelPct")
@@ -814,63 +809,175 @@ def test_revision_note_untouched_cells_claim(paper):
     assert float(paper["RevUntouchedMaxMoveB"]) < 0.1
 
 
-def test_known_microdata_limit_is_stated_once():
-    """The limits section names the dependents issue and gives no figure for it."""
-    (effect,) = _memo_has(
-        r"PolicyEngine/microcosm#2105\]\(https://github\.com/PolicyEngine/microcosm/"
-        r"issues/2105\)\)\. (We are correcting both errors, and haven't measured[^.]*)\."
-    )
-    assert not re.search(r"\d", effect)
+PROP = "Rapid / proportional"
+#: Every text that quotes the data tests.
+DATA_TEXTS = (
+    "ai-scenarios-memo.md",
+    "paper/sections/discussion.tex",
+    "analysis/AI_SCENARIOS.md",
+    "src/components/AIScenarios.jsx",
+)
+WRITE_UPS = DATA_TEXTS[:3]
 
 
-#: The prose about the SEP test, wherever it is printed. AI_SCENARIOS.md and the
-#: paper state the baseline poverty rates as the memo does; the page doesn't.
-SEP_TEXTS = {
-    "ai-scenarios-memo.md": True,
-    "paper/sections/discussion.tex": True,
-    "analysis/AI_SCENARIOS.md": True,
-    "src/components/AIScenarios.jsx": False,
-}
-
-
-@pytest.mark.parametrize("path, gives_baseline", SEP_TEXTS.items())
-def test_sep_withdrawal_test_figures(run, path, gives_baseline):
-    """The texts quote the committed SEP test, whose unchanged arm is this run."""
-    test = json.loads(SEP_TEST.read_text())
-    before, after = test["as_published"], test["withdrawals_scaled"]
-    baseline = run["baseline"]["spm_poverty_rate"]
-    assert before["baseline_spm_poverty_rate"] == pytest.approx(baseline, abs=1e-12)
-    assert test["policyengine_us"] == run["metadata"]["country_model_version"]
-    assert test["data_build"] == run["metadata"]["certified_data_build_id"]
-    revenue, poverty = [], []
-    assert len(before["scenarios"]) == len(run["scenarios"]) == 12
-    for row, old, new in zip(
-        run["scenarios"], before["scenarios"], after["scenarios"], strict=True
-    ):
-        assert row["scenario"]["label"] == old["label"] == new["label"]
-        assert old["total_rev_change_b"] == pytest.approx(
-            row["total_rev_change_b"], abs=1e-6
-        )
-        assert old["spm_poverty_change_points"] == pytest.approx(
-            100 * (row["spm_poverty_rate"] - baseline), abs=1e-9
-        )
-        revenue.append(abs(new["total_rev_change_b"] - old["total_rev_change_b"]))
-        poverty.append(
-            abs(new["spm_poverty_change_points"] - old["spm_poverty_change_points"])
-        )
-
+def _plain(path):
+    """A text on one line, without LaTeX's num macro, escapes or ties."""
     text = " ".join((ROOT / path).read_text().split())
-    text = re.sub(r"\\num\{([^}]*)\}", r"\1", text).replace("\\", "")
-    held = test["withdrawals"]
-    if gives_baseline:
-        assert (
-            f"${held['survey_half_b'] + held['copied_half_b']:.0f}B of taxable" in text
+    text = re.sub(r"\\num\{([^}]*)\}", r"\1", text)
+    return text.replace("\\", "").replace("~", " ").replace("&apos;", "'")
+
+
+def _changes(rows):
+    """{label: (net revenue change in $B, poverty change in points)}."""
+    return {
+        r["label"]: (r["total_rev_change_b"], r["spm_poverty_change_points"])
+        for r in rows
+    }
+
+
+@pytest.fixture(scope="module")
+def data_tests(run):
+    """The three data tests, checked to share this run's model and baseline."""
+    sep = json.loads(SEP_TEST.read_text())
+    data = json.loads(DATA_TEST.read_text())
+    base = run["baseline"]["spm_poverty_rate"]
+    published = {
+        r["scenario"]["label"]: (
+            r["total_rev_change_b"],
+            100 * (r["spm_poverty_rate"] - base),
         )
-        assert f"later build holds ${held['total_b']:.1f}B" in text
+        for r in run["scenarios"]
+    }
+    assert len(published) == 12
+    for label, pair in _changes(sep["as_published"]["scenarios"]).items():
+        assert pair == pytest.approx(published[label], abs=1e-6)
+    model = run["metadata"]["country_model_version"]
+    assert sep["policyengine_us"] == data["policyengine_us"] == model
+    assert sep["data_build"] == run["metadata"]["certified_data_build_id"]
+    assert data["sampling"]["change_points"] == pytest.approx(
+        published[PROP][1], abs=1e-6
+    )
+    return published, sep, data
+
+
+def _moves(published, rows):
+    """The largest move in net revenue and in a poverty change."""
+    pairs = [(published[label], new) for label, new in _changes(rows).items()]
+    return tuple(max(abs(new[k] - old[k]) for old, new in pairs) for k in (0, 1))
+
+
+def test_every_change_keeps_its_direction_in_every_data_test(data_tests):
+    published, sep, data = data_tests
+    later = data["later_build"]["scenarios"]
+    assert len(sep["withdrawals_scaled"]["scenarios"]) == len(later) == 12
+    versions = data["dependents_income"]["versions"].values()
+    assert len(versions) == 5 and {len(v["scenarios"]) for v in versions} == {5}
+    tests = [sep["withdrawals_scaled"]["scenarios"], later]
+    for rows in tests + [v["scenarios"] for v in versions]:
+        for label, new in _changes(rows).items():
+            assert all(a * b > 0 for a, b in zip(published[label], new, strict=True))
+    _memo_has(r"Every revenue and poverty change kept its direction")
+    for path in DATA_TEXTS[1:]:
+        assert "scenario's revenue and poverty change keeps its direction" in _plain(path)
+    _memo_has(r"every scenario's revenue and poverty change keeps its direction")
+
+
+def test_data_tests_table(run, data_tests):
+    published, sep, data = data_tests
+    moved = data["dependents_income"]["versions"]["survey_cap"]
+    expected = [
+        (published[PROP], run["baseline"]["spm_poverty_rate"]),
+        *(
+            (_changes(t["scenarios"])[PROP], t["baseline_spm_poverty_rate"])
+            for t in (data["later_build"], sep["withdrawals_scaled"], moved)
+        ),
+    ]
+    rows = _table("Baseline poverty")
+    assert len(rows) == 4
+    for cells, ((revenue, poverty), baseline) in zip(rows, expected, strict=True):
+        assert _num(cells[1]) == round(revenue)
+        assert _num(cells[2]) == round(poverty, 2)
+        assert cells[3] == f"{baseline:.1%}"
+
+
+@pytest.mark.parametrize("path", DATA_TEXTS)
+def test_later_build_figures(path, data_tests):
+    published, _, data = data_tests
+    text, later = _plain(path), data["later_build"]
+    assert "20261216T" in later["build"]
+    new = _changes(later["scenarios"])
+    was, now = published[PROP][0], new[PROP][0]
+    assert re.search(rf"\${was:.0f}B (rises )?to \${now:.0f}B", text)
+    if path == "src/components/AIScenarios.jsx":
+        return
+    assert "16 December" in text
+    for kind in ("long_term_capital_gains", "rental_income"):
+        held = later["income_2024_b"][kind]
+        assert re.search(
+            rf"\${held['dec16']:,.0f}B[^$]*against \${held['july']:,.0f}B", text
+        )
+    if path != "analysis/AI_SCENARIOS.md":
+        shifted = [
+            100 * (new[f"Rapid / {v}"][0] / published[f"Rapid / {v}"][0] - 1)
+            for v in ("compressive", "proportional", "expansive")
+        ]
+        assert f"by {min(shifted):.0f}% to {max(shifted):.0f}%" in text.replace(
+            "rise by", "by"
+        )
+
+
+@pytest.mark.parametrize("path", WRITE_UPS)
+def test_sep_and_dependents_figures(path, run, data_tests):
+    published, sep, data = data_tests
+    text, held = _plain(path), sep["withdrawals"]
+    assert f"${held['survey_half_b'] + held['copied_half_b']:.0f}B of taxable" in text
+    assert re.search(r"withdrawals in 2024, and (our|its) 27 November", text)
+    assert f"build holds ${held['total_b']:.1f}B" in text
+    assert re.search(rf"cuts? them to \${held['total_b']:.1f}B", text)
+
+    revenue, poverty = _moves(published, sep["withdrawals_scaled"]["scenarios"])
+    (bound, up_to), = re.findall(
+        r"by less than \$([\d.]+)B and poverty changes by up to ([\d.]+) points", text
+    )
+    assert float(bound) - 0.1 < revenue < float(bound)
+    assert float(up_to) == round(poverty, 2) and poverty <= float(up_to)
+
+    moves = [
+        _moves(published, v["scenarios"])
+        for v in data["dependents_income"]["versions"].values()
+    ]
+    (bound, below), = re.findall(
+        r"by less than \$([\d.]+)B and poverty changes by less than ([\d.]+) points", text
+    )
+    assert float(bound) - 1 < max(m[0] for m in moves) < float(bound)
+    assert float(below) - 0.01 < max(m[1] for m in moves) < float(below)
+
+    if path != "ai-scenarios-memo.md":  # the memo's table gives these two
         rates = (
-            before["baseline_spm_poverty_rate"],
-            after["baseline_spm_poverty_rate"],
+            run["baseline"]["spm_poverty_rate"],
+            sep["withdrawals_scaled"]["baseline_spm_poverty_rate"],
         )
         assert "from {:.1%} to {:.1%}".format(*rates) in text
-    assert f"by more than ${max(revenue):.1f}B" in text
-    assert re.search(rf"no poverty change by more than {max(poverty):.2f} points", text)
+
+
+def test_page_bounds_cover_both_errors(data_tests):
+    published, sep, data = data_tests
+    text = _plain("src/components/AIScenarios.jsx")
+    tests = [sep["withdrawals_scaled"], *data["dependents_income"]["versions"].values()]
+    moves = [_moves(published, t["scenarios"]) for t in tests]
+    (bound, up_to), = re.findall(
+        r"by less than \$([\d.]+)B and poverty changes by up to ([\d.]+) points", text
+    )
+    assert float(bound) - 1 < max(m[0] for m in moves) < float(bound)
+    assert float(up_to) == round(max(m[1] for m in moves), 2)
+
+
+@pytest.mark.parametrize("path", WRITE_UPS)
+def test_sampling_interval(path, data_tests):
+    sampling, text = data_tests[2]["sampling"], _plain(path)
+    low, high = sampling["interval_95_points"]
+    assert high < 0
+    assert f"{-high:.2f} to {-low:.2f} points" in text
+    assert f"{-sampling['change_points']:.2f}-point fall" in text
+    moved, groups = sampling["clusters_that_move"], sampling["clusters"]
+    assert re.search(rf"only {moved} of the {groups:,} groups", text)
