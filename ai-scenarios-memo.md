@@ -8,9 +8,10 @@ If AI speeds growth to 3.3% a year and shifts income toward capital as
 economists forecast, we estimate that governments would collect $272B more in
 2030, net of benefits and refundable credits, and poverty would fall 0.17
 percentage points. If AI also widens or narrows the spread of wages, poverty
-could instead rise or fall by more than 1.5 points. On a later version of our
+could instead rise or fall by more than 1.4 points. On a later version of our
 microdata, every scenario's revenue and poverty change keeps its direction, and
-the $272B rises to $307B.
+the $272B rises to $307B. About two-thirds of that increase comes from rental
+income, which the later version overstates.
 
 The Budget Lab at Yale estimates how AI-driven growth would change federal
 revenue in 2030, in [How potential AI futures would play out in the current tax
@@ -262,7 +263,8 @@ growth in capital income by the $477.3B of corporate tax that CBO projects for
 | theirs | +$220B | −$48B | +$74B | +$246B |
 
 Our total exceeds theirs by 39%, and equals 5.2% of CBO's projected 2030 revenue
-against their 3.7%.
+against their 3.7%. On the December build of our microdata, described in the
+limits below, our total rises to $375B and exceeds theirs by 52%.
 
 The payroll estimates agree within about $5B in all nine cases that use the
 forecast labor shares. In Rapid, we estimate that payroll tax rises $58B when
@@ -279,49 +281,79 @@ capital income that all three cases add. We start from $5.27T of taxable capital
 income, 17% more than their $4.51T. We also add new capital income in proportion
 to what each household already realizes, while they allocate it by total assets,
 and their method splits pass-through income between labor and capital in more
-detail. We haven't measured how much of the gap each difference explains.
+detail. At the Budget Lab's own tax yield, our larger starting base would close
+about a fifth of the gap. We haven't measured how much each of the other
+differences explains.
 
 ## Limits
 
 ### Our microdata
 
-We reran the scenarios on other versions of the microdata, with the same model.
-Every revenue and poverty change kept its direction, but some moved in size.
+We reran the scenarios, with the same model, on a later build of our microdata
+and on edited copies of both builds. Every revenue and poverty change kept its
+direction, but some moved in size. Both builds contain errors that we are working
+to correct, so no row below gives a corrected estimate.
 
 | Rapid / proportional | Revenue | Poverty, points | Baseline poverty |
 | --- | --- | --- | --- |
-| As published, on our 28 July 2026 build | +$272B | −0.17 | 12.1% |
-| On our 16 December 2026 build | +$307B | −0.17 | 12.2% |
-| Retirement withdrawals cut | +$271B | −0.18 | 12.6% |
-| Dependents' income moved to parents | +$273B | −0.18 | 12.1% |
+| This memo: 28 July 2026 build | +$272B | −0.17 | 12.1% |
+| July build, retirement withdrawals cut | +$271B | −0.18 | 12.6% |
+| July build, dependents' income moved to parents | +$273B | −0.18 | 12.1% |
+| 16 December 2026 build | +$307B | −0.17 | 12.2% |
+| December build, rental income cut to July's level | +$283B | −0.16 | 12.0% |
 
-- **The December build.** It raises our Rapid estimates with the forecast shift
-  by 13% to 14%, mostly because it records more of two kinds of income that the
-  scenarios grow. In 2024 it holds $1,340B of long-term capital gains, against
-  $1,087B in July's, and $410B of rental income, against $151B. We don't yet know
-  which levels come closer to the truth.
-- **Retirement withdrawals.** Our microdata overstate withdrawals from
-  retirement accounts for the self-employed (SEPs). They hold $322B of taxable
+- **The December build.** On this build, our revenue estimates for Rapid with the
+  forecast shift rise by 13% to 14%, and poverty changes across the twelve cases
+  move by less than 0.2 points. On the Budget Lab's accounting, our total when
+  wages spread rises from $344B to $375B.
+- **Rental income.** The December build holds nearly three times as much rental
+  and royalty income, net of losses, as the IRS total it should match, while the
+  July build matches it
+  ([PolicyEngine/microcosm#2254](https://github.com/PolicyEngine/microcosm/issues/2254)).
+  Cutting December's rental income to July's level closes about two-thirds of the
+  $35B gap between the builds in the table, and more than half of the gap in each
+  of the five cases we reran.
+- **Long-term capital gains.** The December build holds $1,340B of long-term
+  capital gains in 2024, against $1,087B in July's, which explains the rest of the
+  gap. In both builds, net capital gains come within 5% of the Congressional
+  Budget Office's 2024 figure, but we haven't checked how either build splits them
+  between long-term and short-term.
+- **Top incomes.** The July build holds almost no tax returns with adjusted gross
+  income above $10 million. The IRS counted about 30,400 for 2023, with $908B of
+  income ([PolicyEngine/microcosm#958](https://github.com/PolicyEngine/microcosm/issues/958)).
+  The December build includes such returns.
+- **Retirement withdrawals.** The July build overstates withdrawals from
+  retirement accounts for the self-employed (SEPs). It holds $322B of taxable
   withdrawals in 2024, and our 27 November build holds $2.4B
   ([PolicyEngine/microcosm#2134](https://github.com/PolicyEngine/microcosm/issues/2134)).
-  No scenario raises these withdrawals. When we cut them to $2.4B, without
-  resetting the survey weights, and reran every scenario, net revenue estimates
-  moved by less than $1.2B and poverty changes by up to 0.11 points.
-- **Dependents' income.** Our microdata assign some income from tax records,
+  No scenario raises these withdrawals. When we cut them to $2.4B and reran every
+  scenario, net revenue estimates moved by less than $1.2B and poverty changes by
+  up to 0.11 points. Baseline poverty rises to 12.6% in that test because we
+  removed income without resetting the survey weights. The December build, which
+  has its own weights and holds $2.6B of these withdrawals, gives 12.2%.
+- **Dependents' income.** Both builds assign some income from tax records,
   including pensions, retirement withdrawals and self-employment income, to
   dependents when it belongs to their parents
   ([PolicyEngine/microcosm#2105](https://github.com/PolicyEngine/microcosm/issues/2105)).
-  We tried five approximate fixes on five of the scenarios. Net revenue
-  estimates moved by less than $2B and poverty changes by less than 0.02 points.
-  We are correcting both errors.
+  We tried five approximate fixes to the July build on five of the twelve cases.
+  Net revenue estimates moved by less than $2B and poverty changes by less than
+  0.02 points.
+- **Self-employment income.** Both builds hold at least 75% more of it than the
+  IRS reports
+  ([PolicyEngine/microcosm#1228](https://github.com/PolicyEngine/microcosm/issues/1228) and
+  [#1388](https://github.com/PolicyEngine/microcosm/issues/1388)).
+  Our scenarios count it as labor income, and we haven't measured how the excess
+  affects them.
 - **Sampling.** The 0.17-point fall in poverty in Rapid has a 95% interval of
-  0.06 to 0.30 points. We resampled survey households, each grouped with its
-  copies in our microdata, so the interval leaves out errors in the data and the
-  model. People cross the poverty line in only 127 of the 47,277 groups.
-- **States.** State estimates can move by a larger share. On the July inputs,
-  changing from the 22 July build of our microdata to the 28 July build, along
-  with a newer version of the policyengine package, raised New York's gain in
-  Rapid with the spread of wages unchanged from $3.8B to $5.8B.
+  0.06 to 0.30 points. Our microdata pair survey households with copies that carry
+  amounts from tax records, so we resampled each household together with its
+  copies. People cross the poverty line in only 127 of the 47,277 groups. The
+  interval covers sampling and leaves out errors in the data and the model.
+- **States.** State estimates can move by a larger share than national ones. On
+  the Budget Lab's July inputs, changing from the 22 July build of our microdata
+  to the 28 July build, along with a newer version of the policyengine package,
+  raised New York's gain in Rapid with the spread of wages unchanged from $3.8B to
+  $5.8B.
 
 ### What we leave out
 

@@ -80,6 +80,157 @@
         "july": 151.0,
         "dec16": 410.0
       }
+    },
+    "budget_lab_accounting_rapid_expansive_b": {
+      "july": 343.519405382926,
+      "dec16": 375.31967908929016,
+      "theirs": 246.332156595892
+    },
+    "baseline_capital_income_2030_t": {
+      "july": 5.2694064734772015,
+      "dec16": 5.975477135916186
+    },
+    "scaled_to_july": {
+      "what": "The later build with rental income, long-term capital gains or both multiplied by one factor so the 2024 net total equals the July build's. Weights and every other amount are unchanged. A sensitivity test, not corrected data.",
+      "run": "https://github.com/PolicyEngine/ai-inequality/actions/runs/51008380317",
+      "rent": {
+        "scaled_2024_net_b": {
+          "rental_income": {
+            "before_b": 271.888305,
+            "factor": 0.339478,
+            "after_b": 92.3
+          }
+        },
+        "baseline_spm_poverty_rate": 0.1201861245849476,
+        "budget_lab_accounting_rapid_expansive_b": 355.0432115017399,
+        "scenarios": [
+          {
+            "label": "Rapid / proportional",
+            "total_rev_change_b": 283.15052169278476,
+            "spm_poverty_change_points": -0.16072357398277948
+          },
+          {
+            "label": "Rapid / compressive",
+            "total_rev_change_b": 242.3294121338867,
+            "spm_poverty_change_points": -1.5630970571196792
+          },
+          {
+            "label": "Rapid / expansive",
+            "total_rev_change_b": 330.28728213545537,
+            "spm_poverty_change_points": 1.4336096552722415
+          },
+          {
+            "label": "Moderate / proportional",
+            "total_rev_change_b": 166.55070254376832,
+            "spm_poverty_change_points": -0.1505238129202266
+          },
+          {
+            "label": "Slow / proportional",
+            "total_rev_change_b": 7.687183078251633,
+            "spm_poverty_change_points": 0.02716338980064681
+          }
+        ]
+      },
+      "gains": {
+        "scaled_2024_net_b": {
+          "long_term_capital_gains_before_response": {
+            "before_b": 1339.752497,
+            "factor": 0.811642,
+            "after_b": 1087.4
+          }
+        },
+        "baseline_spm_poverty_rate": 0.12235708321449618,
+        "budget_lab_accounting_rapid_expansive_b": 364.07097564555227,
+        "scenarios": [
+          {
+            "label": "Rapid / proportional",
+            "total_rev_change_b": 293.0790227155929,
+            "spm_poverty_change_points": -0.1514555756854427
+          },
+          {
+            "label": "Rapid / compressive",
+            "total_rev_change_b": 252.20124912418183,
+            "spm_poverty_change_points": -1.5282772545649346
+          },
+          {
+            "label": "Rapid / expansive",
+            "total_rev_change_b": 340.225130460626,
+            "spm_poverty_change_points": 1.4318979055996413
+          },
+          {
+            "label": "Moderate / proportional",
+            "total_rev_change_b": 171.1135147954989,
+            "spm_poverty_change_points": -0.1474920016107814
+          },
+          {
+            "label": "Slow / proportional",
+            "total_rev_change_b": 8.77176981675235,
+            "spm_poverty_change_points": 0.03060561302971332
+          }
+        ]
+      },
+      "rent_and_gains": {
+        "scaled_2024_net_b": {
+          "rental_income": {
+            "before_b": 271.888305,
+            "factor": 0.339478,
+            "after_b": 92.3
+          },
+          "long_term_capital_gains_before_response": {
+            "before_b": 1339.752497,
+            "factor": 0.811642,
+            "after_b": 1087.4
+          }
+        },
+        "baseline_spm_poverty_rate": 0.12054696720314116,
+        "budget_lab_accounting_rapid_expansive_b": 343.6573183304071,
+        "scenarios": [
+          {
+            "label": "Rapid / proportional",
+            "total_rev_change_b": 269.3596681973439,
+            "spm_poverty_change_points": -0.1321914262902374
+          },
+          {
+            "label": "Rapid / compressive",
+            "total_rev_change_b": 228.37827194056462,
+            "spm_poverty_change_points": -1.5285720092170787
+          },
+          {
+            "label": "Rapid / expansive",
+            "total_rev_change_b": 316.64479555275096,
+            "spm_poverty_change_points": 1.4598184673326895
+          },
+          {
+            "label": "Moderate / proportional",
+            "total_rev_change_b": 160.36773650286983,
+            "spm_poverty_change_points": -0.1357551769457746
+          },
+          {
+            "label": "Slow / proportional",
+            "total_rev_change_b": 6.222194618262772,
+            "spm_poverty_change_points": 0.032585922771535825
+          }
+        ]
+      }
+    },
+    "self_employment_2024": {
+      "over_irs_by_at_least_pct": 75,
+      "builds": [
+        "july",
+        "dec16"
+      ],
+      "issues": [
+        "https://github.com/PolicyEngine/microcosm/issues/1228",
+        "https://github.com/PolicyEngine/microcosm/issues/1388"
+      ],
+      "run": "https://github.com/PolicyEngine/us-model-version-drift/actions/runs/51008880881",
+      "note": "Ordinary and specified-service self-employment income against the IRS total; business_all arms."
+    },
+    "rental_and_royalty_2024_net_b": {
+      "issue": "https://github.com/PolicyEngine/microcosm/issues/2254",
+      "july": 96.0,
+      "dec16": 275.8,
+      "irs_target": 95.9
     }
   },
   "dependents_income": {

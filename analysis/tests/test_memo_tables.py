@@ -866,16 +866,27 @@ def _moves(published, rows):
     return tuple(max(abs(new[k] - old[k]) for old, new in pairs) for k in (0, 1))
 
 
-def test_every_change_keeps_its_direction_in_every_data_test(data_tests):
+def _cut(data, kind):
+    """The later build with rental income, gains or both cut to July's level."""
+    return data["later_build"]["scaled_to_july"][kind]
+
+
+def test_every_change_keeps_its_direction_in_every_data_test(run, data_tests):
     published, sep, data = data_tests
     later = data["later_build"]["scenarios"]
+    cuts = [_cut(data, k)["scenarios"] for k in ("rent", "gains", "rent_and_gains")]
+    assert {len(rows) for rows in cuts} == {5}
     assert len(sep["withdrawals_scaled"]["scenarios"]) == len(later) == 12
     versions = data["dependents_income"]["versions"].values()
     assert len(versions) == 5 and {len(v["scenarios"]) for v in versions} == {5}
     tests = [sep["withdrawals_scaled"]["scenarios"], later]
-    for rows in tests + [v["scenarios"] for v in versions]:
+    tests += [v["scenarios"] for v in versions] + cuts
+    (swing,) = _memo_has(r"poverty could instead rise or fall by more than ([\d.]+) points")
+    for rows in tests:
         for label, new in _changes(rows).items():
             assert all(a * b > 0 for a, b in zip(published[label], new, strict=True))
+            if label in ("Rapid / compressive", "Rapid / expansive"):
+                assert abs(new[1]) > float(swing)
     _memo_has(r"Every revenue and poverty change kept its direction")
     for path in DATA_TEXTS[1:]:
         assert "scenario's revenue and poverty change keeps its direction" in _plain(path)
@@ -885,15 +896,23 @@ def test_every_change_keeps_its_direction_in_every_data_test(data_tests):
 def test_data_tests_table(run, data_tests):
     published, sep, data = data_tests
     moved = data["dependents_income"]["versions"]["survey_cap"]
+    tests = (sep["withdrawals_scaled"], moved, data["later_build"], _cut(data, "rent"))
+    names = (
+        "This memo: 28 July 2026 build",
+        "July build, retirement withdrawals cut",
+        "July build, dependents' income moved to parents",
+        "16 December 2026 build",
+        "December build, rental income cut to July's level",
+    )
     expected = [
         (published[PROP], run["baseline"]["spm_poverty_rate"]),
         *(
             (_changes(t["scenarios"])[PROP], t["baseline_spm_poverty_rate"])
-            for t in (data["later_build"], sep["withdrawals_scaled"], moved)
+            for t in tests
         ),
     ]
     rows = _table("Baseline poverty")
-    assert len(rows) == 4
+    assert tuple(cells[0] for cells in rows) == names
     for cells, ((revenue, poverty), baseline) in zip(rows, expected, strict=True):
         assert _num(cells[1]) == round(revenue)
         assert _num(cells[2]) == round(poverty, 2)
@@ -910,12 +929,15 @@ def test_later_build_figures(path, data_tests):
     assert re.search(rf"\${was:.0f}B (rises )?to \${now:.0f}B", text)
     if path == "src/components/AIScenarios.jsx":
         return
-    assert "16 December" in text
-    for kind in ("long_term_capital_gains", "rental_income"):
-        held = later["income_2024_b"][kind]
-        assert re.search(
-            rf"\${held['dec16']:,.0f}B[^$]*against \${held['july']:,.0f}B", text
-        )
+    assert "16 December 2026" in text
+    held = later["income_2024_b"]["long_term_capital_gains"]
+    pair = rf"\${held['dec16']:,.0f}B[^$]*against \${held['july']:,.0f}B"
+    (sentence,) = re.findall(rf"[^.]*{pair}", text)
+    assert "long-term capital gains in 2024" in sentence
+    ours = later["budget_lab_accounting_rapid_expansive_b"]
+    assert f"${ours['july']:.0f}B to ${ours['dec16']:.0f}B" in text
+    (bound,) = re.findall(r"by less than (0\.2) points", text)
+    assert float(bound) - 0.01 < _moves(published, later["scenarios"])[1] < float(bound)
     if path != "analysis/AI_SCENARIOS.md":
         shifted = [
             100 * (new[f"Rapid / {v}"][0] / published[f"Rapid / {v}"][0] - 1)
@@ -924,6 +946,68 @@ def test_later_build_figures(path, data_tests):
         assert f"by {min(shifted):.0f}% to {max(shifted):.0f}%" in text.replace(
             "rise by", "by"
         )
+
+
+def test_later_build_against_the_budget_lab(paper, data_tests):
+    ours = data_tests[2]["later_build"]["budget_lab_accounting_rapid_expansive_b"]
+    assert round(ours["july"]) == _pnum(paper, "BridgeOursTotal")
+    assert round(ours["theirs"]) == _pnum(paper, "BridgeTheirsTotal")
+    total, excess = _memo_has(
+        r"our total rises to \$(\d+)B and exceeds theirs by (\d+)%"
+    )
+    assert float(total) == round(ours["dec16"])
+    assert float(excess) == round(100 * (ours["dec16"] / ours["theirs"] - 1))
+
+
+@pytest.mark.parametrize("path", DATA_TEXTS)
+def test_rental_income_share_of_the_gap(path, data_tests):
+    published, _, data = data_tests
+    text, later = _plain(path), _changes(data["later_build"]["scenarios"])
+    cut = _changes(_cut(data, "rent")["scenarios"])
+    share = {
+        label: (later[label][0] - revenue) / (later[label][0] - published[label][0])
+        for label, (revenue, _) in cut.items()
+    }
+    assert 0.63 < share[PROP] < 0.7 and min(share.values()) > 0.5
+    assert "wo-thirds of" in text and "microcosm/issues/2254" in text
+    if path == "src/components/AIScenarios.jsx":
+        return
+    assert "more than half of the gap in each" in text
+    held = data["later_build"]["rental_and_royalty_2024_net_b"]
+    assert 2.8 < held["dec16"] / held["irs_target"] < 3
+    assert "nearly three times" in text
+    if path == "ai-scenarios-memo.md":
+        (gap,) = _memo_has(r"two-thirds of the \$(\d+)B gap between the builds")
+        assert float(gap) == round(later[PROP][0] - published[PROP][0])
+    else:
+        assert f"falls to ${cut[PROP][0]:.0f}B" in text
+
+
+def test_method_notes_rental_test_details(data_tests):
+    data, text = data_tests[2], _plain("analysis/AI_SCENARIOS.md")
+    held = data["later_build"]["income_2024_b"]["rental_income"]
+    scaled = _cut(data, "rent")["scaled_2024_net_b"]["rental_income"]
+    assert f"nets to July's ${scaled['after_b']:.0f}B" in text
+    assert (
+        f"from ${held['dec16']:.0f}B to ${held['dec16'] * scaled['factor']:.0f}B in that "
+        f"test, against ${held['july']:.0f}B" in text
+    )
+    both = _changes(_cut(data, "rent_and_gains")["scenarios"])[PROP][0]
+    assert f"brings Rapid / proportional to ${both:.0f}B" in text
+
+
+@pytest.mark.parametrize("path", DATA_TEXTS)
+def test_known_errors_are_named(path, data_tests):
+    text = _plain(path)
+    issues = {"958", "2105", "2134", "2254"}
+    if path != "src/components/AIScenarios.jsx":
+        issues |= {"1228", "1388"}
+        excess = data_tests[2]["later_build"]["self_employment_2024"]
+        assert f"at least {excess['over_irs_by_at_least_pct']}% more" in text
+        assert "about 30,400 for 2023, with $908B of income" in text
+    assert issues <= set(re.findall(r"microcosm/issues/(\d+)", text))
+    assert "above $10 million" in text
+    assert "working to correct" in text
 
 
 @pytest.mark.parametrize("path", WRITE_UPS)
@@ -951,6 +1035,8 @@ def test_sep_and_dependents_figures(path, run, data_tests):
     )
     assert float(bound) - 1 < max(m[0] for m in moves) < float(bound)
     assert float(below) - 0.01 < max(m[1] for m in moves) < float(below)
+    assert re.search(r"[Ff]ive approximate fixes[^.]* five of the twelve", text)
+    assert "95% interval" in text
 
     if path != "ai-scenarios-memo.md":  # the memo's table gives these two
         rates = (

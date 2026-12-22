@@ -190,8 +190,14 @@ unrealized gains, retained earnings and imputed returns. We apply the national
 growth rates to the income we observe, as the Budget Lab does with tax returns.
 Part of the forecast growth in capital income therefore never enters the model.
 
-**Errors in the microdata.** Microcosm holds $322B of taxable SEP withdrawals in
-2024, and its 27 November 2026 build holds $2.4B
+**Errors in the microdata.** The build we use, of 28 July 2026, holds almost no tax
+returns with adjusted gross income above $10 million. The IRS counted about 30,400
+for 2023, with $908B of income
+([PolicyEngine/microcosm#958](https://github.com/PolicyEngine/microcosm/issues/958)).
+
+The build also overstates withdrawals from retirement accounts for the
+self-employed (SEPs). It holds $322B of taxable SEP withdrawals in 2024, and our
+27 November 2026 build holds $2.4B
 ([PolicyEngine/microcosm#2134](https://github.com/PolicyEngine/microcosm/issues/2134)).
 We do not shock `taxable_sep_distributions`. `scale_sep_withdrawals.py` cuts them
 to $2.4B and leaves the weights and every other amount unchanged. Rerunning every
@@ -199,18 +205,37 @@ scenario on that file moves net revenue estimates by less than $1.2B and poverty
 changes by up to 0.11 points, and raises baseline SPM poverty from 12.1% to 12.6%.
 `outputs/sep_sensitivity.json` records the results and the run.
 
-Microcosm also places some tax-record income, such as pensions, retirement
-withdrawals and self-employment income, on dependents instead of their parents
+It places some tax-record income, such as pensions, retirement withdrawals and
+self-employment income, on dependents instead of their parents
 ([PolicyEngine/microcosm#2105](https://github.com/PolicyEngine/microcosm/issues/2105)).
-Five approximate fixes, each run on five of the scenarios, move net revenue
-estimates by less than $2B and poverty changes by less than 0.02 points. We are
-correcting both errors.
+Five approximate fixes, each run on five of the twelve cases, move net revenue
+estimates by less than $2B and poverty changes by less than 0.02 points.
 
-**A later data build.** On Microcosm's 16 December 2026 build, every scenario's
-revenue and poverty change keeps its direction, and Rapid / proportional goes from
-$272B to $307B. That build holds more long-term capital gains in 2024 ($1,340B
-against $1,087B) and more rental income ($410B against $151B). We do not yet know
-which levels are more accurate.
+It holds at least 75% more self-employment income than the IRS reports
+([PolicyEngine/microcosm#1228](https://github.com/PolicyEngine/microcosm/issues/1228) and
+[#1388](https://github.com/PolicyEngine/microcosm/issues/1388)).
+We count that income as labor income and have not measured how the excess affects
+the results. We are working to correct these errors.
+
+**A later data build.** On our 16 December 2026 build, every scenario's revenue and
+poverty change keeps its direction, and our net revenue estimate for Rapid /
+proportional goes from $272B to $307B. Poverty changes across the twelve cases move
+by less than 0.2 points. On the Budget Lab's accounting, Rapid / expansive goes from
+$344B to $375B, against its $246B. That build includes returns above $10 million and
+holds $2.6B of taxable SEP withdrawals, but it still has the errors in dependents'
+income and self-employment income.
+
+Its net rental and royalty income is nearly three times the IRS total it should
+match, while the July build matches that total
+([PolicyEngine/microcosm#2254](https://github.com/PolicyEngine/microcosm/issues/2254)).
+We multiplied December's rental income, gains and losses alike, by one factor so
+that it nets to July's $92B, and reran five of the twelve cases. Rapid /
+proportional falls to $283B, which closes about two-thirds of the gap between the
+builds, and the cut closes more than half of the gap in each case. Before losses,
+rental income falls from $410B to $139B in that test, against $151B in the July
+build, so the test slightly overstates rental income's share. The December build
+also holds more long-term capital gains in 2024 ($1,340B against $1,087B). Cutting
+those to July's level as well brings Rapid / proportional to $269B.
 
 **Sampling.** Resampling survey households, each with its copies, 4,000 times gives
 a 95% interval of 0.06 to 0.30 points for the 0.17-point fall in poverty in

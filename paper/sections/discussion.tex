@@ -53,7 +53,11 @@ the Budget Lab does. Part of the forecast growth in capital income therefore
 never enters the model, and our estimate of what the tilt costs counts the tax on
 that missing growth as lost revenue.
 
-\textbf{Errors in the microdata.} Our microdata overstate withdrawals from
+\textbf{Errors in the microdata.} Our microdata hold almost no tax returns with
+adjusted gross income above \$10~million. The IRS counted about 30,400 for 2023,
+with \$908B of income
+(\href{https://github.com/PolicyEngine/microcosm/issues/958}{PolicyEngine/microcosm\#958}).
+They also overstate withdrawals from
 retirement accounts for the self-employed (SEPs). They hold \$322B of taxable
 withdrawals in 2024, and our 27~November 2026 build holds \$2.4B
 (\href{https://github.com/PolicyEngine/microcosm/issues/2134}{PolicyEngine/microcosm\#2134}).
@@ -64,26 +68,46 @@ baseline SPM poverty rose from \num{12.1}\% to \num{12.6}\%. Our microdata also
 place some tax-record income, such as pensions, retirement withdrawals and
 self-employment income, on dependents instead of their parents
 (\href{https://github.com/PolicyEngine/microcosm/issues/2105}{PolicyEngine/microcosm\#2105}).
-Five approximate fixes, each run on five of the scenarios, moved net revenue
-estimates by less than \$2B and poverty changes by less than \num{0.02} points.
-We are correcting both errors.
+Five approximate fixes, each run on five of the twelve scenario cases, moved net
+revenue estimates by less than \$2B and poverty changes by less than \num{0.02}
+points. The microdata hold at least 75\% more self-employment income than the IRS
+reports
+(\href{https://github.com/PolicyEngine/microcosm/issues/1228}{PolicyEngine/microcosm\#1228}
+and \href{https://github.com/PolicyEngine/microcosm/issues/1388}{\#1388}).
+We count it as labor income and have not measured how the excess affects our
+estimates. We are working to correct these errors.
 
 \textbf{A later data build.} On our 16~December 2026 build, every scenario's
-revenue and poverty change keeps its direction. The Rapid estimates with the
-forecast tilt rise by 13\% to 14\%, and Rapid/proportional goes from \$272B to
-\$307B. That build holds more long-term capital gains in 2024 (\$1,340B against
-\$1,087B) and more rental income (\$410B against \$151B), and our scenarios grow
-both. We do not yet know which levels are more accurate. Between the two July
-builds in Section~\ref{sec:stability}, New York's gain moved by \$2.0B and
-poverty changes moved by up to \genStabMaxPovChangePp{} points.
+revenue and poverty change keeps its direction. Our net revenue estimates for
+Rapid with the forecast tilt rise by 13\% to 14\%, and Rapid/proportional goes
+from \$272B to \$307B. Poverty changes across the twelve cases move by less than
+\num{0.2} points. On the Budget Lab's accounting, our Rapid/expansive total goes
+from \$344B to \$375B, against its \$246B. The December build includes returns
+above \$10~million and holds \$2.6B of taxable SEP withdrawals, and its baseline
+SPM poverty rate is \num{12.2}\%. It still places some tax-record income on
+dependents and overstates self-employment income, and it adds an error of its
+own: its net rental and royalty income is nearly three times the IRS total it
+should match, while the July build matches that total
+(\href{https://github.com/PolicyEngine/microcosm/issues/2254}{PolicyEngine/microcosm\#2254}).
+When we multiply December's rental gains and losses by one factor, so that they
+net to July's level, Rapid/proportional falls to \$283B. That closes about
+two-thirds of the gap between the builds, and more than half of the gap in each
+of the five cases we reran. The December build also holds more long-term capital
+gains in 2024 (\$1,340B against \$1,087B), which explains the rest of the gap.
+Net capital gains in both builds come within 5\% of the Congressional Budget
+Office's 2024 figure, but we have not checked how either build splits them
+between long-term and short-term.
+
+Between the two July builds in Section~\ref{sec:stability}, New York's gain moved
+by \$2.0B and poverty changes moved by up to \genStabMaxPovChangePp{} points.
+Readers should treat single-state amounts as approximate.
 
 \textbf{Sampling error.} Resampling survey households, each with its copies in
 the microdata, gives a 95\% interval of \num{0.06} to \num{0.30} points for the
 \num{0.17}-point fall in poverty in Rapid/proportional. People cross the poverty
 line in only 127 of the 47,277 groups we resample. The interval covers sampling
-only, not imputation, calibration or model error. Readers should treat
-single-state amounts, and poverty changes of a tenth or two of a point, as
-approximate.
+only, not imputation, calibration or model error. Readers should treat poverty
+changes of a tenth or two of a point as approximate.
 
 \textbf{Poverty and inequality measures.} SPM thresholds stay at their baseline
 values in every scenario, so our estimates leave out any rise in the poverty

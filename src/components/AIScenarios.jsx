@@ -749,7 +749,15 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
             </p>
             <p>
               We model no behavioral responses, such as changes in work or in
-              when people sell assets. Our microdata{" "}
+              when people sell assets. Our microdata include{" "}
+              <a
+                href="https://github.com/PolicyEngine/microcosm/issues/958"
+                target="_blank"
+                rel="noreferrer"
+              >
+                almost no tax returns
+              </a>{" "}
+              with income above $10 million. They{" "}
               <a
                 href="https://github.com/PolicyEngine/microcosm/issues/2134"
                 target="_blank"
@@ -767,12 +775,24 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
               >
                 on dependents instead of their parents
               </a>
-              . We are correcting both errors. When we adjusted for either one,
-              net revenue estimates moved by less than $2B and poverty changes
-              by up to 0.11 points. On a later version of the microdata, every
-              scenario&apos;s revenue and poverty change keeps its direction, and
-              our Rapid estimate with the spread of wages unchanged rises from
-              $272B to $307B.
+              . We are working to correct these errors. When we cut the
+              withdrawals or adjusted the dependents&apos; income, net revenue
+              estimates moved by less than $2B and poverty changes by up to 0.11
+              points.
+            </p>
+            <p>
+              On a later version of the microdata, every scenario&apos;s revenue
+              and poverty change keeps its direction. Our net revenue estimate
+              for Rapid if all wages change proportionally rises from $272B to
+              $307B, and about two-thirds of that increase comes from{" "}
+              <a
+                href="https://github.com/PolicyEngine/microcosm/issues/2254"
+                target="_blank"
+                rel="noreferrer"
+              >
+                rental income
+              </a>
+              , which that version overstates.
             </p>
           </div>
         </div>
