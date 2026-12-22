@@ -50,6 +50,7 @@ import warnings
 
 from . import branch_arrays
 from .ai_scenarios import TARGET_YEAR
+from .compute_ai_scenarios import SHOCK_REVISION, count_tanf_once
 from .fiscal import state_revenue_components
 from .policyengine_runtime import managed_us_microsimulation, runtime_fingerprint
 
@@ -125,12 +126,13 @@ def baseline_state_levels(year=TARGET_YEAR, verbose=True, cache_path=None):
             and cached.get("fingerprint") == fingerprint
             and cached.get("year") == year
             and cached.get("branch_arrays") == branch_arrays.metadata()
+            and cached.get("shock_revision") == SHOCK_REVISION
         ):
             if verbose:
                 print("baseline state levels ... (cached)", flush=True)
             return cached["per_state"]
         warnings.warn(
-            f"{cache_path} was written by another runtime, year or branch setting; "
+            f"{cache_path} was written by another runtime, year, branch setting or revision; "
             "recomputing.",
             stacklevel=2,
         )
@@ -138,6 +140,7 @@ def baseline_state_levels(year=TARGET_YEAR, verbose=True, cache_path=None):
     if verbose:
         print("baseline state levels ... (running simulation)", flush=True)
     sim = managed_us_microsimulation()
+    count_tanf_once(sim, year)
     _verify_capital_only_states(sim)
     per_state = state_revenue_components(sim, year=year)
 
@@ -149,6 +152,7 @@ def baseline_state_levels(year=TARGET_YEAR, verbose=True, cache_path=None):
                     "fingerprint": fingerprint,
                     "year": year,
                     "branch_arrays": branch_arrays.metadata(),
+                    "shock_revision": SHOCK_REVISION,
                     "per_state": per_state,
                 },
                 handle,

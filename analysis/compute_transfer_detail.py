@@ -57,6 +57,7 @@ from .compute_ai_scenarios import (
     UnitBudgetExhausted,
     _package_version,
     append_checkpoint,
+    count_tanf_once,
     load_checkpoint,
     parse_unit_args,
     scenario_checkpoint_key,
@@ -194,7 +195,8 @@ def run(
     checkpoint = load_checkpoint(checkpoint_path, stamp)
 
     baseline_key, programs_key, bundle_key = (
-        f"{name}@{year}" for name in ("baseline", "programs", "bundle")
+        f"{name}@{year}@shock{SHOCK_REVISION}"
+        for name in ("baseline", "programs", "bundle")
     )
     if all(key in checkpoint for key in (baseline_key, programs_key, bundle_key)):
         baseline_totals = checkpoint[baseline_key]
@@ -207,6 +209,7 @@ def run(
         if verbose:
             print("baseline ...", flush=True)
         sim = managed_us_microsimulation()
+        count_tanf_once(sim, year)
         programs = benefit_programs(sim, year)
         baseline_totals = program_totals(sim, year, programs)
         bundle = policyengine_bundle(sim)
@@ -232,6 +235,7 @@ def run(
         if verbose:
             print(f"Rapid / {variant} ...", flush=True)
         sim = managed_us_microsimulation()
+        count_tanf_once(sim, year)
         branch, _diagnostics = apply_ai_scenario(
             sim,
             f"transfer_detail_{variant}",

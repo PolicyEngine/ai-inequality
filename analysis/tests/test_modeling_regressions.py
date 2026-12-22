@@ -388,6 +388,7 @@ def test_shift_sweep_uses_fresh_simulation_for_each_shift_level(monkeypatch):
 @pytest.mark.parametrize("inequality", ["compressive", "expansive"])
 def test_apply_ai_scenario_preserves_labor_split_and_blends_passthrough(inequality):
     from analysis.ai_scenarios import (
+        LABOR_INCOME_VARS,
         PASSTHROUGH_CAPITAL_SHARE,
         PASSTHROUGH_VAR,
         apply_ai_scenario,
@@ -397,11 +398,14 @@ def test_apply_ai_scenario_preserves_labor_split_and_blends_passthrough(inequali
     weights = np.array([1.0, 3.0, 2.0, 0.5, 1.0])
     employment = np.array([20_000.0, 50_000.0, 100_000.0, 0.0, 0.0])
     self_employment = np.array([10_000.0, -500.0, 100_000.0, 35_000.0, 0.0])
+    specified_service = np.array([5_000.0, 40_000.0, 0.0, 15_000.0, -2_000.0])
     passthrough = np.array([500.0, 0.0, 9_000.0, 250.0, -1_000.0])
     labor = {
         "employment_income": employment,
         "self_employment_income": self_employment,
+        "sstb_self_employment_income": specified_service,
     }
+    assert tuple(labor) == LABOR_INCOME_VARS
     series = {var: FakeSeries(values, weights) for var, values in labor.items()}
     for var in labor:
         series[f"{var}_before_lsr"] = series[var]
@@ -416,20 +420,21 @@ def test_apply_ai_scenario_preserves_labor_split_and_blends_passthrough(inequali
 
     assert diagnostics["labor_growth_error"] == pytest.approx(0, abs=1e-12)
     wage_after = branch.inputs["employment_income"]
-    se_after = branch.inputs["self_employment_income"]
-    before = employment + np.maximum(self_employment, 0)
-    after = wage_after + np.maximum(se_after, 0)
+    before = sum(np.maximum(values, 0) for values in labor.values())
+    after = sum(np.maximum(branch.inputs[var], 0) for var in labor)
     with_labor = before > 0
-    np.testing.assert_allclose(
-        wage_after[with_labor] / after[with_labor],
-        employment[with_labor] / before[with_labor],
-    )
+    for var, values in labor.items():
+        np.testing.assert_allclose(
+            np.maximum(branch.inputs[var], 0)[with_labor] / after[with_labor],
+            np.maximum(values, 0)[with_labor] / before[with_labor],
+        )
     assert np.dot(after, weights) == pytest.approx(
         np.dot(before, weights) * (1 + scenario.labor_growth), rel=1e-12
     )
     np.testing.assert_array_equal(wage_after[employment == 0], 0)
-    nonpositive_se = self_employment <= 0
-    np.testing.assert_array_equal(se_after[nonpositive_se], self_employment[nonpositive_se])
+    for var, values in labor.items():
+        fixed = values <= 0
+        np.testing.assert_array_equal(branch.inputs[var][fixed], values[fixed])
 
     capital_share = PASSTHROUGH_CAPITAL_SHARE
     blend = (1 - capital_share) * (1 + scenario.labor_growth) + capital_share * (

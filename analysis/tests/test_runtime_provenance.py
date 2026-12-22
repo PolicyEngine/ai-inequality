@@ -453,7 +453,11 @@ class TestScenarioScriptsShareBranchArrays:
         monkeypatch.setattr(scenarios, "_metrics_row", lambda metrics: {})
         monkeypatch.setattr(scenarios, "modelled_factor_shares", lambda *args: {})
         monkeypatch.setattr(scenarios, "social_security_cap_diagnostics", lambda *args: {})
-        monkeypatch.setattr(scenarios, "apply_ai_scenario", lambda sim, *args, **kwargs: (sim, {}))
+        monkeypatch.setattr(
+            scenarios,
+            "apply_ai_scenario",
+            lambda sim, *args, **kwargs: (sim, {"passthrough_parts": None}),
+        )
         result = scenarios.run_ai_scenarios(
             scenarios=scenarios.default_scenario_grid()[:1],
             microsim_factory=SimpleNamespace,

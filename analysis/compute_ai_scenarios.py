@@ -42,7 +42,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX fallback
     fcntl = None
 
-from . import branch_arrays
+from . import branch_arrays, health_tanf
 from .ai_scenarios import (
     CAPITAL_INCOME_VARS,
     CAPITAL_INCOME_VARS_EXCL_RETIREMENT,
@@ -51,6 +51,7 @@ from .ai_scenarios import (
     PASSTHROUGH_CAPITAL_SHARE,
     PASSTHROUGH_VAR,
     TARGET_YEAR,
+    WINDFALL_LABOR_INCOME_VARS,
     apply_ai_scenario,
     build_scenario,
     default_scenario_grid,
@@ -93,9 +94,16 @@ INPUT_VERSIONS = ("v1.0.0", "v1.0.1")
 
 BASELINE_KEY = "baseline"
 
-#: Bump when changing how the AI shock is applied. Revision 1 sets the stored
-#: *_before_lsr inputs as well as the public labor variables.
-SHOCK_REVISION = 1
+#: Bump when changing how the AI shock is applied or what this runner counts, so
+#: a checkpoint can't mix units from before and after: every unit's key carries
+#: it, the baseline's included. Revision 1 sets the stored *_before_lsr inputs
+#: as well as the public labor variables. Revision 2 also moves specified
+#: service self-employment income, counts each state's TANF once
+#: (``count_tanf_once``) and reports each scenario's factor totals from the
+#: labor and capital parts of passthrough income it grew. It is separate from
+#: ``policyengine_runtime.RUNTIME_REVISION``, which pins what a managed
+#: simulation computes for every study and which none of this changes.
+SHOCK_REVISION = 2
 
 #: Exit status of a run that stopped after its unit budget with work left, so
 #: a wrapper can relaunch it (fresh process, fresh memory) to resume.
@@ -341,9 +349,115 @@ def _metrics_row(metrics):
     }
 
 
-def _baseline_context(sim, year, capital_income_vars):
-    """Aggregates that make the calibration mapping auditable."""
-    shares = modelled_factor_shares(sim, year, capital_income_vars)
+#: The list ``household_state_benefits`` adds.
+STATE_BENEFITS_PARAMETER = "gov.household.household_state_benefits"
+
+
+def count_tanf_once(sim, year):
+    """Take state TANF programs out of ``sim``'s state benefits list.
+
+    policyengine-us 1.764.6 adds Massachusetts's TAFDC to
+    ``household_benefits`` twice: through ``tanf``, for families that take TANF
+    up, and through ``household_state_benefits``, at the full amount for every
+    eligible family. This drops the second copy, so ``household_benefits``,
+    household net income and everything built from them hold TAFDC once, as
+    ``tanf`` pays it. ``household_state_benefits`` then holds no TANF for
+    Massachusetts, as for every other state. SPM resources never held the
+    second copy: ``spm_unit_benefits`` adds ``tanf`` and no state TANF program.
+
+    Call it on a new simulation, before calculating anything or making a
+    branch. It edits the dated lists of the parameter on the simulation's own
+    tax-benefit system. policyengine-core looks up an ``adds`` parameter there
+    each time it runs the variable, and a branch shares the system or clones
+    its parameters, so branches read the same list. A simulation running
+    policyengine-us's shared default system gets its own copy first, as
+    ``Simulation.get_branch(clone_system=True)`` does, so no other simulation
+    in the process changes.
+
+    Returns what it did: the parameter and the programs removed, none when the
+    list holds no state TANF program. Refuses a simulation that has already
+    calculated a benefit total, and a model whose ``household_benefits``
+    doesn't add ``tanf``, where dropping the program would lose it. A stand-in
+    without a tax-benefit system passes.
+    """
+    record = {"parameter": STATE_BENEFITS_PARAMETER, "programs_removed": []}
+    system = getattr(sim, "tax_benefit_system", None)
+    if system is None:
+        return record
+    node = _state_benefits_node(system)
+    if node is None:
+        return record
+    listed = {name for dated in node.values_list for name in dated.value or ()}
+    programs = health_tanf.tanf_programs_in_state_benefits(
+        health_tanf.state_tanf_variables(sim), listed
+    )
+    if not programs:
+        return record
+
+    added = health_tanf.adds(sim, "household_benefits", year)
+    if added.count(health_tanf.TANF_VARIABLE) != 1:
+        raise ValueError(
+            f"household_benefits adds {health_tanf.TANF_VARIABLE} "
+            f"{added.count(health_tanf.TANF_VARIABLE)} times, so taking {programs} "
+            f"out of {STATE_BENEFITS_PARAMETER} would not count them once"
+        )
+    for name in ("household_state_benefits", "household_benefits"):
+        if len(sim.get_holder(name).get_known_periods()):
+            raise ValueError(
+                f"{name} is already calculated with {programs} counted twice; "
+                "call count_tanf_once on a new simulation"
+            )
+    if getattr(sim, "branches", None):
+        raise ValueError("call count_tanf_once before making a branch")
+
+    if system is getattr(type(sim), "default_tax_benefit_system_instance", None):
+        system = sim.tax_benefit_system = system.clone()
+        node = _state_benefits_node(system)
+
+    def drop(parameters):
+        for dated in node.values_list:
+            dated.value = [name for name in dated.value or () if name not in programs]
+        # Lists already read at an instant are cached on each parent node;
+        # modify_parameters clears only the system's own cache.
+        node.parent.clear_parent_cache()
+        return parameters
+
+    system.modify_parameters(drop)
+    left = set(programs) & set(health_tanf.adds(sim, "household_state_benefits", year))
+    if left:
+        raise RuntimeError(f"household_state_benefits still adds {sorted(left)}")
+    record["programs_removed"] = programs
+    return record
+
+
+def _state_benefits_node(system):
+    """The parameter ``household_state_benefits`` adds, or None if undefined."""
+    node = getattr(system, "parameters", None)
+    for part in STATE_BENEFITS_PARAMETER.split("."):
+        node = getattr(node, part, None)
+    return node
+
+
+def _removed_tanf_b(sim, year, programs):
+    """What the programs ``count_tanf_once`` removed would have added, $B."""
+    return (
+        sum(
+            float(sim.calculate(name, map_to="household", period=year).sum())
+            for name in programs
+        )
+        / 1e9
+    )
+
+
+def _baseline_context(
+    sim, year, capital_income_vars, labor_income_vars=WINDFALL_LABOR_INCOME_VARS
+):
+    """Aggregates that make the calibration mapping auditable.
+
+    The Windfall runner calls this without ``labor_income_vars``, so the
+    default is that study's labor income; this module passes its own.
+    """
+    shares = modelled_factor_shares(sim, year, capital_income_vars, labor_income_vars)
     context = {
         "modelled_labor_share": shares["modelled_labor_share"],
         "modelled_capital_share": shares["modelled_capital_share"],
@@ -553,12 +667,14 @@ def _run_one(
         print(f"  {scenario.label} ...", flush=True)
 
     sim = microsim_factory()
+    counted_once = count_tanf_once(sim, year)
     branch, diagnostics = apply_ai_scenario(
         sim,
         _branch_name(scenario),
         scenario,
         year=year,
         capital_income_vars=capital_income_vars,
+        labor_income_vars=LABOR_INCOME_VARS,
     )
 
     metrics = extract_results(branch, scenario.label, year=year)
@@ -569,7 +685,19 @@ def _run_one(
     row = {
         "scenario": scenario.to_dict(),
         "diagnostics": diagnostics,
-        "factor_shares": modelled_factor_shares(branch, year, capital_income_vars),
+        "factor_shares": modelled_factor_shares(
+            branch,
+            year,
+            capital_income_vars,
+            LABOR_INCOME_VARS,
+            diagnostics["passthrough_parts"],
+        ),
+        "tanf_counted_once": {
+            **counted_once,
+            "amount_removed_b": _removed_tanf_b(
+                branch, year, counted_once["programs_removed"]
+            ),
+        },
         "social_security_cap": social_security_cap_diagnostics(branch, year),
         "state_deltas": _state_delta_rows(states, baseline_states),
     }
@@ -647,13 +775,25 @@ def run_ai_scenarios(
     else:
         budget.spend()
         baseline = microsim_factory()
+        counted_once = count_tanf_once(baseline, year)
         baseline_metrics = extract_results(baseline, "Baseline", year=year)
         baseline_revenue = revenue_components(baseline, year=year, local_lines=False)
         baseline_states = state_revenue_components(baseline, year=year)
-        metadata = _metadata(baseline, year, capital_income_vars)
+        metadata = {
+            **_metadata(baseline, year, capital_income_vars),
+            "labor_income_vars": list(LABOR_INCOME_VARS),
+            "tanf_counted_once": {
+                **counted_once,
+                "amount_removed_b": _removed_tanf_b(
+                    baseline, year, counted_once["programs_removed"]
+                ),
+            },
+        }
         baseline_row = {
             "scenario": {"name": "Baseline", "label": "Baseline"},
-            "context": _baseline_context(baseline, year, capital_income_vars),
+            "context": _baseline_context(
+                baseline, year, capital_income_vars, LABOR_INCOME_VARS
+            ),
         }
         baseline_row.update(_metrics_row(baseline_metrics))
         del baseline
