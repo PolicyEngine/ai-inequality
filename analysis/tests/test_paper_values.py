@@ -69,3 +69,13 @@ def test_main_writes_the_table_sweep_table_builds(tmp_path, monkeypatch):
 def test_vintage_comparison_reads_the_same_measure():
     for row in (OLD_ROW, NEW_ROW):
         assert revenue(row) == sweep_net_revenue(row)
+
+
+def test_realization_breakeven_is_optional():
+    from analysis.emit_paper_values import realization_breakeven
+
+    assert realization_breakeven([(0, -60), (0.25, 5), (1, 205)]) == pytest.approx(
+        0.25 * 60 / 65
+    )
+    assert realization_breakeven([(0, 26), (0.25, 87), (1, 272)]) is None
+    assert realization_breakeven([(0, 0), (1, 10)]) == 0

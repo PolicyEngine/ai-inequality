@@ -580,6 +580,63 @@ def _benefits_sim(household_benefits, credits=None):
     return SimpleNamespace(tax_benefit_system=_stub_system(variables, parameters))
 
 
+def test_a_run_without_local_lines_takes_a_model_the_local_check_refuses(monkeypatch):
+    """policyengine-us 1.764.6's household_benefits leaves out Denver's relief."""
+    from analysis import fiscal
+
+    amounts = {
+        "household_benefits": 100.0,
+        "household_local_benefits": 7.0,
+        "household_refundable_tax_credits": 30.0,
+        "premium_tax_credit_in_force": 5.0,
+    }
+    monkeypatch.setattr(fiscal, "_hh_sum", lambda sim, var, year: amounts.get(var, 0.0))
+    monkeypatch.setattr(fiscal, "_tu_sum", lambda sim, var, year: 0.0)
+    refused = _benefits_sim(["snap"])
+    with pytest.raises(ValueError, match="doesn't add household_local_benefits's programs"):
+        fiscal.revenue_components(refused, 2026)
+    without = fiscal.revenue_components(refused, 2026, local_lines=False)
+    assert LOCAL_BENEFITS not in without
+    assert LOCAL_REFUNDABLE_CREDITS not in without
+    # An omitted line stays missing instead of reading as a measured zero.
+    assert "local_transfers_change" not in fiscal.net_fiscal_impact(without, without)
+    held_zero = {**without, LOCAL_REFUNDABLE_CREDITS: 0.0, LOCAL_BENEFITS: 0.0}
+    assert fiscal.net_fiscal_impact(held_zero, held_zero)["local_transfers_change"] == 0.0
+    # On a model the check passes, leaving the lines out changes nothing else.
+    passing = _benefits_sim(["snap", "household_local_benefits"])
+    held = fiscal.revenue_components(passing, 2026)
+    assert held[LOCAL_BENEFITS] == 7.0
+    assert fiscal.revenue_components(passing, 2026, local_lines=False) == {
+        key: value
+        for key, value in held.items()
+        if key not in (LOCAL_BENEFITS, LOCAL_REFUNDABLE_CREDITS)
+    }
+
+
+def test_a_run_without_local_lines_keeps_the_premium_tax_credit_checks():
+    from analysis import fiscal
+
+    twice = _benefits_sim(
+        ["snap"],
+        credits=MODEL_2X_CREDITS["household_refundable_tax_credits"]
+        + ["premium_tax_credit_in_force"],
+    )
+    with pytest.raises(ValueError, match="adds premium_tax_credit_in_force 2 times"):
+        fiscal.revenue_components(twice, 2026, local_lines=False)
+
+
+def test_the_charts_lines_need_the_local_lines():
+    from analysis import fiscal
+
+    with pytest.raises(ValueError, match="pass local_lines=True"):
+        fiscal.revenue_components(
+            _benefits_sim(["snap", "household_local_benefits"]),
+            2026,
+            health_frame=object(),
+            local_lines=False,
+        )
+
+
 def test_local_lines_count_a_program_reached_twice():
     from analysis.fiscal import check_local_lines
 

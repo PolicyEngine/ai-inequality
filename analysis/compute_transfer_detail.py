@@ -7,12 +7,10 @@ leaves two gaps this script closes:
 
   1. Part of the non-credit benefit swing across the Rapid wage-inequality
      variants sits in programs the headline run never separated (school
-     meals, housing, the commodity food program and others). The swing less
-     the five named components is $4.3B of $27.8B once Head Start and Early
-     Head Start are out of net income (`NET_INCOME_EXCLUDED_BENEFITS`,
-     `analysis/outputs/ai_scenarios.json`), against $18.6B of $42.1B when the
-     published run still counted them
-     (`analysis/outputs/ai_scenarios_buildp_published.json`).
+     meals, housing, the commodity food program and others). This run uses
+     the revised inputs from `ai_scenarios.json`. The original published
+     build-p run also counted Head Start and Early Head Start, before the
+     `NET_INCOME_EXCLUDED_BENEFITS` correction.
 
   2. Health programs are absent from `household_benefits` entirely: the
      registry routes them through `household_health_benefits`, which returns
@@ -33,7 +31,8 @@ Runs the 2030 baseline plus the three Rapid wage-inequality variants — four
 simulations rather than the headline run's twelve-plus.
 
 Usage:
-    python -m analysis.compute_transfer_detail
+    python -m analysis.compute_transfer_detail --max-new-units 1
+    Repeat on exit status 3 to compute the next unit in a fresh process.
 """
 
 from __future__ import annotations
@@ -42,7 +41,9 @@ import argparse
 import gc
 import json
 import os
+from datetime import datetime, timezone
 
+from . import branch_arrays
 from .ai_scenarios import (
     CAPITAL_INCOME_VARS,
     TARGET_YEAR,
@@ -50,9 +51,15 @@ from .ai_scenarios import (
     build_scenario,
 )
 from .compute_ai_scenarios import (
+    EXIT_MORE_UNITS,
+    SHOCK_REVISION,
+    UnitBudget,
+    UnitBudgetExhausted,
     _package_version,
     append_checkpoint,
     load_checkpoint,
+    parse_unit_args,
+    scenario_checkpoint_key,
 )
 from .policyengine_runtime import (
     managed_us_microsimulation,
@@ -169,7 +176,15 @@ def _deltas(scenario_totals, baseline_totals):
     }
 
 
-def run(year=TARGET_YEAR, verbose=True, output_path=None, checkpoint_path=None):
+@branch_arrays.sharing_where_ported()
+def run(
+    year=TARGET_YEAR,
+    verbose=True,
+    output_path=None,
+    checkpoint_path=None,
+    max_new_units=None,
+):
+    budget = UnitBudget(max_new_units)
     output_path = output_path or OUTPUT_PATH
     checkpoint_path = CHECKPOINT_PATH if checkpoint_path is None else checkpoint_path
     if checkpoint_path == "none":
@@ -178,37 +193,44 @@ def run(year=TARGET_YEAR, verbose=True, output_path=None, checkpoint_path=None):
     stamp = fingerprint["digest"] if checkpoint_path else None
     checkpoint = load_checkpoint(checkpoint_path, stamp)
 
-    if "baseline" in checkpoint and "programs" in checkpoint:
-        baseline_totals = checkpoint["baseline"]
-        programs = checkpoint["programs"]
-        bundle = checkpoint.get("bundle") or {}
+    baseline_key, programs_key, bundle_key = (
+        f"{name}@{year}" for name in ("baseline", "programs", "bundle")
+    )
+    if all(key in checkpoint for key in (baseline_key, programs_key, bundle_key)):
+        baseline_totals = checkpoint[baseline_key]
+        programs = checkpoint[programs_key]
+        bundle = checkpoint[bundle_key]
         if verbose:
             print("baseline ... (from checkpoint)", flush=True)
     else:
+        budget.spend()
         if verbose:
             print("baseline ...", flush=True)
         sim = managed_us_microsimulation()
         programs = benefit_programs(sim, year)
         baseline_totals = program_totals(sim, year, programs)
         bundle = policyengine_bundle(sim)
-        append_checkpoint(checkpoint_path, "baseline", baseline_totals, stamp)
-        append_checkpoint(checkpoint_path, "programs", programs, stamp)
-        append_checkpoint(checkpoint_path, "bundle", bundle or {}, stamp)
+        append_checkpoint(checkpoint_path, baseline_key, baseline_totals, stamp)
+        append_checkpoint(checkpoint_path, programs_key, programs, stamp)
+        append_checkpoint(checkpoint_path, bundle_key, bundle or {}, stamp)
         del sim
         gc.collect()
 
     rows = {}
     for variant in VARIANTS:
-        key = f"rapid:{variant}"
+        scenario = build_scenario("Rapid", inequality=variant)
+        key = scenario_checkpoint_key(
+            f"rapid:{variant}", scenario, CAPITAL_INCOME_VARS, year
+        )
         if key in checkpoint:
             rows[variant] = checkpoint[key]
             if verbose:
                 print(f"Rapid / {variant} ... (from checkpoint)", flush=True)
             continue
 
+        budget.spend()
         if verbose:
             print(f"Rapid / {variant} ...", flush=True)
-        scenario = build_scenario("Rapid", inequality=variant)
         sim = managed_us_microsimulation()
         branch, _diagnostics = apply_ai_scenario(
             sim,
@@ -235,6 +257,9 @@ def run(year=TARGET_YEAR, verbose=True, output_path=None, checkpoint_path=None):
     payload = {
         "year": year,
         "metadata": {
+            "run_date": datetime.now(timezone.utc).date().isoformat(),
+            "budget_lab_version": "v1.0.1",
+            "shock_revision": SHOCK_REVISION,
             "policyengine_version": (
                 bundle.get("policyengine_version") or _package_version("policyengine")
             ),
@@ -246,6 +271,7 @@ def run(year=TARGET_YEAR, verbose=True, output_path=None, checkpoint_path=None):
             "net_income_excluded_benefits": bundle.get(
                 "net_income_excluded_benefits", []
             ),
+            "branch_arrays": branch_arrays.metadata(),
             "runtime_fingerprint": fingerprint,
             "benefit_programs": programs,
             "benefit_programs_sum_residual_b": _sum_residual_b(
@@ -319,9 +345,18 @@ def main(argv=None):
         default=CHECKPOINT_PATH,
         help="Resume store; 'none' disables resuming.",
     )
-    args = parser.parse_args(argv)
-    run(output_path=args.output, checkpoint_path=args.checkpoint)
+    args = parse_unit_args(parser, argv)
+    try:
+        run(
+            output_path=args.output,
+            checkpoint_path=args.checkpoint,
+            max_new_units=args.max_new_units,
+        )
+    except UnitBudgetExhausted:
+        print("Relaunch to resume from the checkpoint.", flush=True)
+        return EXIT_MORE_UNITS
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

@@ -358,3 +358,142 @@ class TestOutputPaths:
         _ensure_parent_dir("bare.json")  # no directory to make, no error
         _ensure_parent_dir("a/b/c.json")
         assert (tmp_path / "a" / "b").is_dir()
+
+
+class TestScenarioScriptsShareBranchArrays:
+    """The three scripts #108's rerun uses switch the port on where it applies.
+
+    Without it, policyengine-core 3.30.3 took one baseline past 38 GB.
+    """
+
+    def _record(self, monkeypatch, applies):
+        import contextlib
+
+        from analysis import branch_arrays
+
+        events = []
+
+        @contextlib.contextmanager
+        def fake_sharing(freeze_sources=True):
+            events.append(("on", freeze_sources))
+            try:
+                yield
+            finally:
+                events.append("off")
+
+        monkeypatch.setattr(branch_arrays, "port_applies", lambda version=None: applies)
+        monkeypatch.setattr(branch_arrays, "shared_branch_arrays", fake_sharing)
+        return events
+
+    def _entry_points(self, events):
+        from analysis import compute_ai_scenarios, compute_state_exposure, compute_transfer_detail
+
+        class Stop(Exception):
+            pass
+
+        def stop(*args, **kwargs):
+            events.append("simulation")
+            raise Stop
+
+        return Stop, stop, (
+            (
+                compute_ai_scenarios,
+                lambda: compute_ai_scenarios.run_ai_scenarios(
+                    microsim_factory=stop, checkpoint_path=None
+                ),
+            ),
+            (
+                compute_transfer_detail,
+                lambda: compute_transfer_detail.run(checkpoint_path="none", verbose=False),
+            ),
+            (
+                compute_state_exposure,
+                lambda: compute_state_exposure.baseline_state_levels(cache_path="", verbose=False),
+            ),
+        )
+
+    @pytest.mark.parametrize("applies", [True, False])
+    def test_each_script_simulates_with_the_port_on_only_where_it_applies(self, monkeypatch, applies):
+        events = self._record(monkeypatch, applies)
+        Stop, stop, scripts = self._entry_points(events)
+        for module, call in scripts:
+            monkeypatch.setattr(module, "runtime_fingerprint", lambda: {"digest": "x"})
+            monkeypatch.setattr(module, "managed_us_microsimulation", stop)
+            events.clear()
+            with pytest.raises(Stop):
+                call()
+            expected = [("on", True), "simulation", "off"] if applies else ["simulation"]
+            assert events == expected, module.__name__
+
+    def test_the_output_records_how_branches_held_arrays(self, monkeypatch):
+        from analysis import branch_arrays
+        from analysis import compute_ai_scenarios as scenarios
+
+        monkeypatch.setattr(branch_arrays, "metadata", lambda: {"shared_until_first_read": True})
+        monkeypatch.setattr(scenarios, "runtime_fingerprint", lambda: {"digest": "x"})
+        metadata = scenarios._metadata(SimpleNamespace(), 2030, ["interest"])
+        assert metadata["branch_arrays"] == {"shared_until_first_read": True}
+
+    def test_the_runner_reports_no_local_lines_for_its_baseline_or_a_scenario(self, monkeypatch):
+        """policyengine-us 1.764.6 can't run with them (fiscal.check_local_lines)."""
+        from analysis import compute_ai_scenarios as scenarios
+
+        asked = []
+
+        def fake_components(sim, year, **kwargs):
+            asked.append(kwargs)
+            return {"total": 1.0}
+
+        monkeypatch.setattr(scenarios, "runtime_fingerprint", lambda: {"digest": "x"})
+        monkeypatch.setattr(scenarios, "extract_results", lambda *args, **kwargs: {})
+        monkeypatch.setattr(scenarios, "revenue_components", fake_components)
+        monkeypatch.setattr(scenarios, "state_revenue_components", lambda sim, year: {})
+        monkeypatch.setattr(scenarios, "net_fiscal_impact", lambda new, old: {})
+        monkeypatch.setattr(scenarios, "_baseline_context", lambda *args: {})
+        monkeypatch.setattr(scenarios, "_metrics_row", lambda metrics: {})
+        monkeypatch.setattr(scenarios, "modelled_factor_shares", lambda *args: {})
+        monkeypatch.setattr(scenarios, "social_security_cap_diagnostics", lambda *args: {})
+        monkeypatch.setattr(scenarios, "apply_ai_scenario", lambda sim, *args, **kwargs: (sim, {}))
+        result = scenarios.run_ai_scenarios(
+            scenarios=scenarios.default_scenario_grid()[:1],
+            microsim_factory=SimpleNamespace,
+            realization_sweep=(),
+            include_capital_scope_sensitivity=False,
+            checkpoint_path=None,
+        )
+        assert len(result["scenarios"]) == 1
+        assert asked == [{"local_lines": False}, {"local_lines": False}]
+
+    def test_transfer_detail_and_state_exposure_record_it_too(self, monkeypatch, tmp_path):
+        from analysis import branch_arrays
+        from analysis import compute_state_exposure as exposure
+        from analysis import compute_transfer_detail as detail
+
+        shared = {"shared_until_first_read": True}
+        monkeypatch.setattr(branch_arrays, "metadata", lambda: dict(shared))
+        for module in (detail, exposure):
+            monkeypatch.setattr(module, "runtime_fingerprint", lambda: {"digest": "x"})
+            monkeypatch.setattr(module, "managed_us_microsimulation", SimpleNamespace)
+        totals = {"household_benefits": 1e9, "snap": 1e9}
+        monkeypatch.setattr(detail, "benefit_programs", lambda sim, year: ["snap"])
+        monkeypatch.setattr(detail, "program_totals", lambda sim, year, programs: dict(totals))
+        monkeypatch.setattr(detail, "apply_ai_scenario", lambda sim, *args, **kwargs: (sim, {}))
+        payload = detail.run(
+            checkpoint_path="none", verbose=False, output_path=str(tmp_path / "detail.json")
+        )
+        assert payload["metadata"]["branch_arrays"] == shared
+
+        # A baseline cached under another setting is recomputed, not relabelled.
+        runs = []
+        monkeypatch.setattr(exposure, "_verify_capital_only_states", lambda sim: None)
+        monkeypatch.setattr(
+            exposure, "state_revenue_components", lambda sim, year: runs.append(1) or {"CA": {"x": 1.0}}
+        )
+        cache = str(tmp_path / "baseline.json")
+        exposure.baseline_state_levels(verbose=False, cache_path=cache)
+        exposure.baseline_state_levels(verbose=False, cache_path=cache)
+        assert runs == [1]
+        shared["shared_until_first_read"] = False
+        with pytest.warns(UserWarning, match="branch setting"):
+            exposure.baseline_state_levels(verbose=False, cache_path=cache)
+        assert runs == [1, 1]

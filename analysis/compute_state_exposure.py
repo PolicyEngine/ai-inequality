@@ -48,6 +48,7 @@ import json
 import os
 import warnings
 
+from . import branch_arrays
 from .ai_scenarios import TARGET_YEAR
 from .fiscal import state_revenue_components
 from .policyengine_runtime import managed_us_microsimulation, runtime_fingerprint
@@ -106,11 +107,13 @@ def _verify_capital_only_states(sim):
             )
 
 
+@branch_arrays.sharing_where_ported()
 def baseline_state_levels(year=TARGET_YEAR, verbose=True, cache_path=None):
     """Per-state baseline own-source levels, cached so this runs once.
 
-    The cache records the runtime fingerprint and year, and is reused only by
-    the same runtime; a cache from another engine or dataset is recomputed.
+    The cache records the runtime fingerprint, the year and how branches held
+    arrays, and is reused only by a run that matches on all three; a cache from
+    another engine or dataset is recomputed.
     """
     cache_path = BASELINE_CACHE if cache_path is None else cache_path
     fingerprint = runtime_fingerprint()["digest"]
@@ -121,12 +124,14 @@ def baseline_state_levels(year=TARGET_YEAR, verbose=True, cache_path=None):
             isinstance(cached, dict)
             and cached.get("fingerprint") == fingerprint
             and cached.get("year") == year
+            and cached.get("branch_arrays") == branch_arrays.metadata()
         ):
             if verbose:
                 print("baseline state levels ... (cached)", flush=True)
             return cached["per_state"]
         warnings.warn(
-            f"{cache_path} was written by another runtime or year; recomputing.",
+            f"{cache_path} was written by another runtime, year or branch setting; "
+            "recomputing.",
             stacklevel=2,
         )
 
@@ -140,7 +145,12 @@ def baseline_state_levels(year=TARGET_YEAR, verbose=True, cache_path=None):
         _ensure_parent_dir(cache_path)
         with open(cache_path, "w") as handle:
             json.dump(
-                {"fingerprint": fingerprint, "year": year, "per_state": per_state},
+                {
+                    "fingerprint": fingerprint,
+                    "year": year,
+                    "branch_arrays": branch_arrays.metadata(),
+                    "per_state": per_state,
+                },
                 handle,
                 default=float,
             )
@@ -163,6 +173,7 @@ def _baseline_net(state_totals):
     ) / 1e9
 
 
+@branch_arrays.sharing_where_ported()
 def build(
     year=TARGET_YEAR,
     verbose=True,
@@ -265,11 +276,15 @@ def build(
         "metadata": {
             k: scenarios["metadata"].get(k)
             for k in (
+                "run_date",
+                "budget_lab_version",
                 "policyengine_version",
                 "country_model_version",
                 "certified_data_build_id",
             )
-        },
+        }
+        # The baseline's setting; its cache is reused only when it matches.
+        | {"branch_arrays": branch_arrays.metadata()},
         "states": ranked,
     }
 

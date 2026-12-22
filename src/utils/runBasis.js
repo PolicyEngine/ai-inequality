@@ -19,13 +19,18 @@ export const SCENARIO_CAPITAL =
 export const SCENARIO_REVENUE = "net revenue leaves out health coverage";
 
 // The scenarios take their GDP growth and 2030 labor shares from the Budget
-// Lab's July 2026 calibration of the Karger et al. (2026) survey (the labor
-// shares in AIScenarios' SCENARIO_INPUTS). aiScenariosData.json's figures come
-// from the 26 September 2026 run (dd16fee). The Budget Lab revised those
-// inputs on 9 October 2026 (AI-Fiscal v1.0.1, CHANGELOG.md); the rerun on the
-// revision is draft PR #108.
-export const SCENARIO_INPUTS_VINTAGE =
-  "inputs from the Budget Lab's July 2026 calibration, run in September 2026, before the Budget Lab revised those inputs on 9 October 2026";
+// Lab's calibration of the Karger et al. (2026) survey (the labor shares in
+// AIScenarios' SCENARIO_INPUTS). The Budget Lab revised those inputs on 9
+// October 2026 (AI-Fiscal v1.0.1, CHANGELOG.md). A run on the revision records
+// budgetLabVersion "v1.0.1" and the date it ran. The 26 September 2026 run on
+// the July inputs (dd16fee) predates both fields.
+export function scenarioInputsVintage(metadata) {
+  if (metadata?.budgetLabVersion !== "v1.0.1") {
+    return "inputs from the Budget Lab's July 2026 calibration, run in September 2026, before the Budget Lab revised those inputs on 9 October 2026";
+  }
+  const ran = longDate(metadata.runDate);
+  return `inputs from the Budget Lab's October 2026 calibration${ran ? `, run on ${ran}` : ""}`;
+}
 
 // Each sweep's "as of" date. The run line beside it names the model version
 // (Max, 18 December 2026: "yes as of, and cite the version of the pe

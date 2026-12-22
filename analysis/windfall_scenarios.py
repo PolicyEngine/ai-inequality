@@ -25,10 +25,10 @@ over the same four years, and leaves 2026 itself on CBO's path:
     g_Y = (1 + r_W)^4 / (G_CBO / (1 + g_CBO,2026)) - 1
 
 CBO's February 2026 projections put real GDP growth at 2.2% in 2026 (fourth
-quarter to fourth quarter) and about 1.8% a year after, and
-1.022 x 1.018^4 = 1.0976 reproduces the study's G_CBO. The g_Y is then
-expressed as the equivalent five-year `annual_gdp_growth`, so no constant in
-`ai_scenarios.py` changes.
+quarter to fourth quarter) and about 1.8% a year after. Rounded to four
+decimal places, 1.022 x 1.018^4 = 1.0976 reproduces the study's July G_CBO.
+Windfall keeps that four-decimal value and expresses g_Y as the equivalent
+five-year `annual_gdp_growth`.
 
 Labor share. Windfall's measure is wages and benefits as a share of nonfarm
 business income (BLS, 53.0% in Q3 2026). The study's is labor's share of
@@ -48,11 +48,15 @@ from .ai_scenarios import (
     BASELINE_LABOR_SHARE,
     CAPITAL_INCOME_VARS,
     CAPITAL_INCOME_VARS_EXCL_RETIREMENT,
-    CBO_CUMULATIVE_GROWTH_FACTOR,
+    CBO_GROWTH_2026,
     HORIZON_YEARS,
+    JULY_CBO_GROWTH_FACTOR,
+    JULY_TARGET_LABOR_SHARES,
     AIScenario,
-    build_scenario,
 )
+
+# Windfall is a study of record on the July inputs. Later changes to the
+# main study's inputs do not change Windfall's cells or comparison scenarios.
 
 WINDFALL_URL = "https://scenarios-2030.windfalltrust.org/scenariosreport5/compare"
 WINDFALL_METHODOLOGY_URL = (
@@ -65,17 +69,10 @@ WINDFALL_RETRIEVED = "2026-12-01"
 #: compounding the average annual rate."
 WINDFALL_HORIZON_YEARS = 4
 
-#: CBO's projected real GDP growth in 2026, fourth quarter to fourth quarter,
-#: from "The Budget and Economic Outlook: 2026 to 2036" (February 2026),
-#: https://www.cbo.gov/data/budget-economic-data (2.23% unrounded). With about
-#: 1.8% a year after, 1.022 x 1.018^4 = 1.0976, the study's
-#: `CBO_CUMULATIVE_GROWTH_FACTOR`, so this splits that factor along CBO's path.
-CBO_GROWTH_2026 = 0.022
-
 #: CBO's growth over Windfall's four years, 2026 to 2030, on the study's
 #: five-year factor. CBO's quarterly path gives 1.0744 from Q2 2026 to Q2 2030
 #: and 1.0732 from Q4 2026 to Q4 2030; this is 1.0740.
-CBO_GROWTH_2026_2030 = CBO_CUMULATIVE_GROWTH_FACTOR / (1 + CBO_GROWTH_2026)
+CBO_GROWTH_2026_2030 = JULY_CBO_GROWTH_FACTOR / (1 + CBO_GROWTH_2026)
 
 #: "Latest" column of Windfall's key-indicators table, except the top 1%
 #: share: the table rounds it to 21, and the page's own Top 1% chart reads
@@ -167,7 +164,7 @@ def excess_growth(annual_growth: float, mapping: str = "windfall_total") -> floa
     if mapping == "windfall_total":
         return (1 + windfall_total_growth(annual_growth)) / CBO_GROWTH_2026_2030 - 1
     if mapping == "plug_in":
-        return (1 + annual_growth) ** HORIZON_YEARS / CBO_CUMULATIVE_GROWTH_FACTOR - 1
+        return (1 + annual_growth) ** HORIZON_YEARS / JULY_CBO_GROWTH_FACTOR - 1
     raise ValueError(f"mapping must be one of {GROWTH_MAPPINGS}, got {mapping!r}")
 
 
@@ -179,7 +176,7 @@ def equivalent_annual_growth(
     Inverts g_Y = (1 + r)^5 / G_CBO - 1 for the study's five-year horizon.
     """
     g_y = excess_growth(annual_growth, mapping)
-    return ((1 + g_y) * CBO_CUMULATIVE_GROWTH_FACTOR) ** (1 / HORIZON_YEARS) - 1
+    return ((1 + g_y) * JULY_CBO_GROWTH_FACTOR) ** (1 / HORIZON_YEARS) - 1
 
 
 def labor_share_change(windfall_share: float) -> float:
@@ -262,6 +259,7 @@ class WindfallCell:
                 self.windfall_gdp_growth, self.growth_mapping
             ),
             target_labor_share=mapped_labor_share(self.windfall_labor_share),
+            cbo_growth_factor=JULY_CBO_GROWTH_FACTOR,
             inequality=self.inequality,
         )
 
@@ -359,7 +357,8 @@ def windfall_cells() -> list[WindfallCell]:
 
 #: The study's own scenarios, rerun in the same process so the comparison sits
 #: on one run and the rerun can be checked against the committed output.
-STUDY_SCENARIOS = ("Slow", "Moderate", "Rapid")
+STUDY_ANNUAL_GDP_GROWTH = {"Slow": 0.020, "Moderate": 0.026, "Rapid": 0.033}
+STUDY_SCENARIOS = tuple(STUDY_ANNUAL_GDP_GROWTH)
 
 
 #: The study scenario rerun without retirement distributions, to check that
@@ -368,4 +367,13 @@ STUDY_CAPITAL_SCOPE_RERUN = "Rapid"
 
 
 def study_scenarios() -> list[AIScenario]:
-    return [build_scenario(name, inequality="proportional") for name in STUDY_SCENARIOS]
+    return [
+        AIScenario(
+            name=name,
+            annual_gdp_growth=STUDY_ANNUAL_GDP_GROWTH[name],
+            target_labor_share=JULY_TARGET_LABOR_SHARES[name],
+            cbo_growth_factor=JULY_CBO_GROWTH_FACTOR,
+            inequality="proportional",
+        )
+        for name in STUDY_SCENARIOS
+    ]

@@ -142,6 +142,7 @@ def check_local_lines(sim, year):
     may also reach those programs, or the credit, inside an aggregate the
     counts can't open (``health_tanf.hidden_routes``), whose amount the lines
     would leave in place. A stand-in without a model passes.
+    ``check_premium_tax_credit_lines`` makes the credit's checks.
     """
     variables = health_tanf._variables(sim)
     for local, household, state in LOCAL_LINES:
@@ -172,6 +173,15 @@ def check_local_lines(sim, year):
                 f"{household} also reaches {local}'s programs inside aggregates the "
                 f"lines can't split: {hidden}; the federal lines subtract {local} once"
             )
+    check_premium_tax_credit_lines(sim, year)
+
+
+def check_premium_tax_credit_lines(sim, year):
+    """Refuse a model whose lines would miscount the premium tax credit in force.
+
+    The part of ``check_local_lines`` that also binds a run without local lines.
+    """
+    variables = health_tanf._variables(sim)
     ptc = health_tanf.PTC_IN_FORCE
     if ptc not in variables:
         return
@@ -198,15 +208,18 @@ def check_local_lines(sim, year):
             )
 
 
-def _refundable_credits(sim, year):
+def _refundable_credits(sim, year, local_lines=True):
     """The model's refundable credits, and the premium tax credit among them.
 
     Returns ``(model_total, premium_tax_credit)``. The premium tax credit is
     zero unless ``household_refundable_tax_credits`` adds it
     (``health_tanf.ptc_in_credit_lines``). Checks the local lines first
-    (``check_local_lines``).
+    (``check_local_lines``), or without ``local_lines`` only the credit's.
     """
-    check_local_lines(sim, year)
+    if local_lines:
+        check_local_lines(sim, year)
+    else:
+        check_premium_tax_credit_lines(sim, year)
     total = _hh_sum(sim, "household_refundable_tax_credits", year)
     if not health_tanf.ptc_in_credit_lines(sim, year):
         return total, 0.0
@@ -217,7 +230,7 @@ def _tu_sum(sim, var, year=YEAR):
     return float(sim.calculate(var, period=year).sum())
 
 
-def revenue_components(sim, year=YEAR, health_frame=None):
+def revenue_components(sim, year=YEAR, health_frame=None, local_lines=True):
     """Return a comprehensive, non-overlapping revenue/transfer decomposition.
 
     Top-line aggregates (these reconcile to household net income):
@@ -258,8 +271,18 @@ def revenue_components(sim, year=YEAR, health_frame=None):
     credit (``premium_tax_credit_in_force``), because the federal health line
     counts it; ``household_refundable_tax_credits_model`` keeps the model's
     total for the net-income identity.
+
+    ``local_lines=False`` is for a run that reports no local line and no line
+    that subtracts one. It leaves out the local credits and benefits, and with
+    them the checks on how the household and state aggregates hold local
+    programs. policyengine-us 1.764.6 needs it: its ``household_benefits``
+    doesn't add Denver's property tax relief, so ``check_local_lines`` refuses
+    the model. No total here uses the local amounts. The charts' lines do, so
+    a ``health_frame`` needs them.
     """
-    refundable_model, ptc_in_force = _refundable_credits(sim, year)
+    if health_frame is not None and not local_lines:
+        raise ValueError("the charts' lines subtract the local lines; pass local_lines=True")
+    refundable_model, ptc_in_force = _refundable_credits(sim, year, local_lines)
     components = {
         # --- Aggregates (use these for totals) ---
         "household_tax_before_refundable_credits": _hh_sum(
@@ -269,8 +292,14 @@ def revenue_components(sim, year=YEAR, health_frame=None):
         "household_refundable_tax_credits_model": refundable_model,
         "premium_tax_credit_in_force": ptc_in_force,
         DEPENDENT_INCOME_TAX: _hh_sum_if_defined(sim, DEPENDENT_INCOME_TAX, year),
-        LOCAL_REFUNDABLE_CREDITS: _hh_sum_if_defined(sim, LOCAL_REFUNDABLE_CREDITS, year),
-        LOCAL_BENEFITS: _hh_sum_if_defined(sim, LOCAL_BENEFITS, year),
+        **(
+            {
+                LOCAL_REFUNDABLE_CREDITS: _hh_sum_if_defined(sim, LOCAL_REFUNDABLE_CREDITS, year),
+                LOCAL_BENEFITS: _hh_sum_if_defined(sim, LOCAL_BENEFITS, year),
+            }
+            if local_lines
+            else {}
+        ),
         "household_benefits": _hh_sum(sim, "household_benefits", year),
         "employer_payroll_tax": _hh_sum(sim, "employer_payroll_tax", year),
         # --- Federal income tax subcomponents (sum to fed income tax portion) ---
@@ -379,9 +408,14 @@ def net_fiscal_impact(components, baseline_components):
         - delta["household_benefits_change"]
     )
     delta["_identity_residual"] = market_minus_net_change - household_side_change
-    delta["local_transfers_change"] = delta.get(
-        f"{LOCAL_REFUNDABLE_CREDITS}_change", 0.0
-    ) + delta.get(f"{LOCAL_BENEFITS}_change", 0.0)
+    local_changes = [
+        delta[f"{variable}_change"]
+        for variable in (LOCAL_REFUNDABLE_CREDITS, LOCAL_BENEFITS)
+        if variable in components
+    ]
+    # A run without local lines gets no local total: zero would read as measured.
+    if local_changes:
+        delta["local_transfers_change"] = sum(local_changes)
 
     delta["taxes_outside_charts_change"] = sum(
         delta.get(f"{variable}_change", 0.0) for variable in OUTSIDE_CHART_TAXES
@@ -399,7 +433,7 @@ def net_fiscal_impact(components, baseline_components):
             - states_chart_change(delta)
             - delta["taxes_outside_charts_change"]
             # Local refundable credits and benefits sit in no chart either.
-            + delta["local_transfers_change"]
+            + delta.get("local_transfers_change", 0.0)
         )
 
     return delta

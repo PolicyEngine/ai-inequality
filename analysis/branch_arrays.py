@@ -445,6 +445,21 @@ def shared_branch_arrays(freeze_sources: bool = True):
             uninstall()
 
 
+@contextlib.contextmanager
+def sharing_where_ported(freeze_sources: bool = True):
+    """``shared_branch_arrays`` where ``port_applies``; otherwise change nothing.
+
+    The scenario scripts decorate their entry points with it. A core that ships
+    #556 shares branch arrays itself, and a core the port doesn't know keeps
+    its own copies. ``metadata`` records which of the three a run got.
+    """
+    if port_applies():
+        with shared_branch_arrays(freeze_sources):
+            yield
+    else:
+        yield
+
+
 #: The first policyengine-core release that ships #556 itself.
 NATIVE_SHARING_CORE = (3, 32, 12)
 
