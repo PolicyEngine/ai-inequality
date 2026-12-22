@@ -19,7 +19,14 @@ The branch `data-gaps-sensitivity` adds:
 - **survey-acs** and **wide-acs:** the same, after owners' missing property tax is filled to the ACS total
   (`../property_tax/build_data.py`, the `acs` fill at `df312d9`), so both known gaps are closed at once.
 
-None is Microcosm's fix. `run.py` then runs the paper's own sweep on the whole file, at 0, 10, 50 and 100%.
+The branch `data-gaps-sensitivity-2` adds:
+
+- **filers:** Microcosm's rule. The head and spouse hold the whole predicted total, and dependents keep what they
+  reported on top of it.
+- **drop:** as `survey`, but the difference is removed instead of moved, in case it doesn't belong in that home.
+- **filers-acs:** `filers` with owners' property tax filled to the ACS total first.
+
+None is a rebuilt file. `run.py` then runs the paper's own sweep on the whole file, at 0, 10, 50 and 100%.
 
 ## Limits set before the first run
 

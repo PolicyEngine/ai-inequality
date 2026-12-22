@@ -1,6 +1,6 @@
 """Write the paper's household file with tax-record income moved off copied dependents, or not.
 
-usage: build_data.py SOURCE.h5 OUT.h5 base|narrow|survey|wide
+usage: build_data.py SOURCE.h5 OUT.h5 base|narrow|survey|filers|drop|wide
 
 The Microcosm file behind the paper adds a copy of each survey household with predicted tax-record amounts. A step
 splits each tax unit's predicted total across its people by what each reported; where nobody reported any, the first
@@ -10,6 +10,12 @@ all of it. ``wide`` moves every amount the step wrote on any copied dependent, w
 including amounts the person may really have. ``survey`` sits between them: each copied dependent goes back to what
 they reported in the survey, which every copy still carries in the raw survey columns, and gives up every amount of a
 kind the survey doesn't ask about. All three move the difference to the tax unit's head, so unit totals hold.
+
+``filers`` is Microcosm's rule: the head and spouse hold the whole predicted total, and dependents keep what they
+reported on top of it. It applies to the kinds the step predicted afresh in this file (self-employment, pensions,
+retirement withdrawals, rent, farm and the kinds the survey doesn't ask about). Copies' wages, dividends, interest and
+gains already add up to the survey's, so giving the head a dependent's survey amount there would count it twice.
+``drop`` is ``survey`` with the difference removed instead of moved, in case that income doesn't belong in the home.
 
 This is an approximation made to bracket the effect on the paper. It isn't Microcosm's fix.
 """
@@ -90,6 +96,21 @@ def kept_under_survey(person):
     return keep
 
 
+# Kinds predicted afresh in this file, where ``filers`` gives the head the dependent's whole amount.
+PREDICTED = ["SEMP_VAL", "PNSN_VAL", "DST_VAL1", "RNT_VAL", "FRSE_VAL"]
+
+
+def reported_on_top(person):
+    """What each copied dependent keeps under ``filers``, by column: the survey amount of each predicted kind."""
+    extra = {}
+    for raw, columns, losses in ASKED:
+        if raw[0] in PREDICTED:
+            reported = person[raw].astype(float).fillna(0).sum(axis=1)
+            extra[columns[0]] = reported if losses else reported.clip(lower=0)
+            extra.update({c: 0.0 * reported for c in columns[1:]})
+    return extra
+
+
 def move(household, person, variant):
     """``person`` with the misplaced amounts on each tax unit's head, and a summary."""
     unit = person["person_tax_unit_id"]
@@ -104,10 +125,16 @@ def move(household, person, variant):
     weight = person["person_household_id"].map(household.set_index("household_id")["household_weight"])
     result = person.copy()
     moved = {}
-    keep = kept_under_survey(person) if variant == "survey" else {c: 0.0 * person[c].astype(float) for c in COLUMNS}
+    if variant in ("survey", "filers", "drop"):
+        keep = kept_under_survey(person)
+    else:
+        keep = {c: 0.0 * person[c].astype(float) for c in COLUMNS}
+    on_top = reported_on_top(person) if variant == "filers" else {}
+    keep.update(on_top)
     for column in keep:
-        values = person[column].astype(float) - keep[column]
-        take = dependent & (values != 0)
+        held = person[column].astype(float)
+        values = held if column in on_top else held - keep[column]
+        take = dependent & ((values != 0) | (keep[column] != held))
         if variant == "narrow":
             holders = (values != 0).groupby(unit).transform("sum")
             take &= first & (holders == 1)
@@ -117,34 +144,39 @@ def move(household, person, variant):
         to = head_of[unit[rows]].to_numpy()
         new = person[column].astype(float)
         new[rows] = keep[column][rows]
-        new = new.add(pd.Series(values[rows].to_numpy(), index=to).groupby(level=0).sum(), fill_value=0.0)
+        if variant != "drop":
+            new = new.add(pd.Series(values[rows].to_numpy(), index=to).groupby(level=0).sum(), fill_value=0.0)
         result[column] = new
         flag = FLAGS.get(column)
-        if flag:
+        if flag and variant != "drop":
             result.loc[to[person.loc[rows, flag].to_numpy(bool)], flag] = True
         moved[column] = {
             "b": float((values * weight)[rows].sum() / 1e9),
             "abs_b": float((values.abs() * weight)[rows].sum() / 1e9),
             "people": int(len(rows)),
         }
-    check(person, result, unit, copied, weight, list(keep))
+    gain = {c: (keep[c].where(dependent, 0.0) if c in on_top else 0.0 * weight) for c in keep}
+    if variant == "drop":
+        gain = {c: (keep[c] - person[c].astype(float)).where(dependent, 0.0) for c in keep}
+    check(person, result, unit, copied, weight, gain)
     return result, moved
 
 
-def check(before, after, unit, copied, weight, columns):
-    """Only copied people change, and no tax unit or national total does."""
+def check(before, after, unit, copied, weight, gain):
+    """Only copied people change, and each tax unit's and the nation's totals change only by ``gain``."""
+    columns = list(gain)
     assert before.index.equals(after.index) and list(before.columns) == list(after.columns)
     kept = [c for c in before.columns if c not in columns and c not in FLAGS.values()]
     assert before[kept].equals(after[kept])
     assert before[~copied].astype(object).equals(after[~copied].astype(object))
     for c in columns:
-        a, b = before[c].astype(float), after[c].astype(float)
+        a, b = before[c].astype(float) + gain[c], after[c].astype(float)
         assert np.allclose(a.groupby(unit).sum(), b.groupby(unit).sum(), rtol=1e-9, atol=1e-4), c
         assert np.isclose((a * weight).sum(), (b * weight).sum(), rtol=1e-9, atol=1), c
 
 
 def main(source, out, variant):
-    if variant not in ("base", "narrow", "survey", "wide"):
+    if variant not in ("base", "narrow", "survey", "filers", "drop", "wide"):
         raise SystemExit(f"unknown variant {variant}")
     note = {"variant": variant}
     if os.path.exists(f"{source}.json"):

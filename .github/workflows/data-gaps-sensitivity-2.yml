@@ -1,0 +1,91 @@
+name: Data gaps sensitivity 2
+
+on:
+  push:
+    branches:
+      - data-gaps-sensitivity-2
+
+permissions:
+  contents: read
+
+concurrency:
+  group: data-gaps-sensitivity-2
+  cancel-in-progress: true
+
+jobs:
+  run:
+    name: ${{ matrix.variant }} ${{ matrix.levels }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [filers, drop, filers-acs]
+        levels: ["0,10", "0,50,100"]
+    env:
+      SOURCE_URL: https://huggingface.co/datasets/policyengine/populace-us/resolve/931efd6c3015bc8a5b24480608fde9c47ce5d003/releases/microcosm-us-2024-national/populace-us-2024-spm-20260915/populace_us_2024.h5
+      SOURCE_SHA256: 6496cc4393d4d3c6574f76eca231de5898c803b9067645591fd5c4d3e65aee84
+      ANALYSIS_COMMIT: 43841e7517851719fb844c51126ab89167c3f2da
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      NAME: ${{ matrix.variant }}-${{ matrix.levels == '0,10' && 'low' || 'high' }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Check that only the test was added to the paper's commit
+        run: |
+          git diff --name-only "$ANALYSIS_COMMIT" HEAD | tee changed.txt
+          ! grep -vE '^(analysis/sensitivity/(dependents|property_tax)/|\.github/workflows/(dependents-sensitivity|data-gaps-sensitivity(-2)?)\.yml$)' changed.txt
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install the paper's packages
+        run: python -m pip install --no-deps -r analysis/sensitivity/dependents/requirements-frozen.txt
+
+      - name: Add swap
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          sudo swapoff -a
+          sudo fallocate -l 32G /swap-test
+          sudo chmod 600 /swap-test
+          sudo mkswap /swap-test
+          sudo swapon /swap-test
+          free -g
+
+      - name: Download the paper's file
+        run: |
+          mkdir -p "$RUNNER_TEMP/d"
+          for i in 1 2 3 4 5 6 7 8; do
+            curl -fsSL -o "$RUNNER_TEMP/d/source.h5" "$SOURCE_URL" && break
+            sleep $((i * 30))
+          done
+          echo "$SOURCE_SHA256  $RUNNER_TEMP/d/source.h5" | sha256sum -c
+
+      - name: Fill owners' missing property tax to the ACS total
+        if: endsWith(matrix.variant, '-acs')
+        run: |
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/d/hus.zip" https://www2.census.gov/programs-surveys/acs/data/pums/2024/1-Year/csv_hus.zip
+          python -I analysis/sensitivity/property_tax/build_data.py "$RUNNER_TEMP/d/source.h5" "$RUNNER_TEMP/d/hus.zip" "$RUNNER_TEMP/d/filled.h5" acs full
+          rm "$RUNNER_TEMP/d/hus.zip"
+          mv "$RUNNER_TEMP/d/filled.h5" "$RUNNER_TEMP/d/source.h5"
+          mv "$RUNNER_TEMP/d/filled.h5.json" "$RUNNER_TEMP/d/source.h5.json"
+
+      - name: Move tax-record income off copied dependents
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: python -I analysis/sensitivity/dependents/build_data.py "$RUNNER_TEMP/d/source.h5" "$RUNNER_TEMP/d/data.h5" "${VARIANT%-acs}"
+
+      - name: Run the paper's sweep
+        run: |
+          rm "$RUNNER_TEMP/d/source.h5"
+          PYTHONPATH="$PWD" python -u analysis/sensitivity/dependents/run.py "$RUNNER_TEMP/d/data.h5" "${{ matrix.levels }}" "$NAME.json"
+
+      - name: Upload the aggregates
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.NAME }}
+          path: ${{ env.NAME }}.json
+          if-no-files-found: error
