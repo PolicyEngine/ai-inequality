@@ -32,7 +32,7 @@ except UnitBudgetExhausted:
 with open(f"{args.data}.json") as f:
     data = json.load(f)
 result["sensitivity"] = {
-    "test": "does Rapid's poverty change keep its sign? PolicyEngine/microcosm#2105 and #2134",
+    "test": "rental income and long-term gains on the 16 December build, PolicyEngine/microcosm#1228",
     "data": data,
     "source_dataset": os.environ["SOURCE_URL"],
     "source_sha256": os.environ["SOURCE_SHA256"],

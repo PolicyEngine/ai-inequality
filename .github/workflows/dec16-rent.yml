@@ -1,22 +1,20 @@
-name: December file dependents
+name: December file rental income
 
-# How much of the Budget Lab memo's higher Rapid revenue on the 16 December build comes from tax-record income that build puts
-# on dependents (PolicyEngine/microcosm#2105)? A sensitivity test: this branch isn't meant to merge.
+# How much of the Budget Lab memo's higher Rapid revenue on the 16 December build comes from its rental income, which is
+# 2.9 times its IRS-based target (PolicyEngine/microcosm#1228)? A sensitivity test: this branch isn't meant to merge.
 on:
   push:
     branches:
-      - dec16-dependents-2
+      - dec16-rent
 
 permissions:
   contents: read
 
 concurrency:
-  group: dec16-dependents-2
+  group: dec16-rent
   cancel-in-progress: true
 
 env:
-  TESTS_COMMIT: 33b3d77c1689e00220ad5fa00f74b76c4b9e5a2b # the dependents and property tax edits, on the paper's commit
-  SEP_TARGET: "2.4"
   HF: https://huggingface.co/datasets/policyengine/populace-us/resolve
   DEC16: 2155df16b8cae2c30b30000355835a3a2d2c2a19/releases/microcosm-us-2024-national/populace-us-2024-3b3de63-5f8ee819d241-20261216T170247Z/microcosm_us_2024.h5
   DEC16_SHA256: 23f749c812fca2c4674a51ec82d9e03c223816d26f72f3617f3856d602647f08
@@ -30,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [survey_cap, drop_income]
+        variant: [rent, gains, rent-gains]
     env:
       ANALYSIS_COMMIT: a4a623e38b1c1b6d8a84b7201a685c7812b668da
       DATA_REVISION: 26dcad66867687f15735dc4926523e3741920836
@@ -46,10 +44,6 @@ jobs:
         with:
           ref: ${{ env.ANALYSIS_COMMIT }}
           path: code
-      - uses: actions/checkout@v6
-        with:
-          ref: ${{ env.TESTS_COMMIT }}
-          path: tests
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
@@ -62,7 +56,12 @@ jobs:
           url="$HF/$DEC16"; sha=$DEC16_SHA256
           curl -fsSL --retry 8 --retry-all-errors -o d/source.h5 "$url"
           echo "$sha  d/source.h5" | sha256sum -c
-          python -I helpers/.github/sep-sensitivity/build_dec16.py tests/analysis/sensitivity/dependents/build_data.py d/source.h5 d/data.h5 "$V"
+          case "$V" in
+            rent) scale=(rental_income=92.3) ;;
+            gains) scale=(long_term_capital_gains_before_response=1087.4) ;;
+            rent-gains) scale=(rental_income=92.3 long_term_capital_gains_before_response=1087.4) ;;
+          esac
+          python -I helpers/.github/sep-sensitivity/scale_income.py d/source.h5 d/data.h5 "${scale[@]}"
           rm d/source.h5
           echo "SOURCE_URL=$url" >> "$GITHUB_ENV"; echo "SOURCE_SHA256=$sha" >> "$GITHUB_ENV"
           cp d/data.h5.json out/data.json
