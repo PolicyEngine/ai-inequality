@@ -113,7 +113,7 @@ def main():
     band = ks["Rapid"]
     ax.axvspan(0, band, color=TEAL, alpha=0.08)
     ax.annotate(
-        "forecast-equivalent range\n"
+        "range of the three scenarios\n"
         f"(Slow {ks['Slow']:.1f}, Moderate {ks['Moderate']:.1f}, Rapid {ks['Rapid']:.1f})",
         xy=(band, ax.get_ylim()[0]),
         xytext=(10, 780),
@@ -209,7 +209,7 @@ def main():
     ax.axhline(0, color=GRAY, lw=0.8, ls=(0, (4, 3)))
     ax.plot(
         [100 * r for r in rates], revs, color=TEAL, lw=2, marker="o", ms=3.5,
-        label="Household-sector net revenue",
+        label="Net revenue",
     )
     ax.plot(
         [100 * r for r in rates],
@@ -217,7 +217,7 @@ def main():
         color=NAVY,
         lw=1.3,
         ls="--",
-        label=f"Plus their corporate wedge (+${wedge:.0f}B)",
+        label=f"Plus the Budget Lab's corporate tax estimate (+${wedge:.0f}B)",
     )
     # Breakeven.
     breakeven = realization_breakeven(grid)
@@ -249,7 +249,7 @@ def main():
     xs = np.arange(3)
     fig, ax = plt.subplots(figsize=(5.6, 3.1))
     ax.bar(xs - 0.22, gross, 0.2, color=NAVY, label="Gross tax collections")
-    ax.bar(xs, transfers, 0.2, color=BAD, label="Automatic transfer response")
+    ax.bar(xs, transfers, 0.2, color=BAD, label="Benefits and refundable credits")
     ax.bar(xs + 0.22, net, 0.2, color=TEAL, label="Net revenue")
     ax.axhline(0, color=GRAY, lw=0.8)
     ax.set_xticks(xs)

@@ -113,9 +113,10 @@ INEQUALITY_SENSITIVITY = 1.0
 CORPORATE_TAX_SCOPE_NOTE = (
     "PolicyEngine-US models household taxes and benefits. It has no corporate "
     "income tax, so revenue totals here exclude the corporate channel that "
-    "contributes a large share of the Budget Lab's headline figure. Compare "
-    "our totals to their individual income tax plus payroll lines, not to "
-    "their all-in number."
+    "contributes a large share of the Budget Lab's headline figure. Our "
+    "totals also include state income taxes and subtract benefits, which "
+    "theirs leave out, so compare the two only on the federal income and "
+    "payroll tax lines."
 )
 
 #: Labor income sources. Positive values only: a loss is not income that AI can
