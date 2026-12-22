@@ -1,0 +1,76 @@
+name: SEP baseline totals
+
+# National current-law totals for 2026 with and without the September file's extra taxable SEP withdrawals
+# (PolicyEngine/microcosm#2134). A sensitivity test: this branch isn't meant to merge.
+on:
+  push:
+    branches:
+      - sep-baseline
+
+permissions:
+  contents: read
+
+env:
+  SEPT: https://huggingface.co/datasets/policyengine/populace-us/resolve/931efd6c3015bc8a5b24480608fde9c47ce5d003/releases/microcosm-us-2024-national/populace-us-2024-spm-20260915/populace_us_2024.h5
+  SOURCE_SHA256: 6496cc4393d4d3c6574f76eca231de5898c803b9067645591fd5c4d3e65aee84
+  TESTS_COMMIT: 33b3d77c1689e00220ad5fa00f74b76c4b9e5a2b
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+jobs:
+  totals:
+    name: ${{ matrix.variant }} on ${{ matrix.engine }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [stored, sep]
+        engine: ["2.238.11", "2.230.2"]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: helpers
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.TESTS_COMMIT }}
+          path: code
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install the engine
+        run: |
+          set -euo pipefail
+          if [ "${{ matrix.engine }}" = 2.238.11 ]; then
+            python -m pip install --no-deps -r code/analysis/sensitivity/dependents/requirements-frozen.txt
+          else
+            python -m pip install "policyengine-us==${{ matrix.engine }}" tables
+          fi
+          python -m pip freeze > "$GITHUB_WORKSPACE/packages.txt"
+      - name: Add swap
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          sudo swapoff -a
+          sudo fallocate -l 32G /swap-test
+          sudo chmod 600 /swap-test
+          sudo mkswap /swap-test
+          sudo swapon /swap-test
+      - name: Build this version's file
+        run: |
+          set -euo pipefail
+          mkdir d
+          curl -fsSL --retry 8 --retry-all-errors -o d/source.h5 "$SEPT"
+          echo "$SOURCE_SHA256  d/source.h5" | sha256sum -c
+          if [ "${{ matrix.variant }}" = sep ]; then
+            python -I helpers/.github/sep-sensitivity/scale_sep.py d/source.h5 d/data.h5 2.4; rm d/source.h5
+          else
+            mv d/source.h5 d/data.h5; echo '{"variant": "stored"}' > d/data.h5.json
+          fi
+      - name: Total the baseline
+        run: python -u helpers/.github/sep-sensitivity/baseline.py d/data.h5 totals.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: totals-${{ matrix.variant }}-${{ matrix.engine }}
+          path: |
+            totals.json
+            packages.txt
+          if-no-files-found: error
