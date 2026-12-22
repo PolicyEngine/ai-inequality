@@ -228,6 +228,7 @@
     },
     "self_employment_2024": {
       "over_irs_by_at_least_pct": 75,
+      "specified_service_share_pct": {"july": 44, "dec16": 43},
       "builds": [
         "july",
         "dec16"

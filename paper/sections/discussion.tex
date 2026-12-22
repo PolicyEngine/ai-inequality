@@ -75,8 +75,9 @@ Five approximate fixes, each run on five of the twelve scenario cases, moved net
 revenue estimates by less than \$2B and poverty changes by less than \num{0.02}
 points. The microdata hold
 \href{https://github.com/PolicyEngine/us-model-version-drift/actions/runs/51008880881}{at
-least 75\% more} self-employment income than the IRS reports, which we count as
-labor income.
+least 75\% more} self-employment income than the IRS reports. We shock ordinary
+self-employment income as labor income and leave income from specified service
+businesses, more than 40\% of the total, at its baseline level.
 \href{https://github.com/PolicyEngine/microcosm/issues/1228}{PolicyEngine/microcosm\#1228}
 and \href{https://github.com/PolicyEngine/microcosm/issues/1388}{\#1388} describe
 faults in how we match it to IRS totals. We have not measured how this excess, or

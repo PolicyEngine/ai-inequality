@@ -20,6 +20,7 @@ from analysis.ai_scenarios import (
     CBO_CUMULATIVE_GROWTH_FACTOR,
     CBO_GROWTH_2026,
     CBO_GROWTH_2027_ON,
+    LABOR_INCOME_VARS,
     rescale_labor_income,
 )
 
@@ -271,7 +272,7 @@ def test_opening_paragraph(paper):
     assert -float(narrower) == _pnum(paper, "RapidCompPovPp")
     average = CBO_CUMULATIVE_GROWTH_FACTOR ** (1 / 5) - 1
     assert float(baseline) == round(100 * average, 1)
-    path = _memo_has(r"CBO's growth path of ([\d.]+)% in 2026 and ([\d.]+)% a year after")
+    path = _memo_has(r"CBO's real GDP path of ([\d.]+)% in 2026 and ([\d.]+)% a year after")
     assert [float(p) / 100 for p in path] == pytest.approx(
         [CBO_GROWTH_2026, CBO_GROWTH_2027_ON]
     )
@@ -719,7 +720,7 @@ def test_tilt_channels(run):
     )
 
     takes = _memo_has(
-        r"collect less of each added dollar, (\d+)% against (\d+)%, because"
+        r"collect less of each added dollar, (\d+)% against (\d+)%, mainly because"
     )
     rates = [r["total_rev_change_b"] / r["market_income_change_b"] for r in (prop, fixed)]
     assert [float(t) for t in takes] == [round(100 * rate) for rate in rates]
@@ -1136,6 +1137,36 @@ def test_issue_labels_match_their_links(path):
         )
     ]
     assert len(links) == 6 and all(a == b for a, b in links)
+
+
+def test_tax_on_each_added_dollar(run):
+    """The shift cuts the payroll share of added income, not the income tax share."""
+    fixed = _grid_row(run, "Rapid / shares fixed")
+    shifted = _grid_row(run, PROP)
+
+    def share(row, key):
+        return round(100 * row[key] / row["market_income_change_b"])
+
+    groups = _memo_has(
+        r"Governments also collect less of each added dollar, (\d+)% against (\d+)%, "
+        r"mainly because added capital income pays no payroll tax\. Federal income tax "
+        r"takes slightly more of each added dollar with the shift, (\d+)% against (\d+)%"
+    )
+    assert [int(g) for g in groups] == [
+        share(row, key)
+        for key in ("total_rev_change_b", "fed_income_tax_change_b")
+        for row in (shifted, fixed)
+    ]
+    text = _plain("paper/sections/results.tex")
+    assert f"with the tilt, {groups[2]}% against {groups[3]}%" in text
+
+
+def test_specified_service_income_is_not_shocked(data_tests):
+    assert "sstb_self_employment_income" not in LABOR_INCOME_VARS
+    held = data_tests[2]["later_build"]["self_employment_2024"]
+    assert min(held["specified_service_share_pct"].values()) > 40
+    for path in WRITE_UPS:
+        assert re.search(r"leave income from specified service businesses.*? more than 40%", _plain(path))
 
 
 @pytest.mark.parametrize("path", DATA_TEXTS)

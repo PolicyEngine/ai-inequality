@@ -95,7 +95,8 @@ setting it changes taxable income:
 
 Qualified and non-qualified dividends add up to ordinary dividends, and short-
 and long-term gains to capital gains, so nothing counts twice. We do not shock
-`tax_exempt_interest_income`. A quarter of `partnership_s_corp_income` takes the
+`tax_exempt_interest_income` or `sstb_self_employment_income`, the
+self-employment income of specified service businesses. A quarter of `partnership_s_corp_income` takes the
 capital growth rate and the rest takes the labor growth rate.
 
 Some benefit formulas read stored earnings instead of the variables above: the
@@ -219,7 +220,9 @@ self-employment income than the IRS reports, measured on our 15 September 2026
 file, which has the same values.
 [PolicyEngine/microcosm#1228](https://github.com/PolicyEngine/microcosm/issues/1228)
 and [#1388](https://github.com/PolicyEngine/microcosm/issues/1388) describe faults
-in how we match it to IRS totals. We count that income as labor income. We have not
+in how we match it to IRS totals. We shock ordinary self-employment income as labor
+income and leave income from specified service businesses, more than 40% of the
+total, at its baseline level. We have not
 measured how this excess, or the missing returns above $10 million, affects the
 results. We are working to correct these errors.
 
@@ -266,7 +269,8 @@ results leave out any rise in the poverty line as living standards grow.
 
 The Budget Lab's total is federal individual income tax net of refundable
 credits, plus payroll tax, plus a corporate tax estimate. Our net revenue covers
-federal and state taxes less refundable credits and benefits. `reconcile_budget_lab.py`
+federal, state and local taxes on households and employers' payroll taxes, less
+refundable credits and benefits. `reconcile_budget_lab.py`
 puts both on the Budget Lab's basis. It takes our federal income tax net of
 refundable credits, adds payroll tax, and adds the Budget Lab's own corporate
 estimate.

@@ -114,9 +114,10 @@ through 2030 and labor shares of 55.0%, 54.0% and 52.0% in 2030, down from
 55.5%. With Rapid's forecast shares, labor income ends 0.41% above the baseline
 path and capital income 15.60% above it.
 
-The table shows changes in 2030, in $B, from a baseline that follows CBO's growth
-path of 2.2% in 2026 and 1.8% a year after that. Current law applies in the
-baseline and in every scenario. Revenue counts
+The table shows changes in 2030, in $B, from a baseline that grows our 2024
+microdata to 2030 with CBO's projections of each type of income. Each scenario adds
+the growth it forecasts beyond CBO's real GDP path of 2.2% in 2026 and 1.8% a year
+after that. Current law applies in the baseline and in every scenario. Revenue counts
 household taxes and employer payroll taxes, less refundable credits and
 benefits. The income tax column covers federal tax, and it and the state column
 come before refundable credits. In the baseline, we estimate SPM poverty of
@@ -158,9 +159,14 @@ set growth rates for a national economy in which labor earns 55.5% of income. In
 our microdata labor earns 75%, three times what capital does, so faster growth
 in capital income doesn't make up for slower growth in labor income. We estimate
 that households' market income rises $887B with the forecast shift and $1,519B
-with shares fixed. Governments also collect less of each added dollar, 31%
-against 38%, because added capital income pays no payroll tax and part of it
-faces lower income tax rates.
+with shares fixed, although GDP grows by the same amount in both. Surveys and tax
+returns miss unrealized gains, retained earnings and imputed returns, so part of
+the forecast growth in capital income never enters our model, and we count the tax
+on that missing growth as lost revenue.
+
+Governments also collect less of each added dollar, 31% against 38%, mainly
+because added capital income pays no payroll tax. Federal income tax takes slightly
+more of each added dollar with the shift, 25% against 24%.
 
 The Budget Lab reports that Rapid's revenue gain would be nearly twice as large
 with factor shares fixed. Its total covers federal individual income tax,
@@ -356,8 +362,11 @@ to correct, so no row below gives a corrected estimate.
   of it than the IRS reports.
   [PolicyEngine/microcosm#1228](https://github.com/PolicyEngine/microcosm/issues/1228)
   and [#1388](https://github.com/PolicyEngine/microcosm/issues/1388) describe faults
-  in how we match it to IRS totals. Our scenarios count it as labor income, and we
-  haven't measured how the excess affects them.
+  in how we match it to IRS totals. Our scenarios raise or lower ordinary
+  self-employment income with other labor income. They leave income from specified
+  service businesses, such as law and medical practices, at its baseline level, and
+  those businesses earn more than 40% of the self-employment income in both builds.
+  We haven't measured how the excess affects our estimates.
 - **Sampling.** The 0.17-point fall in poverty in Rapid has a 95% interval of
   0.06 to 0.30 points. Our microdata pair survey households with copies that carry
   amounts from tax records, so we resampled each household together with its
