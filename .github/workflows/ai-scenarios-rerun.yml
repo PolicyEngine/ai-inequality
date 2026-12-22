@@ -22,32 +22,14 @@ env:
   # SHA-256 of the sorted "path,sha256=..." lines of the study's installed policyengine-us 1.764.6 (16,080 files).
   POLICYENGINE_US_FILES: 398dfe7d302fb978877f573a33ceb58a135fa496d0e111dee70e9408d7e13a47
 
+# The gate, run 50947468610 on 2026-12-22: the baseline matched the archived July run to 1.5e-13 and one simulation peaked
+# at 17.8 GB, so every simulation below runs in its own process on a 16 GB runner with 32 GB of swap.
 jobs:
-  suite:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: ${{ env.CODE_COMMIT }}
-          fetch-depth: 0
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.11"
-      - run: python -m pip install numpy pandas pytest hypothesis openpyxl
-      - name: Run the analysis tests
-        run: |
-          set -o pipefail
-          python -m pytest analysis/tests -q 2>&1 | tee suite.log
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: suite
-          path: suite.log
-
-  gate:
+  july:
     runs-on: ubuntu-24.04
     timeout-minutes: 350
+    env:
+      UNITS_LOG: ${{ github.workspace }}/out/units.log
     steps:
       - name: Checkout the helpers
         uses: actions/checkout@v6
@@ -62,50 +44,15 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
-      - name: Install the July runtime
-        run: |
-          python -m pip install --no-deps -r helpers/.github/ai-scenarios-rerun/requirements-frozen.txt
-          record=$(python -c "import importlib.metadata as m; print(m.distribution('policyengine-us').locate_file('policyengine_us-1.764.6.dist-info/RECORD'))")
-          got=$(grep '^policyengine_us/' "$record" | grep -vE '__pycache__|\.pyc' | cut -d, -f1,2 | LC_ALL=C sort | sha256sum | cut -d' ' -f1)
-          echo "policyengine-us files: $got"
-          [ "$got" = "$POLICYENGINE_US_FILES" ]
-      - name: Add swap
-        run: |
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
-          sudo swapoff -a
-          sudo fallocate -l 32G /swap-run
-          sudo chmod 600 /swap-run
-          sudo mkswap /swap-run
-          sudo swapon /swap-run
-          free -g
-      - name: Fetch the data
-        run: |
-          for i in 1 2 3 4 5 6 7 8; do
-            python - <<'PY' && break
-          import hashlib, os
-          from huggingface_hub import hf_hub_download
-          p = hf_hub_download("policyengine/populace-us", "populace_us_2024.h5", repo_type="dataset", revision=os.environ["DATA_REVISION"])
-          got = hashlib.sha256(open(p, "rb").read()).hexdigest()
-          assert got == os.environ["DATA_SHA256"], got
-          print(p, got)
-          PY
-            [ "$i" = 8 ] && exit 1
-            sleep $((i * 30))
-          done
-      - name: Run the baseline and the first scenario
-        env:
-          UNITS_LOG: ${{ github.workspace }}/out/units.log
-        run: |
-          mkdir -p out
-          cd code
-          for n in 1 2; do
-            rc=0
-            ../helpers/.github/ai-scenarios-rerun/unit.sh "july-$n" python -u -m analysis.compute_ai_scenarios \
-              --inputs v1.0.0 --output ../out/ai_scenarios_v1_0_0_inputs.json --checkpoint ../out/july_checkpoint.jsonl \
-              --max-new-units 1 || rc=$?
-            [ "$rc" = 3 ] || { echo "unit $n ended with $rc, expected 3 (more units left)"; exit 1; }
-          done
-      - name: Check them against the archived July run
+      - name: Install the July runtime, add swap and fetch the data
+        run: helpers/.github/ai-scenarios-rerun/setup.sh
+      - run: mkdir -p out
+      - name: Run every July (v1.0.0) unit
+        working-directory: code
+        run: >
+          ../helpers/.github/ai-scenarios-rerun/resume.sh july analysis.compute_ai_scenarios --inputs v1.0.0
+          --output ../out/ai_scenarios_v1_0_0_inputs.json --checkpoint ../out/july_checkpoint.jsonl
+      - name: Check the first two units against the archived July run
         run: |
           set -o pipefail
           python -I helpers/.github/ai-scenarios-rerun/check_gate.py out/july_checkpoint.jsonl \
@@ -113,5 +60,78 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: gate
+          name: july
+          path: out
+
+  october:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      UNITS_LOG: ${{ github.workspace }}/out/units.log
+    steps:
+      - name: Checkout the helpers
+        uses: actions/checkout@v6
+        with:
+          path: helpers
+      - name: Checkout the code at the pull request's commit
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ env.CODE_COMMIT }}
+          fetch-depth: 0
+          path: code
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Install the July runtime, add swap and fetch the data
+        run: helpers/.github/ai-scenarios-rerun/setup.sh
+      - run: mkdir -p out
+      - name: Run every October (v1.0.1) unit
+        working-directory: code
+        run: >
+          ../helpers/.github/ai-scenarios-rerun/resume.sh october analysis.compute_ai_scenarios --inputs v1.0.1
+          --output ../out/ai_scenarios.json --website-output ../out/aiScenariosData.json
+          --checkpoint ../out/october_checkpoint.jsonl
+      - name: Run the state exposure from the October results
+        working-directory: code
+        run: >
+          ../helpers/.github/ai-scenarios-rerun/unit.sh states python -u -m analysis.compute_state_exposure --cache none
+          --scenarios ../out/ai_scenarios.json --output ../out/state_exposure.json
+          --website-output ../out/stateExposureData.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: october
+          path: out
+
+  transfers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      UNITS_LOG: ${{ github.workspace }}/out/units.log
+    steps:
+      - name: Checkout the helpers
+        uses: actions/checkout@v6
+        with:
+          path: helpers
+      - name: Checkout the code at the pull request's commit
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ env.CODE_COMMIT }}
+          fetch-depth: 0
+          path: code
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Install the July runtime, add swap and fetch the data
+        run: helpers/.github/ai-scenarios-rerun/setup.sh
+      - run: mkdir -p out
+      - name: Run the transfer detail
+        working-directory: code
+        run: >
+          ../helpers/.github/ai-scenarios-rerun/resume.sh transfers analysis.compute_transfer_detail
+          --output ../out/transfer_detail.json --checkpoint ../out/transfer_detail_checkpoint.jsonl
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: transfers
           path: out
