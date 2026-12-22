@@ -592,7 +592,7 @@ describe("AIScenarios", () => {
       </MemoryRouter>,
     );
     expect(document.body.textContent).toContain(
-      "We change what workers earn and keep every worker employed, so our poverty estimates leave out job losses. We model no behavioral responses, such as changes in hours or in when people sell assets.",
+      "We change what workers earn and keep every worker employed, so our poverty estimates leave out job losses. In Rapid, if all wages change proportionally, the 0.17-point fall in poverty has a 95% sampling interval of 0.06 to 0.30 points. We model no behavioral responses, such as changes in hours or in when people sell assets.",
     );
   });
 

@@ -137,7 +137,9 @@ test("switches the single sweep chart between inequality and revenue outcomes", 
   expect(document.body).toHaveTextContent(
     /policyengine-us doesn't model corporate income tax, so these estimates leave out any change in corporate tax revenue\./i,
   );
-  expect(document.body).toHaveTextContent(/capital-gains tax and niit/i);
+  expect(document.body).toHaveTextContent(
+    /eitc and refundable ctc collapse once labor income approaches zero/i,
+  );
   expect(document.body).toHaveTextContent(
     /we leave out health coverage such as medicaid/i,
   );
@@ -252,7 +254,7 @@ test("a run that counts health coverage and TANF gets their bands and copy", () 
   expect(document.body).toHaveTextContent(
     /we estimate net government revenue falls by \$10B at a 10% shift, by \$50B at a 50% shift and by \$100B at a 100% shift\. at that shift, the federal government spends \$10B more on health coverage and the states \$5\.0B more\. policyengine-us doesn't model corporate income tax, so these estimates leave out any change in corporate tax revenue\./i,
   );
-  expect(document.body).not.toHaveTextContent(/capital-gains tax and niit/i);
+  expect(document.body).not.toHaveTextContent(/refundable ctc collapse/i);
   // The state ranking charges each state the federal share it moves.
   expect(document.body).toHaveTextContent(
     /where a state covers people whose immigration status bars federal matching, policyengine-us charges it the federal share as well\. the federal government still matches their emergency care, so we likely overstate the state's cost\. in states that cover unborn children through chip, the federal government also matches a pregnant woman's prenatal care whatever her immigration status, so policyengine-us keeps that federal share\./i,
