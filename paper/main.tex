@@ -84,9 +84,7 @@ Revenue also depends on how much of the added capital income households realize:
 \amt{\genRealZeroRev} when they realize none of it and
 \amt{\genRealFullRev} when they realize it at today's rate. When we count
 federal income and payroll tax over the same full year, \triplet{\genBridgeNoCorpExcessTriplet}our
-totals in Rapid with the tilt exceed the Budget Lab's by \tripA\% when wages compress, \tripB\% when
-every wage grows at the same rate and \tripC\% when wages spread out. Adding the Budget Lab's
-corporate tax estimate to both totals narrows those gaps to
+totals in Rapid with the tilt exceed the Budget Lab's by \tripA\% when wages compress, \tripB\% when every wage grows at the same rate and \tripC\% when wages spread out. Its payroll tax includes the Additional Medicare Tax, and adding that tax to ours would move each gap by less than 4 points. Adding the Budget Lab's corporate tax estimate to both totals narrows the gaps to
 \triplet{\genBridgeExcessTriplet}\tripA\%, \tripB\% and \tripC\%.
 \end{abstract}
 
@@ -133,15 +131,18 @@ full-year estimates beside the Budget Lab's fiscal-year receipts. We therefore w
 three findings: that the two models agree on payroll tax, that they agree on what the
 tilt costs, and that their income tax gap stays nearly constant across the wage cases
 (Section~\ref{sec:reconciliation}).
-\item We fixed three errors in our code. We had calculated some TANF, SNAP and child
-care benefits from earnings before the shock. We had held self-employment income from
-specified service businesses, such as law and medical practices, at its baseline level.
-We had counted Massachusetts's cash assistance twice, once as TANF and once as a state
-benefit. Gross taxes are higher in the expansive Rapid case than in the compressive one.
-With these fixes and the new inputs, governments pay out \genTransferAbsorbPct\% of that
+\item We fixed three errors in our 2030 scenario code. We had calculated some
+TANF, SNAP and child care benefits from earnings before the shock. We had held
+self-employment income from specified service businesses, such as law and
+medical practices, at its baseline level. We had counted Massachusetts's cash
+assistance twice, once as TANF and once as a state benefit. Gross taxes are
+higher in the expansive Rapid case than in the compressive one. With these fixes
+and the new inputs, governments pay out \genTransferAbsorbPct\% of that
 difference in transfers, against \genCorrTransferAbsorbPct\% before.
-\item We reran the mechanism sweep, which moves 0\% to 100\% of labor income into capital
-income (Section~\ref{sec:sweep}), on 10 December 2026 with a newer model version.
+\item We reran the mechanism sweep, which moves 0\% to 100\% of labor income
+into capital income (Section~\ref{sec:sweep}), on 10 December 2026 with a newer
+model version. The sweep still leaves out self-employment income from specified
+service businesses.
 \item We no longer attribute part of our gap with the Budget Lab to the share of
 capital income that retirement distributions receive, because both models
 send about two fifths of the added capital income through them. We cannot compare the tax that each

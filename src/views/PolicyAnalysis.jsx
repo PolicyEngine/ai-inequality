@@ -91,7 +91,7 @@ function PolicyAnalysis() {
                     currencySymbol,
                   )}
                 </strong>{" "}
-                in positive {laborTerm} income and{" "}
+                in the positive {laborTerm} income we shift and{" "}
                 <strong>
                   {formatTrillions(
                     baselineFacts.positive_capital_income_t,

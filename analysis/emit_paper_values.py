@@ -179,12 +179,21 @@ def sweep_net_revenue(row):
     )
 
 
+def sweep_federal_income_tax(row):
+    """A sweep row's change in federal income tax before refundable credits.
+
+    ``income_tax_change_b`` leaves out the tax on dependents' own returns, which
+    net revenue counts. Older sweeps have no field for it.
+    """
+    return row["income_tax_change_b"] + row.get("dependent_income_tax_change_b", 0.0)
+
+
 def sweep_table(sw):
     """The appendix's ``\\tabSweep``: the mechanism sweep every 10 points.
 
     ``sw`` maps each shift to its sweep row. The revenue column reads
     ``sweep_net_revenue``, so the table keeps the paper's definition of net
-    revenue.
+    revenue. The income tax column includes tax on dependents' own returns.
     """
     T = [
         r"\newcommand{\tabSweep}{%",
@@ -197,7 +206,7 @@ def sweep_table(sw):
         r = sw[pct]
         T.append(
             f"{pct}\\% & {sweep_net_revenue(r):+.0f} & "
-            f"{r['income_tax_change_b']:+.0f} & "
+            f"{sweep_federal_income_tax(r):+.0f} & "
             f"{100 * r['spm_poverty_rate']:.1f}\\% & {r['net_gini']:.3f} \\\\"
         )
     T += [r"\bottomrule", r"\end{tabular}}"]
@@ -649,7 +658,10 @@ def main(paper_dir=None):
     V["SweepTroughShift"] = str(trough["shift_pct"])
     V["SweepFullRev"] = sfmt(sweep_net_revenue(sw[100]))
     ten = sw[10]
-    V["SweepTenIIT"] = sfmt(ten["income_tax_change_b"])
+    V["SweepTenIIT"] = sfmt(sweep_federal_income_tax(ten))
+    V["SweepTenOrdinaryRate"] = sfmt(ten["fed_main_rates_change_b"])
+    V["SweepTenGainsRate"] = sfmt(ten["fed_capital_gains_tax_change_b"])
+    V["SweepTenNiit"] = sfmt(ten["fed_niit_change_b"])
     V["SweepTenPayroll"] = sfmt(
         ten["employee_ss_tax_change_b"]
         + ten["employee_medicare_tax_change_b"]
@@ -682,9 +694,6 @@ def main(paper_dir=None):
     V["IdentityMaxResidual"] = fmt(
         max(abs(r["identity_residual_b"]) for r in sc["scenarios"]), 3
     )
-    err = max(abs(r["diagnostics"]["labor_growth_error"]) for r in sc["scenarios"])
-    mant, exp = f"{err:.0e}".split("e")
-    V["LaborTargetMaxErr"] = rf"${mant}\times10^{{{int(exp)}}}$"
     V["ModelVersion"] = meta["country_model_version"]
     V["RunnerVersion"] = meta["policyengine_version"]
     V["DataBuild"] = meta["certified_data_build_id"]

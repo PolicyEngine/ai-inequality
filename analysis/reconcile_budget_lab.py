@@ -55,6 +55,7 @@ import json
 import os
 import sys
 
+import numpy as np
 import pandas as pd
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "outputs")
@@ -280,6 +281,84 @@ def matched_totals(ours, theirs, name):
     )
 
 
+def their_proportional_cells():
+    """Their cells with proportional wages, v1.0.0 and v1.0.1, without repeats.
+
+    Each row holds the labor and capital growth rates and the change in income
+    tax net of refundable credits, $B, for the full year and in receipts. Both
+    releases share one baseline and one model.
+    """
+    rows = []
+    for path in (JULY_WORKBOOK, THEIRS_PATH):
+        grid = load_theirs(path)
+        sheet = pd.read_excel(path, sheet_name="cell_params", engine="openpyxl")
+        for cell in sheet[sheet["labor_scenario"] == LABOR["proportional"]].itertuples():
+            sides = their_side(
+                grid.loc[f"ai_{cell.variant}_{cell.share_mode}_{cell.labor_scenario}_V1"]
+            )
+            rows.append(
+                {
+                    "g_l": cell.g_l,
+                    "g_k": cell.g_k,
+                    **{period: side["iit_net"] for period, side in sides.items()},
+                }
+            )
+    rows = pd.DataFrame(rows)
+    return rows[~rows[["g_l", "g_k"]].round(9).duplicated()].reset_index(drop=True)
+
+
+def their_labor_tax(cells, g_l, period="full_year"):
+    """Their income tax on labor growth alone, $B, and the fit's largest error.
+
+    Their workbook splits results between labor and capital for receipts only.
+    A quadratic in the two growth rates, with no constant, fits the proportional
+    cells, and setting capital growth to zero gives the labor part.
+    """
+
+    def terms(labor, capital):
+        return np.column_stack(
+            [labor, capital, labor**2, capital**2, labor * capital]
+        )
+
+    design = terms(cells["g_l"].to_numpy(), cells["g_k"].to_numpy())
+    taxes = cells[period].to_numpy()
+    weights = np.linalg.lstsq(design, taxes, rcond=None)[0]
+    labor_only = terms(np.array([g_l]), np.array([0.0])) @ weights
+    return float(labor_only[0]), float(np.abs(design @ weights - taxes).max())
+
+
+def tax_on_added_capital(ours, theirs):
+    """Income tax on Rapid / proportional's added capital income, both models.
+
+    Ours is the change from the run in which households realize none of the added
+    capital income. Theirs takes the labor part from ``their_labor_tax``.
+    """
+    (labor_only,) = [
+        row
+        for row in ours["sensitivities"]["realization"]
+        if row["scenario"]["realization_rate"] == 0
+    ]
+    sides = compare(ours, theirs, "Rapid", "proportional")
+    scenario = our_row(ours, "Rapid", "proportional")["scenario"]
+    sheet = pd.read_excel(THEIRS_PATH, sheet_name="cell_params", engine="openpyxl")
+    cell = sheet.set_index(["variant", "share_mode", "labor_scenario"]).loc[
+        ("R", "R", "S0")
+    ]
+    their_labor, error = their_labor_tax(their_proportional_cells(), cell["g_l"])
+    base = 1000 * ours["baseline"]["context"]["positive_capital_income_t"]
+    return {
+        "ours": {
+            "tax": sides["ours"]["iit_net"] - our_side(labor_only)["iit_net"],
+            "income": scenario["capital_growth"] * base,
+        },
+        "theirs": {
+            "tax": sides["full_year"]["iit_net"] - their_labor,
+            "income": float(cell["X_B"]),
+        },
+        "fit_error": error,
+    }
+
+
 def main():
     ours_path = sys.argv[1] if len(sys.argv) > 1 else OURS_PATH
 
@@ -356,6 +435,14 @@ def main():
                 f"with {ratio(with_, them, 'total'):.2f}x"
             )
 
+    if version != "v1.0.0":
+        added = tax_on_added_capital(ours, theirs)
+        print("\nRAPID / PROPORTIONAL, INCOME TAX ON ADDED CAPITAL INCOME")
+        for side in ("ours", "theirs"):
+            tax, income = added[side]["tax"], added[side]["income"]
+            print(f"  {side:6s} {tax:+.1f}B on {income:+.1f}B ({tax / income:.1%})")
+        print(f"  their split is our estimate; largest error {added['fit_error']:.2f}B")
+
     print("\nTILT RATIOS (revenue with shares fixed / as forecast, proportional)")
     for name in ("Slow", "Moderate", "Rapid"):
         fixed = compare(ours, theirs, name, "shares fixed")
@@ -384,7 +471,7 @@ def main():
 
     print("\nSTILL NOT NETTED OUT")
     print("  - Capital allocation: SCF total wealth (theirs) vs realized capital")
-    print("    income (ours); they note a narrower base is more top-concentrated.")
+    print("    income (ours).")
     print("  - Pass-through: their active/passive-aware split vs our single rule.")
     print("  - Microdata: 2015 IRS PUF aged to 2030 vs Microcosm survey build.")
     print(

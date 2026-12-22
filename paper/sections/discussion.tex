@@ -31,103 +31,108 @@ estimate.
 avoidance or enforcement. We change what workers earn and keep every worker
 employed, so our estimates leave out job losses.
 
-\textbf{Who receives the added capital income.} We give it to people who
-already realize capital income. The Budget Lab distributes it
-by wealth, so households that own assets and realize no income from them also
-receive some. It gives the retirement part only to tax units that already draw
-taxable retirement income. By its account, a narrower base such as ours pushes
-more of the income to the top.
+\textbf{Who receives the added capital income.} We give it to people who already
+realize capital income. The Budget Lab distributes it by wealth, so households
+that own assets and realize no income from them also receive some. It gives the
+retirement part only to tax units that already draw taxable retirement income.
 
 \textbf{Pass-through income.} The Budget Lab assigns more of passive
 pass-through profits, and of active profits above a high wage threshold, to
 capital. Our microdata do not separate passive from active profits, so we treat
 a quarter of all pass-through income as capital.
 
-\textbf{National and household factor shares.} The scenarios start from the
+\textbf{Business and household factor shares.} The scenarios start from the
 nonfarm business labor share, \num{55.5}\%. The microdata record
-\$\genModelledLaborShareT T of labor income and
-\$\genModelledCapitalShareT T of capital income, a much higher labor share,
-because surveys and tax returns miss unrealized gains, retained earnings and
-imputed returns. We apply national growth rates to the income we observe, as
-the Budget Lab does. Part of the forecast growth in capital income therefore
-never enters the model and adds nothing to our revenue estimates.
+\$\genModelledLaborShareT T of labor income and \$\genModelledCapitalShareT T of
+capital income, a much higher labor share. The two measures cover different
+income. Business output includes profits that corporations retain, for example,
+and households do not report those. We apply the forecast growth rates to the
+income we observe, as the Budget Lab does, so growth in retained profits adds
+nothing to our revenue estimates.
 
 \textbf{Errors in the microdata.} Our microdata hold almost no tax returns with
 adjusted gross income above \$10~million. The IRS counted about 30,400 for 2023,
-with \$908B of income. Our microdata also hold too many returns between \$200,000
-and \$2~million, so total income still lands within \num{0.3}\% of its target
+with \$908B of income. Our microdata also hold too many returns between
+\$200,000 and \$2~million, so total income still lands within \num{0.3}\% of its
+target
 (\href{https://github.com/PolicyEngine/microcosm/issues/958}{PolicyEngine/microcosm\#958}).
-They also overstate withdrawals from
-simplified employee pensions (SEPs). They hold \$322B of taxable
-withdrawals in 2024. Added to IRA withdrawals, they come to \num{1.84} times the
-IRS total for 2023, which covers both. Our 27~November 2026 build holds only
-\$2.4B, and we have not checked that figure against an outside source
+They also overstate withdrawals from simplified employee pensions (SEPs). They
+hold \$322B of taxable withdrawals in 2024. Added to IRA withdrawals, they come
+to \num{1.84} times the IRS total for 2023, which covers both. Our 27~November
+2026 build holds only \$2.4B, and we have not checked that figure against an
+outside source
 (\href{https://github.com/PolicyEngine/microcosm/issues/2134}{PolicyEngine/microcosm\#2134}).
-No scenario raises these withdrawals. We cut them to \$2.4B, left the weights and
-every other amount unchanged, and reran every scenario. Net revenue estimates
-moved by less than \$1.2B and poverty changes by up to \num{0.12} points, and
-baseline SPM poverty rose from \num{12.1}\% to \num{12.6}\%. The scenarios do raise IRA
-withdrawals. Our microdata hold \$485B of taxable IRA withdrawals in 2024, 11\% more than the IRS
-total for taxable withdrawals from IRAs and SEPs together in 2023, and we have not measured how that affects our estimates. Our microdata also
-place some tax-record income, such as pensions, retirement withdrawals and
-self-employment income, on dependents instead of the filers who claim them
+No scenario raises these withdrawals. We cut them to \$2.4B, left the weights
+and every other amount unchanged, and reran every scenario. Net revenue
+estimates moved by less than \$1.2B and poverty changes by up to \num{0.12}
+points, and baseline SPM poverty rose from \num{12.1}\% to \num{12.6}\%. The
+scenarios do raise IRA withdrawals. Our microdata hold \$485B of taxable IRA
+withdrawals in 2024, 11\% more than the IRS total for taxable withdrawals from
+IRAs and SEPs together in 2023, and we have not measured how that affects our
+estimates. The step that adds amounts from tax records, such as pensions,
+retirement withdrawals and self-employment income, can also give them to a
+dependent, because it does not check who files
 (\href{https://github.com/PolicyEngine/microcosm/issues/2105}{PolicyEngine/microcosm\#2105}).
-We do not know how much.
-Five approximate fixes, each run on five of the twelve scenario cases, moved net
-revenue estimates by less than \$2B and poverty changes by less than \num{0.02}
-points. The microdata hold
+We do not know how much is misplaced. Five approximate fixes, each run on five
+of the twelve scenario cases, moved net revenue estimates by less than \$2B and
+poverty changes by less than \num{0.02} points. The microdata hold
 \href{https://github.com/PolicyEngine/us-model-version-drift/actions/runs/51008880881}{at
-least 75\% more} self-employment income than the IRS reports. We shock it as
-labor income.
+least 75\% more} self-employment income, net of losses, than the IRS reports. We
+shock it as labor income.
 \href{https://github.com/PolicyEngine/microcosm/issues/1228}{PolicyEngine/microcosm\#1228}
-and \href{https://github.com/PolicyEngine/microcosm/issues/1388}{\#1388} describe
-faults in how we match it to IRS totals. We have not measured how this excess, or
-the missing returns above \$10~million, affects our estimates. We are working to correct these errors.
+and \href{https://github.com/PolicyEngine/microcosm/issues/1388}{\#1388}
+describe faults in how we match it to IRS totals. We have not measured how this
+excess, or the missing returns above \$10~million, affects our estimates. We are
+working to correct these errors.
 
 \textbf{Baseline growth.} The model version we use, policyengine-us
-\genModelVersion{}, counts population growth twice. It grows each person's income at the
-rate CBO projects for the national total, which already includes population growth, and
-it also grows the number of people. Total income in the 2030 baseline is therefore
-\num{3.5}\% higher than CBO's growth rates would make it. Published versions from 2.9.0 count
-population growth once
-(\href{https://github.com/PolicyEngine/policyengine-us/pull/9526}{PolicyEngine/policyengine-us\#9526}).
-When we counted it once in the runs for this paper, every revenue and poverty change
-in the twelve cases kept its direction, and baseline SPM poverty rose from
-\genBaselinePovertyPct\% to \num{12.84}\%. Rapid/proportional raised
-\$260B, against \amt{\genRapidPropRev} here, and cut poverty by \num{0.16} points,
-against \absval{\genRapidPropPovPp}. The largest moves came in other Rapid cases. Revenue
-with shares fixed rose \$567B, against \amt{\genRapidFixedRev}, and poverty in
-Rapid/compressive fell \num{1.86} points, against \absval{\genRapidCompPovPp}.
+\genModelVersion{}, counts population growth twice. It grows each person's
+income at the rate CBO projects for the national total, which already includes
+population growth, and it also grows the number of people. Total income in the
+2030 baseline is therefore \num{3.5}\% higher than CBO's growth rates would make
+it. Later versions count population growth once
+(\href{https://github.com/PolicyEngine/policyengine-us/pull/9526}{PolicyEngine/policyengine-us\#9526}),
+after a fix on 18~September 2026. When we counted it once in the runs for this
+paper, every revenue and poverty change in the twelve cases kept its direction,
+and baseline SPM poverty rose from \genBaselinePovertyPct\% to \num{12.84}\%.
+Rapid/proportional raised \$260B, against \amt{\genRapidPropRev} here, and cut
+poverty by \num{0.16} points, against \absval{\genRapidPropPovPp}. The largest
+moves came in other Rapid cases. Revenue with shares fixed rose \$567B, against
+\amt{\genRapidFixedRev}, and poverty in Rapid/compressive fell \num{1.86}
+points, against \absval{\genRapidCompPovPp}.
 
 \textbf{A later data build.} On our 16~December 2026 build, every scenario's
 revenue and poverty change keeps its direction. Our net revenue estimates for
 Rapid with the forecast tilt rise by 12\% to 15\%, and Rapid/proportional goes
-from \$273B to \$308B. Moderate estimates with the tilt rise by 10\% to 11\%. Slow estimates with
-the tilt rise by \$3B to \$4B from a small base, and Slow/proportional goes from \$6B to \$10B. Poverty changes across the twelve cases move by less than
-\num{0.2} points. On the Budget Lab's accounting, our Rapid/expansive total goes
-from \amt{\genBridgeOursTotal} to \$376B. The Budget Lab's own total, over the same full
-year, is \amt{\genBridgeTheirsTotal}. With that build, our Rapid totals exceed the
-Budget Lab's by 69\% when wages compress, 46\% when they scale proportionally and 30\% when they
-spread out. Without the corporate tax estimate that both totals share, the gaps are 121\%, 69\% and
-40\%. The December build includes returns
-above \$10~million and holds \$2.6B of taxable SEP withdrawals, and its baseline
-SPM poverty rate is \num{12.2}\%. It still places some tax-record income on
-dependents and overstates self-employment income, and it adds an error of its
-own: its net rental and royalty income is nearly three times the IRS total it
-should match, while the July build matches that total
+from \$273B to \$308B. Moderate estimates with the tilt rise by 10\% to 11\%.
+Slow estimates with the tilt rise by \$3B to \$4B from a small base, and
+Slow/proportional goes from \$6B to \$10B. Poverty changes across the twelve
+cases move by less than \num{0.2} points. On the Budget Lab's accounting, our
+Rapid/expansive total goes from \amt{\genBridgeOursTotal} to \$376B. The Budget
+Lab's own total, over the same full year, is \amt{\genBridgeTheirsTotal}. With
+that build, our Rapid totals exceed the Budget Lab's by 69\% when wages
+compress, 46\% when they scale proportionally and 30\% when they spread out.
+Without the corporate tax estimate that both totals share, the gaps are 121\%,
+69\% and 40\%. The December build includes returns above \$10~million and holds
+\$2.6B of taxable SEP withdrawals, and its baseline SPM poverty rate is
+\num{12.2}\%. Its tax-record step can still give amounts to dependents, it
+overstates self-employment income, and it adds an error of its own: its net
+rental and royalty income is nearly three times the IRS total it should match,
+while the July build matches that total
 (\href{https://github.com/PolicyEngine/microcosm/issues/2254}{PolicyEngine/microcosm\#2254}).
 When we multiply December's rental gains and losses by one factor, so that they
 net to July's level, Rapid/proportional falls to \$284B, and Rapid/expansive on
-the Budget Lab's accounting falls to \$356B. The cut closes about two-thirds of the
-Rapid/proportional gap between the builds, and more than half of the gap in each of
-the five cases we reran. The December build also holds more long-term capital
-gains in 2024 (\$1,340B against \$1,087B). Cutting those to July's level as well
-brings Rapid/proportional to \$270B, just below July's \$273B. The builds also differ in top
-incomes, retirement withdrawals and survey weights, and those differences could offset one
-another.
-Net capital gains in both builds come within 5\% of the Congressional Budget
-Office's 2024 figure, but we have not checked how either build splits them
-between long-term and short-term.
+the Budget Lab's accounting falls to \$356B. The cut closes about two-thirds of
+the Rapid/proportional gap between the builds, and more than half of the gap in
+each of the five cases we reran. Rental gains, the part our scenarios raise,
+then total \$139B, against \$151B in July, so the test slightly overstates
+rent's share. The December build also holds more long-term capital gains in 2024
+(\$1,340B against \$1,087B). Cutting those to July's level as well brings
+Rapid/proportional to \$270B, just below July's \$273B. The builds also differ
+in top incomes, retirement withdrawals and survey weights, and those differences
+could offset one another. Net capital gains in both builds come within 5\% of
+the Congressional Budget Office's 2024 figure, but we have not checked how
+either build splits them between long-term and short-term.
 
 Between the two July builds in Section~\ref{sec:stability}, New York's gain moved
 by \$2.0B and poverty changes moved by up to \genStabMaxPovChangePp{} points.

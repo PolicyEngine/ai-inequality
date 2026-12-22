@@ -5,15 +5,16 @@ tax plus payroll tax, less tax-credit outlays, plus a corporate tax estimate.
 Our net revenue covers federal and state taxes less refundable credits and
 benefits, and has no corporate tax.
 
-The two estimates also cover different periods. The Budget Lab reports receipts for
-fiscal year 2030, which ends on 30~September, and we estimate taxes on all of 2030.
-Its tax model takes a quarter of the fiscal year's payroll tax and withheld income
-tax from 2029. The
-Budget Lab's runs change incomes only in 2030, so its receipts count three-quarters of
-the change in those taxes. We convert its estimates to the full year. We divide its payroll tax change
-by \num{0.75}, and we take its full-year change in income tax from the pre-tax and
-after-tax incomes in its results workbook. Its corporate estimate needs no
-conversion.
+The two estimates also cover different periods. The Budget Lab reports receipts
+for fiscal year 2030, which ends on 30~September, and we estimate taxes on all
+of 2030. Its tax model takes a quarter of the fiscal year's payroll tax and
+withheld income tax from 2029. The Budget Lab's runs change incomes only in
+2030, so its receipts count three-quarters of the change in those taxes. We
+convert its estimates to the full year. We divide its payroll tax change by
+\num{0.75}, and we take its full-year change in income tax from the pre-tax and
+after-tax incomes in its results workbook. Those incomes leave out dependents
+who file their own returns, and the model version we use does not tax them
+separately either. Its corporate estimate needs no conversion.
 
 We build our own total on the same basis: federal income tax net of refundable
 credits, plus payroll tax, plus the Budget Lab's corporate estimate. That estimate
@@ -77,12 +78,23 @@ case in which wages compress too. The
 as-forecast Slow totals are small in both models, so small dollar differences change
 these ratios a lot.
 
-\textbf{Income tax.} \triplet{\genIITGapTriplet}Our income tax response in Rapid exceeds
-the Budget Lab's by \amt{\tripA} when wages compress, \amt{\tripB} when they scale
-proportionally and \amt{\tripC} when they spread out. The gap narrows as wages spread
-out, because the Budget Lab's income tax estimate rises by more than ours. We have not
-established why. When wages scale proportionally, labor income barely grows, and
-nearly all of the gap comes from the tax on added capital income.
+\textbf{Income tax.} \triplet{\genIITGapTriplet}Our income tax response in Rapid
+exceeds the Budget Lab's by \amt{\tripA} when wages compress, \amt{\tripB} when
+they scale proportionally and \amt{\tripC} when they spread out. The gap narrows
+as wages spread out, because the Budget Lab's income tax estimate rises by more
+than ours. The two models also widen and narrow wages differently: the Budget
+Lab changes each tax unit's labor income, and we change each person's. We have
+not measured how much that matters.
+
+When wages scale proportionally, we estimate that the tax on added capital
+income makes up nearly all of the gap in the totals. The Budget Lab splits its
+results between labor and capital only for fiscal-year receipts. We estimated
+the full-year split from the eight distinct cases with proportional wages in its
+two releases, which combine different growth rates for labor and capital income.
+A quadratic in the two growth rates fits those eight cases to within \$0.05B.
+The same fit to its receipts puts the tax on Rapid's labor income alone within
+\$0.05B of the amount in its workbook. On that estimate, it collects \$133B on
+\$703B of added capital income, or 19\%. We collect \$206B on \$822B, or 25\%.
 
 We start from more capital income. Our 2030 baseline holds
 \$\genModelledCapitalShareT T before losses, \genBaseGapPct\% more than the Budget
@@ -97,9 +109,8 @@ not separated them:
 \setlength{\itemsep}{0pt}
 \item We give added capital income to people who already realize capital income,
 in proportion to what they realize. The Budget Lab distributes it by total
-wealth, including home values and retirement balances, and says that a narrower
-base would push the income further toward the top. It gives the retirement part
-only to tax units that already draw taxable retirement income.
+wealth, including home values and retirement balances. It gives the retirement
+part only to tax units that already draw taxable retirement income.
 \item The Budget Lab splits pass-through income between labor and capital in more
 detail than we do (Section~\ref{sec:discussion}).
 \item It ages the 2015 IRS Public Use File to 2030, and we use Microcosm. It gives part of the added capital income to tax-exempt interest, which we leave

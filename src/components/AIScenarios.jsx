@@ -658,7 +658,7 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
           <p className="ai-scenarios-crossover">
             Under this variant, workers with less than{" "}
             <strong>${Math.round(crossover).toLocaleString("en-US")}</strong> in
-            wages and self-employment income{" "}
+            wages and self-employment income in our runs{" "}
             {variantKey === "expansive" ? "lose" : "gain"} labor income against
             the CBO baseline.
           </p>
@@ -775,22 +775,23 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
               >
                 overstate withdrawals
               </a>{" "}
-              from simplified employee pensions (SEPs), and place some
-              income from tax records, such as pensions, retirement withdrawals
-              and self-employment income,{" "}
+              from simplified employee pensions (SEPs). The step that adds
+              amounts from tax records, such as pensions and retirement
+              withdrawals, can also{" "}
               <a
                 href="https://github.com/PolicyEngine/microcosm/issues/2105"
                 target="_blank"
                 rel="noreferrer"
               >
-                on dependents instead of the filers who claim them
-              </a>
-              . We are working to correct these errors. When we cut the
-              withdrawals or adjusted the dependents&apos; income, net revenue
+                give them to a dependent
+              </a>{" "}
+              instead of the person who files, and we don&apos;t know how much
+              is misplaced. We are working to correct these errors. When we cut
+              the withdrawals or moved the dependents&apos; amounts, net revenue
               estimates moved by less than $2B and poverty changes by up to 0.12
               points. We haven&apos;t measured the effect of the missing
-              top-income returns, or of self-employment income, which exceeds
-              the IRS total by{" "}
+              top-income returns, or of self-employment income, which, net of
+              losses, exceeds the IRS total by{" "}
               <a
                 href="https://github.com/PolicyEngine/us-model-version-drift/actions/runs/51008880881"
                 target="_blank"
@@ -828,8 +829,8 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
               >
                 rental income
               </a>
-              . When we cut it to the earlier version&apos;s level, we remove
-              about two-thirds of that increase.
+              . When we cut it, net of losses, to the earlier version&apos;s
+              level, about two-thirds of that increase goes away.
             </p>
           </div>
         </div>

@@ -107,6 +107,7 @@ def test_apply_shift_conserves_labor_income_without_payroll_uplift(monkeypatch):
     series = {
         "employment_income": FakeSeries([100.0, 50.0, 0.0], weights),
         "self_employment_income": FakeSeries([20.0, -10.0, 10.0], weights),
+        "sstb_self_employment_income": FakeSeries([200.0, 0.0, 40.0], weights),
         **_capital_series_by_var(
             weights,
             overrides={
@@ -132,6 +133,8 @@ def test_apply_shift_conserves_labor_income_without_payroll_uplift(monkeypatch):
     assert total_freed == pytest.approx(expected_freed)
     assert branch.inputs["employment_income"].tolist() == pytest.approx([50.0, 25.0, 0.0])
     assert branch.inputs["self_employment_income"].tolist() == pytest.approx([10.0, -10.0, 5.0])
+    # Specified-service self-employment income stays at its baseline level.
+    assert "sstb_self_employment_income" not in branch.inputs
 
     total_added = 0.0
     for var in labor_shift.CAPITAL_INCOME_VARS:
@@ -152,6 +155,7 @@ def test_apply_shift_sets_the_stored_labor_inputs(monkeypatch):
     labor = {
         "employment_income": [100.0, 50.0, 0.0],
         "self_employment_income": [20.0, -10.0, 10.0],
+        "sstb_self_employment_income": [200.0, 0.0, 40.0],
     }
 
     def baseline(responded=0.0):
@@ -171,8 +175,10 @@ def test_apply_shift_sets_the_stored_labor_inputs(monkeypatch):
     branch, _ = labor_shift._apply_shift(baseline(), "shift_50", 0.5)
     assert branch.inputs["employment_income_before_lsr"].tolist() == [50.0, 25.0, 0.0]
     assert branch.inputs["self_employment_income_before_lsr"].tolist() == [10.0, -10.0, 5.0]
-    for var in labor:
+    for var in ("employment_income", "self_employment_income"):
         np.testing.assert_array_equal(branch.inputs[f"{var}_before_lsr"], branch.inputs[var])
+    # The sweep never sets specified-service income or its stored input.
+    assert not [var for var in branch.inputs if var.startswith("sstb_")]
 
     with pytest.raises(ValueError, match="labor supply response"):
         labor_shift._apply_shift(baseline(responded=5.0), "shift_50", 0.5)

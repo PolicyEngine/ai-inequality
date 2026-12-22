@@ -147,6 +147,7 @@ _FISCAL_FIELDS = [
 _LEGACY_ALIASES = {
     # The website previously read "revenue_change_b"; keep it.
     "revenue_change_b": "total_rev_change_b",
+    # Leaves out dependents' own tax (dependent_income_tax_change_b).
     "income_tax_change_b": "fed_income_tax_before_refundable_credits_change_b",
 }
 
@@ -420,6 +421,8 @@ def _federal_mtrs(sim, branch_prefix="mtr"):
 def _baseline_facts(sim):
     """Return high-level baseline totals used in the website explainer."""
     try:
+        # Labor income here is what _apply_shift moves: wages and ordinary
+        # self-employment income, without sstb_self_employment_income.
         employment_income = sim.calculate("employment_income", period=YEAR)
         self_employment_income = sim.calculate(
             "self_employment_income", period=YEAR

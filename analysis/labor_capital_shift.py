@@ -6,6 +6,11 @@ while keeping modeled household market income constant. For each shift level
 the same weighted total to positive capital income. We scale every positive
 capital amount by one common factor, so each person gains in proportion to the
 capital income they already receive.
+
+Labor income here means wages and ordinary self-employment income. The shift
+leaves self-employment income from specified service businesses
+(``sstb_self_employment_income``) at its baseline level. The 2030 scenarios
+(ai_scenarios.py) shock it.
 """
 
 import numpy as np
@@ -28,7 +33,8 @@ def _apply_shift(baseline, branch_name, shift_pct):
     positive amount of each capital income variable by one common factor.
 
     Redistributes only the positive labor income removed from wages and
-    self-employment income. Negative self-employment income is left unchanged.
+    self-employment income. Negative self-employment income is left unchanged,
+    and so is all ``sstb_self_employment_income``.
     Employer payroll tax effects remain fiscal
     effects in the model; they are not added back into household capital
     income.
@@ -42,7 +48,8 @@ def _apply_shift(baseline, branch_name, shift_pct):
     """
     branch = baseline.get_branch(branch_name)
 
-    # Cut only positive labor income. Losses are not "freed" income.
+    # Cut only positive wages and ordinary self-employment income. Losses are
+    # not "freed" income.
     emp_income = baseline.calculate("employment_income", period=YEAR)
     emp_raw = np.asarray(emp_income, dtype=float)
     emp_weights = np.asarray(emp_income.weights, dtype=float)
@@ -59,7 +66,7 @@ def _apply_shift(baseline, branch_name, shift_pct):
         baseline, branch, "self_employment_income", YEAR, se_raw - se_reduction
     )
 
-    # Total labor income freed (weighted aggregate).
+    # Total wages and ordinary self-employment income freed (weighted aggregate).
     total_freed = float(
         (wage_reduction * emp_weights).sum()
         + (se_reduction * se_weights).sum()

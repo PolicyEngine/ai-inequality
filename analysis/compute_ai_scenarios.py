@@ -311,7 +311,7 @@ def _state_delta_rows(scenario_states, baseline_states):
             "state_refundable_credits_change_b": state_credits / 1e9,
             "state_benefits_change_b": state_benefits / 1e9,
             "state_net_change_b": (state_tax - state_credits - state_benefits) / 1e9,
-            "federal_tax_change_b": _diff(
+            "household_tax_change_b": _diff(
                 scenario, baseline, "household_tax_before_refundable_credits"
             )
             / 1e9,

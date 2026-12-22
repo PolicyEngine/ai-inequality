@@ -120,7 +120,7 @@ describe("routeMetadata", () => {
   it("states the site's 10% amount for the US and the corporate-tax scope", () => {
     const description = policyAnalysisDescription();
     expect(description).toBe(
-      `If AI shifted 10% of US labor income to capital income in ${sweepData.metadata.year}, with household market income unchanged, we estimate federal, state and local governments would come out ${billions(revenueAt(sweepData, 10))} behind, leaving aside corporate taxes.`,
+      `If AI shifted 10% of US wages and most self-employment income to capital income in ${sweepData.metadata.year}, with household market income unchanged, we estimate federal, state and local governments would come out ${billions(revenueAt(sweepData, 10))} behind, leaving aside corporate taxes.`,
     );
     expect(revenueAt(sweepData, 10)).toBeLessThan(0);
   });
@@ -256,7 +256,7 @@ describe("routeMetadata", () => {
       ),
     ).toBe(true);
     const title = "What if AI shifts income from labor to capital?";
-    const description = `If AI shifted 10% of US labor income to capital income in ${year}, with household market income unchanged, we estimate federal, state and local governments would come out ${billions(ten)} behind, leaving aside corporate taxes.`;
+    const description = `If AI shifted 10% of US wages and most self-employment income to capital income in ${year}, with household market income unchanged, we estimate federal, state and local governments would come out ${billions(ten)} behind, leaving aside corporate taxes.`;
     const image = {
       url: "https://www.policyengine.org/us/ai-inequality/images/og/policy-analysis.png",
       width: 1200,

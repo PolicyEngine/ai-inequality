@@ -139,6 +139,23 @@
           "compressive": 274.9220067468208,
           "proportional": 313.1448502431417,
           "expansive": 355.9585356774566
+        },
+        "budget_lab_accounting_rapid_parts_b": {
+          "compressive": {
+            "iit_net": 135.02376182364347,
+            "payroll": 65.45407773526202,
+            "cit": 74.4441671879153
+          },
+          "proportional": {
+            "iit_net": 231.38872824855036,
+            "payroll": 7.311954806676026,
+            "cit": 74.4441671879153
+          },
+          "expansive": {
+            "iit_net": 337.962810534945,
+            "payroll": -56.44844204540368,
+            "cit": 74.4441671879153
+          }
         }
       },
       "gains": {
@@ -182,6 +199,23 @@
           "compressive": 283.7109515475777,
           "proportional": 322.05969091659017,
           "expansive": 364.97547579873486
+        },
+        "budget_lab_accounting_rapid_parts_b": {
+          "compressive": {
+            "iit_net": 143.81270662440033,
+            "payroll": 65.45407773526202,
+            "cit": 74.4441671879153
+          },
+          "proportional": {
+            "iit_net": 240.30356892199882,
+            "payroll": 7.311954806676026,
+            "cit": 74.4441671879153
+          },
+          "expansive": {
+            "iit_net": 346.97975065622325,
+            "payroll": -56.44844204540368,
+            "cit": 74.4441671879153
+          }
         }
       },
       "rent_and_gains": {
@@ -230,6 +264,23 @@
           "compressive": 263.33912915208197,
           "proportional": 301.6467585870162,
           "expansive": 344.574142284092
+        },
+        "budget_lab_accounting_rapid_parts_b": {
+          "compressive": {
+            "iit_net": 123.44088422890465,
+            "payroll": 65.45407773526202,
+            "cit": 74.4441671879153
+          },
+          "proportional": {
+            "iit_net": 219.8906365924249,
+            "payroll": 7.311954806676026,
+            "cit": 74.4441671879153
+          },
+          "expansive": {
+            "iit_net": 326.57841714158036,
+            "payroll": -56.44844204540368,
+            "cit": 74.4441671879153
+          }
         }
       }
     },
@@ -258,7 +309,7 @@
         "https://github.com/PolicyEngine/microcosm/issues/1388"
       ],
       "run": "https://github.com/PolicyEngine/us-model-version-drift/actions/runs/51008880881",
-      "note": "Ordinary and specified-service self-employment income against the IRS total; business_all arms."
+      "note": "Net ordinary and specified-service self-employment income against the IRS total; business_all arms."
     },
     "rental_and_royalty_2024_net_b": {
       "issue": "https://github.com/PolicyEngine/microcosm/issues/2254",
@@ -270,6 +321,23 @@
       "compressive": 295.14304333668895,
       "proportional": 333.42318052355205,
       "expansive": 376.22184792382103
+    },
+    "budget_lab_accounting_rapid_parts_b": {
+      "compressive": {
+        "iit_net": 155.24479841351163,
+        "payroll": 65.45407773526202,
+        "cit": 74.4441671879153
+      },
+      "proportional": {
+        "iit_net": 251.66705852896072,
+        "payroll": 7.311954806676026,
+        "cit": 74.4441671879153
+      },
+      "expansive": {
+        "iit_net": 358.2261227813094,
+        "payroll": -56.44844204540368,
+        "cit": 74.4441671879153
+      }
     }
   },
   "dependents_income": {
@@ -277,7 +345,7 @@
     "edit_commit": "33b3d77c1689e00220ad5fa00f74b76c4b9e5a2b",
     "versions": {
       "survey_cap": {
-        "edit": "each dependent's copied tax-record income above the survey answer moves to the head of the tax unit",
+        "edit": "each dependent keeps no more than their survey answer; the rest, most deductions included, moves to the head of the tax unit; wages stay",
         "run": "https://github.com/PolicyEngine/ai-inequality/actions/runs/51091651917",
         "source_sha256": "48b9d479fb4fd1c3537f9383ce4697d130b6f618658409d74f6233c43b994c7e",
         "baseline_spm_poverty_rate": 0.12137402338382908,
@@ -310,7 +378,7 @@
         ]
       },
       "drop_income": {
-        "edit": "the same income is removed instead of moved",
+        "edit": "the same amounts are removed instead of moved",
         "run": "https://github.com/PolicyEngine/ai-inequality/actions/runs/51091651917",
         "source_sha256": "48b9d479fb4fd1c3537f9383ce4697d130b6f618658409d74f6233c43b994c7e",
         "baseline_spm_poverty_rate": 0.12196707094388916,

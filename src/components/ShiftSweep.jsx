@@ -763,7 +763,7 @@ function summaryForMetric(
   const path = revenuePath(chartData, config.label, currencySymbol);
   const note =
     metadata.revenue_summary_note ??
-    "Capital-gains tax and NIIT accelerate at the top of the sweep, while EITC and refundable CTC collapse once labor income approaches zero.";
+    "EITC and refundable CTC collapse once labor income approaches zero.";
   return (
     <>
       {path} {note}
@@ -1719,6 +1719,7 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
               currencySymbol={currencySymbol}
               buckets={FED_INCOME_TAX_BUCKETS}
               title="Federal income tax decomposition"
+              note="These bands show tax before refundable credits. They leave out tax on dependents' own returns, which the federal chart above includes."
               axisLabel={`Change vs baseline (${currencySymbol}B)`}
               showTotalLine={false}
               unit={unit}

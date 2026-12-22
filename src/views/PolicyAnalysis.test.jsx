@@ -17,7 +17,7 @@ const EXPERIMENT =
 test("the US experiment card says market income stays the same", () => {
   renderPolicyAnalysis();
   expect(document.body).toHaveTextContent(
-    `${EXPERIMENT} Households' total market income stays the same. We don't pass employers' savings on payroll tax to anyone, and we model no behavioral responses.`,
+    `${EXPERIMENT} The US run leaves out self-employment income from specified service businesses, such as law and medical practices. Households' total market income stays the same. We don't pass employers' savings on payroll tax to anyone, and we model no behavioral responses.`,
   );
   expect(document.body).not.toHaveTextContent(/behavioural/i);
 });

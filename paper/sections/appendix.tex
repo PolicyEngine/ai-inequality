@@ -28,9 +28,7 @@ refundable state credits and state-funded benefits), Rapid/proportional, \$B, 20
 \begin{table}[h]
 \centering
 \tabSweep
-\caption{The mechanism sweep, \genSweepYear{}: changes in net revenue and federal
-income tax (\$B), and levels of SPM poverty and the net-income Gini, by share of
-labor income shifted to capital.}
+\caption{The mechanism sweep, \genSweepYear{}: changes in net revenue and in federal income tax before refundable credits (\$B), and levels of SPM poverty and the net-income Gini, by share of labor income shifted to capital. Labor income here means positive wages and ordinary self-employment income (Section~\ref{sec:method-sweep}). Federal income tax includes tax on dependents' own returns.}
 \label{tab:sweep}
 \end{table}
 
@@ -73,10 +71,10 @@ twice. We do not shock tax-exempt interest.}
 
 Some benefit formulas read stored earnings that the data provide, before any
 labor supply response: the default TANF earned-income list, SNAP's
-self-employment income and Massachusetts child care assistance, among others.
-We set those stored values to the shocked earnings too, so the benefit formulas
-and the tax formulas see the same wages. In every scenario, total labor income
-lands on its target to within a relative error of \genLaborTargetMaxErr{}.
+self-employment income and Massachusetts child care assistance, among others. We
+set those stored values to the shocked earnings too, so the benefit formulas and
+the tax formulas see the same wages. In every scenario, total labor income lands
+within three parts per billion of its target.
 
 \clearpage
 \section{Reproducibility}\label{app:repro}
@@ -114,12 +112,13 @@ workbook, \path{ai_fiscal_2030_latest.xlsx}, for the corrected release
 Public Use File, which the Budget Lab cannot redistribute.
 \item \textbf{Run outputs.} \path{analysis/outputs/ai_scenarios.json} holds the
 results in this paper. The same folder holds the runs we compare them with:
-\path{ai_scenarios_v1_0_0_inputs.json} (the Budget Lab's July inputs, same
-model, data and code), \path{ai_scenarios_buildp_corrected.json} (the
-September correction), and \path{ai_scenarios_buildp_published.json} and
-\path{ai_scenarios_buildo.json} (the two builds in
-Section~\ref{sec:stability}). \path{transfer_detail_buildp_published.json}
-holds the Head Start amounts in the September correction.
+\path{ai_scenarios_v1_0_0_inputs.json} (the Budget Lab's July inputs and its
+rounded growth factor of 1.0976, same model, data and code),
+\path{ai_scenarios_buildp_corrected.json} (the September correction), and
+\path{ai_scenarios_buildp_published.json} and \path{ai_scenarios_buildo.json}
+(the two builds in Section~\ref{sec:stability}).
+\path{transfer_detail_buildp_published.json} holds the Head Start amounts in the
+September correction.
 \item \textbf{Online companion.} An
 \href{https://policyengine.org/us/ai-inequality/income-shift}{interactive page}
 shows the sweep and scenarios, and a

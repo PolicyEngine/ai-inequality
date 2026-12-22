@@ -11,10 +11,12 @@ Microcosm's US 2024 build p (published as `populace-us`, commit `cae8640`).
 ## Two experiments
 
 The income-shift sweep (`compute_shift_sweep.py`) moves 10%, 20% ... 100% of
-positive labor income into capital income and holds market income fixed. It
-shows how current law responds to a change in income type. No one forecasts a
-40% shift, and forecasters expect AI to raise output while it changes the mix of
-income, so the sweep is not a forecast.
+positive `employment_income` and `self_employment_income` into capital income
+and holds market income fixed. It leaves `sstb_self_employment_income`, the
+self-employment income of specified service businesses, at its baseline level;
+the scenarios change it. The sweep shows how current law responds to a change in
+income type. No one forecasts a 40% shift, and forecasters expect AI to raise
+output while it changes the mix of income, so the sweep is not a forecast.
 
 The scenarios change output and its mix together. They use the calibration in
 the Budget Lab's [How potential AI futures would play out in the current tax
@@ -23,7 +25,8 @@ system](https://budgetlab.yale.edu/research/how-potential-ai-futures-would-play-
 survey in Karger et al. (2026), [NBER
 w35046](https://www.nber.org/papers/w35046). Because both use one calibration,
 any difference that remains once we count the same taxes over the same period
-comes from the models and their data.
+comes from the models, their data and how each spreads the added income across
+people.
 
 ## The three channels
 
@@ -44,23 +47,29 @@ g_L = (theta1_L (1 + g_Y) - theta0_L) / theta0_L
 The wage channel transforms log labor income, `ln Y1_i = mu1 + lambda (ln Y0_i -
 mu0)`, with `mu1` set so that weighted positive labor income lands on `(1 +
 g_L)` times baseline. In levels, `Y1_i = C Y0_i^lambda`, so `C` has a closed
-form. We apply the transform to each person, because the Social Security taxable
-maximum applies per person.
+form. The Budget Lab applies it to each tax unit's combined labor income, so
+both spouses' wages change by the same percentage. We apply it to each person's
+positive wages and nonfarm self-employment income, because the Social Security
+taxable maximum applies per person. The labor part of partnership and
+S-corporation profits grows at the same rate for everyone.
 
 ### Inputs
 
 | | Slow | Moderate | Rapid |
 | --- | --- | --- | --- |
 | Annual real GDP growth | 2.0% | 2.6% | 3.3% |
-| 2030 labor share of factor income | 55.0% | 54.0% | 52.0% |
+| 2030 labor share (nonfarm business) | 55.0% | 54.0% | 52.0% |
 
 The Budget Lab's July release (AI-Fiscal v1.0.0) took the labor shares from all
 survey respondents pooled: 53.8% in Moderate and 51.3% in Rapid. Its
 [v1.0.1](https://github.com/Budget-Lab-Yale/AI-Fiscal/blob/main/CHANGELOG.md)
-takes them from the economists, the group that already supplied the growth rates.
-`analysis/outputs/ai_scenarios_v1_0_0_inputs.json` holds a run on the July inputs
-with the same model, data and code, and `compare_scenario_vintages.py` prints
-both runs side by side.
+takes them from the economists, the group that already supplied the growth
+rates. `analysis/outputs/ai_scenarios_v1_0_0_inputs.json` holds a run on the
+July inputs with the same model, data and code, and
+`compare_scenario_vintages.py` prints both runs side by side. That run keeps the
+growth factor we used in July, 1.0976, which rounds CBO's path to four decimals.
+The current run uses the unrounded path. The difference moves Rapid / shares
+fixed by $0.04B.
 
 Two more inputs come from the Budget Lab's configuration
 (`config/scenario_params.yaml`):
@@ -183,22 +192,24 @@ job losses.
 capital income that people already have. The Budget Lab distributes it by total
 wealth imputed from the Survey of Consumer Finances, including retirement
 balances and home values before mortgages, and says that "pinning to a narrower
-base would push the distributional incidence further toward the top". We use
-such a base. The Budget Lab gives the retirement part only to tax units that
-already draw taxable retirement income, weighted by their retirement wealth.
+base would push the distributional incidence further toward the top". We have
+not tested how its allocation compares with ours at the top. The Budget Lab
+gives the retirement part only to tax units that already draw taxable retirement
+income, weighted by their retirement wealth.
 
 **Pass-through income.** The Budget Lab assigns 75% of passive profits to capital,
 and 25% of active profits up to a wage threshold at the 99.99th percentile, with
 75% above it. PolicyEngine-US has no passive or active flag, so we assign 25% of
 all pass-through income to capital, which is less than the Budget Lab assigns.
 
-**National growth on household income.** The starting labor share of 55.5%
+**Business growth rates on household income.** The starting labor share of 55.5%
 describes the nonfarm business sector. The microdata record $16.4T of labor
-income and $5.3T of capital income in 2030, a much higher labor share, because
-surveys and tax returns miss unrealized gains, retained earnings and imputed
-returns. We apply the national growth rates to the income we observe, as the
-Budget Lab does with tax returns. Part of the forecast growth in capital income
-therefore never enters the model.
+income and $5.3T of capital income in 2030, a much higher labor share. The two
+measures cover different income. Business output includes profits that
+corporations retain, for example, and households do not report those. We apply
+the forecast growth rates to the income we observe, as the Budget Lab does with
+tax returns, so growth in retained profits adds nothing to our revenue
+estimates.
 
 **Errors in the microdata.** The build we use, of 28 July 2026, holds almost no
 tax returns with adjusted gross income above $10 million. The IRS counted about
@@ -219,26 +230,27 @@ every scenario on that file moves net revenue estimates by less than $1.2B and
 poverty changes by up to 0.12 points, and raises baseline SPM poverty from 12.1%
 to 12.6%. `outputs/sep_sensitivity.json` records the results and the run.
 
-It places some tax-record income, such as pensions, retirement withdrawals and
-self-employment income, on dependents instead of the filers who claim them
+The step that adds amounts from tax records, such as pensions, retirement
+withdrawals and self-employment income, can give them to a dependent, because it
+splits each tax unit's total among its members without checking who files
 ([PolicyEngine/microcosm#2105](https://github.com/PolicyEngine/microcosm/issues/2105)).
-We do not know how much. Five approximate fixes, each run on five of the twelve
-cases, move net revenue estimates by less than $2B and poverty changes by less
-than 0.02 points. In the main one, we move any amount above a dependent's survey
-answer, or all of it where the survey asks nothing, to the head of the tax unit.
-We also move most deductions, such as mortgage interest, property tax and
-donations. We leave wages alone, along with educator expenses, tuition, casualty
-losses and traditional IRA contributions.
+We do not know how much is misplaced. Five approximate fixes, each run on five
+of the twelve cases, move net revenue estimates by less than $2B and poverty
+changes by less than 0.02 points. In the main one, we move any amount above a
+dependent's survey answer, or all of it where the survey asks nothing, to the
+head of the tax unit. We also move most deductions, such as mortgage interest,
+property tax and donations. We leave wages alone, along with educator expenses,
+tuition, casualty losses and traditional IRA contributions.
 
 It holds [at least 75%
 more](https://github.com/PolicyEngine/us-model-version-drift/actions/runs/51008880881)
-self-employment income than the IRS reports, measured on our 15 September 2026
-file, which has the same values.
+self-employment income, net of losses, than the IRS reports, measured on our 15
+September 2026 file, which has the same values.
 [PolicyEngine/microcosm#1228](https://github.com/PolicyEngine/microcosm/issues/1228)
-and [#1388](https://github.com/PolicyEngine/microcosm/issues/1388) describe faults
-in how we match it to IRS totals. We shock it as labor income. We have not
-measured how this excess, or the missing returns above $10 million, affects the
-results. We are working to correct these errors.
+and [#1388](https://github.com/PolicyEngine/microcosm/issues/1388) describe
+faults in how we match it to IRS totals. We shock it as labor income. We have
+not measured how this excess, or the missing returns above $10 million, affects
+the results. We are working to correct these errors.
 
 **A later data build.** On our 16 December 2026 build, every scenario's revenue
 and poverty change keeps its direction, and our net revenue estimate for Rapid /
@@ -246,8 +258,8 @@ proportional goes from $273B to $308B. Poverty changes across the twelve cases
 move by less than 0.2 points. On the Budget Lab's accounting, Rapid / expansive
 goes from $347B to $376B. The Budget Lab's own total, over the same full year,
 is $290B. That build includes returns above $10 million and holds $2.6B of
-taxable SEP withdrawals, but it still has the errors in dependents' income and
-self-employment income.
+taxable SEP withdrawals, but its tax-record step can still give amounts to
+dependents, and it still overstates self-employment income.
 
 Its net rental and royalty income is nearly three times the IRS total it should
 match, while the July build matches that total
@@ -305,9 +317,11 @@ fiscal year's payroll tax and withheld income tax from 2030 and a quarter from
 2029. Its runs start AI's effects in 2030, so the 2029 quarter doesn't change,
 and dividing its payroll change by 0.75 gives the full year. For income tax,
 pre-tax income less after-tax income in its `income_deltas` sheet gives the
-full-year change, net of credits. Its corporate estimate needs no conversion,
-because it applies a full year's growth in capital income.
-`reconcile_budget_lab.py` raises an error if a comparison mixes the two periods.
+full-year change, net of credits. Those incomes leave out dependents who file
+their own returns, and policyengine-us 1.764.6 does not tax them separately
+either. Its corporate estimate needs no conversion, because it applies a full
+year's growth in capital income. `reconcile_budget_lab.py` raises an error if a
+comparison mixes the two periods.
 
 That estimate multiplies the added capital income by the ratio of CBO's 2030
 corporate tax to baseline capital income, `X * (R_CIT_CBO / Y0_K)`. Since
@@ -320,16 +334,26 @@ constant.
 As wages spread, payroll tax falls by less in our estimates than in the Budget
 Lab's. The largest full-year difference in the nine as-forecast cells is $14.3B.
 The Budget Lab's payroll line includes the Additional Medicare Tax, and ours
-leaves it out. With factor shares fixed in Rapid, ours exceeds the Budget Lab's
-by 10%, or by 14% with that tax added.
+leaves it out. Without the corporate estimate, our Rapid totals exceed the
+Budget Lab's by 88% (compressive), 49% (proportional) and 26% (expansive), or by
+84%, 49% and 28% with that tax added to ours. With factor shares fixed in Rapid,
+our payroll gain exceeds the Budget Lab's by 10%, or by 14% with that tax added.
 
-In Rapid/proportional, nearly all of the gap in the totals comes from the income
-tax on added capital income. Our baseline capital income is $5.27T before
-losses. The Budget Lab's is $4.51T net of some losses (`y0_k_B` in its
-`cell_params` sheet), so ours is 17% larger. Counting population growth once
-would cut ours to $5.09T, 13% more. We also estimate a higher tax on each added
-dollar. Several differences could contribute to that higher rate, and we have
-not separated them:
+In Rapid/proportional, we estimate that nearly all of the gap in the totals
+comes from the income tax on added capital income. The Budget Lab's workbook
+splits results between labor and capital only for fiscal-year receipts. We fit
+its full-year change in income tax on the eight distinct proportional cases in
+v1.0.0 and v1.0.1 to `a g_L + b g_K + c g_L^2 + d g_K^2 + e g_L g_K`. The
+largest error is $0.04B. The same fit to its receipts gives $10.73B from Rapid's
+labor income alone, against $10.74B in its workbook. On that estimate, the
+Budget Lab collects $133B on $703B of added capital income (19%), and we collect
+$206B on $822B (25%). `reconcile_budget_lab.py` computes both.
+
+Our baseline capital income is $5.27T before losses. The Budget Lab's is $4.51T
+net of some losses (`y0_k_B` in its `cell_params` sheet), so ours is 17% larger.
+Counting population growth once would cut ours to $5.09T, 13% more. We also
+estimate a higher tax on each added dollar. Several differences could contribute
+to that higher rate, and we have not separated them:
 
 - who receives the added capital income, as [Limits](#limits) describes;
 - how each model splits pass-through income between labor and capital;

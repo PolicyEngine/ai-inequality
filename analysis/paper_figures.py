@@ -17,9 +17,19 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 try:
-    from analysis.emit_paper_values import XLSX_PATH, realization_breakeven, sweep_net_revenue
+    from analysis.emit_paper_values import (
+        XLSX_PATH,
+        realization_breakeven,
+        sweep_federal_income_tax,
+        sweep_net_revenue,
+    )
 except ModuleNotFoundError:  # run as python analysis/paper_figures.py
-    from emit_paper_values import XLSX_PATH, realization_breakeven, sweep_net_revenue
+    from emit_paper_values import (
+        XLSX_PATH,
+        realization_breakeven,
+        sweep_federal_income_tax,
+        sweep_net_revenue,
+    )
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "analysis", "outputs")
@@ -52,7 +62,8 @@ plt.rcParams.update(
 
 def save(fig, name):
     fig.tight_layout()
-    fig.savefig(os.path.join(FIG, name))
+    # No creation date, so the same data gives the same bytes (paper_inputs.py).
+    fig.savefig(os.path.join(FIG, name), metadata={"CreationDate": None})
     plt.close(fig)
     print("wrote", name)
 
@@ -83,7 +94,13 @@ def main():
     ax.axhspan(0, 0, color=GRAY)
     ax.axhline(0, color=GRAY, lw=0.8, ls=(0, (4, 3)))
     ax.plot(x, [sweep_net_revenue(r) for r in rows], color=TEAL, lw=2, label="Net government revenue")
-    ax.plot(x, [r["income_tax_change_b"] for r in rows], color=NAVY, lw=1.4, label="Federal income tax")
+    ax.plot(
+        x,
+        [sweep_federal_income_tax(r) for r in rows],
+        color=NAVY,
+        lw=1.4,
+        label="Federal income tax",
+    )
     ax.plot(x, [payroll(r) for r in rows], color=GRAY, lw=1.4, label="Payroll")
     ax.plot(
         x,

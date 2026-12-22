@@ -9,6 +9,7 @@ two periods.
 """
 
 import json
+import math
 import os
 import re
 import subprocess
@@ -418,6 +419,41 @@ def test_paper_ratios_recompute_from_the_two_sources(run, tmp_path):
             assert values[f"Kept{side}{macro}Pct"] == f"{100 * share:.0f}"
     slow = 1 - theirs("ai_S_R_S2_V1") / theirs("ai_S_F_S0_V1")
     assert values["SlowCompTheirsLowerPct"] == f"{100 * slow:.0f}"
+
+
+def test_other_runs_totals_are_the_sum_of_their_parts(run):
+    """The two files that hold totals from runs we don't commit."""
+    outputs = ROOT / "analysis" / "outputs"
+    later = json.loads((outputs / "data_sensitivity.json").read_text())["later_build"]
+    fixes = json.loads((outputs / "fix_sizes.json").read_text())["fixes"]
+    once, cut = fixes["population_growth"], later["scaled_to_july"]
+    name = "budget_lab_accounting_rapid"
+    records = {
+        "December": (later[f"{name}_parts_b"], later[f"{name}_b"]),
+        **{
+            key: (cut[key][f"{name}_parts_b"], cut[key][f"{name}_b"])
+            for key in ("rent", "gains", "rent_and_gains")
+        },
+        **{
+            side: (once[f"{name}_parts_b"][side], once[f"{name}_b"][side])
+            for side in ("before", "after", "theirs")
+        },
+    }
+    grid = bridge.load_theirs(bridge.THEIRS_PATH)
+    for record, (parts, totals) in records.items():
+        assert parts.keys() == totals.keys() == {"compressive", "proportional", "expansive"}
+        for case, part in parts.items():
+            assert part.keys() == {"iit_net", "payroll", "cit"}
+            assert math.fsum(part.values()) == pytest.approx(
+                totals[case], rel=0, abs=1e-9
+            ), (record, case)
+            sides = bridge.compare(run, grid, "Rapid", case)
+            assert part["cit"] == sides["full_year"]["cit"], (record, case)
+            # These two sides are committed elsewhere, so each part must match.
+            source = {"before": "ours", "theirs": "full_year"}.get(record)
+            if source:
+                expected = {key: sides[source][key] for key in part}
+                assert part == pytest.approx(expected, rel=0, abs=1e-6), (record, case)
 
 
 def test_only_the_bridge_reads_their_receipts():

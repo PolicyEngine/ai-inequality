@@ -2,16 +2,21 @@
 
 \subsection{Shifting labor income into capital income}\label{sec:sweep}
 
-Figure~\ref{fig:sweep-rev} moves 0--100\% of labor income into capital income.
-Net government revenue falls through the first nine steps, to
-$-$\$\absval{\genSweepTroughRev}B at a \genSweepTroughShift\% shift, and recovers
-to $-$\$\absval{\genSweepFullRev}B at the last. Federal income tax rises at every step, by
-\amt{\genSweepTenIIT} at the first, because the shift concentrates income among
-people whom it pushes into higher brackets, and that adds more tax than the
-preferential rates on capital gains and dividends take away. State income tax
-also rises at every step. Payroll tax falls by \$\absval{\genSweepTenPayroll}B at the first step, more
-than the two income taxes rise together, and keeps falling. Benefit outlays grow as households that lose wages
-qualify for means-tested programs.
+Figure~\ref{fig:sweep-rev} moves 0--100\% of labor income, meaning wages and
+ordinary self-employment income, into capital income. Net government revenue
+falls through the first nine steps, to $-$\$\absval{\genSweepTroughRev}B at a
+\genSweepTroughShift\% shift, and recovers to $-$\$\absval{\genSweepFullRev}B at
+the last. Federal income tax rises at every step, by \amt{\genSweepTenIIT} at
+the first. At that step, tax at ordinary rates falls
+\$\absval{\genSweepTenOrdinaryRate}B and tax at capital gains rates rises
+\$\absval{\genSweepTenGainsRate}B, so the two nearly cancel. The net investment
+income tax adds \$\absval{\genSweepTenNiit}B, most of the rise. Later steps add
+about as much capital gains tax and net investment income tax as the first. Each
+later step cuts tax at ordinary rates by less, and the last one raises it, so
+each step adds more income tax than the one before. State income tax also rises
+at every step. Payroll tax falls by \$\absval{\genSweepTenPayroll}B at the first
+step, more than the two income taxes rise together, and keeps falling. Benefit
+outlays grow as households that lose wages qualify for means-tested programs.
 
 We add capital income in proportion to what each person already receives, and
 \genSweepHHCapSharePct\% of households receive any of the six flows. Inequality
@@ -28,8 +33,7 @@ this axis, so the forecasts reach less than one step of the sweep.
 \begin{figure}[t]
 \centering
 \includegraphics[width=0.92\textwidth]{figures/sweep_revenue.pdf}
-\caption{Revenue under a 0--100\% shift of labor income into capital income,
-\genSweepYear{}. Lines show changes from baseline. We flip the sign of benefit
+\caption{Revenue under a 0--100\% shift of labor income into capital income, \genSweepYear{}. Labor income here means positive wages and ordinary self-employment income (Section~\ref{sec:method-sweep}). Lines show changes from baseline. Payroll tax leaves out the Additional Medicare Tax and workers' state payroll taxes, which net revenue includes. We flip the sign of benefit
 outlays, so a falling dashed line means higher spending. The shaded band runs
 from zero to the Rapid scenario's position on this axis.}
 \label{fig:sweep-rev}
@@ -103,10 +107,10 @@ unchanged.
 \textbf{The tilt and poverty.} SPM poverty falls \absval{\genRapidFixedPovPp}
 points in Rapid with shares fixed and \absval{\genRapidPropPovPp} points as
 forecast. Labor income grows as fast as output in the first case and
-\genRapidCompLaborPct\% in the second. The added capital income does little for
-households near the poverty line: removing all of it changes the poverty rate by
-no more than \genRealPovSpanPp{} points (Section~\ref{sec:realization}). In
-Slow, labor income falls and poverty edges up.
+\genRapidCompLaborPct\% in the second. The added capital income does little to
+reduce poverty: removing all of it changes the poverty rate by no more than
+\genRealPovSpanPp{} points (Section~\ref{sec:realization}). In Slow, labor
+income falls and poverty edges up.
 
 \textbf{Wage inequality.} The Rapid revenue gain grows from \amt{\genRapidCompRev} when wages compress to \amt{\genRapidExpRev} when they
 spread out, a \genRapidRevRelMovePct\% difference. Poverty moves from a
@@ -117,18 +121,17 @@ it falls below baseline in Rapid/compressive and rises above it in the
 proportional and expansive cases.
 
 Income tax and payroll tax respond in opposite directions, as the Budget Lab
-finds. When wages spread out, more income falls in higher brackets, so income tax
-rises, and more earnings exceed the Social Security maximum, so payroll tax
-falls. All three Rapid
-variants raise total labor income by the same \genRapidCompLaborPct\%, yet
-payroll tax rises \amt{\genRapidCompPayroll} in the compressive case and
-\amt{\genRapidPropPayroll} in the proportional case, and falls
-\$\absval{\genRapidExpPayroll}B in the expansive case. Under the compressive
-transform, workers who earn less than \$\genRapidCompCrossover{} gain earnings
-and those above it lose them. Under the expansive transform, workers who earn
-less than \$\genRapidExpCrossover{} lose earnings and those above it gain. Most
-workers earn less than that, so most lose earnings in a scenario that raises net
-revenue by \amt{\genRapidExpRev}.
+finds. When wages spread out, more income falls in higher brackets, so income
+tax rises, and more earnings exceed the Social Security maximum, so payroll tax
+falls. All three Rapid variants raise total labor income by the same
+\genRapidCompLaborPct\%, yet payroll tax rises \amt{\genRapidCompPayroll} in the
+compressive case and \amt{\genRapidPropPayroll} in the proportional case, and
+falls \$\absval{\genRapidExpPayroll}B in the expansive case. In our runs, under
+the compressive transform, workers who earn less than \$\genRapidCompCrossover{}
+gain earnings and those above it lose them. Under the expansive transform,
+workers who earn less than \$\genRapidExpCrossover{} lose earnings and those
+above it gain. Most workers earn less than that, so most lose earnings in a
+scenario that raises net revenue by \amt{\genRapidExpRev}.
 
 \subsection{Transfers}\label{sec:transfers}
 

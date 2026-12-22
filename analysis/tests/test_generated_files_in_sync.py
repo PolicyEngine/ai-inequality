@@ -9,6 +9,7 @@ Budget Lab workbooks are pinned to the git blobs of AI-Fiscal's own copies.
 
 import filecmp
 import json
+import math
 import subprocess
 from pathlib import Path
 
@@ -26,6 +27,14 @@ WORKBOOK_BLOBS = {
     "yale_publishable_2030.xlsx": "3090e94d86cad2fe7f1bf8f9271248c7afef6981",
     OCTOBER_WORKBOOK: "b4cdf12c8f7b0fbc6064d59647521451f86f0e88",
 }
+
+SCENARIO_RUNS = (
+    "ai_scenarios.json",
+    "ai_scenarios_v1_0_0_inputs.json",
+    "ai_scenarios_buildo.json",
+    "ai_scenarios_buildp_published.json",
+    "ai_scenarios_buildp_corrected.json",
+)
 
 
 @pytest.fixture(scope="module")
@@ -59,6 +68,26 @@ def test_state_exposure_deltas_are_the_runs(run):
             assert delta == pytest.approx(
                 rapid[variant][state["state"]]["state_net_change_b"], abs=1e-12
             ), (state["state"], variant)
+
+
+@pytest.mark.parametrize("name", SCENARIO_RUNS)
+def test_state_fields_sum_to_the_national_field_of_the_same_name(name):
+    """A state field under another tax's name would not add up to that tax."""
+    doc = json.loads((OUTPUTS / name).read_text())
+    rows = doc["scenarios"] + [r for group in doc["sensitivities"].values() for r in group]
+    assert len(rows) == 20
+    for row in rows:
+        states = row["state_deltas"].values()
+        assert len(states) == 51
+        # These two have no national field.
+        fields = set(next(iter(states))) - {"state_net_change_b", "household_weight"}
+        assert "household_tax_change_b" in fields and fields <= row.keys()
+        for field in fields:
+            total = math.fsum(state[field] for state in states)
+            assert total == pytest.approx(row[field], rel=0, abs=1e-9), (
+                row["scenario"]["label"],
+                field,
+            )
 
 
 @pytest.mark.parametrize("name", sorted(WORKBOOK_BLOBS))

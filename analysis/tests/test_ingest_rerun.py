@@ -31,7 +31,10 @@ JULY = "r2-july/ai_scenarios_v1_0_0_inputs.json"
 def _row(scenario):
     return {
         "scenario": scenario.to_dict(),
-        "state_deltas": {code: {"state_net_change_b": 1.5} for code in ("CA", "NY")},
+        "state_deltas": {
+            code: {"state_net_change_b": 1.5, "federal_tax_change_b": 2.0}
+            for code in ("CA", "NY")
+        },
         "spm_poverty_rate": 0.13,
         "total_rev_change_b": 100.0,
         "fed_income_tax_change_b": 80.0,
@@ -257,6 +260,69 @@ def test_a_complete_rerun_is_written(artifacts, root):
         root / "analysis" / "outputs" / "additional_medicare_tax.json",
     )
     assert amounts == {f"Rapid / {case}": 3.0 for case in bridge.CASES}
+
+
+def test_state_taxes_get_the_national_fields_name(artifacts, root):
+    assert _ingest(artifacts, root) == 0
+    for name in ("ai_scenarios.json", "ai_scenarios_v1_0_0_inputs.json"):
+        doc = json.loads(_files(root)[name])
+        tests = [row for rows in doc["sensitivities"].values() for row in rows]
+        assert len(tests) == len(ingest.REALIZATION_SWEEP) + 3
+        for row in doc["scenarios"] + tests:
+            for state in row["state_deltas"].values():
+                assert state == {"state_net_change_b": 1.5, "household_tax_change_b": 2.0}
+
+
+def _set_rapid_taxes(folder, job, base):
+    """Give the job's Rapid cases their own taxes; return each case's parts by hand."""
+    path = folder / job / "ai_scenarios.json"
+    doc = json.loads(path.read_text())
+    parts = {}
+    for spread, case in enumerate(ingest.VARIANTS):
+        row = ingest.rapid(doc, case)
+        tax, credits, state_credits = base + 10.0 * spread, base / 4 + spread, base / 16
+        payroll = [base / 8 + line + spread for line in range(5)]
+        row.update(
+            fed_income_tax_change_b=tax,
+            refundable_credits_change_b=credits,
+            state_refundable_credits_change_b=state_credits,
+            payroll_change_b=sum(payroll),
+            **dict(zip(ingest.PAYROLL_LINES.values(), payroll, strict=True)),
+        )
+        parts[case] = {"iit_net": tax - (credits - state_credits), "payroll": sum(payroll)}
+    path.write_text(json.dumps(doc))
+    return parts
+
+
+def test_each_runs_parts_and_totals_come_from_its_own_taxes(artifacts, root):
+    jobs = ("r2-dec16", "r2-rent", "r2-gains", "r2-rent-gains", "pop-july-per-capita")
+    by_hand = {
+        job: _set_rapid_taxes(artifacts, job, 160.0 + 16 * i) for i, job in enumerate(jobs)
+    }
+    assert _ingest(artifacts, root) == 0
+    files = {name: json.loads(text) for name, text in _files(root).items()}
+    later = files["data_sensitivity.json"]["later_build"]
+    cut = later["scaled_to_july"]
+    once = files["fix_sizes.json"]["fixes"]["population_growth"]
+    name = "budget_lab_accounting_rapid"
+    written = {
+        "r2-dec16": (later[f"{name}_parts_b"], later[f"{name}_b"]),
+        "r2-rent": (cut["rent"][f"{name}_parts_b"], cut["rent"][f"{name}_b"]),
+        "r2-gains": (cut["gains"][f"{name}_parts_b"], cut["gains"][f"{name}_b"]),
+        "r2-rent-gains": (
+            cut["rent_and_gains"][f"{name}_parts_b"],
+            cut["rent_and_gains"][f"{name}_b"],
+        ),
+        "pop-july-per-capita": (once[f"{name}_parts_b"]["after"], once[f"{name}_b"]["after"]),
+    }
+    grid = bridge.load_theirs(bridge.THEIRS_PATH)
+    for job, (parts, totals) in written.items():
+        assert parts.keys() == totals.keys() == set(ingest.VARIANTS)
+        for case, expected in by_hand[job].items():
+            cit = grid.loc[f"ai_R_R_{bridge.LABOR[case]}_V1", "macro_cit_delta"]
+            assert parts[case] == pytest.approx({**expected, "cit": cit}), (job, case)
+            total = expected["iit_net"] + expected["payroll"] + cit
+            assert totals[case] == pytest.approx(total), (job, case)
 
 
 def test_check_writes_nothing(artifacts, root):

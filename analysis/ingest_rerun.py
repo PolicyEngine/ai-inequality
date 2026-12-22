@@ -270,6 +270,22 @@ def check_data_test(folder, variant, run_url):
     return run
 
 
+def rename_state_taxes(run):
+    """Name each state's change in all household taxes for what it holds.
+
+    The cloud runs label it federal. The national row already has this name.
+    """
+    names = {"federal_tax_change_b": "household_tax_change_b"}
+    for row in [
+        *run["scenarios"],
+        *(r for rows in run["sensitivities"].values() for r in rows),
+    ]:
+        row["state_deltas"] = {
+            code: {names.get(field, field): value for field, value in state.items()}
+            for code, state in row["state_deltas"].items()
+        }
+
+
 def rapid(run, variant):
     name = "shares fixed" if variant == "shares_fixed" else variant
     return next(
@@ -426,6 +442,18 @@ def rapid_totals(run, theirs, side="ours"):
     }
 
 
+def rapid_parts(run, theirs, side="ours"):
+    """The amounts that add up to each of ``rapid_totals``'s totals."""
+    return {
+        case: {
+            part: bridge.compare(run, theirs, "Rapid", case)[side][part]
+            for part in ("iit_net", "payroll", "cit")
+        }
+        for case in bridge.CASES
+        if case != "shares fixed"
+    }
+
+
 def fix_sizes(before_fixes, july, october, once, code):
     """How far the code fixes, and counting population growth once, move the results."""
     theirs = bridge.load_theirs(bridge.THEIRS_PATH)
@@ -466,6 +494,11 @@ def fix_sizes(before_fixes, july, october, once, code):
                     "after": rapid_totals(once, theirs),
                     "theirs": rapid_totals(october, theirs, "full_year"),
                     "period": bridge.FULL_YEAR,
+                },
+                "budget_lab_accounting_rapid_parts_b": {
+                    "before": rapid_parts(october, theirs),
+                    "after": rapid_parts(once, theirs),
+                    "theirs": rapid_parts(october, theirs, "full_year"),
                 },
             },
         },
@@ -538,6 +571,7 @@ def data_sensitivity(old, october, tests, noise, code):
             },
             "budget_lab_accounting_rapid_expansive_b": totals(tests[variant])[0]["total"],
             "budget_lab_accounting_rapid_b": rapid_totals(tests[variant], theirs),
+            "budget_lab_accounting_rapid_parts_b": rapid_parts(tests[variant], theirs),
             **changes(tests[variant]),
         }
     was = old["later_build"]
@@ -556,6 +590,7 @@ def data_sensitivity(old, october, tests, noise, code):
                 "period": full_year["period"],
             },
             "budget_lab_accounting_rapid_b": rapid_totals(december, theirs),
+            "budget_lab_accounting_rapid_parts_b": rapid_parts(december, theirs),
             "baseline_capital_income_2030_t": {
                 "july": capital(october),
                 "dec16": capital(december),
@@ -617,6 +652,7 @@ def build(folder, root, scenario_run, medicare_run):
 
     for run in (october, july):
         run["metadata"]["corporate_tax_scope_note"] = CORPORATE_TAX_SCOPE_NOTE
+        rename_state_taxes(run)
     states["scope_note"] = SCOPE_NOTE
     for doc in (october, july, transfers, states):
         doc["metadata"] = stamped(doc["metadata"], code)

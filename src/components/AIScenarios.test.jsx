@@ -374,7 +374,7 @@ describe("AIScenarios", () => {
     );
     expect(
       document.body.textContent.match(
-        /on dependents instead of the filers who claim them/g,
+        /give them to a dependent/g,
       ),
     ).toHaveLength(1);
     expect(
@@ -382,7 +382,7 @@ describe("AIScenarios", () => {
     ).toHaveLength(1);
     expect(
       screen.getByRole("link", {
-        name: "on dependents instead of the filers who claim them",
+        name: "give them to a dependent",
       }),
     ).toHaveAttribute(
       "href",
@@ -463,7 +463,7 @@ describe("AIScenarios", () => {
     );
     const shown = Math.round(rapid.laborCrossoverIncome);
     expect(document.body.textContent).toContain(
-      `workers with less than $${shown.toLocaleString("en-US")} in wages and self-employment income lose labor income against the CBO baseline.`,
+      `workers with less than $${shown.toLocaleString("en-US")} in wages and self-employment income in our runs lose labor income against the CBO baseline.`,
     );
     expect(document.body.textContent).not.toContain("relative to the proportional case");
   });

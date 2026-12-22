@@ -23,6 +23,7 @@ clean:
 	rm -rf node_modules build coverage
 paper: figures values
 	cd paper && PATH=/Library/TeX/texbin:$$PATH latexmk -pdf -interaction=nonstopmode main.tex
+	.venv/bin/python analysis/paper_inputs.py --write
 
 values:
 	.venv/bin/python analysis/emit_paper_values.py

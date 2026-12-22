@@ -34,7 +34,7 @@ print(
     f"\nBaseline {data['year']}: labor ${context['positive_labor_income_t']:.2f}T, "
     f"capital ${context['positive_capital_income_t']:.2f}T "
     f"(modelled labor share {context['modelled_labor_share']:.1%}; "
-    f"scenarios calibrated on a 55.5% national labor share)"
+    f"scenarios start from a 55.5% nonfarm business labor share)"
 )
 print(
     f"SPM poverty {baseline['spm_poverty_rate']:.2%} | "

@@ -21,6 +21,7 @@ import json
 from dataclasses import replace
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
 from analysis.ai_scenarios import (
@@ -37,6 +38,7 @@ from analysis.compare_scenario_vintages import (
     vintage_rows,
 )
 from analysis.compute_ai_scenarios import REALIZATION_SWEEP, SHOCK_REVISION
+from analysis.reconcile_budget_lab import LABOR, VARIANT
 
 OUTPUTS = Path(__file__).resolve().parents[1] / "outputs"
 
@@ -157,6 +159,40 @@ def test_july_run_carries_the_july_inputs():
             cbo_growth_factor=JULY_CBO_GROWTH_FACTOR,
         )
         assert row["scenario"] == july.to_dict(), july.label
+
+
+@pytest.mark.parametrize(
+    "run_name,workbook,tolerance",
+    [
+        ("ai_scenarios.json", "yale_publishable_2030_v101.xlsx", 1e-12),
+        # The July run keeps the rounded CBO growth factor, 1.0976. Their July
+        # workbook uses (1.022)(1.018)^4, which moves growth by up to 5.6e-6.
+        ("ai_scenarios_v1_0_0_inputs.json", "yale_publishable_2030.xlsx", 6e-6),
+    ],
+)
+def test_run_inputs_are_the_budget_labs(run_name, workbook, tolerance):
+    """Each case's growth rates and lambda against their workbook's cell_params."""
+    cells = pd.read_excel(
+        OUTPUTS / workbook, sheet_name="cell_params", engine="openpyxl"
+    ).set_index(["variant", "share_mode", "labor_scenario"])
+    rows = _load(run_name)["scenarios"]
+    assert len(rows) == 12
+    for row in rows:
+        ours = row["scenario"]
+        fixed = ours["hold_shares_fixed"]
+        labor = "S0" if fixed else LABOR[ours["inequality"]]
+        cell = cells.loc[(VARIANT[ours["name"]], "F" if fixed else "R", labor)]
+        theirs = {
+            "gdp_growth": cell["g_y"],
+            "capital_growth": cell["g_k"],
+            "labor_growth": cell["g_l"],
+            # They leave lambda blank when all wages scale alike.
+            "inequality_lambda": 1.0 if labor == "S0" else cell["lambda"],
+        }
+        assert labor != "S0" or pd.isna(cell["lambda"]), ours["label"]
+        assert {field: ours[field] for field in theirs} == pytest.approx(
+            theirs, rel=0, abs=tolerance
+        ), ours["label"]
 
 
 def test_only_the_reallocated_moderate_and_rapid_inputs_moved(after):

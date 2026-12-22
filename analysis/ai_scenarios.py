@@ -11,8 +11,9 @@ This module replaces the arbitrary grid with the scenario set The Budget Lab
 used in "How potential AI futures would play out in the current tax system"
 (Iselin & Nunn, first published 2026-07-20, revised 2026-10-09), which in turn
 draws its macro inputs from the forecaster survey in Karger et al. (2026).
-Matching their calibration lets our results sit next to theirs; the
-differences that remain are differences in model coverage, not in assumptions.
+Matching their calibration lets our results sit next to theirs. The
+differences that remain come from the models, their data and how each spreads
+the added income across people.
 
 The 2026-10-09 revision (their AI-Fiscal release v1.0.1) corrected the 2030
 labor shares. Version 1.0.0 took GDP growth from the Economists column of
@@ -24,13 +25,15 @@ Three channels, following their Table 1:
 
 1. Output.   Cumulative real GDP growth in excess of the CBO baseline path,
              g_Y = (1 + r_ai)^5 / G_CBO - 1.
-2. Factor    The labor share of factor income falls from theta0_L to a
+2. Factor    The labor share (nonfarm business) falls from theta0_L to a
    shares.   scenario-specific theta1_L by 2030, implying
              g_K = (theta1_K (1 + g_Y) - theta0_K) / theta0_K   and
              g_L = (theta1_L (1 + g_Y) - theta0_L) / theta0_L.
 3. Labor     A log-scale spread transform with parameter lambda = 1 +/- g_Y:
    inequality  ln Y1_i = mu1 + lambda (ln Y0_i - mu0),
-             compressive below 1, expansive above 1.
+                          compressive below 1, expansive above 1. The Budget Lab applies it
+             to each tax unit's combined labor income; we apply it to each
+             person's.
 
 Two calibration inputs sit outside their Table 1: the CBO cumulative baseline
 and the pre-shock factor shares. The report gives the CBO path (2.2% growth in
@@ -188,7 +191,7 @@ class AIScenario:
         name: Scenario label ("Slow", "Moderate", "Rapid").
         annual_gdp_growth: Annualised real GDP growth under AI, from the
             Karger et al. (2026) survey.
-        target_labor_share: Labor share of factor income in the target year.
+        target_labor_share: Labor share (nonfarm business) in the target year.
         inequality: One of INEQUALITY_VARIANTS, or "none" to hold the labor
             distribution fixed while still applying the aggregate labor shock.
         realization_rate: Fraction of the incremental capital flow that reaches
@@ -617,11 +620,11 @@ def modelled_factor_shares(
 ):
     """Labor and capital shares of positive modelled market income.
 
-    These are shares of the income the microdata observes, not of national
-    factor income. They differ from the national shares the scenarios are
-    calibrated on because survey and tax microdata miss unrealized gains,
-    retained earnings and imputed returns. Reported so the gap between the
-    two concepts is visible rather than assumed away.
+        These are shares of the positive income flows that the scenarios change.
+    The 55.5% that the scenarios start from is labor's share of nonfarm
+    business output, which covers different income: it includes retained
+    corporate profits, for example, and leaves out capital gains and
+    retirement withdrawals.
 
     The labor portion of passthrough profits counts toward labor, matching
     how the shock treats it. In the baseline that portion is a fixed share of
