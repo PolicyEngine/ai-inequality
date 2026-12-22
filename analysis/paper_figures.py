@@ -231,7 +231,7 @@ def main():
             fontsize=8,
             color=BAD,
         )
-    ax.set_xlabel("Realized share of the incremental capital flow (%)")
+    ax.set_xlabel("Realized share of the added capital income (%, 100 = today's rate)")
     ax.set_ylabel("Revenue change ($B, 2030)")
     ax.grid(axis="y")
     ax.legend(fontsize=7.5, loc="upper left")

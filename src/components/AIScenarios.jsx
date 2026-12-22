@@ -302,8 +302,8 @@ function RealizationChart({ rows, breakeven }) {
   return (
     <>
       <h3 className="analysis-chart-title">
-        Rapid-scenario revenue vs the share of new capital income that is
-        realized
+        Rapid-scenario revenue with proportional wages vs the realized share of
+        new capital income (100% = today&apos;s rate)
       </h3>
       <ResponsiveContainer id="chart-realization" width="100%" height={300}>
         <LineChart data={data} margin={REALIZATION_MARGIN}>
@@ -497,7 +497,7 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
   )?.laborGrowth;
   const span = variantSpan(scenarios, scenarioName);
   const povertyPp = (selected.povertyRateChange ?? 0) * 100;
-  // The wage the variant's transform, C * Y ** lambda, leaves unchanged from
+  // The labor income the variant's transform, C * Y ** lambda, leaves unchanged from
   // the CBO baseline (analysis/ai_scenarios.py, labor_crossover_income). The
   // /budget-lab memo measures it the same way.
   const crossover = selected.laborCrossoverIncome;
@@ -656,9 +656,10 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
 
         {crossover != null && (
           <p className="ai-scenarios-crossover">
-            Under this variant, workers earning below{" "}
-            <strong>${Math.round(crossover).toLocaleString("en-US")}</strong>{" "}
-            {variantKey === "expansive" ? "lose" : "gain"} wage income against
+            Under this variant, workers with less than{" "}
+            <strong>${Math.round(crossover).toLocaleString("en-US")}</strong> in
+            wages and self-employment income{" "}
+            {variantKey === "expansive" ? "lose" : "gain"} labor income against
             the CBO baseline.
           </p>
         )}
@@ -765,7 +766,7 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
               >
                 overstate withdrawals
               </a>{" "}
-              from retirement accounts for the self-employed, and place some
+              from simplified employee pensions (SEPs), and place some
               income from tax records, such as pensions, retirement withdrawals
               and self-employment income,{" "}
               <a
@@ -773,7 +774,7 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
                 target="_blank"
                 rel="noreferrer"
               >
-                on dependents instead of their parents
+                on dependents instead of the filers who claim them
               </a>
               . We are working to correct these errors. When we cut the
               withdrawals or adjusted the dependents&apos; income, net revenue
@@ -794,7 +795,7 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
               On a later version of the microdata, every scenario&apos;s revenue
               and poverty change keeps its direction. Our net revenue estimate
               for Rapid if all wages change proportionally rises from $272B to
-              $307B, and about two-thirds of that increase comes from{" "}
+              $307B. That version overstates{" "}
               <a
                 href="https://github.com/PolicyEngine/microcosm/issues/2254"
                 target="_blank"
@@ -802,7 +803,8 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
               >
                 rental income
               </a>
-              , which that version overstates.
+              . When we cut it to the earlier version&apos;s level, we close about
+              two-thirds of the gap.
             </p>
           </div>
         </div>

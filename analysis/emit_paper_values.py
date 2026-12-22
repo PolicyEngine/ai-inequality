@@ -5,6 +5,14 @@ the canonical result files — analysis/outputs/ai_scenarios.json (2030
 scenarios), src/data/shiftSweepData.json (2026 mechanism sweep) and
 analysis/outputs/yale_publishable_2030_v101.xlsx (the revised Budget Lab grid).
 
+Every comparison with the Budget Lab sets full-year 2030 taxes beside full-year
+2030 taxes. Their published grid holds fiscal-year 2030 receipts instead;
+reconcile_budget_lab.py converts them. The amounts and shares they publish keep
+"Published" in their macro names, and no macro sets one beside our figures.
+If analysis/outputs/additional_medicare_tax.json exists, macros with "AddMed" in
+their names repeat the Rapid comparison with that tax in our payroll line, as it
+is in theirs.
+
 Four archived files feed the stability and Head Start correction values:
 analysis/outputs/ai_scenarios_buildo.json (build o),
 analysis/outputs/ai_scenarios_buildp_published.json (build p as first
@@ -43,8 +51,6 @@ JULY_WORKBOOK = bridge.JULY_WORKBOOK
 JULY_INPUTS_FILE = "ai_scenarios_v1_0_0_inputs.json"
 CORRECTED_FILE = "ai_scenarios_buildp_corrected.json"
 
-VARIANT = bridge.VARIANT
-LABOR = bridge.LABOR
 our_row = bridge.our_row
 
 STATE_NAMES = {
@@ -128,10 +134,12 @@ def revision_values(current, july, current_workbook_path, july_workbook_path):
         breakeven = realization_breakeven(real)
         if breakeven is not None:
             out[f"RevRealBreakeven{tag}Pct"] = fmt(100 * breakeven, 1)
-        cell = bridge.load_theirs(workbook).loc["ai_R_R_S3_V1"]
-        ours = bridge.our_side(our_row(doc, "Rapid", "expansive"))
-        out[f"RevBridgeOurs{tag}"] = sfmt(ours["microsim_total"] + cell.macro_cit_delta)
-        out[f"RevBridgeTheirs{tag}"] = sfmt(cell.total_with_macro_cit)
+        sides = bridge.compare(
+            doc, bridge.load_theirs(workbook), "Rapid", "expansive"
+        )
+        out[f"RevBridgeOurs{tag}"] = sfmt(sides["ours"]["total"])
+        out[f"RevBridgeTheirs{tag}"] = sfmt(sides["full_year"]["total"])
+        out[f"RevBridgeTheirsPublished{tag}"] = sfmt(sides["fiscal_year"]["total"])
         out[f"RevTheirCitAnchor{tag}B"] = fmt(bridge.their_anchors(workbook)["cit_b"], 1)
 
     # Cells the labor-share revision leaves alone (Slow and every shares-fixed
@@ -428,11 +436,12 @@ def main(paper_dir=None):
     V["RapidPropATRPct"] = fmt(
         100 * rp["total_rev_change_b"] / rp["market_income_change_b"], 1
     )
-    # Their report's Rapid band (21% to 32%) is federal revenue including
-    # their corporate wedge over the gross factor income the shock adds, the
-    # capital flow X plus the change in labor income. On the same numerator
-    # (our federal microsimulation total plus their wedge) over the market
-    # income our shock adds, per wage-spread variant.
+    # Their report's Rapid band (21% to 32%) is the change in fiscal-year
+    # federal receipts, including their corporate wedge, over the gross factor
+    # income the shock adds in a full year: the capital flow X plus the change
+    # in labor income. The matched rates put full-year taxes over full-year
+    # income on both sides (ours over the market income our shock adds), per
+    # wage-spread variant.
     rapid_cell = cell_params[
         (cell_params["variant"] == "R")
         & (cell_params["share_mode"] == "R")
@@ -440,66 +449,73 @@ def main(paper_dir=None):
     ].iloc[0]
     their_gross = rapid_cell.X_B + rapid_cell.y1_l_B - rapid_cell.y0_l_B
     V["TheirRapidGrossIncomeB"] = fmt(their_gross, 0)
-    atr_ours, atr_theirs = [], []
-    for var in ("compressive", "proportional", "expansive"):
-        row = rows[("Rapid", var)]
-        cell = theirs.loc[f"ai_R_R_{LABOR[var]}_V1"]
-        atr_ours.append(
-            100 * (bridge.our_side(row)["microsim_total"] + cell.macro_cit_delta)
-            / row["market_income_change_b"]
-        )
-        atr_theirs.append(100 * cell.total_with_macro_cit / their_gross)
-    V["AtrOursMatchedTriplet"] = "/".join(f"{x:.0f}" for x in atr_ours)
-    V["AtrTheirsTriplet"] = "/".join(f"{x:.0f}" for x in atr_theirs)
+    # Every case as (ours, theirs), both for the full year.
+    cases = {
+        (name, case): bridge.compare(sc, theirs, name, case)
+        for name in ("Slow", "Moderate", "Rapid")
+        for case in bridge.CASES
+    }
+    spreads = ("compressive", "proportional", "expansive")
+    rapid = [cases["Rapid", var] for var in spreads]
+    rapid_market = [rows["Rapid", var]["market_income_change_b"] for var in spreads]
+
+    def triplet(values, form="{:+.0f}"):
+        return "/".join(form.format(x) for x in values)
+
+    V["AtrOursMatchedTriplet"] = triplet(
+        (100 * c["ours"]["total"] / m for c, m in zip(rapid, rapid_market)), "{:.0f}"
+    )
+    V["AtrTheirsTriplet"] = triplet(
+        (100 * c["full_year"]["total"] / their_gross for c in rapid), "{:.0f}"
+    )
+    V["AtrTheirsPublishedTriplet"] = triplet(
+        (100 * c["fiscal_year"]["total"] / their_gross for c in rapid), "{:.0f}"
+    )
 
     # --- Reconciliation with their committed grid ---
-    us = bridge.our_side(re_)
-    them_cell = theirs.loc["ai_R_R_S3_V1"]
-    them_iit_net = them_cell.revenues_income_tax - them_cell.outlays_tax_credits
-    bridged = us["microsim_total"] + them_cell.macro_cit_delta
-    V["BridgeOursIIT"] = sfmt(us["iit_net"])
-    V["BridgeOursPayroll"] = sfmt(us["payroll"])
-    V["BridgeWedge"] = sfmt(them_cell.macro_cit_delta)
-    V["BridgeOursTotal"] = sfmt(bridged)
-    V["BridgeTheirsIIT"] = sfmt(them_iit_net)
-    V["BridgeTheirsPayroll"] = sfmt(them_cell.revenues_payroll_tax)
-    V["BridgeTheirsTotal"] = sfmt(them_cell.total_with_macro_cit)
-    V["BridgeRatio"] = fmt(bridged / them_cell.total_with_macro_cit, 2)
+    headline = cases["Rapid", "expansive"]
+    us, them, published = (headline[k] for k in ("ours", "full_year", "fiscal_year"))
+    V["BridgeWedge"] = sfmt(them["cit"])
+    for macro, side in (
+        ("Ours", us),
+        ("Theirs", them),
+        ("TheirsPublished", published),
+    ):
+        V[f"Bridge{macro}IIT"] = sfmt(side["iit_net"])
+        V[f"Bridge{macro}Payroll"] = sfmt(side["payroll"])
+        V[f"Bridge{macro}Total"] = sfmt(side["total"])
+        # CBO's level is fiscal-year revenue: a common scale for the changes.
+        V[f"Bridge{macro}CboPct"] = fmt(100 * side["total"] / their_cbo_rev, 1)
+    V["BridgeRatio"] = fmt(bridge.ratio(us, them, "total"), 2)
     V["TheirCBORevB"] = f"{their_cbo_rev:,.0f}"
-    V["BridgeOursCboPct"] = fmt(100 * bridged / their_cbo_rev, 1)
-    V["BridgeTheirsCboPct"] = fmt(
-        100 * them_cell.total_with_macro_cit / their_cbo_rev, 1
-    )
     V["TheirYZeroKT"] = fmt(their_y0k / 1000, 2)
     V["BaseGapPct"] = fmt(
         100 * (ctx["positive_capital_income_t"] * 1000 / their_y0k - 1), 0
     )
-    V["IITRatio"] = fmt(us["iit_net"] / them_iit_net, 2)
-    prop_us = bridge.our_side(rp)
-    prop_cell = theirs.loc["ai_R_R_S0_V1"]
-    prop_them_iit = prop_cell.revenues_income_tax - prop_cell.outlays_tax_credits
-    V["IITRatioProp"] = fmt(prop_us["iit_net"] / prop_them_iit, 2)
+    V["IITRatio"] = fmt(bridge.ratio(us, them, "iit_net"), 2)
+    prop = cases["Rapid", "proportional"]
+    V["IITRatioProp"] = fmt(bridge.ratio(prop["ours"], prop["full_year"], "iit_net"), 2)
 
-    pay_ours, pay_theirs, iit_gaps = [], [], []
-    for var in ("compressive", "proportional", "expansive"):
-        u = bridge.our_side(rows[("Rapid", var)])
-        cell = theirs.loc[f"ai_R_R_{LABOR[var]}_V1"]
-        pay_ours.append(u["payroll"])
-        pay_theirs.append(cell.revenues_payroll_tax)
-        iit_gaps.append(
-            u["iit_net"] - (cell.revenues_income_tax - cell.outlays_tax_credits)
+    V["BridgeTripletOurs"] = triplet(c["ours"]["total"] for c in rapid)
+    V["BridgeTripletTheirs"] = triplet(c["full_year"]["total"] for c in rapid)
+    V["BridgeTripletTheirsPublished"] = triplet(c["fiscal_year"]["total"] for c in rapid)
+    V["BridgeRatioTriplet"] = triplet(
+        (bridge.ratio(c["ours"], c["full_year"], "total") for c in rapid), "{:.2f}"
+    )
+    V["PayrollTripletOurs"] = triplet(c["ours"]["payroll"] for c in rapid)
+    V["PayrollTripletTheirs"] = triplet(c["full_year"]["payroll"] for c in rapid)
+    V["PayrollTripletTheirsPublished"] = triplet(
+        c["fiscal_year"]["payroll"] for c in rapid
+    )
+    for macro, item in (("IIT", "iit_net"), ("Payroll", "payroll")):
+        V[f"{macro}GapTriplet"] = triplet(
+            bridge.gap(c["ours"], c["full_year"], item) for c in rapid
         )
-    V["PayrollTripletOurs"] = "/".join(f"{x:+.0f}" for x in pay_ours)
-    V["PayrollTripletTheirs"] = "/".join(f"{x:+.0f}" for x in pay_theirs)
-    V["IITGapTriplet"] = "/".join(f"{x:+.0f}" for x in iit_gaps)
     V["PayrollMaxCellGap"] = fmt(
         max(
-            abs(
-                bridge.our_side(rows[(n, v)])["payroll"]
-                - theirs.loc[f"ai_{VARIANT[n]}_R_{LABOR[v]}_V1"].revenues_payroll_tax
-            )
-            for n in ("Slow", "Moderate", "Rapid")
-            for v in ("compressive", "proportional", "expansive")
+            abs(bridge.gap(c["ours"], c["full_year"], "payroll"))
+            for (_, case), c in cases.items()
+            if case != "shares fixed"
         ),
         1,
     )
@@ -507,58 +523,102 @@ def main(paper_dir=None):
     # Payroll in the shares-fixed counterfactuals, where labor income grows with
     # output: the level response, which the as-forecast cells (small aggregate
     # labor growth) do not test.
-    fixed_cell = theirs.loc["ai_R_F_S0_V1"]
-    V["PayrollFixedRapidOurs"] = sfmt(bridge.our_side(rf)["payroll"])
-    V["PayrollFixedRapidTheirs"] = sfmt(fixed_cell.revenues_payroll_tax)
-    V["PayrollFixedRapidRatio"] = fmt(
-        bridge.our_side(rf)["payroll"] / fixed_cell.revenues_payroll_tax, 1
-    )
+    fixed = cases["Rapid", "shares fixed"]
+    V["PayrollFixedRapidOurs"] = sfmt(fixed["ours"]["payroll"])
+    V["PayrollFixedRapidTheirs"] = sfmt(fixed["full_year"]["payroll"])
+    V["PayrollFixedRapidTheirsPublished"] = sfmt(fixed["fiscal_year"]["payroll"])
+    fixed_payroll_ratio = bridge.ratio(fixed["ours"], fixed["full_year"], "payroll")
+    V["PayrollFixedRapidRatio"] = fmt(fixed_payroll_ratio, 1)
+    V["PayrollFixedRapidExcessPct"] = fmt(100 * (fixed_payroll_ratio - 1), 0)
+
+    # The same Rapid comparison with the Additional Medicare Tax in our payroll
+    # line. Their payroll line always counts it.
+    medicare = bridge.load_additional_medicare(sc)
+    if medicare is not None:
+        both = {
+            case: bridge.compare(sc, theirs, "Rapid", case, medicare)
+            for case in bridge.CASES
+        }
+        added = {c: x["ours_with_additional_medicare"] for c, x in both.items()}
+        full = {c: x["full_year"] for c, x in both.items()}
+        V["AddMedTriplet"] = triplet(
+            (medicare[f"Rapid / {var}"] for var in spreads), "{:+.1f}"
+        )
+        V["AddMedFixedRapid"] = sfmt(medicare["Rapid / shares fixed"], 1)
+        V["AddMedPayrollTripletOurs"] = triplet(added[var]["payroll"] for var in spreads)
+        V["AddMedPayrollGapTriplet"] = triplet(
+            bridge.gap(added[var], full[var], "payroll") for var in spreads
+        )
+        V["AddMedPayrollFixedRapidOurs"] = sfmt(added["shares fixed"]["payroll"])
+        V["AddMedPayrollFixedRapidExcessPct"] = fmt(
+            100
+            * (bridge.ratio(added["shares fixed"], full["shares fixed"], "payroll") - 1),
+            0,
+        )
+        V["AddMedBridgeOursPayroll"] = sfmt(added["expansive"]["payroll"])
+        V["AddMedBridgeOursTotal"] = sfmt(added["expansive"]["total"])
+        V["AddMedBridgeRatio"] = fmt(
+            bridge.ratio(added["expansive"], full["expansive"], "total"), 2
+        )
+        V["AddMedBridgeTripletOurs"] = triplet(added[var]["total"] for var in spreads)
+        V["AddMedBridgeRatioTriplet"] = triplet(
+            (bridge.ratio(added[var], full[var], "total") for var in spreads), "{:.2f}"
+        )
+        V["AddMedKeptMatchedRapidPct"] = fmt(
+            100
+            * bridge.ratio(added["proportional"], added["shares fixed"], "total"),
+            0,
+        )
 
     # Market-income deltas behind the tilt (Section: national vs modelled shares).
     V["RapidFixedMarketDelta"] = sfmt(rf["market_income_change_b"])
 
-    # Tilt ratios: shares fixed / as forecast (proportional), publishable basis
-    # for them; matched federal+CIT basis for ours; household basis separately.
+    # Tilt ratios: shares fixed / as forecast (proportional), full-year federal
+    # tax plus their corporate wedge on both sides; household basis separately.
     for name, macro in (("Slow", "Slow"), ("Moderate", "Mod"), ("Rapid", "Rapid")):
-        v = VARIANT[name]
-        tf = theirs.loc[f"ai_{v}_F_S0_V1", "total_with_macro_cit"]
-        tr = theirs.loc[f"ai_{v}_R_S0_V1", "total_with_macro_cit"]
-        V[f"TiltTheirs{macro}"] = fmt(tf / tr, 2)
-        of_ = bridge.our_side(rows[(name, "fixed")])
-        or_ = bridge.our_side(rows[(name, "proportional")])
-        of_tot, or_tot = bridge.matched_totals(sc, theirs, name)
-        V[f"TiltOursMatched{macro}"] = fmt(of_tot / or_tot, 2)
-        V[f"TiltOursHousehold{macro}"] = fmt(
-            rows[(name, "fixed")]["total_rev_change_b"]
-            / rows[(name, "proportional")]["total_rev_change_b"],
-            2,
-        )
+        fixed, tilted = cases[name, "shares fixed"], cases[name, "proportional"]
+        for tag, side in (
+            ("OursMatched", "ours"),
+            ("Theirs", "full_year"),
+            ("TheirsPublished", "fiscal_year"),
+        ):
+            V[f"Tilt{tag}{macro}"] = fmt(
+                bridge.ratio(fixed[side], tilted[side], "total"), 2
+            )
+            # Keep-rates (inverse tilt ratios), so the paper can state the basis.
+            kept = tag.removeprefix("Ours")
+            V[f"Kept{kept}{macro}Pct"] = fmt(
+                100 * bridge.ratio(tilted[side], fixed[side], "total"), 0
+            )
         # The federal microsimulation total without their wedge: separates the
         # wedge's effect on the keep-rate from that of states and transfers.
         V[f"KeptFederalNoWedge{macro}Pct"] = fmt(
-            100 * or_["microsim_total"] / of_["microsim_total"], 0
+            100 * bridge.ratio(tilted["ours"], fixed["ours"], "microsim_total"), 0
         )
-        # Keep-rates (inverse tilt ratios), so the paper can state the basis.
-        V[f"KeptMatched{macro}Pct"] = fmt(100 * or_tot / of_tot, 0)
-        V[f"KeptTheirs{macro}Pct"] = fmt(100 * tr / tf, 0)
-        V[f"KeptHousehold{macro}Pct"] = fmt(
-            100
-            * rows[(name, "proportional")]["total_rev_change_b"]
-            / rows[(name, "fixed")]["total_rev_change_b"],
-            0,
+        household = (
+            rows[(name, "proportional")]["total_rev_change_b"]
+            / rows[(name, "fixed")]["total_rev_change_b"]
         )
+        V[f"TiltOursHousehold{macro}"] = fmt(1 / household, 2)
+        V[f"KeptHousehold{macro}Pct"] = fmt(100 * household, 0)
 
     # Slow / compressive extreme case: percent below shares-and-distribution
     # unchanged (their S_F_S0 vs S_R_S2; ours shares-fixed vs compressive).
-    them_low = 1 - (
-        theirs.loc["ai_S_R_S2_V1", "total_with_macro_cit"]
-        / theirs.loc["ai_S_F_S0_V1", "total_with_macro_cit"]
-    )
+    # SlowCompOursLowerPct counts all governments; OursMatched uses the federal
+    # basis theirs has.
+    fixed, squeezed = cases["Slow", "shares fixed"], cases["Slow", "compressive"]
+    for tag, side in (
+        ("OursMatched", "ours"),
+        ("Theirs", "full_year"),
+        ("TheirsPublished", "fiscal_year"),
+    ):
+        V[f"SlowComp{tag}LowerPct"] = fmt(
+            100 * (1 - bridge.ratio(squeezed[side], fixed[side], "total")), 0
+        )
     ours_low = 1 - (
         rows[("Slow", "compressive")]["total_rev_change_b"]
         / rows[("Slow", "fixed")]["total_rev_change_b"]
     )
-    V["SlowCompTheirsLowerPct"] = fmt(100 * them_low, 0)
     V["SlowCompOursLowerPct"] = fmt(100 * ours_low, 0)
 
     # --- Mechanism sweep (2026) ---
@@ -743,6 +803,7 @@ def main(paper_dir=None):
         "% from analysis/outputs/ai_scenarios.json, src/data/shiftSweepData.json,",
         "% analysis/outputs/yale_publishable_2030_v101.xlsx and the comparison files",
         "% ai_scenarios_v1_0_0_inputs.json, yale_publishable_2030.xlsx,",
+        "% budget_lab_income_2030_v100.json, budget_lab_income_2030_v101.json,",
         "% ai_scenarios_buildo.json, ai_scenarios_buildp_published.json,",
         "% ai_scenarios_buildp_corrected.json and",
         "% transfer_detail_buildp_published.json. DO NOT EDIT BY HAND.",
@@ -810,7 +871,7 @@ def main(paper_dir=None):
     T.append(r"Realized share & Revenue \\")
     T.append(r"\midrule")
     for rate, rev in sorted(revs.items()):
-        note = " (their assumption)" if rate == 1.0 else ""
+        note = " (today's rate, their assumption)" if rate == 1.0 else ""
         T.append(f"{100 * rate:.0f}\\%{note} & {rev:+.0f} \\\\")
     T.append(r"\bottomrule")
     T.append(r"\end{tabular}}")
@@ -828,7 +889,7 @@ def main(paper_dir=None):
     T.append(r"\bottomrule")
     T.append(r"\end{tabular}}")
 
-    # Bridge table.
+    # Bridge table: full-year amounts, then the ones the Budget Lab publishes.
     T.append(r"\newcommand{\tabBridge}{%")
     T.append(r"\begin{tabular}{lrrrr}")
     T.append(r"\toprule")
@@ -836,18 +897,23 @@ def main(paper_dir=None):
         r"Rapid / expansive & IIT (net) & Payroll & Corporate wedge & Total \\"
     )
     T.append(r"\midrule")
-    T.append(
-        f"This paper & {us['iit_net']:+.0f} & {us['payroll']:+.0f} & "
-        f"{them_cell.macro_cit_delta:+.0f} & {bridged:+.0f} \\\\"
-    )
-    T.append(
-        f"Budget Lab & {them_iit_net:+.0f} & {them_cell.revenues_payroll_tax:+.0f} & "
-        f"{them_cell.macro_cit_delta:+.0f} & {them_cell.total_with_macro_cit:+.0f} \\\\"
-    )
+
+    def bridge_line(label, side):
+        T.append(
+            f"{label} & {side['iit_net']:+.0f} & {side['payroll']:+.0f} & "
+            f"{side['cit']:+.0f} & {side['total']:+.0f} \\\\"
+        )
+
+    bridge_line("This paper, full year", us)
+    if medicare is not None:
+        bridge_line("With the Additional Medicare Tax", added["expansive"])
+    bridge_line("Budget Lab, full year", them)
+    T.append(r"\addlinespace")
+    bridge_line("Budget Lab, fiscal-year receipts as published", published)
     T.append(r"\bottomrule")
     T.append(r"\end{tabular}}")
 
-    # Payroll agreement table (all nine as-forecast cells, matched basis).
+    # Income tax and payroll table (all nine as-forecast cells, full year).
     T.append(r"\newcommand{\tabPayrollCells}{%")
     T.append(r"\begin{tabular}{lrrrr}")
     T.append(r"\toprule")
@@ -855,13 +921,11 @@ def main(paper_dir=None):
     T.append(r" & Ours & Theirs & Ours & Theirs \\")
     T.append(r"\midrule")
     for name in ("Slow", "Moderate", "Rapid"):
-        for var in ("compressive", "proportional", "expansive"):
-            u = bridge.our_side(rows[(name, var)])
-            cell = theirs.loc[f"ai_{VARIANT[name]}_R_{LABOR[var]}_V1"]
-            t_iit = cell.revenues_income_tax - cell.outlays_tax_credits
+        for var in spreads:
+            o, t = (cases[name, var][side] for side in ("ours", "full_year"))
             T.append(
-                f"{name} / {var} & {u['iit_net']:+.0f} & {t_iit:+.0f} & "
-                f"{u['payroll']:+.0f} & {cell.revenues_payroll_tax:+.0f} \\\\"
+                f"{name} / {var} & {o['iit_net']:+.0f} & {t['iit_net']:+.0f} & "
+                f"{o['payroll']:+.0f} & {t['payroll']:+.0f} \\\\"
             )
         if name != "Rapid":
             T.append(r"\addlinespace")

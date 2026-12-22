@@ -591,7 +591,14 @@ def test_site_compares_rapid_on_the_matching_federal_basis(monkeypatch, version)
     def grid(path):
         assert path == expected
         return pd.DataFrame(
-            {"macro_cit_delta": [15.0, 35.0]},
+            {
+                "macro_cit_delta": [15.0, 35.0],
+                "revenues_income_tax": [50.0, 40.0],
+                "outlays_tax_credits": [5.0, 4.0],
+                "revenues_payroll_tax": [6.0, 3.0],
+                "full_year_pretax_income": [200.0, 100.0],
+                "full_year_aftertax_income": [140.0, 55.0],
+            },
             index=["ai_R_F_S0_V1", "ai_R_R_S0_V1"],
         )
 
@@ -609,3 +616,8 @@ def test_site_compares_rapid_on_the_matching_federal_basis(monkeypatch, version)
     metadata = ai_scenarios_website_payload(result)["metadata"]
     assert metadata["budgetLabVersion"] == version
     assert metadata["rapidFederalKeptPct"] == 60  # (80 + 5 + 35) / (180 + 5 + 15)
+    assert metadata["rapidFederalTax"] == {
+        "oursFullYear": 85.0,  # 80 + 10 - (8 - 3)
+        "budgetLabFullYear": 49.0,  # 100 - 55 + 3 / 0.75
+        "budgetLabPublishedFiscalYear": 39.0,  # 40 - 4 + 3
+    }

@@ -14,9 +14,10 @@ wages, poverty would instead rise 1.55 points, and if AI narrows it, poverty wou
 fall 1.58 points.
 
 On a later version of our microdata, every scenario's revenue and poverty change
-keeps its direction, and the $272B rises to $307B. About two-thirds of that
-increase comes from rental income, which the later version overstates. Both
-versions contain other errors, which we list under Limits.
+keeps its direction, and the $272B rises to $307B. The later version overstates
+rental income. When we cut it to the level in the version we use, we close about
+two-thirds of the gap. Both versions contain other errors, which we list under
+Limits.
 
 The Budget Lab at Yale estimates how AI-driven growth would change federal
 revenue in 2030, in [How potential AI futures would play out in the current tax
@@ -47,11 +48,12 @@ so it models both. We estimate that revenue rises $235B if wages compress and
 $311B if they spread, a 33% difference. Poverty falls 1.58 points in the first
 case and rises 1.55 points in the second.
 
-**3. If households realized none of AI's new capital income, governments would
-collect $26B more in Rapid, not $272B.** Our $272B estimate assumes that
-households realize new capital income at today's rate. Lowering that rate to
-zero cuts the estimate by about $245B. By comparison, $265B separates the Slow
-and Rapid estimates, which differ in both growth and the shift toward capital.
+**3. If households realized none of AI's new capital income and the spread of
+wages held, governments would collect $26B more in Rapid, not $272B.** Our $272B
+estimate assumes that households realize new capital income at today's rate.
+Lowering that rate to zero cuts the estimate by about $245B. By comparison,
+$265B separates the Slow and Rapid estimates, which differ in both growth and
+the shift toward capital.
 
 ## Revision, 22 December 2026
 
@@ -83,14 +85,14 @@ version](https://github.com/PolicyEngine/ai-inequality/commits/main/ai-scenarios
 In Rapid, the revenue gain with wider wages now exceeds the gain with compressed
 wages by 33%, down from 46%.
 
-Four conclusions changed:
+Four conclusions changed, all for Rapid with the spread of wages unchanged:
 
 - The shift toward capital now leaves a small poverty reduction in Rapid. We had
   reported a small increase.
 - Rapid raises revenue at every realized share. We had reported a loss below a
   22.5% share.
-- Our two choices about the tax base, on realization and retirement income, no
-  longer move revenue more than the choice between Slow and Rapid.
+- The realized share no longer moves revenue more than the choice between Slow
+  and Rapid.
 - Excluding retirement income cuts the Rapid estimate by 35%. We had reported
   half.
 
@@ -161,8 +163,8 @@ in capital income doesn't make up for slower growth in labor income. We estimate
 that households' market income rises $887B with the forecast shift and $1,519B
 with shares fixed, although GDP grows by the same amount in both. Surveys and tax
 returns miss unrealized gains, retained earnings and imputed returns, so part of
-the forecast growth in capital income never enters our model, and we count the tax
-on that missing growth as lost revenue.
+the forecast growth in capital income never enters our model and adds nothing to
+our revenue estimate.
 
 Governments also collect less of each added dollar, 31% against 38%, mainly
 because added capital income pays no payroll tax. Federal income tax takes slightly
@@ -202,7 +204,7 @@ income that does appear:
 | 25% | +$87B |
 | 50% | +$148B |
 | 75% | +$209B |
-| 100% (their assumption) | +$272B |
+| 100% (today's rate, their assumption) | +$272B |
 
 Each additional quarter adds $61B to $62B. Corporations pay their tax before
 households realize anything, so the Budget Lab's corporate estimate would add
@@ -312,8 +314,8 @@ to correct, so no row below gives a corrected estimate.
 | Rapid / proportional | Revenue | Poverty, points | Baseline poverty |
 | --- | --- | --- | --- |
 | This memo: 28 July 2026 build | +$272B | −0.17 | 12.1% |
-| July build, self-employed retirement (SEP) withdrawals cut | +$271B | −0.18 | 12.6% |
-| July build, dependents' income moved to parents | +$273B | −0.18 | 12.1% |
+| July build, simplified employee pension (SEP) withdrawals cut | +$271B | −0.18 | 12.6% |
+| July build, dependents' imputed income moved to the filer | +$273B | −0.18 | 12.1% |
 | 16 December 2026 build | +$307B | −0.17 | 12.2% |
 | December build, rental income cut to July's level | +$283B | −0.16 | 12.0% |
 
@@ -341,22 +343,23 @@ to correct, so no row below gives a corrected estimate.
   The December build includes returns above $10 million, but we haven't measured how
   their absence affects the July estimates.
 - **Retirement withdrawals.** The July build overstates withdrawals from
-  retirement accounts for the self-employed (SEPs). It holds $322B of taxable
-  withdrawals in 2024. Added to its IRA withdrawals, they come to 1.84 times the
-  IRS total for 2023, which covers both, and our 27 November build holds only $2.4B
+  simplified employee pensions (SEPs). It holds $322B of taxable withdrawals in
+  2024. Added to its IRA withdrawals, they come to 1.84 times the IRS total for
+  2023, which covers both, and our 27 November build holds only $2.4B, which we
+  haven't checked against an outside source
   ([PolicyEngine/microcosm#2134](https://github.com/PolicyEngine/microcosm/issues/2134)).
   No scenario raises these withdrawals. When we cut them to $2.4B and reran every
   scenario, net revenue estimates moved by less than $1.2B and poverty changes by
   up to 0.11 points. Baseline poverty rises to 12.6% in that test, which
   removes income and leaves the survey weights unchanged. The December build, which
   has its own weights and holds $2.6B of these withdrawals, gives 12.2%.
-- **Dependents' income.** Both builds assign some income from tax records,
-  including pensions, retirement withdrawals and self-employment income, to
-  dependents when it belongs to their parents
+- **Dependents' income.** In both builds, we place some income from tax records,
+  including pensions, retirement withdrawals and self-employment income, on
+  dependents instead of the filers who claim them
   ([PolicyEngine/microcosm#2105](https://github.com/PolicyEngine/microcosm/issues/2105)).
-  We tried five approximate fixes to the July build on five of the twelve cases.
-  Net revenue estimates moved by less than $2B and poverty changes by less than
-  0.02 points.
+  We don't know how much. We tried five approximate fixes to the July build on
+  five of the twelve cases. Net revenue estimates moved by less than $2B and
+  poverty changes by less than 0.02 points.
 - **Self-employment income.** Both builds hold [at least 75%
   more](https://github.com/PolicyEngine/us-model-version-drift/actions/runs/51008880881)
   of it than the IRS reports.

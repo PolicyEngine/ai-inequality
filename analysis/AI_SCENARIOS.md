@@ -173,11 +173,11 @@ job losses.
 
 **Who receives the added capital income.** We distribute it in proportion to the
 capital income that people already have. The Budget Lab distributes it by total
-wealth imputed from the Survey of Consumer Finances, including home equity and
-retirement balances, and says that "pinning to a narrower base would push the
-distributional incidence further toward the top". We use such a base. The Budget
-Lab gives the retirement part only to tax units that already draw taxable
-retirement income, weighted by their retirement wealth.
+wealth imputed from the Survey of Consumer Finances, including retirement
+balances and home values before mortgages, and says that "pinning to a narrower
+base would push the distributional incidence further toward the top". We use such a
+base. The Budget Lab gives the retirement part only to tax units that already draw
+taxable retirement income, weighted by their retirement wealth.
 
 **Pass-through income.** The Budget Lab assigns 75% of passive profits to capital,
 and 25% of active profits up to a wage threshold at the 99.99th percentile, with
@@ -197,10 +197,11 @@ for 2023, with $908B of income. The build also holds too many returns between
 $200,000 and $2 million, so its total income still lands within 0.3% of its target
 ([PolicyEngine/microcosm#958](https://github.com/PolicyEngine/microcosm/issues/958)).
 
-The build also overstates withdrawals from retirement accounts for the
-self-employed (SEPs). It holds $322B of taxable SEP withdrawals in 2024. Added to
+The build also overstates withdrawals from simplified employee pensions
+(SEPs). It holds $322B of taxable SEP withdrawals in 2024. Added to
 its IRA withdrawals, they come to 1.84 times the IRS total for 2023, which covers
-both, and our 27 November 2026 build holds only $2.4B
+both, and our 27 November 2026 build holds only $2.4B, which we have not checked
+against an outside source
 ([PolicyEngine/microcosm#2134](https://github.com/PolicyEngine/microcosm/issues/2134)).
 We do not shock `taxable_sep_distributions`. `scale_sep_withdrawals.py` cuts them
 to $2.4B and leaves the weights and every other amount unchanged. Rerunning every
@@ -209,10 +210,13 @@ changes by up to 0.11 points, and raises baseline SPM poverty from 12.1% to 12.6
 `outputs/sep_sensitivity.json` records the results and the run.
 
 It places some tax-record income, such as pensions, retirement withdrawals and
-self-employment income, on dependents instead of their parents
+self-employment income, on dependents instead of the filers who claim them
 ([PolicyEngine/microcosm#2105](https://github.com/PolicyEngine/microcosm/issues/2105)).
-Five approximate fixes, each run on five of the twelve cases, move net revenue
-estimates by less than $2B and poverty changes by less than 0.02 points.
+We do not know how much. Five approximate fixes, each run on five of the twelve
+cases, move net revenue estimates by less than $2B and poverty changes by less than
+0.02 points. In the main one, we move any amount above a dependent's survey answer,
+or all of it where the survey asks nothing, to the head of the tax unit. We move
+deductions too and leave wages alone.
 
 It holds [at least 75%
 more](https://github.com/PolicyEngine/us-model-version-drift/actions/runs/51008880881)

@@ -1,4 +1,4 @@
-"""Compare our scenario results to The Budget Lab's, cell by cell.
+"""Compare our scenario results to The Budget Lab's, cell by cell, for a full year.
 
 Their AI-Fiscal repository (github.com/Budget-Lab-Yale/AI-Fiscal, MIT) commits
 the full published result grid:
@@ -6,8 +6,23 @@ the full published result grid:
 instrument for all 18 cells. The revised bridge reads
 yale_publishable_2030_v101.xlsx (v1.0.1, 2026-10-09, AI-Fiscal 2190fe15,
 blob b4cdf12c). The July bridge uses yale_publishable_2030.xlsx (v1.0.0,
-2026-07-20, AI-Fiscal 7e6335fb, blob 3090e94d). Two accounting details matter
+2026-07-20, AI-Fiscal 7e6335fb, blob 3090e94d). Three accounting details matter
 for both releases:
+
+  Their published changes are fiscal-year receipts; ours are full-year taxes.
+  Their Tax-Simulator books 75% of a year's withheld tax in the same fiscal
+  year, 25% of the previous year's, and all of what taxpayers settle at filing.
+  Only 2030 differs between their runs, so a published change holds
+  three-quarters of the change in withheld tax. They treat all payroll tax as
+  withheld, so the full-year payroll change is the published one over 0.75.
+  For income tax the withheld part differs by cell. Full-year income tax net of
+  refundable credits is the change in pre-tax income less the change in
+  after-tax income in their other result workbook, which
+  extract_budget_lab_income.py copies into budget_lab_income_2030_v*.json. It
+  leaves out dependents' own returns, which policyengine-us 1.764.6 doesn't
+  compute either. The corporate estimate applies full-year growth to CBO's
+  level, so it needs no conversion. ``their_side`` returns both periods, and
+  ``gap`` and ``ratio`` refuse to mix them.
 
   The wedge cancels its base.  Their corporate line is
   dR_CIT = X * (R_CIT_CBO / Y0_K) with X = Y0_K * g, so dR_CIT = g * R_CIT_CBO
@@ -27,6 +42,11 @@ proportional/compressive/expansive. Their microsim total = individual income
 tax + payroll - refundable-credit outlays, which matches our federal IIT net of
 refundable credits plus payroll.
 
+One tax sits on one side only: their payroll line includes the Additional
+Medicare Tax and ours leaves it out. If additional_medicare_tax.json holds our
+change in that tax (``load_additional_medicare`` gives the format), the
+comparison shows our payroll line both ways.
+
 Usage:
     python analysis/reconcile_budget_lab.py [ours.json] [theirs.xlsx]
 """
@@ -41,16 +61,66 @@ OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "outputs")
 OURS_PATH = os.path.join(OUT, "ai_scenarios.json")
 THEIRS_PATH = os.path.join(OUT, "yale_publishable_2030_v101.xlsx")
 JULY_WORKBOOK = os.path.join(OUT, "yale_publishable_2030.xlsx")
+#: Their full-year income changes, from the same model run as each grid.
+FULL_YEAR_INCOME = {
+    os.path.basename(THEIRS_PATH): "budget_lab_income_2030_v101.json",
+    os.path.basename(JULY_WORKBOOK): "budget_lab_income_2030_v100.json",
+}
+#: Our change in the Additional Medicare Tax. The file is optional.
+ADDITIONAL_MEDICARE_PATH = os.path.join(OUT, "additional_medicare_tax.json")
+
+FULL_YEAR = "full-year 2030 tax"
+FISCAL_YEAR = "fiscal-year 2030 receipts"
+#: The share of a year's withheld tax their model books in the same fiscal year.
+WITHHELD_SHARE = 0.75
 
 VARIANT = {"Slow": "S", "Moderate": "M", "Rapid": "R"}
 LABOR = {"proportional": "S0", "compressive": "S2", "expansive": "S3"}
+CASES = ("shares fixed", "compressive", "proportional", "expansive")
+#: What the Additional Medicare Tax file must share with the scenario run.
+RUN_FIELDS = (
+    "certified_data_build_id",
+    "country_model_version",
+    "budget_lab_version",
+    "shock_revision",
+)
 
 
-def load_theirs(path):
+def load_theirs(path, income_path=None):
+    """Their published grid, joined with their full-year income changes.
+
+    ``income_path`` defaults to the extract committed for that workbook. Its
+    fiscal-year receipts must equal the grid's, which shows that both come from
+    one model run.
+    """
     df = pd.read_excel(path, sheet_name="revenue_grid_wide", engine="openpyxl")
     grid = df.set_index("scenario_id")
     if not grid.index.is_unique:
         raise ValueError(f"{path}: duplicate scenario_id in revenue_grid_wide")
+    if income_path is None:
+        name = os.path.basename(path)
+        if name not in FULL_YEAR_INCOME:
+            raise ValueError(f"{path}: name the extract with its full-year income")
+        income_path = os.path.join(OUT, FULL_YEAR_INCOME[name])
+    with open(income_path) as handle:
+        extract = json.load(handle)
+    receipts = pd.DataFrame.from_dict(
+        extract["fiscal_year_receipts"]["cells"], orient="index"
+    )
+    if set(receipts.index) != set(grid.index):
+        raise ValueError(f"{income_path}: scenarios differ from {path}")
+    off = (receipts - grid[receipts.columns]).abs().to_numpy().max()
+    if not off < 1e-9:
+        raise ValueError(
+            f"{income_path}: receipts differ from {path} by up to ${off:.3f}B"
+        )
+    for kind in ("pretax", "aftertax"):
+        grid[f"full_year_{kind}_income"] = pd.Series(
+            {
+                scenario: cell[kind]["delta"]
+                for scenario, cell in extract["full_year_income"]["cells"].items()
+            }
+        )
     return grid
 
 
@@ -82,33 +152,125 @@ def our_row(data, name, variant, shares_fixed=False):
     return None
 
 
-def our_side(row):
-    """Our federal-only decomposition on their accounting basis, $B."""
+def our_side(row, cit=None, additional_medicare=0.0):
+    """Our federal-only decomposition on their accounting basis, $B, full year.
+
+    ``cit`` adds the Budget Lab's corporate estimate for the matching cell.
+    ``additional_medicare`` adds our change in that tax to the payroll line,
+    where their payroll line counts it.
+    """
     fed_refundable = row.get("refundable_credits_change_b", 0.0) - row.get(
         "state_refundable_credits_change_b", 0.0
     )
     iit_net = row.get("fed_income_tax_change_b", 0.0) - fed_refundable
-    payroll = row.get("payroll_change_b", 0.0)
-    return {
-        "iit_net": iit_net,
-        "payroll": payroll,
-        "microsim_total": iit_net + payroll,
+    payroll = row.get("payroll_change_b", 0.0) + additional_medicare
+    return _side(FULL_YEAR, iit_net, payroll, cit)
+
+
+def _side(period, iit_net, payroll, cit=None):
+    side = {
+        "period": period,
+        "iit_net": float(iit_net),
+        "payroll": float(payroll),
+        "microsim_total": float(iit_net + payroll),
     }
+    if cit is not None:
+        side.update(cit=float(cit), total=float(side["microsim_total"] + cit))
+    return side
 
 
 def their_side(cell):
-    iit_net = cell.revenues_income_tax - cell.outlays_tax_credits
+    """Their changes in one cell, $B, for each period.
+
+    ``fiscal_year`` holds the amounts they publish. ``full_year`` holds the same
+    model run for all of 2030, the period our estimates cover.
+    """
     return {
-        "iit_net": iit_net,
-        "payroll": cell.revenues_payroll_tax,
-        "microsim_total": cell.total,
-        "cit": cell.macro_cit_delta,
-        "publishable": cell.total_with_macro_cit,
+        "fiscal_year": _side(
+            FISCAL_YEAR,
+            cell.revenues_income_tax - cell.outlays_tax_credits,
+            cell.revenues_payroll_tax,
+            cell.macro_cit_delta,
+        ),
+        "full_year": _side(
+            FULL_YEAR,
+            cell.full_year_pretax_income - cell.full_year_aftertax_income,
+            cell.revenues_payroll_tax / WITHHELD_SHARE,
+            cell.macro_cit_delta,
+        ),
     }
 
 
+def _same_period(a, b):
+    if a["period"] != b["period"]:
+        raise ValueError(f"cannot compare {a['period']} with {b['period']}")
+
+
+def gap(a, b, item):
+    """a's amount less b's, for two sides that cover one period."""
+    _same_period(a, b)
+    return a[item] - b[item]
+
+
+def ratio(a, b, item):
+    """a's amount over b's, for two sides that cover one period."""
+    _same_period(a, b)
+    return a[item] / b[item]
+
+
+def load_additional_medicare(ours, path=None):
+    """Our change in the Additional Medicare Tax by case, or None without a file.
+
+    The file holds $B, full-year 2030, keyed by scenario label:
+
+        {"metadata": {<RUN_FIELDS, as in the scenario run's metadata>},
+         "additional_medicare_tax_change_b": {
+             "Rapid / shares fixed": ..., "Rapid / compressive": ...,
+             "Rapid / proportional": ..., "Rapid / expansive": ...}}
+
+    It must come from the same data, model, inputs and shock as ``ours``.
+    """
+    path = path or ADDITIONAL_MEDICARE_PATH
+    if not os.path.exists(path):
+        return None
+    with open(path) as handle:
+        doc = json.load(handle)
+    for field in RUN_FIELDS:
+        found, expected = doc["metadata"].get(field), ours["metadata"].get(field)
+        if found is None or found != expected:
+            raise ValueError(f"{path}: {field} is {found!r}; the run has {expected!r}")
+    amounts = doc["additional_medicare_tax_change_b"]
+    missing = {f"Rapid / {case}" for case in CASES} - set(amounts)
+    if missing:
+        raise ValueError(f"{path}: no amount for {sorted(missing)}")
+    return {label: float(amount) for label, amount in amounts.items()}
+
+
+def compare(ours, theirs, name, case, additional_medicare=None):
+    """One case on both sides: ours, and theirs for each period.
+
+    ``case`` is a wage-spread variant or "shares fixed". Passing the amounts
+    from ``load_additional_medicare`` adds ``ours_with_additional_medicare``.
+    """
+    v = VARIANT[name]
+    if case == "shares fixed":
+        row = our_row(ours, name, "none", shares_fixed=True)
+        cell_id = f"ai_{v}_F_S0_V1"
+    else:
+        row = our_row(ours, name, case)
+        cell_id = f"ai_{v}_R_{LABOR[case]}_V1"
+    them = their_side(theirs.loc[cell_id])
+    cit = them["full_year"]["cit"]
+    sides = {"ours": our_side(row, cit), **them}
+    if additional_medicare is not None:
+        sides["ours_with_additional_medicare"] = our_side(
+            row, cit, additional_medicare[f"{name} / {case}"]
+        )
+    return sides
+
+
 def matched_totals(ours, theirs, name):
-    """Federal microsimulation plus the matching CIT wedge, fixed and forecast."""
+    """Our full-year federal total plus their CIT wedge, fixed and forecast."""
     v = VARIANT[name]
     fixed = our_row(ours, name, "none", shares_fixed=True)
     forecast = our_row(ours, name, "proportional")
@@ -138,80 +300,87 @@ def main():
     their_y0k_t = float(their_y0k_b) / 1000
     our_k_t = ours["baseline"]["context"]["positive_capital_income_t"]
 
-    print("=" * 96)
+    print("=" * 100)
     print("OURS vs THE BUDGET LAB, CELL BY CELL (their committed result grid)")
     print(f"  ours:   {ours['metadata']['certified_data_build_id']}")
     print(f"  theirs: {theirs_path}")
-    print("  basis:  federal IIT net of refundable credits + payroll ('microsim');")
-    print(
-        "          'bridged' adds their corporate wedge "
-        f"g x ${anchors['cit_b']:,.1f}B to our microsim."
-    )
-    print("=" * 96)
+    print("  basis:  $B for the full year 2030. Federal IIT net of refundable credits")
+    print("          + payroll ('ms'); 'total' adds their corporate estimate,")
+    print(f"          g x ${anchors['cit_b']:,.1f}B, to both sides.")
+    print("  publ.:  the total they publish, in fiscal-year 2030 receipts. Don't set")
+    print("          it beside our figures.")
+    print("=" * 100)
 
     header = (
         f"\n{'cell':24s} {'IIT ours':>9s} {'IIT them':>9s} "
         f"{'pay ours':>9s} {'pay them':>9s} {'ms ours':>8s} {'ms them':>8s} "
-        f"{'bridged':>8s} {'publ.':>7s}"
+        f"{'total':>7s} {'them':>7s} {'ratio':>6s} | {'publ.':>6s}"
     )
     print(header)
     print("-" * (len(header) - 1))
     for name in ("Slow", "Moderate", "Rapid"):
-        for variant, code in LABOR.items():
-            mine = our_row(ours, name, variant)
-            cell_id = f"ai_{VARIANT[name]}_R_{code}_V1"
-            if mine is None or cell_id not in theirs.index:
-                continue
-            us = our_side(mine)
-            them = their_side(theirs.loc[cell_id])
-            bridged = us["microsim_total"] + them["cit"]
+        for case in CASES:
+            sides = compare(ours, theirs, name, case)
+            us, them = sides["ours"], sides["full_year"]
             print(
-                f"{name + ' / ' + variant:24s} "
+                f"{name + ' / ' + case:24s} "
                 f"{us['iit_net']:>+9.0f} {them['iit_net']:>+9.0f} "
                 f"{us['payroll']:>+9.0f} {them['payroll']:>+9.0f} "
                 f"{us['microsim_total']:>+8.0f} {them['microsim_total']:>+8.0f} "
-                f"{bridged:>+8.0f} {them['publishable']:>+7.0f}"
+                f"{us['total']:>+7.0f} {them['total']:>+7.0f} "
+                f"{ratio(us, them, 'total'):>5.2f}x | "
+                f"{sides['fiscal_year']['total']:>+6.0f}"
             )
 
-    fixed = our_row(ours, "Rapid", "none", shares_fixed=True)
-    if fixed:
-        print(
-            "\nRapid / shares fixed payroll:"
-            f" ours {our_side(fixed)['payroll']:+.1f}B,"
-            f" theirs {theirs.loc['ai_R_F_S0_V1', 'revenues_payroll_tax']:+.1f}B"
-        )
+    print("\nRAPID, OUR PAYROLL LINE WITH AND WITHOUT THE ADDITIONAL MEDICARE TAX")
+    try:
+        medicare = load_additional_medicare(ours)
+        reason = f"no {os.path.basename(ADDITIONAL_MEDICARE_PATH)}"
+    except ValueError as error:  # the file belongs to another run
+        medicare, reason = None, str(error)
+    if medicare is None:
+        print(f"  {reason}")
+        print("  Their payroll line counts the tax and ours leaves it out.")
+    else:
+        for case in CASES:
+            sides = compare(ours, theirs, "Rapid", case, medicare)
+            them = sides["full_year"]
+            without, with_ = sides["ours"], sides["ours_with_additional_medicare"]
+            print(
+                f"  {case:13s} payroll without {without['payroll']:+.1f}B "
+                f"(gap {gap(without, them, 'payroll'):+.1f}B), "
+                f"with {with_['payroll']:+.1f}B "
+                f"(gap {gap(with_, them, 'payroll'):+.1f}B), "
+                f"theirs {them['payroll']:+.1f}B; "
+                f"total {ratio(without, them, 'total'):.2f}x, "
+                f"with {ratio(with_, them, 'total'):.2f}x"
+            )
 
     print("\nTILT RATIOS (revenue with shares fixed / as forecast, proportional)")
     for name in ("Slow", "Moderate", "Rapid"):
-        v = VARIANT[name]
-        them_fixed = theirs.loc[f"ai_{v}_F_S0_V1", "total_with_macro_cit"]
-        them_realloc = theirs.loc[f"ai_{v}_R_S0_V1", "total_with_macro_cit"]
-        ours_fixed = our_row(ours, name, "none", shares_fixed=True)
-        ours_realloc = our_row(ours, name, "proportional")
-        line = (
-            f"  {name:9s} theirs {them_fixed:>+6.0f}/{them_realloc:>+6.0f}"
-            f" = {them_fixed / them_realloc:4.2f}x"
+        fixed = compare(ours, theirs, name, "shares fixed")
+        tilted = compare(ours, theirs, name, "proportional")
+        household = (
+            our_row(ours, name, "none", shares_fixed=True)["total_rev_change_b"]
+            / our_row(ours, name, "proportional")["total_rev_change_b"]
         )
-        if ours_fixed and ours_realloc:
-            a = ours_fixed["total_rev_change_b"]
-            b = ours_realloc["total_rev_change_b"]
-            fixed, forecast = matched_totals(ours, theirs, name)
-            line += f"    ours bridged {fixed / forecast:.2f}x, household {a / b:.2f}x"
-        print(line)
-
-    rapid_exp = our_row(ours, "Rapid", "expansive")
-    if rapid_exp is not None:
-        us = our_side(rapid_exp)
-        cit = theirs.loc["ai_R_R_S3_V1", "macro_cit_delta"]
-        publ = theirs.loc["ai_R_R_S3_V1", "total_with_macro_cit"]
-        bridged = us["microsim_total"] + cit
-        print("\nHEADLINE, LIKE FOR LIKE (Rapid + expansive)")
         print(
-            f"  ours bridged {bridged:+,.0f}B vs theirs {publ:+,.0f}B"
-            f"  ({bridged / publ:.2f}x; "
-            f"{bridged / anchors['revenue_b']:.1%} vs "
-            f"{publ / anchors['revenue_b']:.1%} of CBO 2030 revenue)"
+            f"  {name:9s} theirs {fixed['full_year']['total']:>+6.0f}"
+            f"/{tilted['full_year']['total']:>+6.0f}"
+            f" = {ratio(fixed['full_year'], tilted['full_year'], 'total'):4.2f}x"
+            f"    ours bridged {ratio(fixed['ours'], tilted['ours'], 'total'):.2f}x,"
+            f" household {household:.2f}x"
         )
+
+    sides = compare(ours, theirs, "Rapid", "expansive")
+    us, them = sides["ours"], sides["full_year"]
+    print("\nHEADLINE, LIKE FOR LIKE (Rapid + expansive, full year)")
+    print(
+        f"  ours bridged {us['total']:+,.0f}B vs theirs {them['total']:+,.0f}B"
+        f"  ({ratio(us, them, 'total'):.2f}x; "
+        f"{us['total'] / anchors['revenue_b']:.1%} vs "
+        f"{them['total'] / anchors['revenue_b']:.1%} of CBO 2030 revenue)"
+    )
 
     print("\nSTILL NOT NETTED OUT")
     print("  - Capital allocation: SCF total wealth (theirs) vs realized capital")

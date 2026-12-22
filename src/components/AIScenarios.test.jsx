@@ -348,14 +348,16 @@ describe("AIScenarios", () => {
       </MemoryRouter>,
     );
     expect(
-      document.body.textContent.match(/on dependents instead of their parents/g),
+      document.body.textContent.match(
+        /on dependents instead of the filers who claim them/g,
+      ),
     ).toHaveLength(1);
     expect(
       document.body.textContent.match(/overstate withdrawals/g),
     ).toHaveLength(1);
     expect(
       screen.getByRole("link", {
-        name: "on dependents instead of their parents",
+        name: "on dependents instead of the filers who claim them",
       }),
     ).toHaveAttribute(
       "href",
@@ -397,19 +399,19 @@ describe("AIScenarios", () => {
     ).toBeGreaterThan(0);
   });
 
-  it("shows the crossover wage only for spread variants", () => {
+  it("shows the crossover only for spread variants", () => {
     render(
       <MemoryRouter>
         <AIScenarios />
       </MemoryRouter>,
     );
-    expect(screen.queryByText(/workers earning below/i)).toBeNull();
+    expect(screen.queryByText(/workers with less than/i)).toBeNull();
     fireEvent.click(screen.getByRole("radio", { name: "Wages spread" }));
-    expect(screen.getByText(/workers earning below/i)).toBeTruthy();
+    expect(screen.getByText(/workers with less than/i)).toBeTruthy();
   });
 
   it("measures the crossover against the CBO baseline, where the transform leaves pay unchanged", () => {
-    // The run exports T = C ** (1 / (1 - lambda)), the wage C * Y ** lambda
+    // The run exports T = C ** (1 / (1 - lambda)), the labor income C * Y ** lambda
     // leaves unchanged. Below it, spreading pays less than the baseline and
     // compressing pays more. Against proportional growth the crossover would
     // sit elsewhere, so the sentence must not name the proportional case.
@@ -436,7 +438,7 @@ describe("AIScenarios", () => {
     );
     const shown = Math.round(rapid.laborCrossoverIncome);
     expect(document.body.textContent).toContain(
-      `workers earning below $${shown.toLocaleString("en-US")} lose wage income against the CBO baseline.`,
+      `workers with less than $${shown.toLocaleString("en-US")} in wages and self-employment income lose labor income against the CBO baseline.`,
     );
     expect(document.body.textContent).not.toContain("relative to the proportional case");
   });

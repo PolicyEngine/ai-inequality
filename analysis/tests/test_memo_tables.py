@@ -235,8 +235,8 @@ def test_headline_findings_match_the_paper(paper):
     assert float(rise) == _pnum(paper, "RapidExpPovPp")
 
     none, full, full_again, span, scenarios = _memo_has(
-        r"\*\*3\. If households realized none of AI's new capital income, governments "
-        r"would collect \$(\d+)B more in Rapid, not \$(\d+)B\.\*\* Our \$(\d+)B estimate "
+        r"\*\*3\. If households realized none of AI's new capital income and the spread "
+        r"of wages held, governments would collect \$(\d+)B more in Rapid, not \$(\d+)B\.\*\* Our \$(\d+)B estimate "
         r"assumes that households realize new capital income at today's rate\. Lowering "
         r"that rate to zero cuts the estimate by about \$(\d+)B\. By comparison, "
         r"\$(\d+)B separates the Slow and Rapid estimates, which differ in both growth "
@@ -350,6 +350,9 @@ def test_changed_conclusions(run, paper):
     """Each conclusion the revision note says changed did change."""
     earlier = json.loads(EARLIER_RUN.read_text())
     prop = "Rapid / proportional"
+    _memo_has(
+        r"Four conclusions changed, all for Rapid with the spread of wages unchanged:"
+    )
     assert _pov_pp(earlier, _grid_row(earlier, prop)) > 0
     # A small reduction: under a quarter of a point, now as then.
     _memo_has(
@@ -378,19 +381,25 @@ def test_changed_conclusions(run, paper):
     )
 
     _memo_has(
-        r"Our two choices about the tax base, on realization and retirement income, no "
-        r"longer move revenue more than the choice between Slow and Rapid\."
+        r"The realized share no longer moves revenue more than the choice between Slow "
+        r"and Rapid\."
     )
     for doc, outweighs in ((earlier, True), (run, False)):
         rapid = _grid_row(doc, prop)["total_rev_change_b"]
-        cases = [rapid] + [
+        rows = doc["sensitivities"]["realization"]
+        assert {(r["scenario"]["name"], r["scenario"]["inequality"]) for r in rows} == {
+            ("Rapid", "proportional")
+        }
+        realized = [rapid] + [r["total_rev_change_b"] for r in rows]
+        # Leaving retirement income out as well stays inside that range.
+        cases = realized + [
             r["total_rev_change_b"]
-            for r in doc["sensitivities"]["realization"]
-            + doc["sensitivities"]["capital_scope_excluding_retirement"]
+            for r in doc["sensitivities"]["capital_scope_excluding_retirement"]
             if r["scenario"]["name"] == "Rapid"
         ]
         scenarios = rapid - _grid_row(doc, "Slow / proportional")["total_rev_change_b"]
-        assert (max(cases) - min(cases) > scenarios) is outweighs
+        for tested in (realized, cases):
+            assert (max(tested) - min(tested) > scenarios) is outweighs
 
     (cut,) = _memo_has(
         r"Excluding retirement income cuts the Rapid estimate by (\d+)%\. We had "
@@ -913,8 +922,8 @@ def test_data_tests_table(run, data_tests):
     tests = (sep["withdrawals_scaled"], moved, data["later_build"], _cut(data, "rent"))
     names = (
         "This memo: 28 July 2026 build",
-        "July build, self-employed retirement (SEP) withdrawals cut",
-        "July build, dependents' income moved to parents",
+        "July build, simplified employee pension (SEP) withdrawals cut",
+        "July build, dependents' imputed income moved to the filer",
         "16 December 2026 build",
         "December build, rental income cut to July's level",
     )
@@ -1020,15 +1029,15 @@ def test_method_notes_rental_test_details(data_tests):
     assert f"brings Rapid / proportional to ${both:.0f}B" in text
 
 
-def test_opening_gives_rental_income_two_thirds_of_the_rise(data_tests):
+def test_opening_says_the_rental_cut_closes_two_thirds_of_the_gap(data_tests):
     published, _, data = data_tests
     later = _changes(data["later_build"]["scenarios"])[PROP][0]
     cut = _changes(_cut(data, "rent")["scenarios"])[PROP][0]
     assert round((later - cut) / (later - published[PROP][0]) * 3) == 2
     _memo_has(
-        r"About two-thirds of that increase comes from rental income, which the later "
-        r"version overstates\. Both versions contain other errors, which we list under "
-        r"Limits\."
+        r"The later version overstates rental income\. When we cut it to the level in "
+        r"the version we use, we close about two-thirds of the gap\. Both versions "
+        r"contain other errors, which we list under Limits\."
     )
 
 

@@ -3,9 +3,9 @@
 \subsection{What the results show}
 
 Revenue and poverty respond to different parts of an AI scenario. If households
-realize all of the added capital income in Rapid instead of none, governments
-collect \amt{\genRealFullLessZeroB} more and poverty hardly changes. If wages
-spread out instead of compressing, poverty turns from a
+realize the added capital income in Rapid at today's rate instead of not at all,
+governments collect \amt{\genRealFullLessZeroB} more and poverty hardly changes.
+If wages spread out instead of compressing, poverty turns from a
 \absval{\genRapidCompPovPp}-point fall into a \absval{\genRapidExpPovPp}-point
 rise, while revenue rises in both cases. A revenue estimate alone does not show
 whether poverty rises or falls.
@@ -50,8 +50,7 @@ nonfarm business labor share, \num{55.5}\%. The microdata record
 because surveys and tax returns miss unrealized gains, retained earnings and
 imputed returns. We apply national growth rates to the income we observe, as
 the Budget Lab does. Part of the forecast growth in capital income therefore
-never enters the model, and our estimate of what the tilt costs counts the tax on
-that missing growth as lost revenue.
+never enters the model and adds nothing to our revenue estimates.
 
 \textbf{Errors in the microdata.} Our microdata hold almost no tax returns with
 adjusted gross income above \$10~million. The IRS counted about 30,400 for 2023,
@@ -59,18 +58,19 @@ with \$908B of income. Our microdata also hold too many returns between \$200,00
 and \$2~million, so total income still lands within \num{0.3}\% of its target
 (\href{https://github.com/PolicyEngine/microcosm/issues/958}{PolicyEngine/microcosm\#958}).
 They also overstate withdrawals from
-retirement accounts for the self-employed (SEPs). They hold \$322B of taxable
+simplified employee pensions (SEPs). They hold \$322B of taxable
 withdrawals in 2024. Added to IRA withdrawals, they come to \num{1.84} times the
 IRS total for 2023, which covers both, and our 27~November 2026 build holds only
-\$2.4B
+\$2.4B, which we have not checked against an outside source
 (\href{https://github.com/PolicyEngine/microcosm/issues/2134}{PolicyEngine/microcosm\#2134}).
 No scenario raises these withdrawals. We cut them to \$2.4B, left the weights and
 every other amount unchanged, and reran every scenario. Net revenue estimates
 moved by less than \$1.2B and poverty changes by up to \num{0.11} points, and
 baseline SPM poverty rose from \num{12.1}\% to \num{12.6}\%. Our microdata also
 place some tax-record income, such as pensions, retirement withdrawals and
-self-employment income, on dependents instead of their parents
+self-employment income, on dependents instead of the filers who claim them
 (\href{https://github.com/PolicyEngine/microcosm/issues/2105}{PolicyEngine/microcosm\#2105}).
+We do not know how much.
 Five approximate fixes, each run on five of the twelve scenario cases, moved net
 revenue estimates by less than \$2B and poverty changes by less than \num{0.02}
 points. The microdata hold

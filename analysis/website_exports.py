@@ -164,6 +164,10 @@ def ai_scenarios_website_payload(result):
     version = metadata.get("budget_lab_version")
     # The federal comparison adds the matching workbook's corporate wedge
     # to both Rapid cells. Never attach the October wedge to an older run.
+    # rapidFederalTax leaves that wedge out: income tax net of refundable
+    # credits plus payroll tax, $B, for Rapid with a proportional wage change.
+    # Our figure covers the full year, so the panel sets it beside
+    # budgetLabFullYear, never beside the fiscal-year receipts they publish.
     comparisons = {}
     if metadata.get("run_date"):
         comparisons["runDate"] = metadata["run_date"]
@@ -175,9 +179,18 @@ def ai_scenarios_website_payload(result):
             result, "Rapid", "proportional"
         ):
             path = bridge.THEIRS_PATH if version == "v1.0.1" else bridge.JULY_WORKBOOK
-            fixed, forecast = bridge.matched_totals(result, bridge.load_theirs(path), "Rapid")
+            theirs = bridge.load_theirs(path)
+            fixed, forecast = bridge.matched_totals(result, theirs, "Rapid")
             if fixed:
                 comparisons["rapidFederalKeptPct"] = round(100 * forecast / fixed)
+            sides = bridge.compare(result, theirs, "Rapid", "proportional")
+            comparisons["rapidFederalTax"] = {
+                "oursFullYear": round(sides["ours"]["microsim_total"], 1),
+                "budgetLabFullYear": round(sides["full_year"]["microsim_total"], 1),
+                "budgetLabPublishedFiscalYear": round(
+                    sides["fiscal_year"]["microsim_total"], 1
+                ),
+            }
     return {
         "year": result["year"],
         "baseline": {
