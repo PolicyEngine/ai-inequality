@@ -19,6 +19,9 @@ env:
   DATA_REVISION: 26dcad66867687f15735dc4926523e3741920836
   DATA_SHA256: 48b9d479fb4fd1c3537f9383ce4697d130b6f618658409d74f6233c43b994c7e
 
+  # SHA-256 of the sorted "path,sha256=..." lines of the study's installed policyengine-us 1.764.6 (16,080 files).
+  POLICYENGINE_US_FILES: 398dfe7d302fb978877f573a33ceb58a135fa496d0e111dee70e9408d7e13a47
+
 jobs:
   suite:
     runs-on: ubuntu-24.04
@@ -60,7 +63,12 @@ jobs:
         with:
           python-version: "3.13"
       - name: Install the July runtime
-        run: python -m pip install --no-deps -r helpers/.github/ai-scenarios-rerun/requirements-frozen.txt
+        run: |
+          python -m pip install --no-deps -r helpers/.github/ai-scenarios-rerun/requirements-frozen.txt
+          record=$(python -c "import importlib.metadata as m; print(m.distribution('policyengine-us').locate_file('policyengine_us-1.764.6.dist-info/RECORD'))")
+          got=$(grep '^policyengine_us/' "$record" | grep -vE '__pycache__|\.pyc' | cut -d, -f1,2 | LC_ALL=C sort | sha256sum | cut -d' ' -f1)
+          echo "policyengine-us files: $got"
+          [ "$got" = "$POLICYENGINE_US_FILES" ]
       - name: Add swap
         run: |
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
