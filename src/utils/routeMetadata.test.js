@@ -112,7 +112,13 @@ const CARD_FILE = join(process.cwd(), "public", POLICY_ANALYSIS_CARD.path);
 
 describe("routeMetadata", () => {
   it("leaves routes without their own preview to the layout", () => {
-    for (const route of ["", "research", "income-shift", "budget-lab"]) {
+    for (const route of [
+      "",
+      "research",
+      "income-shift",
+      "budget-lab",
+      "changelog",
+    ]) {
       expect(routeMetadata(route)).toEqual({});
     }
   });

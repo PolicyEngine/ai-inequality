@@ -10,6 +10,7 @@ function Header() {
     { to: "/", label: "Overview" },
     { to: "/research", label: "Research" },
     { to: "/references", label: "References" },
+    { to: "/changelog", label: "Changelog" },
   ];
 
   return (

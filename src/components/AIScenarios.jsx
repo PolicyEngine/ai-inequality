@@ -793,8 +793,9 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
               the withdrawals or moved the dependents&apos; amounts, net revenue
               estimates moved by less than $2B and poverty changes by up to 0.12
               points. We haven&apos;t measured the effect of the missing
-              top-income returns, or of self-employment income, which, net of
-              losses, exceeds the IRS total by{" "}
+              top-income returns, of capital losses, which our microdata leave
+              out, or of self-employment income, which, net of losses, exceeds
+              the IRS total by{" "}
               <a
                 href="https://github.com/PolicyEngine/us-model-version-drift/actions/runs/51008880881"
                 target="_blank"

@@ -255,7 +255,13 @@ September 2026 file, which has the same values.
 and [#1388](https://github.com/PolicyEngine/microcosm/issues/1388) describe
 faults in how we match it to IRS totals. We shock it as labor income. We have
 not measured how this excess, or the missing returns above $10 million, affects
-the results. We are working to correct these errors.
+the results.
+
+The build holds no capital losses, long-term or short-term. The IRS counted
+$29.4B of deductible net capital losses on 13.8 million returns for 2023
+(Publication 1304, Table 1.4). A return can deduct at most $3,000 of net losses a
+year, and we have not measured how leaving them out affects the results. We are
+working to correct these errors.
 
 **A later data build.** On our 16 December 2026 build, every scenario's revenue
 and poverty change keeps its direction, and our net revenue estimate for Rapid /

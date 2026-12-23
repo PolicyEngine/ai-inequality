@@ -1,6 +1,6 @@
 # AI, the tax system, and the bottom of the distribution
 
-*July 30, 2026 · Updated December 22, 2026 · Max Ghenis*
+*July 30, 2026 · Updated December 24, 2026 · Max Ghenis*
 
 If AI speeds real GDP growth to 3.3% a year and raises labor and capital income
 at the same rate, we estimate that governments' net revenue in 2030 would exceed
@@ -468,6 +468,10 @@ gives a corrected estimate.
   faults in how we match it to IRS totals. Our scenarios change self-employment
   income along with other labor income, and we haven't measured how the excess
   affects our estimates.
+- **Capital losses.** The July build holds no capital losses. In 2023 the IRS
+  counted $29.4B of deductible net capital losses on 13.8 million returns.
+  A return can deduct at most $3,000 of net losses a year, and we haven't
+  measured how leaving them out affects our estimates.
 - **Baseline growth.** The model version we use counts population growth twice.
   It grows each person's income at the rate CBO projects for the national total,
   which already includes population growth, and it also grows the number of

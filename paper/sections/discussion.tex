@@ -83,8 +83,11 @@ shock it as labor income.
 \href{https://github.com/PolicyEngine/microcosm/issues/1228}{PolicyEngine/microcosm\#1228}
 and \href{https://github.com/PolicyEngine/microcosm/issues/1388}{\#1388}
 describe faults in how we match it to IRS totals. We have not measured how this
-excess, or the missing returns above \$10~million, affects our estimates. We are
-working to correct these errors.
+excess, or the missing returns above \$10~million, affects our estimates. The
+microdata hold no capital losses. In 2023 the IRS counted \$29.4B of deductible
+net capital losses on 13.8~million returns. A return can deduct at most \$3,000
+of net losses a year, and we have not measured how leaving them out affects our
+estimates. We are working to correct these errors.
 
 \textbf{Baseline growth.} The model version we use, policyengine-us
 \genModelVersion{}, counts population growth twice. It grows each person's

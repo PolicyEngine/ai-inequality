@@ -8,6 +8,7 @@ const routes = [
   "income-shift",
   "references",
   "budget-lab",
+  "changelog",
 ];
 
 // policyengine.org serves /uk/ai-inequality/<route> from these pages with

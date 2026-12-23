@@ -10,7 +10,7 @@ memo is updated. The memo's generated copy must also match its source.
 import ast
 import json
 import re
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
@@ -301,10 +301,12 @@ def test_memo_carries_its_byline_and_no_draft_banner(run):
     first, updated = (datetime.strptime(d, "%B %d, %Y").date() for d in (first, updated))
     assert first.isoformat() == "2026-07-30"
     assert opening.startswith("If AI speeds real GDP growth")
-    # The run's date is UTC, which can be a day ahead of the byline's.
-    assert (updated + timedelta(days=1)).isoformat() >= run["metadata"]["run_date"]
+    # The revision carries the run's date, which is UTC. The byline carries the
+    # day the page changed, which can come later.
     (revised,) = _memo_has(r"## Revision, (\d+ \w+ \d{4}) ")
-    assert datetime.strptime(revised, "%d %B %Y").date() == updated
+    revised = datetime.strptime(revised, "%d %B %Y").date()
+    assert revised.isoformat() == run["metadata"]["run_date"][:10]
+    assert updated >= revised
     for draft in ("HELD", "not sent", "Draft", "Roundtable"):
         assert draft not in MEMO.read_text(), draft
 
