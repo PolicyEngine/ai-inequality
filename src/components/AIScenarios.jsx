@@ -846,7 +846,8 @@ function AIScenarios({ scenariosData = defaultScenariosData }) {
           revenue={`${SCENARIO_REVENUE} · ${scenarioInputsVintage(metadata)}`}
         >
           {" "}
-          <Link to="/budget-lab">Read the full write-up</Link>.
+          <Link to="/budget-lab">Read the full write-up</Link> or{" "}
+          <Link to="/changelog">see what changed</Link>.
         </RunLine>
       </div>
     </div>

@@ -60,6 +60,9 @@ function Home() {
           <Link to="/references" className="cta-button secondary">
             References {"\u2192"}
           </Link>
+          <Link to="/changelog" className="cta-button secondary">
+            Changelog {"\u2192"}
+          </Link>
         </div>
       </div>
     </main>

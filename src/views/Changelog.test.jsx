@@ -1,9 +1,11 @@
 import React from "react";
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import Changelog from "./Changelog";
-import Header from "../components/Header";
+import AIScenarios from "../components/AIScenarios";
+import BudgetLabMemo from "./BudgetLabMemo";
+import Home from "./Home";
 import { changelogMarkdown } from "../data/changelog";
 import { memoMarkdown } from "../data/memoContent";
 import scenariosData from "../data/aiScenariosData.json";
@@ -93,15 +95,19 @@ describe("Changelog", () => {
     ).toHaveAttribute("href", "/budget-lab");
   });
 
-  it("is linked from the header of every page", () => {
+  it.each([
+    ["the overview", Home, /^Changelog/],
+    ["the memo", BudgetLabMemo, /^Changelog$/],
+    ["the scenario panel", AIScenarios, /^see what changed$/],
+  ])("is linked from %s", (_, View, name) => {
     render(
       <MemoryRouter>
-        <Header />
+        <View />
       </MemoryRouter>,
     );
-    const [nav] = screen.getAllByRole("navigation");
-    expect(
-      within(nav).getByRole("link", { name: "Changelog" }),
-    ).toHaveAttribute("href", "/changelog");
+    expect(screen.getByRole("link", { name })).toHaveAttribute(
+      "href",
+      "/changelog",
+    );
   });
 });
