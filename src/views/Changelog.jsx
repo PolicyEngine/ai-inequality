@@ -10,6 +10,13 @@ import "./BudgetLabMemo.css";
 // experiment opens the US one on either country's path, as the memo's link
 // does.
 function EntryLink({ href, children }) {
+  if (/^https:/.test(href)) {
+    return (
+      <a href={href} target="_blank" rel="noreferrer">
+        {children}
+      </a>
+    );
+  }
   const query =
     href === "/income-shift" || href === "/policy-analysis"
       ? new URLSearchParams(countrySearchParams("us")).toString()

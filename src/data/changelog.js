@@ -2,9 +2,9 @@
 // table against the memo's own revision table and comparison.
 export const changelogMarkdown = `# Changelog
 
-We list changes to this site's results here, starting on December 24, 2026.
+We list changes to this site's results here, starting on December 23, 2026.
 
-## December 24, 2026: 2030 AI scenarios and Budget Lab memo
+## December 23, 2026: 2030 AI scenarios and Budget Lab memo
 
 We replaced the 2030 estimates in the AI scenarios on the
 [income shift page](/income-shift) and in the [Budget Lab memo](/budget-lab).
@@ -27,8 +27,9 @@ Three conclusions reverse:
   income. We had reported the reverse.
 
 **Why they changed.** Most of the difference comes from the Budget Lab, which
-corrected its inputs on October 9, 2026. In Rapid, its 2030 labor share
-rises from 51.3% to 52.0% of business output. We now estimate that total labor
+corrected its inputs on October 9, 2026. In Rapid, the labor share it
+gives for 2030 rises from 51.3% to 52.0% of business output, still below the
+55.5% that the scenario starts from. We now estimate that total labor
 income ends 0.41% above the Congressional Budget Office's path, where we had
 reported 0.94% below. We also fixed three errors in our own
 code:
@@ -59,10 +60,13 @@ change. We changed what the [income shift](/income-shift) and
   service businesses.
 - We removed a sentence that said current law dampens the rise in inequality. At
   a 100% shift, the Gini index rises 0.302 with taxes and benefits and 0.303
-  without them. That gap is too small to support the sentence. In a test on a
-  newer model version, cutting the extra retirement withdrawals reversed the
-  order at a 100% shift. At a 10% or 50% shift, taxes and benefits still dampened
-  the rise.
+  without them. Neither figure counts the value of health coverage such as
+  Medicaid. That gap is too small to support the sentence. In [a
+  test](https://github.com/PolicyEngine/ai-inequality/blob/main/analysis/outputs/shift_sep_test.json)
+  on policyengine-us 2.238.11, we cut withdrawals from simplified employee
+  pensions, which our data overstate, and the order reversed at a 100% shift. At a
+  10% or 50% shift, taxes and benefits still dampened the rise. When we count
+  health coverage, they dampen it at every shift, in our results and in the test.
 - The income shift page now says that the fifth and sixth deciles each lose about
   half of their net income at a 100% shift. It had named only the fifth, which
   loses more in our results. In the same test, the sixth loses more.

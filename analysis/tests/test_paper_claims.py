@@ -463,8 +463,10 @@ def test_alaska_changes_only_through_state_benefits(run):
     assert alaska["state_refundable_credits_change_b"] == 0
     assert 0 < 1000 * abs(alaska["state_net_change_b"]) < 0.1
     text = _flat("results.tex")
-    assert "Alaska also levies no individual income tax, and its total changes" in text
-    assert "all of it through state-funded benefits" in text
+    assert (
+        "Alaska also levies no individual income tax, and its total changes by "
+        r"less than \$\num{0.1}M, all of it through state-funded benefits"
+    ) in text
     # Alaska levies an unemployment tax, which the state totals leave out.
     assert "These state totals leave out unemployment taxes" in text
 

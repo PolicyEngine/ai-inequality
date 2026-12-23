@@ -12,6 +12,7 @@ import { changelogMarkdown } from "../data/changelog";
 import { memoMarkdown } from "../data/memoContent";
 import scenariosData from "../data/aiScenariosData.json";
 import sweepData from "../data/shiftSweepData.json";
+import sepTest from "../../analysis/outputs/shift_sep_test.json";
 
 function renderAt(path) {
   window.history.replaceState(null, "", `${path}/changelog`);
@@ -125,6 +126,38 @@ describe("Changelog", () => {
     expect(flat(changelogMarkdown)).toContain(
       "the fifth and sixth deciles each lose about half of their net income at a 100% shift. It had named only the fifth, which loses more in our results.",
     );
+  });
+
+  it("describes the test of retirement withdrawals as its results do", () => {
+    const text = flat(changelogMarkdown);
+    expect(text).toContain(
+      `on policyengine-us ${sepTest.policyengine_us_version}, we cut withdrawals from simplified employee pensions, which our data overstate, and the order reversed at a 100% shift. At a 10% or 50% shift, taxes and benefits still dampened the rise. When we count health coverage, they dampen it at every shift, in our results and in the test.`,
+    );
+    expect(text).toContain("In the same test, the sixth loses more.");
+    // The rise in the Gini index with taxes and benefits, less the rise without.
+    const gap = (scenarios, pct, key) => {
+      const [first, at] = [0, pct].map((p) =>
+        scenarios.find((s) => s.shift_pct === p),
+      );
+      return at[key] - first[key] - (at.market_gini - first.market_gini);
+    };
+    const { as_stored: stored, sep_withdrawals_cut: cut } = sepTest.runs;
+    expect(gap(stored.scenarios, 100, "net_gini")).toBeLessThan(0);
+    expect(gap(cut.scenarios, 100, "net_gini")).toBeGreaterThan(0);
+    expect(gap(cut.scenarios, 10, "net_gini")).toBeLessThan(0);
+    expect(gap(cut.scenarios, 50, "net_gini")).toBeLessThan(0);
+    const withHealth = "net_gini_including_health_benefits";
+    for (const scenarios of [
+      sweepData.scenarios,
+      stored.scenarios,
+      cut.scenarios,
+    ]) {
+      for (const { shift_pct: pct } of scenarios.slice(1)) {
+        expect(gap(scenarios, pct, withHealth)).toBeLessThan(0);
+      }
+    }
+    const losses = cut.decile_pct_change_at_100;
+    expect(losses[6]).toBeLessThan(losses[5]);
   });
 
   it.each([

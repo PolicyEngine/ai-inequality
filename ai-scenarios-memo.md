@@ -1,6 +1,6 @@
 # AI, the tax system, and the bottom of the distribution
 
-*July 30, 2026 · Updated December 24, 2026 · Max Ghenis*
+*July 30, 2026 · Updated December 23, 2026 · Max Ghenis*
 
 If AI speeds real GDP growth to 3.3% a year and raises labor and capital income
 at the same rate, we estimate that governments' net revenue in 2030 would exceed
