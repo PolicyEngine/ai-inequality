@@ -112,7 +112,13 @@ const CARD_FILE = join(process.cwd(), "public", POLICY_ANALYSIS_CARD.path);
 
 describe("routeMetadata", () => {
   it("leaves routes without their own preview to the layout", () => {
-    for (const route of ["", "research", "income-shift", "budget-lab"]) {
+    for (const route of [
+      "",
+      "research",
+      "income-shift",
+      "budget-lab",
+      "changelog",
+    ]) {
       expect(routeMetadata(route)).toEqual({});
     }
   });
@@ -120,7 +126,7 @@ describe("routeMetadata", () => {
   it("states the site's 10% amount for the US and the corporate-tax scope", () => {
     const description = policyAnalysisDescription();
     expect(description).toBe(
-      `If AI shifted 10% of US labor income to capital income in ${sweepData.metadata.year}, with household market income unchanged, we estimate federal, state and local governments would come out ${billions(revenueAt(sweepData, 10))} behind, leaving aside corporate taxes.`,
+      `If AI shifted 10% of US wages and 10% of most self-employment income to capital income in ${sweepData.metadata.year}, with households' total market income unchanged, we estimate federal, state and local governments would come out ${billions(revenueAt(sweepData, 10))} behind, leaving aside corporate taxes.`,
     );
     expect(revenueAt(sweepData, 10)).toBeLessThan(0);
   });
@@ -256,12 +262,12 @@ describe("routeMetadata", () => {
       ),
     ).toBe(true);
     const title = "What if AI shifts income from labor to capital?";
-    const description = `If AI shifted 10% of US labor income to capital income in ${year}, with household market income unchanged, we estimate federal, state and local governments would come out ${billions(ten)} behind, leaving aside corporate taxes.`;
+    const description = `If AI shifted 10% of US wages and 10% of most self-employment income to capital income in ${year}, with households' total market income unchanged, we estimate federal, state and local governments would come out ${billions(ten)} behind, leaving aside corporate taxes.`;
     const image = {
       url: "https://www.policyengine.org/us/ai-inequality/images/og/policy-analysis.png",
       width: 1200,
       height: 630,
-      alt: `Line chart of the change in US federal, state and local net revenue in ${year} by share of labor income shifted to capital income, counting health coverage and excluding corporate taxes. We estimate it falls ${billions(ten)} at a 10% shift, ${billions(fifty)} at 50% and ${billions(ninety)} at 90%, its low point. At 100%, the fall narrows to ${billions(hundred)}.`,
+      alt: `Line chart of the change in US federal, state and local net revenue in ${year} by share of wages and most self-employment income shifted to capital income, counting health coverage and excluding corporate taxes. We estimate it falls ${billions(ten)} at a 10% shift, ${billions(fifty)} at 50% and ${billions(ninety)} at 90%, its low point. At 100%, the fall narrows to ${billions(hundred)}.`,
     };
     const expected = {
       "policy-analysis": {

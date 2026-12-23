@@ -78,3 +78,18 @@
 .memo-page h2 {
   text-align: left;
 }
+
+/* On a phone, wrap the headers and row labels and tighten the cells so the figures beside
+   them stay on screen. */
+@media (max-width: 640px) {
+  .memo-page th,
+  .memo-page td {
+    padding-left: var(--space-2);
+    padding-right: var(--space-2);
+  }
+
+  .memo-page th,
+  .memo-page td:first-child {
+    white-space: normal;
+  }
+}

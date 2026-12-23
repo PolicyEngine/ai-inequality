@@ -9,28 +9,40 @@ its composition toward capital.
 
 This module replaces the arbitrary grid with the scenario set The Budget Lab
 used in "How potential AI futures would play out in the current tax system"
-(Iselin & Nunn, 2026-07-20), which in turn draws its macro inputs from the
-forecaster survey in Karger et al. (2026). Matching their calibration lets our
-results sit next to theirs; the differences that remain are differences in
-model coverage, not in assumptions.
+(Iselin & Nunn, first published 2026-07-20, revised 2026-10-09), which in turn
+draws its macro inputs from the forecaster survey in Karger et al. (2026).
+Matching their calibration lets our results sit next to theirs. The
+differences that remain come from the models, their data and how each spreads
+the added income across people.
+
+The 2026-10-09 revision (their AI-Fiscal release v1.0.1) corrected the 2030
+labor shares. Version 1.0.0 took GDP growth from the Economists column of
+Karger et al. Table 19 but the labor share from the pooled Total column of
+Table 39 (Moderate 53.8%, Rapid 51.3%); v1.0.1 takes both from the Economists
+column (Moderate 54.0%, Rapid 52.0%). Slow is 55.0% in both columns.
 
 Three channels, following their Table 1:
 
 1. Output.   Cumulative real GDP growth in excess of the CBO baseline path,
              g_Y = (1 + r_ai)^5 / G_CBO - 1.
-2. Factor    The labor share of factor income falls from theta0_L to a
+2. Factor    The labor share (nonfarm business) falls from theta0_L to a
    shares.   scenario-specific theta1_L by 2030, implying
              g_K = (theta1_K (1 + g_Y) - theta0_K) / theta0_K   and
              g_L = (theta1_L (1 + g_Y) - theta0_L) / theta0_L.
 3. Labor     A log-scale spread transform with parameter lambda = 1 +/- g_Y:
    inequality  ln Y1_i = mu1 + lambda (ln Y0_i - mu0),
-             compressive below 1, expansive above 1.
+             compressive below 1, expansive above 1. The Budget Lab applies it
+             to each tax unit's combined labor income; we apply it to each
+             person's.
 
-Two calibration inputs are not printed in the report -- the CBO cumulative
-baseline and the pre-shock factor shares. Both are recoverable by inverting the
-published formulas against the nine derived values in their Table 1; see
-`tests/test_ai_scenarios.py::test_calibration_reproduces_budget_lab_table_1`,
-which pins the recovered values by reproducing all nine to within 0.005pp.
+Two calibration inputs sit outside their Table 1: the CBO cumulative baseline
+and the pre-shock factor shares. The report gives the CBO path (2.2% growth in
+2026, 1.8% a year after), and their AI-Fiscal repository commits both inputs
+in `config/scenario_params.yaml`. With those values this module reproduces the
+per-cell g_Y, g_K, g_L and lambda in their committed `cell_params` to machine
+precision, for v1.0.0 and v1.0.1 alike; `tests/test_ai_scenarios.py` checks
+that to 1e-12, which is what pins both constants, and also checks the rounded
+Table 1 of both versions.
 
 Two things we model that the Budget Lab analysis does not, and one it models
 that we cannot:
@@ -48,8 +60,8 @@ that we cannot:
 The `realization_rate` parameter is ours, not theirs. Their capital shock
 assumes the realized share of capital income is unchanged by AI, which they
 flag as a limitation: a wealthier post-AI world could realize more or less of
-its capital income. Because unrealized gains, retained earnings and
-accruals inside retirement accounts never reach the individual tax base,
+its capital income. Because unrealized gains, profits retained by corporations that pay
+corporate tax, and growth inside retirement accounts do not reach the individual tax base,
 that assumption is doing real work in the revenue estimate. Setting
 realization_rate < 1 routes the corresponding fraction of the incremental
 capital flow outside the taxable base entirely.
@@ -61,19 +73,35 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .labor_inputs import set_labor_income
+
 # ---------------------------------------------------------------------------
 # Calibration
 # ---------------------------------------------------------------------------
 
-#: Cumulative CBO real GDP growth factor over the 2026-2030 window. Recovered
-#: from the Budget Lab's published g_Y values; the report states 9.7%.
-CBO_CUMULATIVE_GROWTH_FACTOR = 1.0976
+#: CBO baseline real GDP growth: 2.2% in 2026 and 1.8% in each later year
+#: (CBO publication 62105), as the Budget Lab report states and as AI-Fiscal
+#: commits them (`cbo_baseline.g_2026`, `cbo_baseline.g_2027plus`).
+CBO_GROWTH_2026 = 0.022
+CBO_GROWTH_2027_ON = 0.018
 
-#: Pre-shock labor share of factor income. Recovered from the published capital
-#: and labor growth rates. Distinct from the 53.7% nonfarm business labor share
-#: the report cites for historical context -- that series has a narrower
-#: denominator.
-BASELINE_LABOR_SHARE = 0.5550
+#: Cumulative CBO real GDP growth factor over the 2025-2030 window,
+#: (1 + g_2026) (1 + g_2027+)^4 = 1.0975947..., which the report describes as
+#: 9.7% cumulative growth. AI-Fiscal computes it the same way (`cum_base` in
+#: `code/02_params.R`). The four-decimal 1.0976 this module used before
+#: reproduced the July Table 1, but it puts the revised Rapid capital growth at
+#: 15.5949%, which rounds to 15.59% rather than the published 15.60%.
+CBO_CUMULATIVE_GROWTH_FACTOR = (1 + CBO_GROWTH_2026) * (1 + CBO_GROWTH_2027_ON) ** 4
+
+#: The July study used the CBO growth factor rounded to four decimal places.
+JULY_CBO_GROWTH_FACTOR = 1.0976
+
+#: Pre-shock labor share of factor income, AI-Fiscal's
+#: `shock.baseline_labor_share`. Their v1.0.1 config sources it to Karger et
+#: al. (2026) Sec. 3, the 2025 nonfarm-business labor share baseline (55.48%),
+#: rounded. The 53.7% the report cites is the measured share in the first
+#: quarter of 2026, shown for historical context; it is not a model input.
+BASELINE_LABOR_SHARE = 0.555
 
 #: Horizon in years between the baseline and the scenario target year.
 HORIZON_YEARS = 5
@@ -88,14 +116,26 @@ INEQUALITY_SENSITIVITY = 1.0
 CORPORATE_TAX_SCOPE_NOTE = (
     "PolicyEngine-US models household taxes and benefits. It has no corporate "
     "income tax, so revenue totals here exclude the corporate channel that "
-    "contributes a large share of the Budget Lab's headline figure. Compare "
-    "our totals to their individual income tax plus payroll lines, not to "
-    "their all-in number."
+    "contributes a large share of the Budget Lab's headline figure. Our totals "
+    "also include state and local taxes and subtract benefits, which the Budget "
+    "Lab's leave out. To compare the two, use our federal income and payroll tax "
+    "lines, and first convert the Budget Lab's fiscal-year receipts to full-year "
+    "taxes."
 )
 
 #: Labor income sources. Positive values only: a loss is not income that AI can
-#: redistribute.
-LABOR_INCOME_VARS = ("employment_income", "self_employment_income")
+#: redistribute. policyengine-us records nonfarm self-employment income from a
+#: specified service trade or business (26 U.S.C. 199A(d)(2)) apart from other
+#: self-employment income; both count in market income and self-employment tax.
+LABOR_INCOME_VARS = (
+    "employment_income",
+    "self_employment_income",
+    "sstb_self_employment_income",
+)
+
+#: The labor income the Windfall study moves. That study of record left
+#: specified service income out, and its reruns must reproduce it.
+WINDFALL_LABOR_INCOME_VARS = ("employment_income", "self_employment_income")
 
 #: Capital income sources. Wider than the list used by the pure-shift
 #: experiment, which omitted passthrough business income and taxable retirement
@@ -134,9 +174,10 @@ CAPITAL_INCOME_VARS_EXCL_RETIREMENT = tuple(
 #: / 75% capital, and active income 75% labor below the 99.99th wage percentile,
 #: 25% labor on the excess. PolicyEngine-US carries no active/passive flag and
 #: no percentile refinement is worth the survey data's resolution, so we apply
-#: the single active-below-threshold rule to all of it. That under-assigns the
-#: passive portion to capital, making our capital shock base slightly smaller
-#: than theirs.
+#: the single active-below-threshold rule to all positive partnership and
+#: S-corporation income. That is a smaller capital share than
+#: theirs for passive profits and for active profits above the threshold. They
+#: also net losses first, and we leave losses unchanged.
 PASSTHROUGH_VAR = "partnership_s_corp_income"
 PASSTHROUGH_CAPITAL_SHARE = 0.25
 
@@ -151,7 +192,7 @@ class AIScenario:
         name: Scenario label ("Slow", "Moderate", "Rapid").
         annual_gdp_growth: Annualised real GDP growth under AI, from the
             Karger et al. (2026) survey.
-        target_labor_share: Labor share of factor income in the target year.
+        target_labor_share: Labor share (nonfarm business) in the target year.
         inequality: One of INEQUALITY_VARIANTS, or "none" to hold the labor
             distribution fixed while still applying the aggregate labor shock.
         realization_rate: Fraction of the incremental capital flow that reaches
@@ -181,6 +222,10 @@ class AIScenario:
             )
         if not 0 <= self.realization_rate <= 2:
             raise ValueError(f"realization_rate {self.realization_rate} outside [0, 2]")
+        if not 0 <= self.target_labor_share <= 1:
+            raise ValueError(
+                f"target_labor_share {self.target_labor_share} outside [0, 1]"
+            )
 
     @property
     def gdp_growth(self) -> float:
@@ -254,11 +299,19 @@ class AIScenario:
         }
 
 
-#: The three survey scenarios, before choosing an inequality variant.
+#: The July (AI-Fiscal v1.0.0) labor shares came from the pooled Total column.
+JULY_TARGET_LABOR_SHARES = {"Slow": 0.550, "Moderate": 0.538, "Rapid": 0.513}
+
+#: The three survey scenarios, before choosing an inequality variant. Median
+#: forecasts from the Economists column of Karger et al. (2026): Table 19 for
+#: annualised 2025-30 GDP growth under AI, Table 39 for the 2030 labor share.
+#: These are the Budget Lab's revised (2026-10-09, AI-Fiscal v1.0.1) inputs;
+#: the July version used the Total column's labor shares, 53.8% for Moderate
+#: and 51.3% for Rapid.
 SCENARIO_INPUTS = {
     "Slow": {"annual_gdp_growth": 0.020, "target_labor_share": 0.550},
-    "Moderate": {"annual_gdp_growth": 0.026, "target_labor_share": 0.538},
-    "Rapid": {"annual_gdp_growth": 0.033, "target_labor_share": 0.513},
+    "Moderate": {"annual_gdp_growth": 0.026, "target_labor_share": 0.540},
+    "Rapid": {"annual_gdp_growth": 0.033, "target_labor_share": 0.520},
 }
 
 
@@ -304,6 +357,29 @@ def _weighted(series):
     )
 
 
+def _labor_log_normalization(values, weights, lam):
+    """Log of the ratio of the weighted income and powered income totals."""
+    values = np.asarray(values, dtype=float)
+    weights = np.asarray(weights, dtype=float)
+    weighted = (values > 0) & (weights > 0)
+    if not weighted.any():
+        return None
+
+    log_income = np.log(values[weighted])
+    log_baseline = np.log(weights[weighted]) + log_income
+    log_power_ratio = (lam - 1) * log_income
+    if np.abs(log_power_ratio).max() < 0.5:
+        # Preserve small departures from proportionality without subtracting
+        # nearly equal log totals.
+        baseline = np.exp(log_baseline - log_baseline.max())
+        relative_change = np.dot(baseline, np.expm1(log_power_ratio)) / baseline.sum()
+        return -np.log1p(relative_change)
+
+    return np.logaddexp.reduce(log_baseline) - np.logaddexp.reduce(
+        log_baseline + log_power_ratio
+    )
+
+
 def rescale_labor_income(values, weights, growth, lam):
     """Return labor income after an aggregate shock and a spread change.
 
@@ -314,73 +390,76 @@ def rescale_labor_income(values, weights, growth, lam):
 
     Zero and negative values pass through unchanged: a spread transform on
     log income is undefined for them, and they are not income AI reallocates.
+    Weights are nonnegative. If all positive incomes have zero weight, apply
+    the aggregate growth rate proportionally.
     """
     values = np.asarray(values, dtype=float)
-    weights = np.asarray(weights, dtype=float)
     out = values.copy()
 
     positive = values > 0
     if not positive.any():
         return out
 
-    base_total = float((values[positive] * weights[positive]).sum())
-    target_total = base_total * (1 + growth)
-
-    if lam == 1.0:
-        out[positive] = values[positive] * (1 + growth)
+    factor = 1 + growth
+    normalization = (
+        _labor_log_normalization(values, weights, lam)
+        if lam != 1.0 and factor != 0
+        else None
+    )
+    if normalization is None:
+        out[positive] = values[positive] * factor
         return out
 
-    powered = values[positive] ** lam
-    denominator = float((powered * weights[positive]).sum())
-    if denominator <= 0:
-        out[positive] = values[positive] * (1 + growth)
-        return out
-
-    out[positive] = powered * (target_total / denominator)
+    log_income = np.log(values[positive])
+    out[positive] = np.copysign(
+        np.exp(np.log(abs(factor)) + normalization + lam * log_income), factor
+    )
     return out
 
 
 def labor_transform_constant(values, weights, growth, lam):
-    """Return C in Y1 = C * Y0 ** lambda, or None when lambda is 1.
+    """Return C in Y1 = C * Y0 ** lambda for the positive incomes.
 
-    Exposed because C fixes the income at which the spread transform is
-    neutral: below it workers lose, above it they gain. That crossover is the
-    most legible summary of what an inequality variant actually does to people,
-    and it is not something the aggregate growth rate reveals.
+    When a positive crossover exists, workers below it lose and those above
+    it gain for lambda > 1. The directions reverse for lambda < 1. Returns
+    None for lambda = 1 or when positive incomes carry no weight.
     """
     if lam == 1.0:
         return None
 
-    values = np.asarray(values, dtype=float)
-    weights = np.asarray(weights, dtype=float)
-    positive = values > 0
-    if not positive.any():
+    normalization = _labor_log_normalization(values, weights, lam)
+    if normalization is None:
         return None
 
-    base_total = float((values[positive] * weights[positive]).sum())
-    denominator = float((values[positive] ** lam * weights[positive]).sum())
-    if denominator <= 0:
-        return None
-    return base_total * (1 + growth) / denominator
+    factor = 1 + growth
+    if factor == 0:
+        return 0.0
+    return float(
+        np.copysign(np.exp(np.log(abs(factor)) + normalization), factor)
+    )
 
 
 def labor_crossover_income(values, weights, growth, lam):
     """Income at which the labor transform leaves a worker unchanged.
 
-    Solves C * Y ** lambda = Y, i.e. Y = C ** (1 / (1 - lambda)). Returns None
-    for the proportional case, where every worker moves by the same percentage
-    and no crossover exists.
+    Solves C * Y ** lambda = Y, i.e. Y = C ** (1 / (1 - lambda)). Returns
+    None when there is no unique positive crossover representable as a float.
     """
-    constant = labor_transform_constant(values, weights, growth, lam)
-    if constant is None or constant <= 0:
+    if lam == 1.0 or growth <= -1:
         return None
-    return float(constant ** (1 / (1 - lam)))
+    normalization = _labor_log_normalization(values, weights, lam)
+    if normalization is None:
+        return None
+
+    with np.errstate(over="ignore", under="ignore"):
+        crossover = np.exp((np.log1p(growth) + normalization) / (1 - lam))
+    return float(crossover) if 0 < crossover < np.inf else None
 
 
-def _labor_totals(sim, year):
-    """Person-level positive labor income and its employment/SE split."""
+def _labor_totals(sim, year, labor_income_vars=LABOR_INCOME_VARS):
+    """Person-level positive labor income and its split across sources."""
     components = {}
-    for var in LABOR_INCOME_VARS:
+    for var in labor_income_vars:
         values, weights = _weighted(sim.calculate(var, period=year))
         components[var] = (values, weights)
 
@@ -398,6 +477,9 @@ def apply_ai_scenario(
     scenario,
     year=TARGET_YEAR,
     capital_income_vars=CAPITAL_INCOME_VARS,
+    *,
+    labor_income_vars=None,
+    legacy_built_labor_only=None,
 ):
     """Create a branch with the scenario's labor and capital shocks applied.
 
@@ -405,19 +487,38 @@ def apply_ai_scenario(
     experiment, modelled market income is not conserved, because the scenario
     includes output growth.
 
-    The inequality transform applies to wage and self-employment income only.
+    The inequality transform applies to each person's wages and nonfarm
+    self-employment income together (``LABOR_INCOME_VARS``), and to nothing else.
     The labor portion of passthrough profits takes the aggregate labor growth
     rate without a spread change, because the passthrough split is itself an
     approximation and compounding a distributional assumption onto it would
     claim more precision than the split supports.
 
+    ``labor_income_vars`` defaults to ``LABOR_INCOME_VARS``. Only the Windfall
+    runner passes ``legacy_built_labor_only``: True, for its historical
+    control, leaves stored labor inputs at their baseline values, and False
+    sets them. Either value keeps that study's own labor income sources
+    (``WINDFALL_LABOR_INCOME_VARS``) unless ``labor_income_vars`` is given.
+
     Returns:
         (branch, diagnostics) where diagnostics records the aggregates that
         went in and out, so callers can verify the shock hit its targets.
+        ``passthrough_parts`` holds the shocked labor and capital parts of
+        positive passthrough profits, which ``modelled_factor_shares`` needs:
+        the branch stores only their sum. It is None when passthrough income
+        is outside ``capital_income_vars``.
     """
+    if labor_income_vars is None:
+        labor_income_vars = (
+            LABOR_INCOME_VARS
+            if legacy_built_labor_only is None
+            else WINDFALL_LABOR_INCOME_VARS
+        )
     branch = baseline.get_branch(branch_name)
 
-    components, combined_labor, labor_weights = _labor_totals(baseline, year)
+    components, combined_labor, labor_weights = _labor_totals(
+        baseline, year, labor_income_vars
+    )
     baseline_labor_total = float((combined_labor * labor_weights).sum())
 
     shocked_labor = rescale_labor_income(
@@ -427,17 +528,26 @@ def apply_ai_scenario(
         scenario.inequality_lambda,
     )
 
-    # Split the new person-level total back across employment and
-    # self-employment in each person's original proportions, so that
+    # Split the new person-level total back across wages and each kind of
+    # self-employment income in each person's original proportions, so that
     # self-employment tax treatment is preserved. Negative self-employment
     # income passes through untouched.
     with np.errstate(divide="ignore", invalid="ignore"):
         scale = np.where(combined_labor > 0, shocked_labor / combined_labor, 1.0)
+    stored_inputs = []
     for var, (values, _) in components.items():
-        branch.set_input(var, year, np.where(values > 0, values * scale, values))
+        shifted = np.where(values > 0, values * scale, values)
+        if legacy_built_labor_only:
+            branch.set_input(var, year, shifted)
+        else:
+            stored = set_labor_income(baseline, branch, var, year, shifted)
+            if stored is not None:
+                stored_inputs.append(stored)
 
     capital_growth = scenario.effective_capital_growth
     baseline_capital_total = 0.0
+    shocked_capital_total = 0.0
+    passthrough_parts = None
     for var in capital_income_vars:
         values, weights = _weighted(baseline.calculate(var, period=year))
         positive = np.where(values > 0, values, 0)
@@ -450,24 +560,33 @@ def apply_ai_scenario(
         if var == PASSTHROUGH_VAR:
             capital_part = positive * PASSTHROUGH_CAPITAL_SHARE
             labor_part = positive * (1 - PASSTHROUGH_CAPITAL_SHARE)
-            shocked = capital_part * (1 + capital_growth) + labor_part * (
-                1 + scenario.labor_growth
-            )
+            shocked_capital = capital_part * (1 + capital_growth)
+            shocked_labor_part = labor_part * (1 + scenario.labor_growth)
+            shocked = shocked_capital + shocked_labor_part
             baseline_capital_total += float((capital_part * weights).sum())
+            passthrough_parts = {
+                "labor": float((shocked_labor_part * weights).sum()),
+                "capital": float((shocked_capital * weights).sum()),
+            }
         else:
-            shocked = positive * (1 + capital_growth)
+            shocked = shocked_capital = positive * (1 + capital_growth)
             baseline_capital_total += float((positive * weights).sum())
+        shocked_capital_total += float((shocked_capital * weights).sum())
 
         branch.set_input(var, year, np.where(values > 0, shocked, values))
 
     diagnostics = {
+        "labor_stored_inputs_set": stored_inputs,
         "baseline_positive_labor": baseline_labor_total,
         "shocked_positive_labor": float((shocked_labor * labor_weights).sum()),
         "baseline_positive_capital": baseline_capital_total,
+        "shocked_positive_capital": shocked_capital_total,
+        "passthrough_parts": passthrough_parts,
         "target_labor_growth": scenario.labor_growth,
         "target_capital_growth": scenario.capital_growth,
         "effective_capital_growth": capital_growth,
         "inequality_lambda": scenario.inequality_lambda,
+        "labor_income_vars": list(labor_income_vars),
         "capital_income_vars": list(capital_income_vars),
         "labor_crossover_income": labor_crossover_income(
             combined_labor,
@@ -487,28 +606,54 @@ def apply_ai_scenario(
     return branch, diagnostics
 
 
+#: Largest relative gap ``modelled_factor_shares`` accepts between a branch's
+#: positive passthrough income and the parts it is given. policyengine-core
+#: stores the shocked values as float32, which moves the total by about 1e-7.
+PASSTHROUGH_PARTS_TOLERANCE = 1e-5
+
+
 def modelled_factor_shares(
-    sim, year=TARGET_YEAR, capital_income_vars=CAPITAL_INCOME_VARS
+    sim,
+    year=TARGET_YEAR,
+    capital_income_vars=CAPITAL_INCOME_VARS,
+    labor_income_vars=LABOR_INCOME_VARS,
+    passthrough_parts=None,
 ):
     """Labor and capital shares of positive modelled market income.
 
-    These are shares of the income the microdata observes, not of national
-    factor income. They differ from the national shares the scenarios are
-    calibrated on because survey and tax microdata miss unrealized gains,
-    retained earnings and imputed returns. Reported so the gap between the
-    two concepts is visible rather than assumed away.
+    These are shares of the positive income flows that the scenarios change.
+    The 55.5% that the scenarios start from is labor's share of nonfarm
+    business output, which covers different income: it includes retained
+    corporate profits, for example, and leaves out capital gains and
+    retirement withdrawals.
 
     The labor portion of passthrough profits counts toward labor, matching
-    how the shock treats it.
+    how the shock treats it. In the baseline that portion is a fixed share of
+    positive profits (``PASSTHROUGH_CAPITAL_SHARE`` goes to capital). A
+    scenario grows the two parts at different rates, so the fixed share no
+    longer splits a branch's profits: pass ``apply_ai_scenario``'s
+    ``passthrough_parts`` for a branch. Refuses parts that don't add up to
+    the simulation's positive passthrough income.
     """
-    _, combined_labor, labor_weights = _labor_totals(sim, year)
+    _, combined_labor, labor_weights = _labor_totals(sim, year, labor_income_vars)
     labor_total = float((combined_labor * labor_weights).sum())
 
     capital_total = 0.0
     for var in capital_income_vars:
         values, weights = _weighted(sim.calculate(var, period=year))
         positive_total = float((np.where(values > 0, values, 0) * weights).sum())
-        if var == PASSTHROUGH_VAR:
+        if var == PASSTHROUGH_VAR and passthrough_parts is not None:
+            parts_total = passthrough_parts["labor"] + passthrough_parts["capital"]
+            if not np.isclose(
+                parts_total, positive_total, rtol=PASSTHROUGH_PARTS_TOLERANCE, atol=0
+            ):
+                raise ValueError(
+                    f"passthrough parts add up to {parts_total:,.0f}, not the "
+                    f"simulation's positive {PASSTHROUGH_VAR} of {positive_total:,.0f}"
+                )
+            capital_total += passthrough_parts["capital"]
+            labor_total += passthrough_parts["labor"]
+        elif var == PASSTHROUGH_VAR:
             capital_total += positive_total * PASSTHROUGH_CAPITAL_SHARE
             labor_total += positive_total * (1 - PASSTHROUGH_CAPITAL_SHARE)
         else:

@@ -243,6 +243,7 @@ describe.skipIf(!PAGES && !process.env.CI)("the export", () => {
       "income-shift.html",
       "references.html",
       "budget-lab.html",
+      "changelog.html",
     ]) {
       expect(names, page).toContain(page);
     }

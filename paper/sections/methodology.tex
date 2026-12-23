@@ -1,133 +1,132 @@
-\section{Model, data, and experiment designs}\label{sec:method}
+\section{Model, data and experiments}\label{sec:method}
 
 \subsection{Model and data}
 
-All results come from PolicyEngine-US version \genModelVersion{}
-\citep{policyengineus}, an open-source static microsimulation of United
-States federal and state tax and benefit law, executed through the
-\texttt{policyengine.py} runtime (version \genRunnerVersion{}), which
-certifies the pairing of model version and dataset build. The 2030 baseline
-is current law as of that model version, including the 2025 reconciliation
-act. The dataset is \texttt{populace-us} build \texttt{\genDataBuildShort}
-(\genDataBuildDate{}) \citep{populaceus}, an openly published enhanced-CPS
-microdata file for 2024, uprated by the model to the analysis years; scenario
-growth is defined in excess of the CBO baseline path, which is exactly right
-only where the model's own uprating tracks CBO's projection. The mechanism
-sweep of Section~\ref{sec:sweep} is run at \genSweepYear{}; the calibrated
-scenarios are run at 2030, matching the Budget Lab's horizon. In the 2030
-baseline, SPM poverty is \genBaselinePovertyPct\% and the household
-net-income Gini is \genBaselineGini{} (household-level, unequivalized;
-Section~\ref{sec:discussion} discusses comparability).
+PolicyEngine-US \citep{policyengineus} is an open-source static
+microsimulation of federal and state tax and benefit law. We ran the 2030
+scenarios on 22 December 2026 (UTC) with policyengine-us \genModelVersion{}
+through \texttt{policyengine.py} \genRunnerVersion{}, on build~p of Microcosm's
+2024 US microdata, published as \texttt{populace-us} (commit
+\texttt{\genDataBuildShort}, \genDataBuildDate{}) \citep{populaceus}. We ran
+the \genSweepYear{} mechanism sweep on 10 December 2026 with policyengine-us
+2.201.4 and \texttt{policyengine.py} 6.25.0 on Microcosm's release of
+15 September 2026. The two experiments therefore differ in year, model version
+and baseline. We use the sweep to show how current law responds to a change in
+income type, and we take every scenario estimate from the 2030 runs.
 
-The model covers federal individual income tax (including capital gains
-rates, the net investment income tax and the alternative minimum tax),
-payroll taxes on both employee and employer sides plus self-employment tax,
-refundable credits (EITC, refundable CTC and others), the major means-tested
-transfer programs (SNAP, SSI, TANF, WIC, school meals, housing subsidies,
-broadband subsidies), and the tax and benefit codes of all fifty states and
-DC. Health programs (Medicaid, CHIP, ACA subsidies) are valued in the model
-but excluded from net-income accounting in these runs by the model's default
-simulation switch, so no result here contains a health-program response in
-either direction. Head Start and Early Head Start are likewise valued in the
-model but kept out of net income in the calibrated scenarios, as current
-PolicyEngine does. The mechanism sweep predates that correction and still
-counts both programs in benefit outlays and net income (see the correction
-before the introduction). Everything is static: no labor supply, behavioral,
-avoidance or enforcement responses, matching the Budget Lab's individual
+The 2030 baseline is current law as of the model version, including the 2025
+reconciliation act. The model uprates the 2024 microdata to 2030, and we apply
+each scenario's growth on top. The calibration measures that growth from CBO's
+baseline path, and our baseline does not match that path exactly. This model version
+counts population growth twice: it grows each person's income at the rate of CBO's
+national total, which already includes population growth, and it also grows the number
+of people. Total income in 2030 is therefore \num{3.5}\% higher than CBO's growth rates
+would make it (Section~\ref{sec:discussion}). In the 2030 baseline, SPM poverty is
+\genBaselinePovertyPct\% and the net-income Gini is \genBaselineGini{},
+measured across households without an equivalence scale.
+
+The model covers federal individual income tax (including capital gains rates,
+the net investment income tax and the alternative minimum tax), employee,
+employer and self-employment payroll taxes, refundable credits, the major
+means-tested transfer programs (SNAP, SSI, TANF, WIC, school meals and housing
+subsidies), and the tax and benefit codes of the fifty states and DC. We leave
+three sets of programs out of household net income and net revenue: Medicaid,
+CHIP and Affordable Care Act subsidies; Head Start; and Early Head Start. Our
+results therefore include no change in health spending. We model no change in
+labor supply, saving, avoidance or enforcement, as in the Budget Lab's tax
 microsimulation.
 
-\textbf{Accounting.} Net government revenue is defined as taxes minus
-transfers: household tax before refundable credits (federal and state,
-including employee-side payroll) plus employer payroll tax, minus refundable
-credits and benefit outlays. An identity check --- the change in market
-income minus the change in household net income must equal the household-side
-revenue change --- closes to within \$0.001B in every scenario (maximum
-absolute residual \$\genIdentityMaxResidual B at three decimals).
-Where the paper compares against the Budget Lab
-(Section~\ref{sec:reconciliation}), it restates results on their narrower
-basis: federal individual income tax net of refundable credits, plus payroll.
+\textbf{Accounting.} We define net government revenue as household taxes before
+refundable credits (federal and state, with the employee side of payroll tax)
+plus employer payroll tax, less refundable credits and benefit outlays. It leaves
+out corporate, sales, property and severance taxes. As a
+check, the change in market income less the change in household net income must
+equal the change in net revenue on the household side. The largest gap in any
+scenario rounds to \$\genIdentityMaxResidual B. We round each figure on its own,
+so a sum or difference in the text can look off by one. Section~\ref{sec:reconciliation}
+restates the results on the Budget Lab's basis: federal individual income tax
+net of refundable credits, plus payroll tax, plus the Budget Lab's corporate tax
+estimate, all for the full year 2030.
 
 \subsection{Design I: the mechanism sweep}\label{sec:method-sweep}
 
-The sweep isolates composition. In 10-point steps from 0\% to 100\%, it
-reduces every person's positive employment and self-employment income by the
-step share and redistributes the same weighted total to positive capital
-income in proportion to existing holdings, holding modelled market income
-fixed. Capital income here means the six directly held flows (long- and
-short-term capital gains, taxable interest, qualified and non-qualified
-dividends, and rental income); the calibrated scenarios of
-Section~\ref{sec:method-scenarios} use a wider nine-variable set that adds
-pass-through and taxable retirement income, which is why the two baselines'
-capital aggregates differ. The \genSweepYear{} sweep baseline contains
-\$\genSweepLaborT T of positive labor income and \$\genSweepCapitalT T of
-positive capital income on the six-variable definition, with
-\genSweepHHCapSharePct\% of households receiving any positive capital income
---- so the sweep concentrates income by construction, and the question is
-what current law does about it.
+In 10-point steps from 0\% to 100\%, the sweep cuts every person's positive
+wages and ordinary nonfarm self-employment income by the step share and adds the
+same weighted total to positive capital income, in proportion to what each
+person already receives. Market income stays fixed. The sweep leaves
+self-employment income from specified service businesses, such as law and
+medical practices, at its baseline level. The 2030 scenarios change that income
+with other labor income. Capital income in the sweep means six flows that
+households hold directly: long- and short-term capital gains, taxable interest,
+qualified and non-qualified dividends, and rental income. The scenarios use a
+wider set of nine, described below. The \genSweepYear{} baseline holds
+\$\genSweepLaborT T of the labor income that the sweep moves and
+\$\genSweepCapitalT T of positive capital income, and \genSweepHHCapSharePct\%
+of households receive some capital income.
 
-The sweep's limitation is deliberate: a pure reallocation holds output fixed,
-while forecasters expect AI to raise output \emph{and} tilt its composition.
-The sweep therefore answers ``what does composition alone do to current
-law?'', and the calibrated scenarios answer ``what happens on the paths
-forecasters actually expect?''. The two connect through a
-forecast-equivalence mapping: the proportional reduction in labor's income
-share that each tilt produces, $k = 1 - (1+g_L)/(1+g_Y)$, is also the sweep
-position delivering the same share reduction, placing the scenarios at
-\genForecastShiftSlowPct\% (Slow), \genForecastShiftModPct\% (Moderate) and
-\genForecastShiftRapidPct\% (Rapid) --- the sweep's forecast-relevant range
-is its first decade, and the rest is out-of-sample stress test.
+Forecasters expect AI to raise output while it changes the mix of income, and
+the sweep holds output fixed. To place a scenario on the sweep's axis, we match
+the proportional fall in labor's share of income,
+$k = 1 - (1+g_L)/(1+g_Y)$, where $g_L$ and $g_Y$ are the scenario's labor
+income and output growth. The match puts Slow at \genForecastShiftSlowPct\%,
+Moderate at \genForecastShiftModPct\% and Rapid at \genForecastShiftRapidPct\%,
+all within the sweep's first step. It covers labor income only. Compared with
+growth at fixed shares, the scenarios add less capital income to tax returns than
+they remove labor income, as Section~\ref{sec:scenarios} shows, while the sweep
+holds the total fixed.
 
-\subsection{Design II: forecaster-calibrated scenarios}\label{sec:method-scenarios}
+\subsection{Design II: forecast scenarios}\label{sec:method-scenarios}
 
-The scenarios adopt the Budget Lab's calibration of \citet{karger2026}
-exactly. Each scenario is defined by an annual real GDP growth rate under AI
-(Slow 2.0\%, Moderate 2.6\%, Rapid 3.3\%) and a 2030 labor share of factor
-income (55.0\%, 53.8\%, 51.3\%). Growth is expressed in excess of the CBO
-baseline path: the five-year output shock is
-$g_Y = (1+r_{\mathrm{ai}})^5 / G_{\mathrm{CBO}} - 1$, and the factor shocks
-follow from the target shares,
+We adopt the Budget Lab's corrected calibration (AI-Fiscal v1.0.1)
+\citep{aifiscal2026}, which uses the economists' median forecasts from
+\citet{karger2026}. Each scenario sets annual real GDP growth
+(\genInputSlowGrowthPct\% in Slow, \genInputModGrowthPct\% in Moderate and
+\genInputRapidGrowthPct\% in Rapid) and the 2030 labor share, measured in the
+nonfarm business sector (\genInputSlowLaborSharePct\%,
+\genInputModLaborSharePct\% and \genInputRapidLaborSharePct\%). The five-year
+output shock is growth above CBO's baseline path, $g_Y = (1+r_{\mathrm{AI}})^5 /
+G_{\mathrm{CBO}} - 1$, and the target shares give the factor shocks:
 \begin{equation}
 g_K = \frac{\theta^1_K (1+g_Y) - \theta^0_K}{\theta^0_K}, \qquad
 g_L = \frac{\theta^1_L (1+g_Y) - \theta^0_L}{\theta^0_L}.
 \end{equation}
-Two inputs their report uses but does not print --- the cumulative CBO
-baseline factor $G_{\mathrm{CBO}} = 1.0976$ and the pre-shock labor share
-$\theta^0_L = 0.5550$ --- are recovered by inverting their published
-formulas against the nine derived values in their Table~1; unit tests
-reproduce all nine to within 0.005\,pp and re-derive the labor share by grid
-search so the constants cannot drift.
+The Budget Lab's configuration supplies both remaining inputs: CBO growth of
+2.2\% in 2026 and 1.8\% a year after that, which compounds to $G_{\mathrm{CBO}}
+\approx 1.0976$, and a starting labor share of $\theta^0_L = 0.555$. With the
+unrounded values, our code reproduces the growth rates in every cell of the
+Budget Lab's committed results. In Rapid, labor income ends
+\absval{\genRevRapidLaborGrowthNew}\% above baseline and capital income
+\absval{\genRevRapidCapGrowthNew}\%. In Slow, labor income ends slightly below
+baseline.
 
-The wage-inequality channel is their stylization $\lambda = 1 \pm g_Y$: a
-spread transform on log labor income,
-$\ln Y^1_i = \mu^1 + \lambda\,(\ln Y^0_i - \mu^0)$, equivalently
-$Y^1_i = C\,Y_i^{0\,\lambda}$ with $C$ in closed form, with the aggregate
-pinned to $(1+g_L)$ times baseline. Compressive ($\lambda<1$) narrows the
-wage distribution around the same aggregate; expansive ($\lambda>1$) widens
-it; proportional scales every wage equally. The transform is applied at the
-person level because the payroll result turns on a per-person threshold, the
-Social Security taxable maximum (\$\genSSCap{} in 2030; at baseline
-\genShareWagesAboveCapPct\% of wage income and
-\genShareWorkersAboveCapPct\% of workers sit above it).
+The Budget Lab changes wage inequality by transforming log labor income, $\ln
+Y^1_i = \mu^1 + \lambda\,(\ln Y^0_i - \mu^0)$ with $\lambda = 1 \pm g_Y$, and
+sets $\mu^1$ so that total labor income still grows by $g_L$. The compressive
+variant ($\lambda<1$) narrows the distribution, the expansive variant
+($\lambda>1$) widens it, and the proportional variant scales every wage equally.
+The Budget Lab applies the transform to each tax unit's combined labor income,
+so both spouses' wages change by the same percentage. We apply it to each
+person's positive wages and nonfarm self-employment income, because the Social
+Security taxable maximum applies per person. In our runs, the labor part of
+partnership and S-corporation profits grows at the same rate for everyone. The
+Budget Lab includes it in the labor income whose spread it changes. We project a maximum
+of \$\genSSCap{} in 2030; at baseline, \genShareWagesAboveCapPct\% of wage
+income lies above it and \genShareWorkersAboveCapPct\% of people with wages
+have wages above it. We write ``Rapid/expansive'' for Rapid growth with the expansive variant,
+and use the same form for the other cases.
 
-The capital shock scales nine capital income variables --- long- and
-short-term capital gains, taxable interest, qualified and non-qualified
-dividends, rental income, partnership and S-corporation income, taxable
-pension income and taxable IRA distributions --- in proportion to existing
-holdings, after routing pass-through income through the Budget Lab's
-labor/capital split rule. The wage-spread transform is not applied to the
-labor portion of pass-through income, which follows the pass-through rule
-instead. Appendix~\ref{app:routing} traces every shocked
-variable into IRS gross income and household market income, confirming the
-shock reaches the tax base rather than being recomputed away; the labor
-aggregate lands on its target to within relative error
-\genLaborTargetMaxErr{}. Each scenario also has a shares-fixed
-counterfactual growing both factors at $g_Y$, the comparison behind the
-Budget Lab's ``roughly twice as large'' finding.
+The capital shock scales nine flows in proportion to what each person already
+receives and leaves losses unchanged: long- and short-term capital gains, taxable interest, qualified and
+non-qualified dividends, rental income, partnership and S-corporation income,
+taxable pension income and taxable IRA distributions. A quarter of
+positive partnership and S-corporation income takes the capital growth rate, and the rest takes the
+labor growth rate with no change in spread.
+Appendix~\ref{app:routing} traces each flow into federal gross income and
+household market income.
 
-Two further axes vary definitional assumptions their report flags. A
-\emph{realization rate} routes a fraction of the incremental capital flow
-outside the taxable base (their assumption corresponds to 1.0); and a
-\emph{capital-scope} variant excludes taxable pension income and IRA
-distributions from the capital set, since those are taxed at ordinary rates
-and their inclusion works against the ``capital is taxed lightly''
-mechanism.
+A counterfactual for each scenario holds factor shares fixed, so that labor
+and capital income both grow at $g_Y$. We also vary two definitions. The
+\emph{realized share} sets how much of the added capital income reaches the
+individual tax base; the Budget Lab assumes 100\% of the baseline rate. The
+\emph{capital scope} drops taxable pension income and IRA distributions from
+the shocked set, because the income tax applies ordinary rates to them.

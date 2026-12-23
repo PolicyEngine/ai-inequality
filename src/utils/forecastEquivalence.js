@@ -45,9 +45,9 @@ export function forecastMarkers(aiScenariosData) {
  * variant against growth with factor shares held fixed, in $B for the
  * scenario year. The match to the sweep axis covers labor income only. The
  * scenarios grow households' capital income at the economy-wide capital rate,
- * not by the labor income households lose, so household market income falls
- * with the tilt, while the sweep holds it fixed. Null when either row is
- * missing.
+ * not by the amount the tilt takes from labor income, so household market
+ * income falls with the tilt, while the sweep holds it fixed. Null when either
+ * row is missing.
  */
 export function tiltInScenarioRun(aiScenariosData, name) {
   const rows = aiScenariosData?.scenarios ?? [];

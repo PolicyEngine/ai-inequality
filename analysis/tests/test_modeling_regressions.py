@@ -107,6 +107,7 @@ def test_apply_shift_conserves_labor_income_without_payroll_uplift(monkeypatch):
     series = {
         "employment_income": FakeSeries([100.0, 50.0, 0.0], weights),
         "self_employment_income": FakeSeries([20.0, -10.0, 10.0], weights),
+        "sstb_self_employment_income": FakeSeries([200.0, 0.0, 40.0], weights),
         **_capital_series_by_var(
             weights,
             overrides={
@@ -132,6 +133,8 @@ def test_apply_shift_conserves_labor_income_without_payroll_uplift(monkeypatch):
     assert total_freed == pytest.approx(expected_freed)
     assert branch.inputs["employment_income"].tolist() == pytest.approx([50.0, 25.0, 0.0])
     assert branch.inputs["self_employment_income"].tolist() == pytest.approx([10.0, -10.0, 5.0])
+    # Specified-service self-employment income stays at its baseline level.
+    assert "sstb_self_employment_income" not in branch.inputs
 
     total_added = 0.0
     for var in labor_shift.CAPITAL_INCOME_VARS:
@@ -152,6 +155,7 @@ def test_apply_shift_sets_the_stored_labor_inputs(monkeypatch):
     labor = {
         "employment_income": [100.0, 50.0, 0.0],
         "self_employment_income": [20.0, -10.0, 10.0],
+        "sstb_self_employment_income": [200.0, 0.0, 40.0],
     }
 
     def baseline(responded=0.0):
@@ -171,8 +175,10 @@ def test_apply_shift_sets_the_stored_labor_inputs(monkeypatch):
     branch, _ = labor_shift._apply_shift(baseline(), "shift_50", 0.5)
     assert branch.inputs["employment_income_before_lsr"].tolist() == [50.0, 25.0, 0.0]
     assert branch.inputs["self_employment_income_before_lsr"].tolist() == [10.0, -10.0, 5.0]
-    for var in labor:
+    for var in ("employment_income", "self_employment_income"):
         np.testing.assert_array_equal(branch.inputs[f"{var}_before_lsr"], branch.inputs[var])
+    # The sweep never sets specified-service income or its stored input.
+    assert not [var for var in branch.inputs if var.startswith("sstb_")]
 
     with pytest.raises(ValueError, match="labor supply response"):
         labor_shift._apply_shift(baseline(responded=5.0), "shift_50", 0.5)
@@ -383,3 +389,68 @@ def test_shift_sweep_uses_fresh_simulation_for_each_shift_level(monkeypatch):
     assert created[2].kind == "sweep_20"
     # Every shifted branch takes the baseline's Medicaid denominator.
     assert priced == [("sweep_10", [7.0, 8.0]), ("sweep_20", [7.0, 8.0])]
+
+
+@pytest.mark.parametrize("inequality", ["compressive", "expansive"])
+def test_apply_ai_scenario_preserves_labor_split_and_blends_passthrough(inequality):
+    from analysis.ai_scenarios import (
+        LABOR_INCOME_VARS,
+        PASSTHROUGH_CAPITAL_SHARE,
+        PASSTHROUGH_VAR,
+        apply_ai_scenario,
+        build_scenario,
+    )
+
+    weights = np.array([1.0, 3.0, 2.0, 0.5, 1.0])
+    employment = np.array([20_000.0, 50_000.0, 100_000.0, 0.0, 0.0])
+    self_employment = np.array([10_000.0, -500.0, 100_000.0, 35_000.0, 0.0])
+    specified_service = np.array([5_000.0, 40_000.0, 0.0, 15_000.0, -2_000.0])
+    passthrough = np.array([500.0, 0.0, 9_000.0, 250.0, -1_000.0])
+    labor = {
+        "employment_income": employment,
+        "self_employment_income": self_employment,
+        "sstb_self_employment_income": specified_service,
+    }
+    assert tuple(labor) == LABOR_INCOME_VARS
+    series = {var: FakeSeries(values, weights) for var, values in labor.items()}
+    for var in labor:
+        series[f"{var}_before_lsr"] = series[var]
+    series[PASSTHROUGH_VAR] = FakeSeries(passthrough, weights)
+    baseline = FakeSimulation(series)
+    baseline.tax_benefit_system = types.SimpleNamespace(variables=dict.fromkeys(series))
+    scenario = build_scenario("Rapid", inequality=inequality, realization_rate=0.4)
+
+    branch, diagnostics = apply_ai_scenario(
+        baseline, "ai", scenario, capital_income_vars=(PASSTHROUGH_VAR,)
+    )
+
+    assert diagnostics["labor_growth_error"] == pytest.approx(0, abs=1e-12)
+    wage_after = branch.inputs["employment_income"]
+    before = sum(np.maximum(values, 0) for values in labor.values())
+    after = sum(np.maximum(branch.inputs[var], 0) for var in labor)
+    with_labor = before > 0
+    for var, values in labor.items():
+        np.testing.assert_allclose(
+            np.maximum(branch.inputs[var], 0)[with_labor] / after[with_labor],
+            np.maximum(values, 0)[with_labor] / before[with_labor],
+        )
+    assert np.dot(after, weights) == pytest.approx(
+        np.dot(before, weights) * (1 + scenario.labor_growth), rel=1e-12
+    )
+    np.testing.assert_array_equal(wage_after[employment == 0], 0)
+    for var, values in labor.items():
+        fixed = values <= 0
+        np.testing.assert_array_equal(branch.inputs[var][fixed], values[fixed])
+
+    capital_share = PASSTHROUGH_CAPITAL_SHARE
+    blend = (1 - capital_share) * (1 + scenario.labor_growth) + capital_share * (
+        1 + scenario.effective_capital_growth
+    )
+    np.testing.assert_allclose(
+        branch.inputs[PASSTHROUGH_VAR],
+        np.where(passthrough > 0, passthrough * blend, passthrough),
+    )
+    for var in labor:
+        np.testing.assert_array_equal(
+            branch.inputs[f"{var}_before_lsr"], branch.inputs[var]
+        )

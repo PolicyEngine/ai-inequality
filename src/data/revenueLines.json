@@ -215,7 +215,7 @@
     "country_model_version": "2.201.4",
     "policyengine_us_version": "2.201.4",
     "sweep_file": "src/data/shiftSweepData.json",
-    "sweep_sha256": "9623f3704062519ef22c7e4648227fc4837977531281b9305ced0e363114726a",
+    "sweep_sha256": "900f1cec842a4b189bf491fe1af6d03e75b6a745f79a1bdc73557e0b389475e4",
     "year": 2026
   }
 }

@@ -1,99 +1,133 @@
-\section{Reconciliation with the Budget Lab}\label{sec:reconciliation}
+\section{Comparison with the Budget Lab}\label{sec:reconciliation}
 
-The two models measure different totals: theirs is federal individual income
-tax plus payroll plus a corporate wedge, with no states and no non-credit
-transfers; this paper's household total spans federal and state and nets out
-refundable credits and the benefit programs counted in household net income,
-a set that excludes health programs, Head Start and Early Head Start
-(Section~\ref{sec:method}). Setting the headline numbers side by side without
-a bridge would be wrong, so this section builds one, using only this paper's
-run output and objects they publish. Their repository commits the complete
-published result grid --- revenue by instrument for all eighteen cells ---
-which makes the comparison possible at the cell level rather than against
-two text-stated totals.
+\textbf{One accounting basis.} The Budget Lab reports federal individual income
+tax plus payroll tax, less tax-credit outlays, plus a corporate tax estimate.
+Our net revenue covers federal and state taxes less refundable credits and
+benefits, and has no corporate tax.
 
-\textbf{Basis.} Their microsimulation total is individual income tax plus
-payroll minus tax-credit outlays; the matching quantity here is federal
-income tax net of refundable credits, plus payroll (both halves and
-self-employment). Their corporate wedge reduces to the capital growth rate
-times CBO's 2030 corporate anchor of \$486B --- in their formula
-$\Delta R_{\mathrm{CIT}} = X \cdot (R_{\mathrm{CIT}}/Y^0_K)$ with
-$X = Y^0_K\,g$, the capital base cancels --- and all \genTheirNCells{}
-committed values equal $g \times \$486\mathrm{B}$ to within
-\$\genCitWedgeMaxDevB B, checked against their own per-cell capital growth
-rates. Adding their wedge
-to this paper's federal microsimulation total yields a like-for-like
-``bridged'' headline. The wedge is not PolicyEngine modelling corporate tax,
-and it inherits every constant-rate assumption they list.
+The two estimates also cover different periods. The Budget Lab reports receipts
+for fiscal year 2030, which ends on 30~September, and we estimate taxes on all
+of 2030. Its tax model takes a quarter of the fiscal year's payroll tax and
+withheld income tax from 2029. The Budget Lab's runs change incomes only in
+2030, so its receipts count three-quarters of the change in those taxes. We
+convert its estimates to the full year. We divide its payroll tax change by
+\num{0.75}, and we take its full-year change in income tax from the pre-tax and
+after-tax incomes in its results workbook. Those incomes leave out dependents
+who file their own returns, and the model version we use does not tax them
+separately either. Its corporate estimate needs no conversion.
+
+We build our own total on the same basis: federal income tax net of refundable
+credits, plus payroll tax, plus the Budget Lab's corporate estimate. That estimate
+equals the growth rate of capital income times CBO's 2030 corporate tax revenue of
+\$\genTheirCitAnchorB B in all \genTheirNCells{} of the Budget Lab's published cases.
+PolicyEngine-US does not model corporate tax, and the
+borrowed estimate carries the Budget Lab's assumption that the effective
+corporate tax rate stays constant.
 
 \begin{table}[t]
 \centering
 \tabBridge
-\caption{The bridged headline cell (Rapid~/~expansive, their central
-published scenario), \$B, 2030. ``IIT (net)'' is individual income tax net
-of refundable credits; the corporate wedge is theirs in both rows.}
+\caption{Rapid/expansive, the Budget Lab's highest-revenue case with the forecast
+tilt, on its accounting, \$B, 2030. ``IIT (net)'' is individual income tax net of
+refundable credits. The corporate tax column is the Budget Lab's
+estimate, which we add to our total. The second row adds the Additional Medicare Tax to our
+estimate, because the Budget Lab's payroll line includes it. The last row shows the
+receipts that the Budget Lab reports for fiscal year 2030.}
 \label{tab:bridge}
 \end{table}
-
-\textbf{Where the models agree.} Payroll responses agree closely in all nine
-as-forecast cells --- the largest gap anywhere in the grid is
-\$\genPayrollMaxCellGap B (Table~\ref{tab:cells}). Across the Rapid variants
-ours run \genPayrollTripletOurs{} against theirs
-\genPayrollTripletTheirs{} for compressive~/~proportional~/~expansive ---
-two independent models putting similar wage distributions against the same
-taxable maximum, including the sign reversal under compression. The tilt
-ratios also line up once stated on the same basis: on their
-federal-plus-corporate accounting, shares-fixed revenue exceeds as-forecast
-revenue by
-\genTiltOursMatchedSlow$\times$~/~\genTiltOursMatchedMod$\times$~/~\genTiltOursMatchedRapid$\times$
-here against
-\genTiltTheirsSlow$\times$~/~\genTiltTheirsMod$\times$~/~\genTiltTheirsRapid$\times$
-in their grid for Slow~/~Moderate~/~Rapid --- agreement on the paper's
-central mechanism, with the same ordering. (The household-total ratio for
-Rapid is larger, \genTiltOursHouseholdRapid$\times$, mainly because the
-household basis omits the corporate wedge: the wedge grows with the capital
-shock, so it cushions the as-forecast denominator on the matched basis.
-States and transfers raise the tilt's dollar cost but leave the ratio
-essentially unchanged.) Their most extreme published comparison
-reproduces in direction but not in magnitude: for Slow with compressive
-inequality, their grid puts revenue \genSlowCompTheirsLowerPct\% below the
-shares-and-distribution-unchanged counterfactual (their text states 82\%),
-while this paper gets \genSlowCompOursLowerPct\%. Slow cells are
-also the least stable in this model: Section~\ref{sec:stability} shows them
-moving up to \genStabMaxRelPct\% on a data-build refresh alone, because
-their bases are single-digit billions. The agreement to take seriously in
-this scenario is the sign and the ordering, not the second digit.
 
 \begin{table}[t]
 \centering
 \small
 \tabPayrollCells
-\caption{Cell-level comparison on the matched federal basis, all nine
-as-forecast cells, \$B, 2030.}
+\caption{Federal income tax net of refundable credits and payroll tax in the
+nine as-forecast cases, \$B, for the full year 2030.}
 \label{tab:cells}
 \end{table}
 
-\textbf{Where they diverge, and why.} The bridged headline is
-\genBridgeOursTotal B against their \genBridgeTheirsTotal B ---
-\genBridgeRatio$\times$, or \genBridgeOursCboPct\% against
-\genBridgeTheirsCboPct\% of the CBO 2030 revenue baseline
-(\$\genTheirCBORevB B, from their committed grid). The gap concentrates in
-the income-tax response to the capital shock, and the absolute gap says so
-more clearly than any ratio: it is nearly constant at
-\genIITGapTriplet{}~\$B across the three Rapid wage-spread cells, exactly
-what a divergence in the shared capital shock --- rather than in the varying
-wage channel --- would produce. (In ratio terms:
-\genIITRatioProp$\times$ theirs on the proportional cell, where the
-wage-spread channel is neutral; \genIITRatio$\times$ on the expansive
-bridge cell.) Three model differences point the same direction. First, the
-realized-capital base: their committed cell parameters put their baseline
-realized taxable capital base at \$\genTheirYZeroKT T, against
-\$\genModelledCapitalShareT T here --- \genBaseGapPct\% larger. Second,
-allocation: they distribute the incremental capital flow by SCF-imputed
-total wealth; this paper distributes by existing realized capital income,
-which they note is the more top-concentrated choice --- and
-top-concentrated dollars face higher marginal rates. Third, retirement
-routing: taxable pension and IRA distributions here scale with the capital
-shock and are taxed at ordinary rates. The capital-scope sensitivity of
-Section~\ref{sec:scope} shows that last channel alone is worth about
-\$\genRapidScopeDiffAbs B in Rapid.
+\textbf{Totals.} \triplet{\genBridgeExcessTriplet}Our totals in Rapid exceed the Budget Lab's by \tripA\% when wages compress, \tripB\% when they scale proportionally
+and \tripC\% when they spread out. Without the corporate tax estimate that both totals share, the
+gaps are \triplet{\genBridgeNoCorpExcessTriplet}\tripA\%, \tripB\% and \tripC\%. With factor shares
+fixed, our total with that estimate exceeds the Budget Lab's by \genBridgeFixedRapidExcessPct\%. In Rapid/expansive, we estimate
+\amt{\genBridgeOursTotal} against the Budget Lab's \amt{\genBridgeTheirsTotal}
+(Table~\ref{tab:bridge}).
+
+\textbf{Payroll tax.} Payroll tax falls as the spread of wages widens, and it falls by
+less in our estimates than in the Budget Lab's (Table~\ref{tab:cells}). The largest
+difference in any as-forecast case is \amt{\genPayrollMaxCellGap}. We have not
+established why. The Budget Lab's payroll line includes the Additional Medicare Tax,
+and ours leaves it out. When labor income grows with output, in Rapid with shares
+fixed, our \amt{\genPayrollFixedRapidOurs} payroll gain exceeds the Budget Lab's
+\amt{\genPayrollFixedRapidTheirs} by \genPayrollFixedRapidExcessPct\%, or by
+\genAddMedPayrollFixedRapidExcessPct\% when we add that tax to ours.
+
+\textbf{What the tilt costs.} With a proportional wage spread, the revenue
+gain with shares fixed is \genTiltOursMatchedSlow{} times the as-forecast gain in Slow,
+\genTiltOursMatchedMod{} times in Moderate and \genTiltOursMatchedRapid{} times in Rapid
+in our estimates. In the Budget Lab's, it is \genTiltTheirsSlow, \genTiltTheirsMod{} and
+\genTiltTheirsRapid{} times. The tilt therefore takes a larger share of the gain in the Budget
+Lab's model in every scenario. On our own all-government measure, the Rapid gain
+with shares fixed is \genTiltOursHouseholdRapid{} times the as-forecast gain, mainly because that measure leaves out corporate
+tax, which grows with capital income. The gain shrinks most in Slow/compressive, where wages
+compress as income tilts. Revenue there rises \genSlowCompOursMatchedLowerPct\% less than
+in Slow with shares and the wage spread unchanged in our estimates, and
+\genSlowCompTheirsLowerPct\% less in the Budget Lab's. The Budget Lab's report gives 82\%, counting
+fiscal-year receipts. On that basis, its workbook gives \genSlowCompTheirsPublishedLowerPct\%
+against the case with shares and the wage spread unchanged, and 82\% against a shares-fixed
+case in which wages compress too. The
+as-forecast Slow totals are small in both models, so small dollar differences change
+these ratios a lot.
+
+\textbf{Income tax.} \triplet{\genIITGapTriplet}Our income tax response in Rapid
+exceeds the Budget Lab's by \amt{\tripA} when wages compress, \amt{\tripB} when
+they scale proportionally and \amt{\tripC} when they spread out. The gap narrows
+as wages spread out, because the Budget Lab's income tax estimate rises by more
+than ours. The two models also widen and narrow wages differently. The Budget
+Lab changes each tax unit's labor income, including the labor part of partnership
+and S-corporation profits. We change each person's wages and self-employment
+income, and we grow that part of profits at one rate for everyone. We have not
+measured how much these differences matter.
+
+When wages scale proportionally, we estimate that the tax on added capital
+income makes up nearly all of the gap in the totals. The Budget Lab splits its
+results between labor and capital only for fiscal-year receipts. We estimated
+the full-year split from the eight distinct cases with proportional wages in its
+two releases, which combine different growth rates for labor and capital income.
+A quadratic in the two growth rates fits those eight cases to within \$0.05B.
+The same fit to its receipts puts the tax on Rapid's labor income alone within
+\$0.05B of the amount in its workbook. By that split, the Budget Lab's model puts
+\$133B of tax on \$703B of added capital income, or 19\%. We estimate \$206B of
+tax on \$822B, or 25\%.
+
+We start from more capital income. Our 2030 baseline holds
+\$\genModelledCapitalShareT T before losses, \genBaseGapPct\% more than the Budget
+Lab's \$\genTheirYZeroKT T, which nets out some losses. Our baseline counts population
+growth twice (Section~\ref{sec:discussion}). Without that error, our base falls to
+\$\num{5.09}T, 13\% more than the Budget Lab's,
+and our Rapid totals exceed its totals by 79\%, 43\% and 22\% without the corporate tax estimate,
+and by 45\%, 29\% and 16\% with it. We also estimate a higher tax on each
+added dollar. Several differences could contribute to that higher rate, and we have
+not separated them:
+\begin{itemize}
+\setlength{\itemsep}{0pt}
+\item We give added capital income to people who already realize capital income,
+in proportion to what they realize. The Budget Lab distributes it by total
+wealth, including home values and retirement balances. It gives the retirement
+part only to tax units that already draw taxable retirement income.
+\item The Budget Lab splits pass-through income between labor and capital in more
+detail than we do (Section~\ref{sec:discussion}).
+\item It ages the 2015 IRS Public Use File to 2030, and we use Microcosm. It gives part of the added capital income to tax-exempt interest, which we leave
+unchanged.
+\end{itemize}
+Both models send about two fifths of the added capital income through taxable retirement
+distributions, so that share does not explain the gap. We cannot compare the tax
+that each model collects on it, because the Budget Lab's workbook does not report
+that amount.
+
+Average tax rates differ too. We divide the federal tax that each model adds over the
+full year, corporate tax included, by the income it adds.
+\triplet{\genAtrOursMatchedTriplet}We estimate \tripA\% when wages compress, \tripB\%
+when they scale proportionally and \tripC\% when they spread out.
+\triplet{\genAtrTheirsTriplet}The Budget Lab's results give \tripA\%, \tripB\% and
+\tripC\%. Its report gives a range of 21\% to 32\%, because it counts fiscal-year
+receipts.

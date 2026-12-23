@@ -17,15 +17,34 @@
 \input{values_generated} % machine-generated numeric macros from run outputs
 \input{tables_generated} % machine-generated tables from run outputs
 
-\title{\bfseries What if income shifts from labor to capital?\\[0.15cm]
+% Print a generated value as an amount: \amt drops a leading plus and moves a
+% minus outside the dollar sign ("+272" -> $272B, "-47" -> -$47B); \absval drops
+% either sign, for sentences whose verb carries the direction. The checks in
+% analysis/tests/test_paper_claims.py hold those verbs to the values.
+\usepackage{seqsplit}
+\usepackage{needspace}
+\usepackage{siunitx}
+\sisetup{group-separator={,},group-minimum-digits=4,output-decimal-marker={.}}
+\def\amtparts#1#2\relax{\if#1+\$\num{#2}B\else\if#1-$-$\$\num{#2}B\else\$\num{#1#2}B\fi\fi}
+\def\absparts#1#2\relax{\if#1+\num{#2}\else\if#1-\num{#2}\else\num{#1#2}\fi\fi}
+\DeclareRobustCommand{\amt}[1]{\expandafter\amtparts#1\relax}
+\DeclareRobustCommand{\absval}[1]{\expandafter\absparts#1\relax}
+% \stateamt prints the amount in a "CA +11.6" value. \triplet splits a value such
+% as "+54/+5/-48" into \tripA, \tripB and \tripC.
+\def\stateparts#1 +#2\relax{\$\num{#2}B}
+\DeclareRobustCommand{\stateamt}[1]{\expandafter\stateparts#1\relax}
+\def\tripletparts#1/#2/#3\relax{\def\tripA{#1}\def\tripB{#2}\def\tripC{#3}}
+\DeclareRobustCommand{\triplet}[1]{\expandafter\tripletparts#1\relax}
+
+\title{\vspace{-2.2cm}\bfseries What if income shifts from labor to capital?\\[0.15cm]
 The fiscal and distributional incidence of AI-driven growth in the United
-States\thanks{\textbf{Acknowledgements:} the cell-level reconciliation in
-Section~\ref{sec:reconciliation} is possible because the Budget Lab at Yale
-publishes its code and complete result grids alongside its reports; I thank
-them for that practice. All errors are mine. An interactive companion to this
-paper is at
+States\thanks{\textbf{Acknowledgements:} the Budget Lab at Yale publishes its
+code and complete result grids alongside its reports, which makes the
+cell-level reconciliation in Section~\ref{sec:reconciliation} possible; I
+thank them for that practice. All errors are mine. An interactive companion to
+this paper is at
 \href{https://policyengine.org/us/ai-inequality/income-shift}{policyengine.org/us/ai-inequality/income-shift};
-code and data references are in Appendix~\ref{app:repro}.}\\[0.7cm]}
+code and data references are in Appendix~\ref{app:repro}.}\\[0.2cm]}
 \author{Max Ghenis\thanks{PolicyEngine. Email:
 \href{mailto:max@policyengine.org}{max@policyengine.org}.}}
 \date{\small \ifcase\month\or January\or February\or March\or April\or May\or
@@ -36,36 +55,43 @@ June\or July\or August\or September\or October\or November\or December\fi\
 \maketitle
 
 \begin{abstract}
-\noindent I study how AI-driven growth would move United States government
-revenue, benefit outlays, poverty and inequality, by running two experiment
-families through PolicyEngine-US, an open-source static microsimulation of the
-full federal and state tax and transfer system, on openly published microdata.
-A mechanism sweep shifts 0--100\% of labor income into capital income under
-current law; a scenario set adopts the Budget Lab's calibration of the
-\citet{karger2026} forecaster survey --- Slow, Moderate and Rapid adoption
-crossed with three wage-inequality variants --- so that remaining differences
-between the two models are differences in coverage, not assumptions. In Rapid,
-the forecast tilt toward capital keeps \genKeptMatchedRapidPct\% of the
-revenue gain that shares-fixed growth would deliver on the federal basis
-comparable to the Budget Lab's (they get \genKeptTheirsRapidPct\%), and
-\genKeptHouseholdRapidPct\% on the all-government household basis, which
-adds states and transfers but has no corporate wedge
-(\genRapidPropRev B against \genRapidFixedRev B); it also turns growth's
-poverty gain into a marginal loss (\genRapidFixedPovPp pp becomes
-\genRapidPropPovPp pp). Across the wage-inequality variants, net revenue
-stays within \genRapidCompRev B--\genRapidExpRev B while the poverty outcome
-flips sign, from \genRapidCompPovPp pp to \genRapidExpPovPp pp; automatic
-transfer responses absorb \genTransferAbsorbPct\% of the gross-tax swing
-across those variants, \$\genBenefitSwing B of it in programs outside a
-tax-only model, and state tax doubles from \genRapidCompState B to
-\genRapidExpState B. Below a realized share of roughly
-\genRealBreakevenPct\% of the incremental capital income, the household
-sector loses revenue on Rapid AI growth. Reconciled cell by cell against the
-Budget Lab's published grid, payroll responses agree in all nine as-forecast
-cells to within \$\genPayrollMaxCellGap B, while the bridged headline is
-\genBridgeOursTotal B against their \genBridgeTheirsTotal B
-(\genBridgeRatio$\times$), concentrated in the income-tax response to the
-capital shock.
+\noindent We estimate how AI-driven growth would change United States
+government revenue, benefit spending, poverty and inequality in 2030. The
+Budget Lab at Yale calibrated Slow, Moderate and Rapid scenarios to the
+economists' forecasts in \citet{karger2026}. We run them through
+PolicyEngine-US, an open-source static microsimulation of federal and state
+taxes and benefits. We keep every worker employed and hold poverty thresholds at
+their baseline values. Net revenue counts income and payroll taxes less
+refundable credits and benefits, and leaves out corporate, sales and property
+taxes. If labor and capital keep today's shares of income, Rapid
+growth raises net revenue by \amt{\genRapidFixedRev} and cuts Supplemental
+Poverty Measure (SPM) poverty by \absval{\genRapidFixedPovPp} percentage points.
+When income tilts toward capital as forecast and every wage grows
+at the same rate, \genKeptHouseholdRapidPct\% of that revenue gain remains, and SPM poverty falls
+\absval{\genRapidPropPovPp} points (95\% sampling interval \num{0.06} to \num{0.30}). Most of the
+lost revenue reflects slower growth in the income that households report. The Budget Lab also assumes how far
+AI might narrow or widen the spread of wages, and notes how little evidence
+bears on the size. With the same
+tilt toward capital, SPM poverty falls \absval{\genRapidCompPovPp} points and revenue
+rises \amt{\genRapidCompRev} if AI narrows the spread of wages. If AI widens it,
+poverty rises \absval{\genRapidExpPovPp} points and revenue rises
+\amt{\genRapidExpRev}.
+Between those two cases, governments pay out \genTransferAbsorbPct\% of the
+difference in tax collections as benefits and refundable credits, and the state
+tax gain nearly doubles. Our microdata, built in July 2026, hold almost no tax returns with income above
+\$10~million. On our December 2026 build, which includes such returns but overstates rental
+income, the
+\amt{\genRapidPropRev} gain in Rapid with every wage growing at the same rate becomes
+\$308B, and every revenue and poverty change keeps its direction in all twelve cases, four for
+each scenario.
+The model version we use counts population growth twice. Counting it once lowers the
+\amt{\genRapidPropRev} to \$260B.
+Revenue also depends on how much of the added capital income households realize: if every wage grows at the same rate, Rapid raises
+\amt{\genRealZeroRev} when they realize none of it and
+\amt{\genRealFullRev} when they realize it at today's rate. When we count
+federal income and payroll tax over the same full year, \triplet{\genBridgeNoCorpExcessTriplet}our
+totals in Rapid with the tilt exceed the Budget Lab's by \tripA\% when wages compress, \tripB\% when every wage grows at the same rate and \tripC\% when wages spread out. Its payroll tax includes the Additional Medicare Tax, and adding that tax to ours would move each gap by less than 4 points. Adding the Budget Lab's corporate tax estimate to both totals narrows the gaps to
+\triplet{\genBridgeExcessTriplet}\tripA\%, \tripB\% and \tripC\%.
 \end{abstract}
 
 \medskip
@@ -76,28 +102,80 @@ microsimulation, taxation, transfers, poverty, inequality, state taxes
 \noindent\textbf{JEL codes:} H24, H53, H71, D31, I32, O33, C63
 
 \newpage
-\noindent\textbf{Correction (September 2026).} Earlier versions of this paper
-counted Head Start and Early Head Start in household net income.
-policyengine-us \genModelVersion{} values both programs at their per-enrollee
-cost. The microdata carry a modeled Head Start take-up flag but none for
-Early Head Start, so every eligible child under three and every eligible pregnant person counted
-as enrolled in Early Head Start. That put \$\genPubEarlyHeadStartB B of Early
-Head Start and \$\genPubHeadStartB B of Head Start in 2030 baseline net income,
-rising and falling with the wage shocks because eligibility is income-tested.
-This version reruns every calibrated scenario on the same model
-and data with both programs kept out of net income, as current PolicyEngine
-does. Neither program counts toward SPM resources, so the poverty results are
-unchanged. Every tax cell is also unchanged. Net revenue cells move by at most
-\$\genCorrMaxRevMoveB B, net Gini levels rise by about 0.005 (baseline
-\genPubBaselineGini{} to \genBaselineGini{}), and transfers absorb
-\genTransferAbsorbPct\% of the Rapid gross-tax swing (\$\genTransferSwing B),
-where earlier versions reported \genPubTransferAbsorbPct\%
-(\$\genPubTransferSwing B). The mechanism sweep of Section~\ref{sec:sweep} has
-not been rerun and still counts both programs in benefit outlays and net
-income. This version also corrects the explanation of why the household
-keep-rate sits below the federal one: the gap is mainly the Budget Lab's
-corporate wedge on the federal basis, not state taxes and transfers
+\noindent\textbf{Revision, December 2026.} The Budget Lab corrected its inputs
+on 9 October 2026 (AI-Fiscal v1.0.1). Its July release took GDP growth from
+the economists in the \citet{karger2026} survey but labor shares from all
+respondents pooled; the corrected release takes both from the economists. The
+2030 labor share rises from \genRevModLaborShareOld\% to
+\genRevModLaborShareNew\% in Moderate and from \genRevRapidLaborShareOld\% to
+\genRevRapidLaborShareNew\% in Rapid, and stays at
+\genInputSlowLaborSharePct\% in Slow. The release also replaces rounded CBO ratios with precise ones, which moves 2030 corporate tax revenue from
+\amt{\genRevTheirCitAnchorOldB} to \amt{\genRevTheirCitAnchorNewB}. We reran
+every scenario on the corrected inputs on 22 December 2026 (UTC). In the compressive
+cases AI narrows the spread of wages, in the expansive cases it widens it, and in the
+proportional cases every wage grows at the same rate. Holding the model, data and code
+fixed, the new inputs change these results for Rapid with a proportional wage spread:
+\begin{itemize}
+\setlength{\itemsep}{0pt}
+\item Labor income grows \absval{\genRevRapidLaborGrowthNew}\%; it fell
+\absval{\genRevRapidLaborGrowthOld}\% on the July inputs.
+\item Net revenue rises \amt{\genRevRapidPropRevNew}, up from
+\amt{\genRevRapidPropRevOld}, so \genRevKeptHouseholdRapidNewPct\% of the gain
+with shares fixed remains, up from \genRevKeptHouseholdRapidOldPct\%.
+\item SPM poverty falls \absval{\genRevRapidPropPovPpNew} points; it rose
+\absval{\genRevRapidPropPovPpOld} points on the July inputs.
+\item Revenue rises \amt{\genRevRealZeroRevNew} even if households realize
+none of the added capital income. On the July inputs it fell
+\$\absval{\genRevRealZeroRevOld}B in that case, and broke even at a
+\genRevRealBreakevenOldPct\% realized share.
+\end{itemize}
+This version also makes these changes:
+\begin{itemize}
+\setlength{\itemsep}{0pt}
+\item We now compare the two models over the full year 2030. Earlier versions set our
+full-year estimates beside the Budget Lab's fiscal-year receipts. We therefore withdraw
+three findings: that the two models agree on payroll tax, that they agree on what the
+tilt costs, and that their income tax gap stays nearly constant across the wage cases
 (Section~\ref{sec:reconciliation}).
+\item We fixed three errors in our 2030 scenario code. We had calculated some
+TANF, SNAP and child care benefits from earnings before the shock. We had held
+self-employment income from specified service businesses, such as law and
+medical practices, at its baseline level. We had counted Massachusetts's cash
+assistance twice, once as TANF and once as a state benefit. Gross taxes are
+higher in the expansive Rapid case than in the compressive one. With these fixes
+and the new inputs, governments pay out \genTransferAbsorbPct\% of that
+difference as benefits and refundable credits, against
+\genCorrTransferAbsorbPct\% before.
+\item We reran the mechanism sweep, which moves 0\% to 100\% of labor income
+into capital income (Section~\ref{sec:sweep}), on 10 December 2026 with a newer
+model version. The sweep still leaves out self-employment income from specified
+service businesses.
+\item We no longer attribute part of our gap with the Budget Lab to the share of
+capital income that retirement distributions receive, because both models
+send about two fifths of the added capital income through them. We cannot compare the tax that each
+model collects on that part (Section~\ref{sec:reconciliation}).
+\item We correct our account of Washington State. Earlier versions said that it
+levies no income tax and credited its gain to its capital gains tax alone. The
+model also applies the tax on high incomes that Washington enacted to start in
+2028 (Section~\ref{sec:states}).
+\item We no longer describe the comparison of two data builds as a data-only
+change, because the second run also used a newer \texttt{policyengine.py}
+(Section~\ref{sec:stability}).
+\end{itemize}
+
+\medskip
+\noindent\textbf{Correction, September 2026.} Earlier versions counted Head
+Start and Early Head Start in household net income. The microdata carry no
+take-up flag for Early Head Start, so the model enrolled every eligible child
+and pregnant person, which put \$\genPubEarlyHeadStartB B of Early Head Start
+and \$\genPubHeadStartB B of Head Start into the 2030 baseline. We now keep
+both programs out of net income, as current PolicyEngine does. On the inputs
+of that time, the correction moved net revenue by at most
+\$\genCorrMaxRevMoveB B, raised the baseline net Gini from
+\genPubBaselineGini{} to \genBaselineGini{}, and cut the share of the
+difference in gross taxes between the compressive and expansive Rapid cases that
+governments pay out in transfers from
+\genPubTransferAbsorbPct\% to \genCorrTransferAbsorbPct\%. It changed no tax or poverty result.
 
 \medskip
 \input{sections/intro}

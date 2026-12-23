@@ -1,97 +1,94 @@
 \section{Introduction}\label{sec:intro}
 
-Forecasters expect artificial intelligence to raise output and, at the same
-time, to tilt its composition away from labor and toward capital
-\citep{karger2026}. The United States taxes those two kinds of income very
-differently, and it runs a transfer system that responds automatically when
-wages fall. So the fiscal and household consequences of AI-driven growth
-depend not mainly on how much growth arrives, but on which incomes it arrives
-in --- and on which parts of the fiscal system a model can see. The Budget
-Lab at Yale recently scored AI growth scenarios through a federal individual
-income and payroll tax microsimulation and found that a growing capital share
-mutes the revenue gains \citep{iselinnunn2026}. Their model, by design, stops
-at the tax code: no transfer programs beyond tax credits, no poverty
-measurement, no state systems.
+Economists surveyed by \citet{karger2026} expect artificial intelligence to
+raise output and to move income from labor to capital. The United States taxes
+those two kinds of income differently, and its transfer programs pay out more
+when wages fall. The effect of AI on public budgets and on households
+therefore depends on which incomes grow as well as on how fast output grows.
+The Budget Lab at Yale scored AI scenarios built on that survey through a
+federal income and payroll tax microsimulation, and found that revenue grows
+by less when capital's share of income rises \citep{iselinnunn2026}. Its model
+covers federal taxes and tax credits. It leaves out other transfer programs,
+poverty and state taxes.
 
-This paper runs the same question through the whole system. PolicyEngine-US
-is an open-source static microsimulation of United States federal and state
-tax and benefit law --- income and payroll taxes, refundable credits, SNAP,
-SSI, TANF, WIC and the other major transfer programs, and the Supplemental
-Poverty Measure (SPM) --- running on openly published microdata. I use it in
-two complementary designs. The first is a mechanism sweep: shift 0--100\% of
-positive labor income into capital income, holding modelled market income
-fixed, and record what current law does at each step. The second is a
-calibrated scenario set that deliberately adopts the Budget Lab's
-implementation of the \citet{karger2026} forecaster survey --- Slow, Moderate
-and Rapid adoption paths crossed with compressive, proportional and expansive
-wage-inequality variants, plus their shares-fixed counterfactuals --- so that
-where the two models differ, the difference is model coverage rather than
-scenario assumptions. Because they publish their code and their complete
-result grid, the comparison can then be made cell by cell on an identical
-accounting basis.
+We run the same scenarios through PolicyEngine-US, an open-source static
+microsimulation of federal and state tax and benefit law that covers income and
+payroll taxes, refundable credits, SNAP, SSI, TANF, WIC and other transfer
+programs, and measures poverty with the Supplemental Poverty Measure (SPM). We
+use it in two designs. A mechanism sweep moves 0--100\% of positive wages and
+ordinary self-employment income into capital income, holds market income fixed,
+and records what current law does at each step. A scenario set then adopts the
+Budget Lab's Slow, Moderate and Rapid calibration, with wages that compress,
+scale proportionally or spread out, and with a counterfactual that holds factor
+shares fixed. Because the Budget Lab publishes its code and its full result
+grid, we can compare the two models case by case on one accounting basis.
 
-Four findings organize the paper. First, the composition tilt, not the growth
-rate, drives the fiscal and poverty results. Rapid adoption with factor
-shares held at today's levels raises net government revenue by
-\genRapidFixedRev B in 2030 and cuts SPM poverty by
-\genRapidFixedPovPp pp; the same growth with the forecast tilt keeps
-\genKeptHouseholdRapidPct\% of that revenue (\genRapidPropRev B) and turns
-the poverty gain into a marginal loss (\genRapidPropPovPp pp). The keep-rate
-is basis-dependent, and the paper reports it both ways: on the narrower
-federal basis that the Budget Lab measures, the tilt keeps
-\genKeptMatchedRapidPct\% here and \genKeptTheirsRapidPct\% in their grid.
-The household figure is lower mainly because that basis has no corporate
-wedge, which grows with the capital shock; adding state taxes and the
-transfer system raises the tilt's dollar cost but barely moves the keep-rate.
+We report four findings. First, when income tilts toward capital in Rapid,
+governments collect less than half of the added net revenue that the same growth
+would raise with shares fixed, and poverty falls by about a sixth as much. With
+factor shares held at today's levels, we estimate that Rapid growth raises net
+revenue by \amt{\genRapidFixedRev} in 2030 and cuts SPM poverty by
+\absval{\genRapidFixedPovPp} points. With the forecast tilt, the same output
+growth raises \amt{\genRapidPropRev}, or \genKeptHouseholdRapidPct\% as much,
+and cuts poverty by \absval{\genRapidPropPovPp} points, or
+\genRapidPovGainKeptPct\% as much. The cut in poverty has a 95\% sampling
+interval of \num{0.06} to \num{0.30} points, so that share is approximate. Most
+of the lost revenue reflects slower growth in the income that households report,
+which rises \amt{\genRapidPropMarketDelta} with the tilt and
+\amt{\genRapidFixedMarketDelta} without it. We apply the forecast growth rates
+to microdata that hold about three times as much labor income as capital income,
+so faster growth in capital income does not make up for slower growth in labor
+income. Governments also collect a smaller share of each added dollar. On the
+Budget Lab's federal accounting, which adds corporate tax and leaves out states
+and other transfers, we estimate that \genKeptMatchedRapidPct\% of the revenue
+gain remains. The Budget Lab's results, converted to the full year that ours
+cover, give \genKeptTheirsRapidPct\%.
 
-Second, the assumption with the least evidence behind it --- whether AI
-compresses or widens the wage distribution, a question the forecaster survey
-does not elicit and the Budget Lab spans with stylized variants --- decides
-the household verdict while leaving the revenue verdict intact. Across the Budget Lab's own
-compressive-to-expansive span, Rapid net revenue stays between
-\genRapidCompRev B and \genRapidExpRev B, always positive, while the poverty
-outcome flips sign: \genRapidCompPovPp pp under compression,
-\genRapidExpPovPp pp under expansion, a \genRapidPovSpanPp pp span.
+Second, poverty falls when wages compress and rises when they spread out, while
+revenue rises in both cases. The Budget Lab had no survey
+forecast of wage inequality to draw on, so it spans narrower and wider wage
+distributions with stylized variants. Across that span in Rapid,
+we estimate revenue gains of \amt{\genRapidCompRev} to \amt{\genRapidExpRev}.
+Poverty falls \absval{\genRapidCompPovPp} points when wages compress and rises
+\absval{\genRapidExpPovPp} points when they spread out.
 
-Third, the parts of the fiscal system outside a tax-only model respond
-materially, and in both directions. Across those same wage-spread variants,
-gross tax collections swing \$\genGrossTaxSwing B, and automatic transfer
-responses absorb \genTransferAbsorbPct\% of that swing ---
-\$\genBenefitSwing B of it in non-credit programs such as SNAP and SSI that a
-tax microsimulation does not carry. State tax codes add
-\genRapidPropState B under proportional Rapid growth and double across the
-variants, from \genRapidCompState B to \genRapidExpState B. Whether these
-channels matter is exactly the kind of question a full-system model exists to
-answer.
+Third, we estimate transfer and state tax responses that a federal tax model
+leaves out. Between those same two wage cases, gross tax collections differ by
+\amt{\genGrossTaxSwing}. Governments pay out \amt{\genTransferSwing} of that, or
+\genTransferAbsorbPct\%, as benefits and refundable credits. Programs outside the tax code, such as SNAP and SSI, account for
+\amt{\genBenefitSwing}. Refundable credits, which the Budget Lab also models at the federal
+level, account for the other \amt{\genCreditSwing}. State tax grows by \amt{\genRapidPropState} in Rapid
+with a proportional wage spread, and by \amt{\genRapidCompState} to
+\amt{\genRapidExpState} across the wage cases.
 
-Fourth, two definitional choices about the tax base move the revenue answer
-by more than the choice between Slow, Moderate and Rapid. If AI's incremental
-capital income goes unrealized --- retained, accrued, or sheltered inside
-retirement accounts --- revenue falls roughly linearly, and below a realized
-share of roughly \genRealBreakevenPct\% the household sector loses money on
-Rapid AI growth; poverty, meanwhile, moves by
-\genRealPovSpanPp~pp across the whole sweep. And whether
-taxable retirement distributions count as capital income halves the Rapid
-estimate when excluded (\genRapidScopeFull B to \genRapidScopeExcl B).
+Fourth, the revenue estimate depends on how much of the added capital income
+reaches tax returns. If households realize none of it, Rapid with a proportional
+wage spread raises \amt{\genRealZeroRev}; if they realize it at today's rate, as the Budget Lab
+assumes, it raises \amt{\genRealFullRev}. That \amt{\genRealFullLessZeroB}
+range nearly matches the \amt{\genScenarioSpanB} between Slow and Rapid.
+Leaving taxable retirement distributions out of the capital shock cuts the
+Rapid estimate by \genRapidScopeCutPct\%, to \amt{\genRapidScopeExcl}. Poverty
+moves by \genRealPovSpanPp{} points across the whole realization range.
 
-The reconciliation with the Budget Lab in Section~\ref{sec:reconciliation} is,
-to my knowledge, the first cell-level comparison of two independent
-microsimulations of AI fiscal scenarios. It is reassuring where the models
-share machinery --- payroll responses agree in all nine cells to within
-\$\genPayrollMaxCellGap B, two independent wage distributions meeting the
-same taxable maximum --- and
-informative where they do not: the bridged headline is \genBridgeOursTotal B
-against their \genBridgeTheirsTotal B (\genBridgeRatio$\times$), with the gap
-concentrated in the income-tax response to the capital shock --- nearly
-constant in absolute terms across the wage-spread cells --- consistent with
-this paper's \genBaseGapPct\% larger realized-capital base and more
-top-concentrated allocation rule.
+Section~\ref{sec:reconciliation} compares the two models case by case. We
+convert the Budget Lab's fiscal-year receipts to the full year that our
+estimates cover, and count federal income and payroll tax on both sides.
+\triplet{\genBridgeNoCorpExcessTriplet}Our totals in Rapid with the forecast
+tilt exceed the Budget Lab's by \tripA\% when wages compress, \tripB\% when they
+scale proportionally and \tripC\% when they spread out. The Budget Lab's payroll
+tax includes the Additional Medicare Tax, which ours leaves out. Adding it to
+ours would move each gap by less than 4 points. Adding the Budget Lab's
+corporate tax estimate to both totals narrows the gaps to
+\triplet{\genBridgeExcessTriplet}\tripA\%, \tripB\% and \tripC\%. When wages
+scale proportionally, we estimate that nearly all of the gap comes from the
+income tax on added capital income. Our capital base is \genBaseGapPct\% larger,
+partly because we measure it before losses while the Budget Lab nets some out,
+and partly because our baseline counts population growth twice. We also estimate more
+tax on each added dollar.
 
-The paper proceeds as follows. Section~\ref{sec:literature} places the
-exercise in the literature. Section~\ref{sec:method} describes the model,
-data, and both experiment designs. Section~\ref{sec:results} reports the
-sweep and scenario results, including the transfer-system and state channels.
-Section~\ref{sec:sensitivity} reports the realization and capital-scope
-sensitivities and stability across data builds.
-Section~\ref{sec:reconciliation} reconciles with the Budget Lab cell by cell.
-Section~\ref{sec:discussion} discusses limitations and next steps.
+Section~\ref{sec:literature} reviews related work, and
+Section~\ref{sec:method} describes the model, data and experiments.
+Section~\ref{sec:results} reports the sweep and scenario results.
+Section~\ref{sec:sensitivity} varies the realized share and the definition of
+capital income, and compares two data builds.
+Section~\ref{sec:discussion} discusses the findings and their limits.

@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import AIScenarios from "../components/AIScenarios";
 import BaselineDistributionSummary from "../components/BaselineDistributionSummary";
 import ShiftSweep from "../components/ShiftSweep";
+import UsDataNote from "../components/UsDataNote";
 import aiScenariosData from "../data/aiScenariosData.json";
 import {
   aiInequalityUrl,
@@ -73,6 +74,12 @@ function headlineFindings(sweepData) {
   const lastDecileScen = deciles.find((s) => s.shift_pct === 100);
   const topDecilePct =
     lastDecileScen?.deciles?.find((d) => d.decile === 10)?.pct_change ?? null;
+  // The US sweep's fifth and sixth deciles lose nearly the same share, and
+  // known errors in the data can swap their order, so the page names both.
+  const middlePcts = [5, 6].map(
+    (n) => lastDecileScen?.deciles?.find((d) => d.decile === n)?.pct_change,
+  );
+  const middleLosesHalf = middlePcts.every((pct) => pct > -55 && pct < -45);
   let worstDecile = null;
   let worstPct = null;
   for (const d of lastDecileScen?.deciles ?? []) {
@@ -99,6 +106,7 @@ function headlineFindings(sweepData) {
       ? troughOf(scenarios, "total_rev_change_excluding_health_b")
       : null,
     topDecilePct,
+    middleLosesHalf,
     worstDecile,
     worstPct: worstPct != null ? worstPct / 100 : null,
   };
@@ -166,10 +174,11 @@ function IncomeShift() {
           <p className="policy-analysis-subtitle">
             {countryKey === "us" ? (
               <>
-                First, the three AI futures forecasters actually expect, scored
-                through the full tax and benefit system. Then the mechanism at
-                full range: shift 0–100% of {laborTerm} income into capital and
-                watch how current law responds.
+                First, we score three AI futures, built from economists&apos;
+                forecasts for slow, moderate and rapid AI adoption, through the
+                full tax and benefit system. Then we shift 0–100% of{" "}
+                {laborTerm} income into capital and show how current law
+                responds.
               </>
             ) : (
               <>
@@ -192,7 +201,7 @@ function IncomeShift() {
                     currencySymbol,
                   )}
                 </strong>{" "}
-                in positive {laborTerm} income and{" "}
+                in the positive {laborTerm} income we shift and{" "}
                 <strong>
                   {formatTrillions(
                     baselineFacts.positive_capital_income_t,
@@ -339,7 +348,9 @@ function IncomeShift() {
                   <strong>
                     {`${Math.abs(findings.topDecilePct).toFixed(0)}%`}
                   </strong>
-                  {findings.worstPct != null && findings.worstDecile ? (
+                  {findings.middleLosesHalf ? (
+                    ", while the fifth and sixth deciles each lose about half of theirs."
+                  ) : findings.worstPct != null && findings.worstDecile ? (
                     <>
                       {" "}
                       while decile {findings.worstDecile}&apos;s{" "}
@@ -354,6 +365,7 @@ function IncomeShift() {
               </div>
             )}
           </div>
+          {countryKey === "us" && <UsDataNote sweepData={sweepData} />}
         </div>
       )}
 

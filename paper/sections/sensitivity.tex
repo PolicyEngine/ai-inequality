@@ -1,83 +1,71 @@
-\section{The two assumptions that dominate}\label{sec:sensitivity}
+\Needspace{8\baselineskip}
+\section{How much capital income reaches the tax base}\label{sec:sensitivity}
 
 \subsection{Realization}\label{sec:realization}
 
-The Budget Lab's capital shock assumes AI leaves the realized share of
-capital income unchanged, and they flag the assumption as a limitation.
-It carries real weight: unrealized gains, retained earnings and accruals
-inside retirement accounts never reach the individual tax base. Holding
-Rapid~/~proportional fixed and varying only how much of the incremental
-capital flow lands on a tax return (Figure~\ref{fig:realization},
-Table~\ref{tab:realization} in the appendix), revenue runs from
-\genRealZeroRev B at a 0\% realized share to \genRealFullRev B at their
-100\% assumption --- linear to within a percent across a grid in
-\genRealGridStepPct-point steps, with breakeven interpolated at a
-\genRealBreakevenPct\% realized share (the grid's own adjacent points are
-\genRealZeroRev B at 0\% and \genRealQuarterRev B at
-\genRealGridStepPct\%). Below that, the household side of the fiscal system
-loses money on Rapid AI growth: labor income still falls, and not enough
-taxable capital income reaches returns to offset it.
+The Budget Lab assumes that households realize the added capital income at the
+same rate as capital income today, and notes that a wealthier economy could
+realize a smaller or larger share. Unrealized gains, profits retained by corporations that pay corporate tax,
+and growth inside retirement accounts do not reach the individual tax base. We hold
+Rapid/proportional fixed and scale the increase in the capital income that
+households report. At a 100\% share, households realize capital income at today's
+rate. At a 0\% share, the capital income they report does not grow.
 
-One counterweight sits outside the household sector: corporate tax is levied
-upstream of household realization, so the Budget Lab's corporate wedge would
-still collect about \genTheirRapidCit B on the same shock regardless of the
-realized share --- enough to keep the all-in total (household, state and
-corporate) positive, about \genRealZeroAllIn B, even at the 0\% floor. Low
-realization shifts the fiscal burden of an AI boom onto the corporate side;
-it does not eliminate it. One scope note: the realization haircut applies
-uniformly to all nine capital variables, including pass-through income and
-retirement distributions that are realized by construction, so the low end
-of the axis is a stress bound rather than a describable world.
+Net revenue rises almost in a straight line, from \amt{\genRealZeroRev} at a
+0\% realized share to \amt{\genRealQuarterRev} at \genRealGridStepPct\% and
+\amt{\genRealFullRev} at 100\% (Figure~\ref{fig:realization} and
+Table~\ref{tab:realization} in the appendix). It stays positive at every share
+we test. At 0\%, the revenue comes from labor income, which still grows
+\genRapidCompLaborPct\%. Moving from a 0\% to a 100\%
+share changes revenue by \amt{\genRealFullLessZeroB}, close to the
+\amt{\genScenarioSpanB} between Slow and Rapid.
 
-Poverty is flat across the entire sweep, between \genRealPovMinPct\% and
-\genRealPovMaxPct\%. Whether AI's capital gains are taxable moves the
-federal balance sheet by more than a quarter-trillion dollars and moves poor
-households essentially not at all: the transfer system responds to what
-happens to wages, not to how much of the capital gain the tax system
-reaches.
+The corporation that earns the income pays corporate tax before households
+realize anything. The Budget Lab's corporate estimate adds
+\amt{\genTheirRapidCit} in Rapid at any realized share, which brings the total
+at a 0\% share to \amt{\genRealZeroAllIn}. We apply the realized share to all
+nine flows. We do not expect a 0\% share, because owners owe tax on
+pass-through profits whether or not the business pays them out, and retirees generally owe tax on what they withdraw from pensions and traditional retirement accounts.
+
+SPM poverty stays between \genRealPovMinPct\% and \genRealPovMaxPct\% at every
+realized share, below the \genBaselinePovertyPct\% baseline. Poverty varies by
+at most \genRealPovSpanPp{} points across the shares, so the added capital
+income does little to reduce it.
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=0.8\textwidth]{figures/realization.pdf}
-\caption{Net revenue under Rapid~/~proportional as the realized share of the
-incremental capital flow varies. The dashed line adds the Budget Lab's
-realization-independent corporate wedge.}
+\caption{Change in net revenue under Rapid/proportional by the realized share
+of the added capital income, 2030. The dashed line adds the Budget Lab's
+corporate tax estimate, which does not depend on the realized share.}
 \label{fig:realization}
 \end{figure}
 
-\subsection{What counts as capital}\label{sec:scope}
+\subsection{What counts as capital income}\label{sec:scope}
 
-Taxable pension and IRA distributions are taxed at ordinary rates. Counting
-them in the capital set --- which the Budget Lab does, and the headline
-results follow --- raises the revenue estimate and softens the ``capital is
-taxed lightly'' mechanism. Excluding them (Table~\ref{tab:scope} in the
-appendix) moves Rapid from \genRapidScopeFull B to \genRapidScopeExcl B and
-flips Slow's sign (\genSlowScopeFull B to \genSlowScopeExcl B). Together
-with realization, these two definitional choices span more of the revenue
-answer than the choice between Slow, Moderate and Rapid.
+We follow the Budget Lab in counting taxable pension and IRA distributions as
+capital income. They make up about two fifths of the capital income we shock, and the income tax
+applies the same ordinary rates to them as to wages. Leaving them out cuts the Rapid/proportional estimate by
+\genRapidScopeCutPct\%, from \amt{\genRapidScopeFull} to
+\amt{\genRapidScopeExcl}, and turns the Slow estimate from a
+\amt{\genSlowScopeFull} gain into a \$\absval{\genSlowScopeExcl}B loss
+(Table~\ref{tab:scope} in the appendix). The Rapid estimate without them falls
+inside the range that the realized share spans.
 
-\subsection{Stability across data builds}\label{sec:stability}
+\subsection{Two data builds}\label{sec:stability}
 
-The results were first computed on the prior \texttt{populace-us} build
-(build~o, 22 July 2026) and rerun on build~p (\genDataBuildDate{}, with
-revised capital gains calibration) under the identical pinned model version
---- a data-only change. Both runs predate the Head Start correction noted
-before the introduction, so this comparison uses the net-income accounting they
-shared. No scenario revenue figure moved by more than
-\$\genStabMaxAbsRevB B in absolute terms; in relative terms Moderate and
-Rapid cells moved by at most \genStabMaxRelModRapidPct\%, while the smallest
-Slow cells --- single-digit-billion bases --- moved by up to
-\genStabMaxRelPct\%. Every poverty change moved by less than
-\genStabMaxPovChangePp\,pp, and no conclusion changed. The recalibration's
-visible effect is distributional: the baseline top-1\% net income share
-rises from \genStabTopOneOld\% to \genStabTopOneNew\% (\genBaselineTopOnePct\%
-after the correction), and New York's state
-take under Rapid rises from \$\genStabNYOld B to \$\genStabNYNew B as more
-of the gains land where they are taxed. This build-to-build movement bounds
-sensitivity to data calibration, not sampling error, which is unquantified
-here (Section~\ref{sec:discussion}). An average-tax-rate cross-check also
-lands in range: Rapid~/~proportional turns a \genRapidPropMarketDelta B
-market income increase into \genRapidPropRev B of receipts,
-\genRapidPropATRPct\% --- of the same order as the 21--34\% band the Budget
-Lab reports, though their denominator is gross factor income rather than
-modelled market income.
+We first ran the scenarios on build~o of the Microcosm data (22 July 2026) and
+then on build~p (\genDataBuildDate{}), which revised the calibration of capital
+gains. Both runs use policyengine-us \genModelVersion{}, the Budget Lab's July
+inputs and the net-income accounting that preceded the September correction.
+The build~p run also used a newer \texttt{policyengine.py}, so we cannot assign
+every difference to the data. No net revenue estimate moved by more than
+\amt{\genStabMaxAbsRevB}. The Moderate and Rapid estimates moved by at most
+\genStabMaxRelModRapidPct\%, and the Slow estimates, some of which are only a
+few billion dollars, by at most \genStabMaxRelPct\%. No poverty change moved by
+more than \genStabMaxPovChangePp{} points, and the change in Rapid/proportional
+moved by 0.04 points. The top 1\% share of baseline net
+income rose from \genStabTopOneOld\% to \genStabTopOneNew\%, and New York's
+Rapid/proportional gain rose from \$\genStabNYOld B to \$\genStabNYNew B. This
+comparison shows sensitivity to one recalibration of the data. It does not
+measure sampling error.

@@ -17,9 +17,19 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 try:
-    from analysis.emit_paper_values import sweep_net_revenue
+    from analysis.emit_paper_values import (
+        XLSX_PATH,
+        realization_breakeven,
+        sweep_federal_income_tax,
+        sweep_net_revenue,
+    )
 except ModuleNotFoundError:  # run as python analysis/paper_figures.py
-    from emit_paper_values import sweep_net_revenue
+    from emit_paper_values import (
+        XLSX_PATH,
+        realization_breakeven,
+        sweep_federal_income_tax,
+        sweep_net_revenue,
+    )
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "analysis", "outputs")
@@ -43,6 +53,7 @@ plt.rcParams.update(
         "axes.spines.right": False,
         "grid.color": GRID,
         "grid.linewidth": 0.6,
+        "axes.axisbelow": True,
         "legend.frameon": False,
         "figure.dpi": 150,
     }
@@ -51,7 +62,8 @@ plt.rcParams.update(
 
 def save(fig, name):
     fig.tight_layout()
-    fig.savefig(os.path.join(FIG, name))
+    # No creation date, so the same data gives the same bytes (paper_inputs.py).
+    fig.savefig(os.path.join(FIG, name), metadata={"CreationDate": None})
     plt.close(fig)
     print("wrote", name)
 
@@ -82,7 +94,13 @@ def main():
     ax.axhspan(0, 0, color=GRAY)
     ax.axhline(0, color=GRAY, lw=0.8, ls=(0, (4, 3)))
     ax.plot(x, [sweep_net_revenue(r) for r in rows], color=TEAL, lw=2, label="Net government revenue")
-    ax.plot(x, [r["income_tax_change_b"] for r in rows], color=NAVY, lw=1.4, label="Federal income tax")
+    ax.plot(
+        x,
+        [sweep_federal_income_tax(r) for r in rows],
+        color=NAVY,
+        lw=1.4,
+        label="Federal income tax",
+    )
     ax.plot(x, [payroll(r) for r in rows], color=GRAY, lw=1.4, label="Payroll")
     ax.plot(
         x,
@@ -113,10 +131,10 @@ def main():
     band = ks["Rapid"]
     ax.axvspan(0, band, color=TEAL, alpha=0.08)
     ax.annotate(
-        "forecast-equivalent range\n"
+        "range of the three scenarios\n"
         f"(Slow {ks['Slow']:.1f}, Moderate {ks['Moderate']:.1f}, Rapid {ks['Rapid']:.1f})",
         xy=(band, ax.get_ylim()[0]),
-        xytext=(10, -880),
+        xytext=(10, 780),
         fontsize=7.5,
         color=TEAL,
     )
@@ -188,14 +206,17 @@ def main():
         key=lambda r: r["scenario"]["realization_rate"],
     )
     rp = srow("Rapid", "proportional")
-    rates = [r["scenario"]["realization_rate"] for r in real] + [1.0]
-    revs = [r["total_rev_change_b"] for r in real] + [rp["total_rev_change_b"]]
-    # Their committed Rapid corporate wedge (g_K x $486B; realization-independent).
+    points = {r["scenario"]["realization_rate"]: r["total_rev_change_b"] for r in real}
+    points[1.0] = rp["total_rev_change_b"]
+    grid = sorted(points.items())
+    rates, revs = zip(*grid)
+    # Their committed Rapid corporate wedge (g_K times their CBO 2030 CIT level;
+    # realization-independent).
     import pandas as pd
 
     wedge = float(
         pd.read_excel(
-            os.path.join(OUT, "yale_publishable_2030.xlsx"),
+            XLSX_PATH,
             sheet_name="revenue_grid_wide",
             engine="openpyxl",
         )
@@ -206,7 +227,7 @@ def main():
     ax.axhline(0, color=GRAY, lw=0.8, ls=(0, (4, 3)))
     ax.plot(
         [100 * r for r in rates], revs, color=TEAL, lw=2, marker="o", ms=3.5,
-        label="Household-sector net revenue",
+        label="Net revenue",
     )
     ax.plot(
         [100 * r for r in rates],
@@ -214,22 +235,21 @@ def main():
         color=NAVY,
         lw=1.3,
         ls="--",
-        label=f"Plus their corporate wedge (+${wedge:.0f}B)",
+        label=f"Plus the Budget Lab's corporate tax estimate (+${wedge:.0f}B)",
     )
     # Breakeven.
-    grid = sorted(zip(rates, revs))
-    for (x0, y0), (x1, y1) in zip(grid, grid[1:]):
-        if y0 <= 0 <= y1:
-            bx = 100 * (x0 + (0 - y0) * (x1 - x0) / (y1 - y0))
-            ax.plot([bx], [0], marker="D", color=BAD, ms=5)
-            ax.annotate(
-                f"breakeven {bx:.1f}%",
-                xy=(bx, 0),
-                xytext=(bx + 4, -38),
-                fontsize=8,
-                color=BAD,
-            )
-    ax.set_xlabel("Realized share of the incremental capital flow (%)")
+    breakeven = realization_breakeven(grid)
+    if breakeven is not None:
+        bx = 100 * breakeven
+        ax.plot([bx], [0], marker="D", color=BAD, ms=5)
+        ax.annotate(
+            f"breakeven {bx:.1f}%",
+            xy=(bx, 0),
+            xytext=(bx + 4, -38),
+            fontsize=8,
+            color=BAD,
+        )
+    ax.set_xlabel("Realized share of the added capital income (%, 100 = today's rate)")
     ax.set_ylabel("Revenue change ($B, 2030)")
     ax.grid(axis="y")
     ax.legend(fontsize=7.5, loc="upper left")
@@ -247,7 +267,7 @@ def main():
     xs = np.arange(3)
     fig, ax = plt.subplots(figsize=(5.6, 3.1))
     ax.bar(xs - 0.22, gross, 0.2, color=NAVY, label="Gross tax collections")
-    ax.bar(xs, transfers, 0.2, color=BAD, label="Automatic transfer response")
+    ax.bar(xs, transfers, 0.2, color=BAD, label="Benefits and refundable credits")
     ax.bar(xs + 0.22, net, 0.2, color=TEAL, label="Net revenue")
     ax.axhline(0, color=GRAY, lw=0.8)
     ax.set_xticks(xs)
@@ -276,14 +296,15 @@ def main():
             f"{v:+.1f}", xy=(v, c), xytext=(3, -2), textcoords="offset points",
             fontsize=7.5, color=GRAY,
         )
-    ax.annotate(
-        "WA has no income tax; its take is the\ncapital gains excise tax",
-        xy=(0.98, 0.05),
-        xycoords="axes fraction",
-        ha="right",
-        fontsize=7.5,
-        color=NAVY,
-    )
+    if "WA" in codes:
+        ax.annotate(
+            "WA includes the capital gains excise\nand the tax on millionaires",
+            xy=(0.98, 0.05),
+            xycoords="axes fraction",
+            ha="right",
+            fontsize=7.5,
+            color=NAVY,
+        )
     save(fig, "states.pdf")
 
 

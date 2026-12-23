@@ -10,6 +10,7 @@ import {
   SWEEP_CAPITAL_US,
   sweepCapitalBasis,
   sweepRevenueBasis,
+  scenarioInputsVintage,
   sweepAsOf,
   longDate,
   US_SWEEP_RUN_DATES,
@@ -49,9 +50,9 @@ test("the scenarios' capital phrase matches their capital income variables", () 
       "taxable_ira_distributions",
     ].sort(),
   );
-  expect(SCENARIO_CAPITAL).toContain("taxable pensions, IRA distributions");
+  expect(SCENARIO_CAPITAL).toContain("taxable pensions, taxable IRA distributions");
   expect(SCENARIO_CAPITAL).toContain(
-    "a quarter of partnership and S corporation income",
+    "a quarter of positive partnership and S corporation income",
   );
 });
 
@@ -139,4 +140,21 @@ test("a sweep that records its run date dates itself", () => {
     sweepAsOf({ metadata: { code_commit: "unknown", run_date: "2026-12-20" } }),
   ).toBe("Results as of 20 December 2026.");
   expect(sweepAsOf({ metadata: { code_commit: "unknown" } })).toBeNull();
+});
+
+test("the scenarios' inputs phrase names the calibration and the run's date", () => {
+  expect(scenarioInputsVintage({})).toBe(
+    "inputs from the Budget Lab's July 2026 calibration, run in September 2026, before the Budget Lab revised those inputs on 9 October 2026",
+  );
+  expect(
+    scenarioInputsVintage({
+      budgetLabVersion: "v1.0.1",
+      runDate: "2026-12-22",
+    }),
+  ).toBe(
+    "inputs from the Budget Lab's October 2026 calibration, run on 22 December 2026",
+  );
+  expect(scenarioInputsVintage({ budgetLabVersion: "v1.0.1" })).toBe(
+    "inputs from the Budget Lab's October 2026 calibration",
+  );
 });

@@ -705,18 +705,16 @@ function summaryForMetric(
   const laborTerm = metadata.labor_label ?? "labor";
 
   if (measureKey === "gini") {
-    // Taxes and benefits dampen the shock only if net-income inequality rises
-    // less than market-income inequality. In the UK sweep it rises more.
-    const marketRise = endPoint?.marketGini - basePoint?.marketGini;
-    const dampens = endValue - startValue < marketRise;
+    // The page doesn't say whether taxes and benefits dampen the rise. In the
+    // US sweep the net-income Gini rises 0.0006 less than the market-income
+    // Gini, a gap smaller than the effect of known errors in the data. In the
+    // UK sweep it rises more.
     return (
       <>
         {config.label} rises from {startValue.toFixed(3)} at baseline to{" "}
         {endValue.toFixed(3)} at a 100% shift.
-        {conceptKey === "net"
-          ? dampens &&
-            " Current law dampens the shock, but it does not come close to offsetting it."
-          : ` We move ${laborTerm} income to people in proportion to the capital income they already receive.`}
+        {conceptKey !== "net" &&
+          ` We move ${laborTerm} income to people in proportion to the capital income they already receive.`}
       </>
     );
   }
@@ -727,7 +725,7 @@ function summaryForMetric(
         The SPM poverty rate rises from {shareTooltipFmt(startValue)} at
         baseline to {shareTooltipFmt(endValue)} at a 100% shift. Refundable
         credits and benefits cushion the very bottom, but as wages disappear an
-        increasing share of households fall below the SPM threshold.
+        increasing share of people fall below the SPM threshold.
       </>
     );
   }
@@ -763,7 +761,7 @@ function summaryForMetric(
   const path = revenuePath(chartData, config.label, currencySymbol);
   const note =
     metadata.revenue_summary_note ??
-    "Capital-gains tax and NIIT accelerate at the top of the sweep, while EITC and refundable CTC collapse once labor income approaches zero.";
+    "EITC and refundable CTC collapse once labor income approaches zero.";
   return (
     <>
       {path} {note}
@@ -1342,10 +1340,11 @@ function TiltComparison({ tilt }) {
       {" "}
       The match covers labor income only. The forecast scenarios above also add
       growth, and they raise households&apos; capital income at the economy-wide
-      capital rate rather than by the labor income households lose. Take{" "}
+      capital rate rather than by the amount the tilt takes from labor income.
+      Take{" "}
       {tilt.name}{" "}
-      with proportional wage changes and all new capital income realized, the
-      cards&apos; default. Against the same growth with factor
+      with proportional wage changes and new capital income realized at
+      today&apos;s rate, the cards&apos; default. Against the same growth with factor
       shares held fixed, the tilt lowers household market income by{" "}
       {dollars(tilt.marketIncomeCostB)}{" "}
       and net revenue by {dollars(tilt.revenueCostB)} in {tilt.year}, leaving
@@ -1578,8 +1577,8 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
           {forecastBand && (
             <p className="shift-sweep-description">
               For scale: compared with the same growth at fixed factor shares,
-              the tilt forecasters expect by 2030 lowers labor income by the
-              same share as shifting{" "}
+              the tilt economists forecast for 2030 in each scenario lowers
+              labor income by the same share as shifting{" "}
               {forecastBand.markers
                 .map(
                   (marker) => `${marker.shiftPct.toFixed(1)}% (${marker.name})`,
@@ -1718,6 +1717,7 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
               currencySymbol={currencySymbol}
               buckets={FED_INCOME_TAX_BUCKETS}
               title="Federal income tax decomposition"
+              note="These bands show tax before refundable credits. They leave out tax on dependents' own returns, which the federal chart above includes."
               axisLabel={`Change vs baseline (${currencySymbol}B)`}
               showTotalLine={false}
               unit={unit}

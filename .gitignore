@@ -38,6 +38,16 @@ analysis/outputs/*
 !analysis/outputs/ai_scenarios_buildp_published.json
 !analysis/outputs/transfer_detail_buildp_published.json
 !analysis/outputs/yale_publishable_2030.xlsx
+!analysis/outputs/yale_publishable_2030_v101.xlsx
+!analysis/outputs/budget_lab_income_2030_v100.json
+!analysis/outputs/budget_lab_income_2030_v101.json
+!analysis/outputs/additional_medicare_tax.json
+!analysis/outputs/ai_scenarios_v1_0_0_inputs.json
+!analysis/outputs/ai_scenarios_buildp_corrected.json
+!analysis/outputs/sep_sensitivity.json
+!analysis/outputs/shift_sep_test.json
+!analysis/outputs/data_sensitivity.json
+!analysis/outputs/fix_sizes.json
 # The Medicaid employer-coverage multiplier runs (analysis/esi_sensitivity.py).
 !analysis/outputs/esi_sensitivity/
 analysis/outputs/esi_sensitivity/*

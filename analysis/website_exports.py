@@ -110,6 +110,8 @@ def _serialize_ai_scenario_row(row):
         "inequality": scenario.get("inequality"),
         "holdSharesFixed": scenario.get("hold_shares_fixed"),
         "realizationRate": scenario.get("realization_rate"),
+        "annualGdpGrowth": scenario.get("annual_gdp_growth"),
+        "targetLaborShare": scenario.get("target_labor_share"),
         "gdpGrowth": scenario.get("gdp_growth"),
         "capitalGrowth": scenario.get("capital_growth"),
         "laborGrowth": scenario.get("labor_growth"),
@@ -159,6 +161,36 @@ def ai_scenarios_website_payload(result):
         return serialized
 
     metadata = dict(result.get("metadata", {}))
+    version = metadata.get("budget_lab_version")
+    # The federal comparison adds the matching workbook's corporate wedge
+    # to both Rapid cells. Never attach the October wedge to an older run.
+    # rapidFederalTax leaves that wedge out: income tax net of refundable
+    # credits plus payroll tax, $B, for Rapid with a proportional wage change.
+    # Our figure covers the full year, so the panel sets it beside
+    # budgetLabFullYear, never beside the fiscal-year receipts they publish.
+    comparisons = {}
+    if metadata.get("run_date"):
+        comparisons["runDate"] = metadata["run_date"]
+    if version in ("v1.0.0", "v1.0.1"):
+        from . import reconcile_budget_lab as bridge
+
+        comparisons["budgetLabVersion"] = version
+        if bridge.our_row(result, "Rapid", "none", shares_fixed=True) and bridge.our_row(
+            result, "Rapid", "proportional"
+        ):
+            path = bridge.THEIRS_PATH if version == "v1.0.1" else bridge.JULY_WORKBOOK
+            theirs = bridge.load_theirs(path)
+            fixed, forecast = bridge.matched_totals(result, theirs, "Rapid")
+            if fixed:
+                comparisons["rapidFederalKeptPct"] = round(100 * forecast / fixed)
+            sides = bridge.compare(result, theirs, "Rapid", "proportional")
+            comparisons["rapidFederalTax"] = {
+                "oursFullYear": round(sides["ours"]["microsim_total"], 1),
+                "budgetLabFullYear": round(sides["full_year"]["microsim_total"], 1),
+                "budgetLabPublishedFiscalYear": round(
+                    sides["fiscal_year"]["microsim_total"], 1
+                ),
+            }
     return {
         "year": result["year"],
         "baseline": {
@@ -176,6 +208,7 @@ def ai_scenarios_website_payload(result):
         },
         "metadata": {
             "year": result["year"],
+            **comparisons,
             "description": AI_SCENARIO_DESCRIPTION,
             "corporateTaxScopeNote": metadata.get("corporate_tax_scope_note"),
             "policyengineVersion": metadata.get("policyengine_version"),

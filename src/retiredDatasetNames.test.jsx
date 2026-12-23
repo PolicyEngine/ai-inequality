@@ -875,6 +875,7 @@ const routes = [
   "income-shift",
   "references",
   "budget-lab",
+  "changelog",
 ];
 
 // policyengine.org serves /uk/ai-inequality/<route> from these pages with
@@ -2898,7 +2899,7 @@ describe("retired dataset names", () => {
           'import "../../src/utils/routeMetadata";\nconst routeMetadata = () => ({ title: ["Built on Pop", "ulace"].join("") });',
         ),
       ),
-      flags(LISTED.replace('"budget-lab",', '"budget-lab",\n  "extra",')),
+      flags(LISTED.replace('"changelog",', '"changelog",\n  "extra",')),
       flags(
         `${LISTED}\nexport async function generateViewport() { await wait(); }`,
       ),

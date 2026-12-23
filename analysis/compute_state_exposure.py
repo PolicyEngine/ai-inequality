@@ -48,7 +48,9 @@ import json
 import os
 import warnings
 
+from . import branch_arrays
 from .ai_scenarios import TARGET_YEAR
+from .compute_ai_scenarios import SHOCK_REVISION, count_tanf_once
 from .fiscal import state_revenue_components
 from .policyengine_runtime import managed_us_microsimulation, runtime_fingerprint
 
@@ -72,45 +74,48 @@ VARIANTS = ["compressive", "proportional", "expansive"]
 #: from the variable composition at policyengine-us 1.764.6:
 #: `wa_income_tax_before_refundable_credits` adds exactly
 #: `wa_capital_gains_tax` and `wa_millionaires_tax`. From 2028 the second
-#: taxes income above $1 million, wages included, so the data's
-#: "capital_only" label is out of date for 2030; the next refresh renames it.
+#: taxes income above $1 million, wages included.
 #: Low-rate broad-base states (AZ, LA, MS) are NOT in this category: their
 #: percentages are comparable, they simply tax at lower rates.
-CAPITAL_ONLY_INCOME_TAX_STATES = {"WA"}
+NARROW_INCOME_TAX_STATES = {"WA"}
 
 SCOPE_NOTE = (
     "Net = state income and use tax − refundable state credits − state-paid "
-    "benefits. We count state supplements to SSI, child care subsidies and "
+    "benefits. Washington's tax base is narrow: we count its excise tax on "
+    "capital gains and its tax on income above about $1 million per individual "
+    "or couple, which is due to start in 2028. We count state supplements to SSI, child care subsidies and "
     "other programs, such as New Jersey's property tax relief, as state-paid. "
     "New York's and Maryland's figures include New York City's income tax and "
     "refundable credits, Maryland's county income taxes and Montgomery "
     "County's earned income credit. California's include San Francisco's "
-    "Working Families Tax Credit. We leave out Medicaid, CHIP and TANF, apart "
-    "from Massachusetts's TAFDC. We count no sales, property, corporate or "
+    "Working Families Tax Credit. We leave out Medicaid, CHIP and TANF. "
+    "We count no sales, property, corporate or "
     "severance taxes, so we measure no exposure through them."
 )
 
 
-def _verify_capital_only_states(sim):
-    """Re-check, on the running engine, that each capital-only state's income
-    tax adds only capital-income taxes; the constant was read at 1.764.6."""
+def _verify_narrow_tax_states(sim):
+    """Re-check, on the running engine, that each narrow-tax state's income tax
+    adds only the taxes named here; the constant was read at 1.764.6."""
     expected = {"WA": {"wa_capital_gains_tax", "wa_millionaires_tax"}}
     variables = sim.tax_benefit_system.variables
-    for state in CAPITAL_ONLY_INCOME_TAX_STATES:
+    for state in NARROW_INCOME_TAX_STATES:
         name = f"{state.lower()}_income_tax_before_refundable_credits"
         adds = set(getattr(variables.get(name), "adds", None) or ())
         if adds != expected[state]:
             raise ValueError(
-                f"{name} adds {sorted(adds)} on this engine, not the capital-only "
-                f"{sorted(expected[state])}; revisit CAPITAL_ONLY_INCOME_TAX_STATES."
+                f"{name} adds {sorted(adds)} on this engine, not "
+                f"{sorted(expected[state])}; revisit NARROW_INCOME_TAX_STATES."
             )
 
 
+@branch_arrays.sharing_where_ported()
 def baseline_state_levels(year=TARGET_YEAR, verbose=True, cache_path=None):
     """Per-state baseline own-source levels, cached so this runs once.
 
-    The cache records the runtime fingerprint and year, and is reused only by
-    the same runtime; a cache from another engine or dataset is recomputed.
+    The cache records the runtime fingerprint, the year and how branches held
+    arrays, and is reused only by a run that matches on all three; a cache from
+    another engine or dataset is recomputed.
     """
     cache_path = BASELINE_CACHE if cache_path is None else cache_path
     fingerprint = runtime_fingerprint()["digest"]
@@ -121,26 +126,36 @@ def baseline_state_levels(year=TARGET_YEAR, verbose=True, cache_path=None):
             isinstance(cached, dict)
             and cached.get("fingerprint") == fingerprint
             and cached.get("year") == year
+            and cached.get("branch_arrays") == branch_arrays.metadata()
+            and cached.get("shock_revision") == SHOCK_REVISION
         ):
             if verbose:
                 print("baseline state levels ... (cached)", flush=True)
             return cached["per_state"]
         warnings.warn(
-            f"{cache_path} was written by another runtime or year; recomputing.",
+            f"{cache_path} was written by another runtime, year, branch setting or revision; "
+            "recomputing.",
             stacklevel=2,
         )
 
     if verbose:
         print("baseline state levels ... (running simulation)", flush=True)
     sim = managed_us_microsimulation()
-    _verify_capital_only_states(sim)
+    count_tanf_once(sim, year)
+    _verify_narrow_tax_states(sim)
     per_state = state_revenue_components(sim, year=year)
 
     if cache_path:
         _ensure_parent_dir(cache_path)
         with open(cache_path, "w") as handle:
             json.dump(
-                {"fingerprint": fingerprint, "year": year, "per_state": per_state},
+                {
+                    "fingerprint": fingerprint,
+                    "year": year,
+                    "branch_arrays": branch_arrays.metadata(),
+                    "shock_revision": SHOCK_REVISION,
+                    "per_state": per_state,
+                },
                 handle,
                 default=float,
             )
@@ -163,6 +178,7 @@ def _baseline_net(state_totals):
     ) / 1e9
 
 
+@branch_arrays.sharing_where_ported()
 def build(
     year=TARGET_YEAR,
     verbose=True,
@@ -230,9 +246,10 @@ def build(
 
         # Three buckets, because the percentage means different things in each.
         # A state with no modelled base is unmeasured, not unexposed. A state
-        # whose modelled income tax reaches only capital income has a narrow
-        # denominator, so its percentage is not comparable to a broad-base
-        # state's — that is a fact about the instrument, not about the rate.
+        # whose modelled income tax reaches only capital gains and income above
+        # $1 million has a narrow denominator, so its percentage is not
+        # comparable to a broad-base state's — that is a fact about the
+        # instrument, not about the rate.
         households = entry.pop("_households", 0.0)
         base = entry["baseline_net_revenue_b"]
         entry["modelled_base_per_household"] = (
@@ -240,8 +257,8 @@ def build(
         )
         if base <= 0:
             kind = "none"
-        elif entry["state"] in CAPITAL_ONLY_INCOME_TAX_STATES:
-            kind = "capital_only"
+        elif entry["state"] in NARROW_INCOME_TAX_STATES:
+            kind = "narrow"
         else:
             kind = "broad"
         entry["modelled_base_kind"] = kind
@@ -265,11 +282,15 @@ def build(
         "metadata": {
             k: scenarios["metadata"].get(k)
             for k in (
+                "run_date",
+                "budget_lab_version",
                 "policyengine_version",
                 "country_model_version",
                 "certified_data_build_id",
             )
-        },
+        }
+        # The baseline's setting; its cache is reused only when it matches.
+        | {"branch_arrays": branch_arrays.metadata()},
         "states": ranked,
     }
 
@@ -311,9 +332,9 @@ def _report(payload):
             f"{e['exposure_pct_min']:>8.2f}% – {e['exposure_pct_max']:.2f}%"
         )
 
-    narrow = [e for e in payload["states"] if e["modelled_base_kind"] == "capital_only"]
+    narrow = [e for e in payload["states"] if e["modelled_base_kind"] == "narrow"]
     if narrow:
-        print("\nCapital-only modelled income tax — percentage NOT comparable:")
+        print("\nNarrow modelled income tax — percentage NOT comparable:")
         for e in narrow:
             print(
                 f"  {e['state']}: {e['deltas_b'].get('proportional', 0.0):+.2f}B, "

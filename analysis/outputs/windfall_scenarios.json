@@ -282,7 +282,7 @@
         "within_tolerance": true
       }
     },
-    "committed_run": "analysis/outputs/ai_scenarios.json"
+    "committed_run": "analysis/outputs/ai_scenarios_buildp_corrected.json"
   },
   "baseline": {
     "scenario": {

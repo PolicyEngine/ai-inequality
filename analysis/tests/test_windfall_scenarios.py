@@ -23,7 +23,7 @@ from analysis.ai_scenarios import (
     BASELINE_LABOR_SHARE,
     CAPITAL_INCOME_VARS,
     CAPITAL_INCOME_VARS_EXCL_RETIREMENT,
-    CBO_CUMULATIVE_GROWTH_FACTOR,
+    JULY_CBO_GROWTH_FACTOR,
     SCENARIO_INPUTS,
     default_scenario_grid,
 )
@@ -44,6 +44,7 @@ from analysis.windfall_scenarios import (
     labor_share_change,
     mapped_labor_share,
     range_point,
+    study_scenarios,
     windfall_cells,
     windfall_total_growth,
 )
@@ -68,12 +69,10 @@ def test_five_year_plug_in_overshoots_windfalls_top_total():
 
 
 def test_cbos_2026_rate_splits_the_study_factor_along_cbos_path():
-    """CBO: 2.2% in 2026, then about 1.8% a year, compounds to the study's G."""
-    assert (1 + CBO_GROWTH_2026) * 1.018**4 == pytest.approx(
-        CBO_CUMULATIVE_GROWTH_FACTOR, abs=1e-4
-    )
+    """The July study rounded the five-year CBO factor to four decimals."""
+    assert round((1 + CBO_GROWTH_2026) * 1.018**4, 4) == JULY_CBO_GROWTH_FACTOR
     assert (1 + CBO_GROWTH_2026) * CBO_GROWTH_2026_2030 == pytest.approx(
-        CBO_CUMULATIVE_GROWTH_FACTOR
+        JULY_CBO_GROWTH_FACTOR, abs=1e-15
     )
 
 
@@ -84,14 +83,14 @@ def test_cbo_four_year_factor_sits_between_cbos_quarterly_alignments():
 
 @given(GROWTH)
 def test_windfall_total_mapping_is_four_years_over_cbo(rate):
-    expected = (1 + rate) ** 4 / (CBO_CUMULATIVE_GROWTH_FACTOR / 1.022) - 1
+    expected = (1 + rate) ** 4 / (JULY_CBO_GROWTH_FACTOR / 1.022) - 1
     assert excess_growth(rate) == pytest.approx(expected, abs=1e-12)
 
 
 @given(GROWTH, st.sampled_from(["windfall_total", "plug_in"]))
 def test_equivalent_rate_round_trips_through_the_study_formula(rate, mapping):
     equivalent = equivalent_annual_growth(rate, mapping)
-    via_study = (1 + equivalent) ** 5 / CBO_CUMULATIVE_GROWTH_FACTOR - 1
+    via_study = (1 + equivalent) ** 5 / JULY_CBO_GROWTH_FACTOR - 1
     assert via_study == pytest.approx(excess_growth(rate, mapping), abs=1e-12)
 
 
@@ -140,7 +139,9 @@ def test_few_winners_centre_inputs():
     assert cell.windfall_labor_share == pytest.approx(0.44)
     scenario = cell.ai_scenario()
     assert scenario.target_labor_share == pytest.approx(0.465)
-    assert scenario.gdp_growth == pytest.approx(1.05**4 / (1.0976 / 1.022) - 1)
+    assert scenario.gdp_growth == pytest.approx(
+        1.05**4 / (1.0976 / 1.022) - 1, abs=1e-12
+    )
 
 
 @pytest.mark.parametrize("cell", windfall_cells(), ids=lambda cell: cell.key)
@@ -203,6 +204,28 @@ def test_the_sites_scenario_set_is_untouched():
     windfall_cells()
     assert list(SCENARIO_INPUTS) == ["Slow", "Moderate", "Rapid"]
     assert len(default_scenario_grid()) == 12
+
+
+def test_windfall_keeps_july_inputs_when_the_main_study_changes(monkeypatch):
+    study = study_scenarios()
+    cells = windfall_cells()
+    scenarios = [cell.ai_scenario() for cell in cells]
+    assert {s.name: s.target_labor_share for s in study} == {
+        "Slow": 0.550,
+        "Moderate": 0.538,
+        "Rapid": 0.513,
+    }
+    for cell, scenario in zip(cells, scenarios):
+        assert scenario.target_labor_share == pytest.approx(
+            0.555 + (cell.windfall_labor_share - 0.530)
+        )
+    assert all(s.cbo_growth_factor == 1.0976 for s in study + scenarios)
+
+    for inputs in SCENARIO_INPUTS.values():
+        monkeypatch.setitem(inputs, "annual_gdp_growth", 0.08)
+        monkeypatch.setitem(inputs, "target_labor_share", 0.45)
+    assert study_scenarios() == study
+    assert [cell.ai_scenario() for cell in windfall_cells()] == scenarios
 
 
 # ---------------------------------------------------------------------------
@@ -318,6 +341,49 @@ def test_method_check_wants_both_stored_inputs_on_sweep_rows_only():
     sweep = [u["key"] for u in units if u["method"] == "sweep"]
     mixed[sweep[-1]]["labor_stored_inputs_set"] = ["self_employment_income_before_lsr"]
     assert runner.method_check(mixed, units)
+
+
+@pytest.mark.parametrize("method", ["study", "sweep"])
+def test_windfall_methods_record_only_the_stored_inputs_they_set(method):
+    from analysis.tests.test_modeling_regressions import FakeSeries, FakeSimulation
+
+    runner = _runner()
+    unit = next(u for u in runner.run_units() if u["method"] == method)
+    labor = ("employment_income", "self_employment_income")
+    series = {var: FakeSeries([25_000, 50_000], [1, 2]) for var in labor}
+    for var in labor:
+        series[f"{var}_before_lsr"] = series[var]
+    sim = FakeSimulation(series)
+    sim.tax_benefit_system = types.SimpleNamespace(variables=dict.fromkeys(series))
+    branch, diagnostics = runner._apply_unit_shock(sim, unit, 2030, ())
+    expected = [f"{var}_before_lsr" for var in labor] if method == "sweep" else []
+    assert diagnostics["labor_stored_inputs_set"] == expected
+    assert set(branch.inputs) == set(labor) | set(expected)
+    for var in labor:
+        assert not np.array_equal(branch.inputs[var], series[var].values)
+        if method == "sweep":
+            np.testing.assert_array_equal(
+                branch.inputs[f"{var}_before_lsr"], branch.inputs[var]
+            )
+
+
+@pytest.mark.parametrize("revision, suffix", [(None, ""), (1, "-sweep")])
+def test_rerun_check_compares_the_committed_labor_method(revision, suffix):
+    runner = _runner()
+    committed = runner.committed_run()
+    committed["metadata"].pop("shock_revision", None)
+    if revision is not None:
+        committed["metadata"]["shock_revision"] = revision
+    references = runner._committed_reference_rows(committed)
+    assert set(references) == {
+        f"study:{name}{suffix}"
+        for name in ("Slow", "Moderate", "Rapid", "Rapid-excl_retirement")
+    }
+    checks = runner.rerun_check(references, committed)
+    assert all(check["within_tolerance"] for check in checks.values())
+    key = f"study:Slow{suffix}"
+    rows = {**references, key: {**references[key], "total_rev_change_b": math.nan}}
+    assert not runner.rerun_check(rows, committed)[key]["within_tolerance"]
 
 
 def test_windfall_ranges_match_the_compare_page():
@@ -463,7 +529,7 @@ def _write_checkpoint(path, records, fingerprint, fingerprints=None):
                 "payload": payload,
                 "fingerprint": (fingerprints or {}).get(key, fingerprint),
             }
-            handle.write(json.dumps(record) + "\n")
+            handle.write(json.dumps(record, separators=(",", ":")) + "\n")
 
 
 @pytest.fixture(scope="module")
@@ -519,6 +585,15 @@ def _drop(key):
 SLOW = "study:Slow"
 CELL = "windfall:few_winners-gdp_mid-ls_mid"
 
+
+def _set_checked_slow(field, value):
+    def change(records):
+        revised = _runner().committed_run()["metadata"].get("shock_revision", 0) >= 1
+        return _set(SLOW + ("-sweep" if revised else ""), field, value=value)(records)
+
+    return change
+
+
 MERGE_REFUSALS = {
     "no baseline": (_drop("baseline"), "No baseline"),
     "missing unit": (_drop(CELL), "not run yet"),
@@ -535,10 +610,10 @@ MERGE_REFUSALS = {
         "no longer gives",
     ),
     "rerun gap": (
-        _set(SLOW, "total_rev_change_b", value=lambda v: v + 2e-6),
+        _set_checked_slow("total_rev_change_b", value=lambda v: v + 2e-6),
         "do not reproduce",
     ),
-    "rerun NaN": (_set(SLOW, "net_gini", value=math.nan), "do not reproduce"),
+    "rerun NaN": (_set_checked_slow("net_gini", value=math.nan), "do not reproduce"),
     "baseline gap": (
         _set("baseline", "row", "spm_poverty_rate", value=lambda v: v + 1e-5),
         "do not reproduce",

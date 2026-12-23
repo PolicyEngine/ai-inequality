@@ -1,0 +1,150 @@
+{
+  "what": "Every scenario rerun with taxable SEP withdrawals on the copied tax records scaled down so the file totals $2.4B in 2024. A sensitivity test, not corrected data: the weights and every other amount are unchanged.",
+  "issue": "https://github.com/PolicyEngine/microcosm/issues/2134",
+  "run": "https://github.com/PolicyEngine/ai-inequality/actions/runs/51091651917",
+  "run_date": "2026-12-22T16:36:42Z",
+  "analysis_commit": "a4a623e38b1c1b6d8a84b7201a685c7812b668da",
+  "fix_patch_sha256": "3b5575db7e258daaf0a5f9307502ef51aea09ab43e8b032c7c1664fffe4960eb",
+  "cloud_commit": "9ef54bc22c30c7cf78c94e0ec148dd12f09b3eed",
+  "code_note": "The run used analysis_commit with .github/ai-scenarios-rerun/fix.patch from cloud_commit applied. analysis_commit alone gives other results.",
+  "policyengine_us": "1.764.6",
+  "data_build": "populace-us-2024-buildp-sparse-rmloss100-cae8640-20260728T011454Z",
+  "source_sha256": "48b9d479fb4fd1c3537f9383ce4697d130b6f618658409d74f6233c43b994c7e",
+  "withdrawals": {
+    "column": "taxable_sep_distributions",
+    "survey_half_b": 0.5771426302387754,
+    "copied_half_b": 321.29558337497264,
+    "factor": 0.005673459157494339,
+    "total_b": 2.4
+  },
+  "as_published": {
+    "baseline_spm_poverty_rate": 0.12129757970845464,
+    "scenarios": [
+      {
+        "label": "Slow / shares fixed",
+        "total_rev_change_b": 48.43957204393547,
+        "spm_poverty_change_points": -0.11613574780695302
+      },
+      {
+        "label": "Slow / compressive",
+        "total_rev_change_b": 2.6238612559335173,
+        "spm_poverty_change_points": -0.12219775128658739
+      },
+      {
+        "label": "Slow / proportional",
+        "total_rev_change_b": 5.897358239685562,
+        "spm_poverty_change_points": 0.05608832878397918
+      },
+      {
+        "label": "Slow / expansive",
+        "total_rev_change_b": 9.317844703626022,
+        "spm_poverty_change_points": 0.2092853064156422
+      },
+      {
+        "label": "Moderate / shares fixed",
+        "total_rev_change_b": 294.0028759809041,
+        "spm_poverty_change_points": -0.6607870887086115
+      },
+      {
+        "label": "Moderate / compressive",
+        "total_rev_change_b": 142.4335842685459,
+        "spm_poverty_change_points": -1.0130444436184964
+      },
+      {
+        "label": "Moderate / proportional",
+        "total_rev_change_b": 162.28342144560096,
+        "spm_poverty_change_points": -0.24147588651813323
+      },
+      {
+        "label": "Moderate / expansive",
+        "total_rev_change_b": 183.5175889804499,
+        "spm_poverty_change_points": 0.659352779040312
+      },
+      {
+        "label": "Rapid / shares fixed",
+        "total_rev_change_b": 590.2854635815276,
+        "spm_poverty_change_points": -1.1050286752421603
+      },
+      {
+        "label": "Rapid / compressive",
+        "total_rev_change_b": 233.1056857155445,
+        "spm_poverty_change_points": -1.6039105549162351
+      },
+      {
+        "label": "Rapid / proportional",
+        "total_rev_change_b": 272.6384503813206,
+        "spm_poverty_change_points": -0.1704488825951686
+      },
+      {
+        "label": "Rapid / expansive",
+        "total_rev_change_b": 315.1246015464233,
+        "spm_poverty_change_points": 1.6347045297066098
+      }
+    ]
+  },
+  "withdrawals_scaled": {
+    "baseline_spm_poverty_rate": 0.1262925329704758,
+    "scenarios": [
+      {
+        "label": "Slow / shares fixed",
+        "total_rev_change_b": 48.33503406737552,
+        "spm_poverty_change_points": -0.11613672106206008
+      },
+      {
+        "label": "Slow / compressive",
+        "total_rev_change_b": 2.584951922704544,
+        "spm_poverty_change_points": -0.12219872454169722
+      },
+      {
+        "label": "Slow / proportional",
+        "total_rev_change_b": 5.883589230927063,
+        "spm_poverty_change_points": 0.06781729515707713
+      },
+      {
+        "label": "Slow / expansive",
+        "total_rev_change_b": 9.330391935520295,
+        "spm_poverty_change_points": 0.2587805516639452
+      },
+      {
+        "label": "Moderate / shares fixed",
+        "total_rev_change_b": 293.4151798268799,
+        "spm_poverty_change_points": -0.6712341643600752
+      },
+      {
+        "label": "Moderate / compressive",
+        "total_rev_change_b": 141.87763876913746,
+        "spm_poverty_change_points": -1.073075680878205
+      },
+      {
+        "label": "Moderate / proportional",
+        "total_rev_change_b": 161.90276754058198,
+        "spm_poverty_change_points": -0.25421199762860613
+      },
+      {
+        "label": "Moderate / expansive",
+        "total_rev_change_b": 183.3110404968766,
+        "spm_poverty_change_points": 0.7487538586413489
+      },
+      {
+        "label": "Rapid / shares fixed",
+        "total_rev_change_b": 589.1366536309417,
+        "spm_poverty_change_points": -1.1564232150641756
+      },
+      {
+        "label": "Rapid / compressive",
+        "total_rev_change_b": 232.04841552551053,
+        "spm_poverty_change_points": -1.6719846858053098
+      },
+      {
+        "label": "Rapid / proportional",
+        "total_rev_change_b": 271.92629565786086,
+        "spm_poverty_change_points": -0.17737271413651445
+      },
+      {
+        "label": "Rapid / expansive",
+        "total_rev_change_b": 314.81836744678,
+        "spm_poverty_change_points": 1.7589087570617417
+      }
+    ]
+  }
+}

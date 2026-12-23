@@ -10,6 +10,7 @@ import {
   microcosmBuildLabel,
   policyEngineLabel,
 } from "../utils/modelMetadata";
+import { longDate } from "../utils/runBasis";
 import IncomeShift from "./IncomeShift";
 import PolicyAnalysis from "./PolicyAnalysis";
 import { otherRunNote } from "../components/BaselineDistributionSummary";
@@ -87,10 +88,10 @@ test("each run section carries one run line with its year, model, data and bases
   expect(lines).toEqual([
     `Run: ${aiScenariosData.year} · ${policyEngineLabel(
       scenarioMeta,
-    )} · ${dataLabel(scenarioMeta)} · capital income: capital gains, interest, dividends, rent, taxable pensions, IRA distributions and a quarter of partnership and S corporation income · net revenue leaves out health coverage · inputs from the Budget Lab's July 2026 calibration, run in September 2026, before the Budget Lab revised those inputs on 9 October 2026.`,
+    )} · ${dataLabel(scenarioMeta)} · capital income: capital gains, taxable interest, dividends, rent, taxable pensions, taxable IRA distributions and a quarter of positive partnership and S corporation income · net revenue leaves out health coverage · inputs from the Budget Lab's October 2026 calibration, run on ${longDate(scenarioMeta.runDate)}.`,
     `Run: ${usShiftSweepData.metadata.year} · ${policyEngineLabel(
       sweepMeta,
-    )} · ${dataLabel(sweepMeta)} · capital income: capital gains, interest, dividends and rent · net revenue counts health coverage.`,
+    )} · ${dataLabel(sweepMeta)} · capital income: capital gains, taxable interest, dividends and rent · net revenue counts health coverage.`,
   ]);
 });
 
@@ -120,8 +121,14 @@ test("the sweep's scale note ties the largest forecast to the sliver in the scen
   const { tilt } = forecastBand(aiScenariosData);
   const dollars = (value) => `$${Math.abs(value).toFixed(0)}B`;
   expect(text).toContain("The match covers labor income only.");
+  // Rapid labor income rises against the CBO baseline, so the note compares it
+  // with fixed shares and never says households lose it.
+  expect(text).not.toContain("labor income households lose");
   expect(text).toContain(
-    `Take ${tilt.name} with proportional wage changes and all new capital income realized, the cards' default. Against the same growth with factor shares held fixed, the tilt lowers household market income by ${dollars(
+    "at the economy-wide capital rate rather than by the amount the tilt takes from labor income.",
+  );
+  expect(text).toContain(
+    `Take ${tilt.name} with proportional wage changes and new capital income realized at today's rate, the cards' default. Against the same growth with factor shares held fixed, the tilt lowers household market income by ${dollars(
       tilt.marketIncomeCostB,
     )} and net revenue by ${dollars(tilt.revenueCostB)} in ${
       tilt.year
@@ -143,8 +150,14 @@ test("the sweep's scale note ties the largest forecast to the sliver in the scen
 test("the scale note measures labor income against fixed shares and points at shading only where a chart draws it", () => {
   const text = renderUs();
   expect(text).toContain(
-    "For scale: compared with the same growth at fixed factor shares, the tilt forecasters expect by 2030",
+    "For scale: compared with the same growth at fixed factor shares, the tilt economists forecast for 2030 in each scenario lowers labor income by the same share as shifting",
   );
+  // The economists' forecasts assume each pace of AI adoption, so no copy says
+  // anyone expects all three.
+  expect(text).toContain(
+    "First, we score three AI futures, built from economists' forecasts for slow, moderate and rapid AI adoption, through the full tax and benefit system. Then we shift 0–100% of",
+  );
+  expect(text).not.toMatch(/forecasters (actually )?expect/);
   expect(text).toContain("the shaded sliver at the left edge.");
   fireEvent.click(
     screen.getByRole("radio", { name: /net government revenue change/i }),
