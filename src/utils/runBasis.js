@@ -8,13 +8,13 @@ import { countsHealthTanf } from "./sweepRevenue";
 // gains, taxable interest, qualified and non-qualified dividends, and rental
 // income.
 export const SWEEP_CAPITAL_US =
-  "capital income: capital gains, interest, dividends and rent";
+  "capital income: capital gains, taxable interest, dividends and rent";
 
 // analysis/ai_scenarios.py CAPITAL_INCOME_VARS adds taxable pensions, IRA
 // distributions and partnership and S corporation income, of which
 // PASSTHROUGH_CAPITAL_SHARE (a quarter) counts as capital.
 export const SCENARIO_CAPITAL =
-  "capital income: capital gains, interest, dividends, rent, taxable pensions, IRA distributions and a quarter of positive partnership and S corporation income";
+  "capital income: capital gains, taxable interest, dividends, rent, taxable pensions, taxable IRA distributions and a quarter of positive partnership and S corporation income";
 
 export const SCENARIO_REVENUE = "net revenue leaves out health coverage";
 

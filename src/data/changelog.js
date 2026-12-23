@@ -17,12 +17,20 @@ spread of wages stays the same.
 | Poverty rate, percentage points | +0.11 | −0.17 |
 | Revenue if households realized none of the new capital income | −$60B | +$27B |
 
-Two conclusions about this scenario reverse. It now lowers poverty slightly, where
-we had reported a small rise. It also raises revenue even if households realize
-none of the new capital income, where we had reported a loss.
+Three conclusions reverse:
+
+- Rapid now lowers poverty slightly, where we had reported a small rise.
+- Rapid now raises revenue even if households realize none of the new capital
+  income, where we had reported a loss.
+- The choice between Rapid and Slow, our slowest-growth scenario, now moves
+  revenue more than whether households realize all or none of the new capital
+  income. We had reported the reverse.
 
 **Why they changed.** Most of the difference comes from the Budget Lab, which
-corrected its inputs on October 9, 2026. We also fixed three errors in our own
+corrected its inputs on October 9, 2026. In Rapid, its 2030 labor share
+rises from 51.3% to 52.0% of business output. We now estimate that total labor
+income ends 0.41% above the Congressional Budget Office's path, where we had
+reported 0.94% below. We also fixed three errors in our own
 code:
 
 - We had calculated a few benefits, such as TANF, from workers' earnings before
@@ -51,9 +59,10 @@ change. We changed what the [income shift](/income-shift) and
   service businesses.
 - We removed a sentence that said current law dampens the rise in inequality. At
   a 100% shift, the Gini index rises 0.302 with taxes and benefits and 0.303
-  without them. That gap is too small to support the sentence: in a test that
-  cut the extra retirement withdrawals, on a newer model version, the order
-  reversed.
+  without them. That gap is too small to support the sentence. The order reversed
+  at a 100% shift when we cut the extra retirement withdrawals in a test on a
+  newer model version. At a 10% or 50% shift, taxes and benefits still dampened
+  the rise in that test.
 - The income shift page now says that the fifth and sixth deciles each lose about
   half of their net income at a 100% shift. It had named only the fifth, which
   loses more in our results. In the same test, the sixth loses more.

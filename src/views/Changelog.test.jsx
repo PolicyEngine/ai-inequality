@@ -60,6 +60,26 @@ describe("Changelog", () => {
     }
   });
 
+  it("gives the memo's three reversals and Rapid's labor share and income", () => {
+    const [memo, log] = [flat(memoMarkdown), flat(changelogMarkdown)];
+    expect(memo).toContain(
+      "The choice between Slow and Rapid now moves revenue more than the choice between full and zero realization. We had reported the reverse.",
+    );
+    expect(log).toContain(
+      "The choice between Rapid and Slow, our slowest-growth scenario, now moves revenue more than whether households realize all or none of the new capital income. We had reported the reverse.",
+    );
+    expect(log).toContain("Three conclusions reverse:");
+    expect(memo).toContain("from 51.3% to 52.0% in Rapid");
+    expect(log).toContain("rises from 51.3% to 52.0%");
+    expect(row(memoMarkdown, "Rapid: aggregate labor income")).toEqual([
+      "\u22120.94%",
+      "+0.41%",
+    ]);
+    expect(log).toContain(
+      "labor income ends 0.41% above the Congressional Budget Office's path, where we had reported 0.94% below",
+    );
+  });
+
   it("gives the comparison with the Budget Lab as the memo does", () => {
     expect(flat(changelogMarkdown)).toContain(
       "our total exceeds theirs by 20%, where we had reported 40%",

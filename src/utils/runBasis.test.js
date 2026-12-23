@@ -50,7 +50,7 @@ test("the scenarios' capital phrase matches their capital income variables", () 
       "taxable_ira_distributions",
     ].sort(),
   );
-  expect(SCENARIO_CAPITAL).toContain("taxable pensions, IRA distributions");
+  expect(SCENARIO_CAPITAL).toContain("taxable pensions, taxable IRA distributions");
   expect(SCENARIO_CAPITAL).toContain(
     "a quarter of positive partnership and S corporation income",
   );

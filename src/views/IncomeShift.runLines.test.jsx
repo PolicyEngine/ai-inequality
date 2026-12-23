@@ -88,10 +88,10 @@ test("each run section carries one run line with its year, model, data and bases
   expect(lines).toEqual([
     `Run: ${aiScenariosData.year} · ${policyEngineLabel(
       scenarioMeta,
-    )} · ${dataLabel(scenarioMeta)} · capital income: capital gains, interest, dividends, rent, taxable pensions, IRA distributions and a quarter of positive partnership and S corporation income · net revenue leaves out health coverage · inputs from the Budget Lab's October 2026 calibration, run on ${longDate(scenarioMeta.runDate)}.`,
+    )} · ${dataLabel(scenarioMeta)} · capital income: capital gains, taxable interest, dividends, rent, taxable pensions, taxable IRA distributions and a quarter of positive partnership and S corporation income · net revenue leaves out health coverage · inputs from the Budget Lab's October 2026 calibration, run on ${longDate(scenarioMeta.runDate)}.`,
     `Run: ${usShiftSweepData.metadata.year} · ${policyEngineLabel(
       sweepMeta,
-    )} · ${dataLabel(sweepMeta)} · capital income: capital gains, interest, dividends and rent · net revenue counts health coverage.`,
+    )} · ${dataLabel(sweepMeta)} · capital income: capital gains, taxable interest, dividends and rent · net revenue counts health coverage.`,
   ]);
 });
 

@@ -1458,10 +1458,11 @@ def test_states_named_match_the_run(run, paper):
     count, zeros = _memo_has(
         r"(\w+) states levy no personal income tax in 2030\. In the taxes this state total counts, we estimate no change for (.*?)\."
     )
-    zeros = [state for state in re.split(r", | and ", zeros) if state != "Alaska"]
+    untaxed_states = re.split(r", | and ", zeros)
+    assert sorted(untaxed_states) == sorted(NO_INCOME_TAX)
+    assert count == {7: "Seven", 8: "Eight", 9: "Nine"}[len(untaxed_states)]
+    zeros = [state for state in untaxed_states if state != "Alaska"]
     assert sorted(zeros) == sorted(re.split(r", | and ", paper["ZeroStatesList"]))
-    assert {*zeros, "Alaska"} == NO_INCOME_TAX.keys()
-    assert count == {7: "Seven", 8: "Eight", 9: "Nine"}[len(zeros) + 1]
     # No scenario moves state tax in those eight, and each moves it in the rest.
     for row in run["scenarios"]:
         deltas = row["state_deltas"]
@@ -1470,6 +1471,26 @@ def test_states_named_match_the_run(run, paper):
     deltas = _grid_row(run, "Rapid / proportional")["state_deltas"]
     assert all(deltas[NO_INCOME_TAX[z]]["state_net_change_b"] == 0 for z in zeros)
     assert abs(deltas["AK"]["state_net_change_b"]) < 0.05
+
+
+def test_every_text_says_the_data_hold_no_capital_losses():
+    """The IRS counted $29.355B of deductible net capital losses on 13,833,037
+    returns for 2023 (Publication 1304, Table 1.4)."""
+    amount, returns = f"${29.355:.1f}B", f"{13_833_037 / 1e6:.1f} million returns"
+    for path, holds in (
+        ("ai-scenarios-memo.md", "The July build holds no capital losses."),
+        ("analysis/AI_SCENARIOS.md", "The build holds no capital losses,"),
+        ("paper/sections/discussion.tex", "The microdata hold no capital losses."),
+    ):
+        text = (ROOT / path).read_text().replace("\\$", "$").replace("~", " ")
+        text = " ".join(text.split()).replace("haven't", "have not")
+        start = text.index(holds)
+        passage = text[start : start + 420]
+        assert f"{amount} of deductible net capital losses on {returns}" in passage, path
+        assert "2023" in passage and "at most $3,000 of net losses a year" in passage
+        assert "have not measured how leaving them out affects" in passage, path
+    panel = (ROOT / "src/components/AIScenarios.jsx").read_text()
+    assert "of capital losses, which our microdata leave out," in " ".join(panel.split())
 
 
 def test_run_details_match_the_metadata(run, paper):
