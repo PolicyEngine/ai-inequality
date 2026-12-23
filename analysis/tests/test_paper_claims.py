@@ -462,7 +462,11 @@ def test_alaska_changes_only_through_state_benefits(run):
     assert alaska["state_tax_change_b"] == 0
     assert alaska["state_refundable_credits_change_b"] == 0
     assert 0 < 1000 * abs(alaska["state_net_change_b"]) < 0.1
-    assert "Alaska levies none either" in _flat("results.tex")
+    text = _flat("results.tex")
+    assert "Alaska also levies no individual income tax, and its total changes" in text
+    assert "all of it through state-funded benefits" in text
+    # Alaska levies an unemployment tax, which the state totals leave out.
+    assert "These state totals leave out unemployment taxes" in text
 
 
 def test_comparison_percentages_written_in_the_prose(run, v):

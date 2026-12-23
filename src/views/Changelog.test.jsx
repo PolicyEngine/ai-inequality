@@ -122,6 +122,9 @@ describe("Changelog", () => {
     expect(fifth).toBeLessThan(sixth);
     expect(Math.round(fifth / 10)).toBe(-5);
     expect(Math.round(sixth / 10)).toBe(-5);
+    expect(flat(changelogMarkdown)).toContain(
+      "the fifth and sixth deciles each lose about half of their net income at a 100% shift. It had named only the fifth, which loses more in our results.",
+    );
   });
 
   it.each([
@@ -134,7 +137,7 @@ describe("Changelog", () => {
       </MemoryRouter>,
     );
     expect(flat(container.textContent)).toContain(
-      `Results as of 10 December 2026. We ran the shift experiment on policyengine-us ${sweepData.metadata.country_model_version}. Our US data has known errors:`,
+      `Results as of 10 December 2026. We ran the shift experiment on policyengine-us ${sweepData.metadata.country_model_version}. Our US data has known errors. It overstates self-employment income and withdrawals from simplified employee pensions (SEPs), assigns some tax filers' income to their dependents, and includes almost no tax returns with income above $10 million and no capital losses. A rerun on corrected data could change these results.`,
     );
     unmount();
     const uk = render(

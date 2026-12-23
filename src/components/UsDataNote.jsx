@@ -14,11 +14,13 @@ export default function UsDataNote({ sweepData }) {
       <IconInfoCircle size={20} stroke={1.5} />
       <div>
         {sweepAsOf(sweepData)} We ran the shift experiment on{" "}
-        {policyEngineLabel(sweepData.metadata)}. Our US data has known errors:
-        too much self-employment income, too many retirement withdrawals, almost
-        no tax returns with income above $10 million and no capital losses. A
-        rerun on corrected data could change these results. We list changes in
-        the <Link to="/changelog">changelog</Link>.
+        {policyEngineLabel(sweepData.metadata)}. Our US data has known errors.
+        It overstates self-employment income and withdrawals from simplified
+        employee pensions (SEPs), assigns some tax filers&apos; income to their
+        dependents, and includes almost no tax returns with income above $10
+        million and no capital losses. A rerun on corrected data could change
+        these results. We list changes in the{" "}
+        <Link to="/changelog">changelog</Link>.
       </div>
     </div>
   );

@@ -59,10 +59,10 @@ change. We changed what the [income shift](/income-shift) and
   service businesses.
 - We removed a sentence that said current law dampens the rise in inequality. At
   a 100% shift, the Gini index rises 0.302 with taxes and benefits and 0.303
-  without them. That gap is too small to support the sentence. The order reversed
-  at a 100% shift when we cut the extra retirement withdrawals in a test on a
-  newer model version. At a 10% or 50% shift, taxes and benefits still dampened
-  the rise in that test.
+  without them. That gap is too small to support the sentence. In a test on a
+  newer model version, cutting the extra retirement withdrawals reversed the
+  order at a 100% shift. At a 10% or 50% shift, taxes and benefits still dampened
+  the rise.
 - The income shift page now says that the fifth and sixth deciles each lose about
   half of their net income at a 100% shift. It had named only the fifth, which
   loses more in our results. In the same test, the sixth loses more.
