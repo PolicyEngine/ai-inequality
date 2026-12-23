@@ -42,8 +42,21 @@ earlier estimates used the same model version and data. Both contain errors that
 we haven't fixed in these results. The memo describes them under Limits, and we
 plan to rerun the scenarios on corrected data.
 
-**The income shift experiment.** Its results didn't change. We added a note that
-the US run leaves out self-employment income from the same service businesses.
+**The income shift experiment.** We haven't rerun it, and its figures didn't
+change. We changed what the [income shift](/income-shift) and
+[policy analysis](/policy-analysis) pages say about the US results:
+
+- A note beside the results names errors in the data behind them.
+- Both pages say that the US run leaves out self-employment income from the same
+  service businesses.
+- We removed a sentence that said current law dampens the rise in inequality. At
+  a 100% shift, the Gini index rises 0.302 with taxes and benefits and 0.303
+  without them. That gap is too small to support the sentence: in a test that
+  cut the extra retirement withdrawals, on a newer model version, the order
+  reversed.
+- The income shift page now says that the fifth and sixth deciles each lose about
+  half of their net income at a 100% shift. It had named only the fifth, which
+  loses more in our results. In the same test, the sixth loses more.
 
 The memo sets more of the old and new estimates side by side under Revision.
 `;

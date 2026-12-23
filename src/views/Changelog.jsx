@@ -6,11 +6,12 @@ import { changelogMarkdown } from "../data/changelog";
 import { countrySearchParams } from "../utils/countryConfig";
 import "./BudgetLabMemo.css";
 
-// The entries cover US results, so a link to the income shift page opens the
-// US experiment on either country's path, as the memo's link does.
+// The entries cover US results, so a link to either page that shows the
+// experiment opens the US one on either country's path, as the memo's link
+// does.
 function EntryLink({ href, children }) {
   const query =
-    href === "/income-shift"
+    href === "/income-shift" || href === "/policy-analysis"
       ? new URLSearchParams(countrySearchParams("us")).toString()
       : "";
   return (

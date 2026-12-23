@@ -6,9 +6,12 @@ import Changelog from "./Changelog";
 import AIScenarios from "../components/AIScenarios";
 import BudgetLabMemo from "./BudgetLabMemo";
 import Home from "./Home";
+import IncomeShift from "./IncomeShift";
+import PolicyAnalysis from "./PolicyAnalysis";
 import { changelogMarkdown } from "../data/changelog";
 import { memoMarkdown } from "../data/memoContent";
 import scenariosData from "../data/aiScenariosData.json";
+import sweepData from "../data/shiftSweepData.json";
 
 function renderAt(path) {
   window.history.replaceState(null, "", `${path}/changelog`);
@@ -80,11 +83,56 @@ describe("Changelog", () => {
     expect(changelogMarkdown).toContain(`## ${updated}: `);
   });
 
+  it("gives the shift experiment's Gini changes and middle deciles as its data do", () => {
+    const [first, last] = [0, 100].map((pct) =>
+      sweepData.scenarios.find((s) => s.shift_pct === pct),
+    );
+    const net = (last.net_gini - first.net_gini).toFixed(3);
+    const market = (last.market_gini - first.market_gini).toFixed(3);
+    expect(flat(changelogMarkdown)).toContain(
+      `the Gini index rises ${net} with taxes and benefits and ${market} without them`,
+    );
+    const { deciles } =
+      sweepData.metadata.baseline_facts.decile_impacts.scenarios.find(
+        (s) => s.shift_pct === 100,
+      );
+    const [fifth, sixth] = [5, 6].map(
+      (n) => deciles.find((d) => d.decile === n).pct_change,
+    );
+    expect(fifth).toBeLessThan(sixth);
+    expect(Math.round(fifth / 10)).toBe(-5);
+    expect(Math.round(sixth / 10)).toBe(-5);
+  });
+
+  it.each([
+    ["income shift", IncomeShift],
+    ["policy analysis", PolicyAnalysis],
+  ])("the %s page names the errors in its US data only", (_, View) => {
+    const { container, unmount } = render(
+      <MemoryRouter>
+        <View />
+      </MemoryRouter>,
+    );
+    expect(flat(container.textContent)).toContain(
+      `Results as of 10 December 2026. We ran the shift experiment on policyengine-us ${sweepData.metadata.country_model_version}. Our US data has known errors:`,
+    );
+    unmount();
+    const uk = render(
+      <MemoryRouter initialEntries={["/?country=uk"]}>
+        <View />
+      </MemoryRouter>,
+    );
+    expect(uk.container.textContent).not.toContain("known errors");
+  });
+
   it("opens the US experiment from either country's path", () => {
     renderAt("/uk/ai-inequality");
     expect(
       screen.getByRole("link", { name: "income shift page" }),
     ).toHaveAttribute("href", "/income-shift?country=us");
+    expect(
+      screen.getByRole("link", { name: "policy analysis" }),
+    ).toHaveAttribute("href", "/policy-analysis?country=us");
     cleanup();
     renderAt("/us/ai-inequality");
     expect(

@@ -705,18 +705,16 @@ function summaryForMetric(
   const laborTerm = metadata.labor_label ?? "labor";
 
   if (measureKey === "gini") {
-    // Taxes and benefits dampen the shock only if net-income inequality rises
-    // less than market-income inequality. In the UK sweep it rises more.
-    const marketRise = endPoint?.marketGini - basePoint?.marketGini;
-    const dampens = endValue - startValue < marketRise;
+    // The page doesn't say whether taxes and benefits dampen the rise. In the
+    // US sweep the net-income Gini rises 0.0006 less than the market-income
+    // Gini, a gap smaller than the effect of known errors in the data. In the
+    // UK sweep it rises more.
     return (
       <>
         {config.label} rises from {startValue.toFixed(3)} at baseline to{" "}
         {endValue.toFixed(3)} at a 100% shift.
-        {conceptKey === "net"
-          ? dampens &&
-            " Current law dampens the shock, but it does not come close to offsetting it."
-          : ` We move ${laborTerm} income to people in proportion to the capital income they already receive.`}
+        {conceptKey !== "net" &&
+          ` We move ${laborTerm} income to people in proportion to the capital income they already receive.`}
       </>
     );
   }

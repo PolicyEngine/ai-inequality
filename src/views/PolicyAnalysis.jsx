@@ -5,6 +5,7 @@ import CaliforniaRevenue from "../components/CaliforniaRevenue";
 import IncomeDistributionBreakdown from "../components/IncomeDistributionBreakdown";
 import RevenueByGovernment from "../components/RevenueByGovernment";
 import ShiftSweep from "../components/ShiftSweep";
+import UsDataNote from "../components/UsDataNote";
 import { healthCoverageCopy } from "../components/healthCoverageCopy";
 import revenueLines from "../data/revenueLines.json";
 import {
@@ -151,6 +152,8 @@ function PolicyAnalysis() {
               </p>
             </div>
           </div>
+
+          {countryKey === "us" && <UsDataNote sweepData={sweepData} />}
 
           <div className="policy-analysis-actions">
             <a
