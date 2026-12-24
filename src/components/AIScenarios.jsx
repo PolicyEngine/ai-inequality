@@ -29,7 +29,6 @@ import {
   ZERO_LINE,
   fitTooltipProps,
 } from "../charts/kitTheme";
-import { billions } from "../charts/billions";
 import BottomTitle from "../charts/BottomTitle";
 import {
   SCENARIO_CAPITAL,
@@ -89,7 +88,8 @@ const VARIANT_MARGIN = { left: 12, right: 12, top: 10 };
 const REALIZATION_MARGIN = { left: 20, right: 30, top: 10, bottom: 30 };
 
 // The revenue axes sign falls only: "-$75B", "$0B", "$75B".
-const axisBillions = (value) => billions(value, { sign: value < 0 });
+const axisBillions = (value) =>
+  `${value < 0 ? "-" : ""}$${Math.abs(value)}B`;
 const fmtBillions = (value) =>
   `${value >= 0 ? "+" : "−"}$${Math.abs(value).toFixed(0)}B`;
 const fmtPp = (value) =>

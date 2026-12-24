@@ -231,22 +231,23 @@ describe("AIScenarios", () => {
     );
   });
 
-  it("puts the minus before the dollar sign on every revenue axis", () => {
-    // Made-up amounts that take each revenue axis below and above zero.
+  // Made-up amounts that take each revenue axis below and above zero. The small
+  // one gives ticks under $10B, which stay whole: "$6B", not "$6.0B".
+  it.each([150, 12])("signs falls only on every revenue axis, $%iB", (size) => {
     const mixed = {
       ...scenariosData,
       scenarios: scenariosData.scenarios.map((row) => ({
         ...row,
         revenueChange:
           row.inequality === "proportional" && !row.holdSharesFixed
-            ? -150
-            : 150,
+            ? -size
+            : size,
       })),
       sensitivities: {
         ...scenariosData.sensitivities,
         realization: [
-          { realizationRate: 0, revenueChange: -150 },
-          { realizationRate: 1, revenueChange: 150 },
+          { realizationRate: 0, revenueChange: -size },
+          { realizationRate: 1, revenueChange: size },
         ],
       },
     };
