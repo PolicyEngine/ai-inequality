@@ -1,0 +1,61 @@
+name: Engine tests
+
+# The analysis tests that need policyengine-us. deploy.yml installs no engine,
+# so they skip there. Start this by hand, or push to a branch whose name begins
+# with engine-tests. It runs no study data: the tests build their own households.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - "engine-tests**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  engine-tests:
+    name: ${{ matrix.engine }} policyengine-us
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        # The versions the next sweep pins, and the newest on PyPI, which shows
+        # a renamed variable or a new health program before we move to it.
+        engine: [pinned, newest]
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install the pinned engine
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r analysis/requirements-shift-sweep-next.txt matplotlib openpyxl
+
+      - name: Move to the newest engine
+        if: matrix.engine == 'newest'
+        run: >
+          python -m pip install --upgrade
+          policyengine policyengine-us policyengine-core spm-calculator
+
+      # A test that can't import the engine skips, so make sure that it loads.
+      - name: Load the engine
+        run: |
+          python -c "import policyengine, policyengine_us, policyengine_core"
+          python -m pip freeze | grep -iE "policyengine|spm|microdf|pandas|numpy"
+
+      - name: Run the tests that use the engine
+        run: |
+          set -euo pipefail
+          # The two branch_arrays files test a port onto policyengine-core
+          # 3.30.3, which these versions don't use: they share arrays themselves.
+          files=$(grep -lE "policyengine_us|policyengine_core" analysis/tests/test_*.py \
+            | grep -vE "/test_(check_)?branch_arrays\.py$")
+          python -m pytest $files -q -rs

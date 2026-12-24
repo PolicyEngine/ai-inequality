@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 from pathlib import Path
@@ -10,6 +11,7 @@ import numpy as np
 import pandas as pd
 
 from .constants import CAPITAL_INCOME_VARS, YEAR
+from .labor_inputs import LABOR_VARS
 from .policyengine_runtime import managed_us_microsimulation, policyengine_bundle
 
 BASELINE_MICRODATA_PATH = os.path.join(
@@ -187,8 +189,12 @@ def _source_metadata(manifest, baseline_entry, baseline_microdata_path):
     }
 
 
-def _instantiate_runtime_microsim(microsim_factory, manifest):
+def _instantiate_runtime_microsim(microsim_factory, manifest, dataset, allow_unmanaged):
     dataset_name = manifest.get("dataset_name")
+    if dataset is not None or allow_unmanaged:
+        return microsim_factory(
+            dataset=dataset or dataset_name, allow_unmanaged=allow_unmanaged
+        )
     if dataset_name is None:
         return microsim_factory()
 
@@ -211,6 +217,7 @@ def _validate_runtime_bundle(manifest, sim):
         ("data_version", "data package version"),
         ("runtime_dataset", "dataset name"),
         ("runtime_dataset_uri", "dataset URI"),
+        ("runtime_dataset_sha256", "dataset sha256"),
     ]
     mismatches = []
     for key, label in comparisons:
@@ -421,8 +428,15 @@ def build_income_distribution_payload(
     baseline_microdata_path=BASELINE_MICRODATA_PATH,
     microdata_manifest_path=MICRODATA_MANIFEST_PATH,
     microsim_factory=managed_us_microsimulation,
+    dataset=None,
+    allow_unmanaged=False,
 ):
-    """Build the website payload for baseline income distribution context."""
+    """Build the website payload for baseline income distribution context.
+
+    ``dataset`` names the explicit local file the sweep ran on, with
+    ``allow_unmanaged``. Without either, the simulation loads the dataset the
+    microdata manifest names. Either way the runtime must match the manifest's.
+    """
     manifest, baseline_entry = _read_microdata_manifest(microdata_manifest_path)
     baseline = pd.read_csv(baseline_microdata_path)
     _validate_baseline_microdata(
@@ -431,12 +445,15 @@ def build_income_distribution_payload(
         manifest,
         baseline_entry,
     )
-    sim = _instantiate_runtime_microsim(microsim_factory, manifest)
+    sim = _instantiate_runtime_microsim(
+        microsim_factory, manifest, dataset, allow_unmanaged
+    )
     _validate_runtime_bundle(manifest, sim)
 
-    baseline["labor"] = baseline["employment_income"] + baseline[
-        "self_employment_income"
-    ]
+    # Exports before the service-business column count it in other market income.
+    baseline["labor"] = baseline[
+        [var for var in LABOR_VARS if var in baseline.columns]
+    ].sum(axis=1)
     baseline["capital"] = baseline[list(CAPITAL_INCOME_VARS)].sum(axis=1)
     baseline["positiveCapital"] = baseline[list(CAPITAL_INCOME_VARS)].clip(
         lower=0
@@ -507,8 +524,22 @@ def build_income_distribution_payload(
     }
 
 
-def main():
-    payload = build_income_distribution_payload()
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--dataset",
+        help="the explicit local .h5 the sweep ran on (needs --allow-unmanaged); "
+        "default: the dataset the microdata manifest names",
+    )
+    parser.add_argument(
+        "--allow-unmanaged",
+        action="store_true",
+        help="let policyengine run a dataset or model outside its release bundle",
+    )
+    args = parser.parse_args(argv)
+    payload = build_income_distribution_payload(
+        dataset=args.dataset, allow_unmanaged=args.allow_unmanaged
+    )
     Path(OUTPUT_PATH).parent.mkdir(parents=True, exist_ok=True)
     with open(OUTPUT_PATH, "w") as f:
         json.dump(payload, f, indent=2)

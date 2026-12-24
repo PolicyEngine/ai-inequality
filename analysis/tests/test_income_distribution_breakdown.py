@@ -1,8 +1,13 @@
 """Tests for baseline income distribution breakdown payloads."""
 
+import json
+
 import numpy as np
 import pandas as pd
+import pytest
 
+from analysis import income_distribution_breakdown as breakdown
+from analysis.constants import CAPITAL_INCOME_VARS
 from analysis.income_distribution_breakdown import build_income_distribution_payload
 
 
@@ -183,3 +188,63 @@ def test_income_distribution_payload_rejects_runtime_bundle_mismatch(tmp_path):
         assert "does not match the microdata manifest" in str(error)
     else:
         raise AssertionError("Expected runtime bundle mismatch to fail")
+
+
+def test_income_distribution_payload_on_an_explicit_dataset(tmp_path, monkeypatch):
+    # A sweep on a local file outside policyengine's release bundle: the
+    # simulation loads the same file, and the payload counts service-business
+    # income as labor income.
+    n = 4
+    columns = [
+        "household_weight",
+        "household_market_income",
+        "household_net_income",
+        "employment_income",
+        "self_employment_income",
+        "sstb_self_employment_income",
+        *CAPITAL_INCOME_VARS,
+    ]
+    frame = pd.DataFrame({column: np.full(n, 1.0) for column in columns})
+    frame["household_market_income"] = 100.0
+    frame["sstb_self_employment_income"] = 30.0
+    frame.to_csv(tmp_path / "baseline.csv.gz", index=False, compression="gzip")
+    bundle = {"runtime_dataset": "data", "runtime_dataset_sha256": "a" * 64}
+    manifest = {
+        "year": 2026,
+        "dataset_name": "data",
+        "analysis_fields": columns,
+        "policyengine_bundle": bundle,
+        "scenarios": [{"label": "Baseline", "shift_pct": 0, "filename": "baseline.csv.gz"}],
+    }
+    (tmp_path / "manifest.json").write_text(json.dumps(manifest))
+    made = []
+
+    def factory(sha="a" * 64, **options):
+        made.append(options)
+        return _ManagedFakeSim(n, {**bundle, "runtime_dataset_sha256": sha})
+
+    def build(microsim_factory):
+        return build_income_distribution_payload(
+            baseline_microdata_path=tmp_path / "baseline.csv.gz",
+            microdata_manifest_path=tmp_path / "manifest.json",
+            microsim_factory=microsim_factory,
+            dataset="data.h5",
+            allow_unmanaged=True,
+        )
+
+    payload = build(factory)
+    assert made == [{"dataset": "data.h5", "allow_unmanaged": True}]
+    labor = sum(group["components_b"]["labor"] for group in payload["market"]["groups"][:12])
+    assert labor == pytest.approx(n * (1 + 1 + 30) / 1e9)
+    # Another file under the same name doesn't pass.
+    with pytest.raises(ValueError, match="dataset sha256"):
+        build(lambda **options: factory(sha="b" * 64, **options))
+
+    # The command passes both options on.
+    seen = {}
+    monkeypatch.setattr(
+        breakdown, "build_income_distribution_payload", lambda **options: seen.update(options) or {}
+    )
+    monkeypatch.setattr(breakdown, "OUTPUT_PATH", str(tmp_path / "out.json"))
+    breakdown.main(["--dataset", "data.h5", "--allow-unmanaged"])
+    assert seen == {"dataset": "data.h5", "allow_unmanaged": True}

@@ -41,6 +41,7 @@ from .fiscal import (
     state_revenue_components,
 )
 from .labor_capital_shift import _apply_shift
+from .labor_inputs import LABOR_VARS
 from .metrics import extract_results as _extract_results
 from .microdata_export import (
     write_microdata_manifest,
@@ -51,6 +52,7 @@ from .policyengine_runtime import (
     policyengine_bundle,
     run_with_deep_stack,
 )
+from .run_record import run_record
 
 SHIFT_LEVELS = [pct / 100 for pct in range(0, 101, 10)]
 
@@ -197,6 +199,13 @@ _STATE_HEALTH_TANF_FIELDS = (
     ("excluded_health_programs_change_b", "excluded_health_programs"),
     ("premium_tax_credit_change_b", "premium_tax_credit"),
     ("ptc_value_not_in_force_change_b", "ptc_value_not_in_force"),
+    # Medicaid, CHIP and the Medicare Savings Programs, each split by the payer
+    # shares policyengine-us books. These are gross program shares, not
+    # matched spending alone: coverage a state pays for by itself stays in the
+    # state's part, and the Qualifying Individual program, which the federal
+    # government pays in full, in the federal part.
+    ("federal_health_split_change_b", "federal_health_split"),
+    ("state_health_split_change_b", "state_health_split"),
     ("tanf_change_b", "tanf"),
     ("tanf_state_charge_change_b", "tanf_charge"),
     ("tanf_in_state_benefits_change_b", "tanf_in_state_benefits"),
@@ -277,11 +286,15 @@ MICRODATA_OUTPUT_DIR = os.path.join(
 MODEL_URL = "https://policyengine.github.io/policyengine-us/"
 SHIFT_SWEEP_DESCRIPTION = (
     "Positive employment income and positive nonfarm self-employment "
-    "income outside specified service businesses fall by the selected share, and the same weighted total goes to positive capital income: "
+    "income, including income from specified service businesses, fall by the "
+    "selected share, and the same weighted total goes to positive capital "
+    "income: "
     "long- and short-term capital gains, taxable interest, qualified and "
     "non-qualified dividends, and rental income. We scale every positive "
     "amount by one common factor, so each person gains in proportion to the "
-    "capital income they already receive, and losses stay as they are. We "
+    "capital income they already receive, and losses stay as they are. Tips, "
+    "overtime premiums and retirement deferrals fall with each worker's wages, "
+    "and pass-through businesses' wage bills fall by the selected share. We "
     "simulate current law with no behavioral responses."
 )
 
@@ -421,26 +434,14 @@ def _federal_mtrs(sim, branch_prefix="mtr"):
 def _baseline_facts(sim):
     """Return high-level baseline totals used in the website explainer."""
     try:
-        # Labor income here is what _apply_shift moves: wages and ordinary
-        # self-employment income, without sstb_self_employment_income.
-        employment_income = sim.calculate("employment_income", period=YEAR)
-        self_employment_income = sim.calculate(
-            "self_employment_income", period=YEAR
-        )
-        employment_raw = np.asarray(employment_income, dtype=float)
-        employment_weights = np.asarray(employment_income.weights, dtype=float)
-        self_employment_raw = np.asarray(self_employment_income, dtype=float)
-        self_employment_weights = np.asarray(
-            self_employment_income.weights,
-            dtype=float,
-        )
-        positive_labor_income = float(
-            (np.where(employment_raw > 0, employment_raw, 0) * employment_weights).sum()
-            + (
-                np.where(self_employment_raw > 0, self_employment_raw, 0)
-                * self_employment_weights
-            ).sum()
-        )
+        # The labor income the shift cuts (labor_inputs.LABOR_VARS).
+        positive_labor_income = 0.0
+        for var in LABOR_VARS:
+            values = sim.calculate(var, period=YEAR)
+            raw = np.asarray(values, dtype=float)
+            positive_labor_income += float(
+                (np.where(raw > 0, raw, 0) * np.asarray(values.weights, dtype=float)).sum()
+            )
 
         positive_capital_income = 0.0
         for var in CAPITAL_INCOME_VARS:
@@ -493,6 +494,9 @@ def _metadata(baseline):
         )
     return {
         "year": YEAR,
+        # The run's date, its labor income variables, and the code commit and
+        # data file behind it (run_record).
+        **run_record(bundle),
         "description": SHIFT_SWEEP_DESCRIPTION,
         "model_url": MODEL_URL,
         "policyengine_package": POLICYENGINE_PACKAGE,

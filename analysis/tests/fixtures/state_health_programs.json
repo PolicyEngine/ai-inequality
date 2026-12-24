@@ -13,6 +13,12 @@
     { "variable": "wa_cascade_care_savings", "state": "WA" },
     { "variable": "assigned_ct_temporary_premium_assistance", "state": "CT" },
     { "variable": "assigned_nm_puente_health_premium_assistance", "state": "NM" },
-    { "variable": "assigned_ri_rimap", "state": "RI" }
+    { "variable": "assigned_ri_rimap", "state": "RI" },
+    { "variable": "assigned_ct_covered_connecticut", "state": "CT" },
+    { "variable": "assigned_ma_connector_care", "state": "MA" },
+    { "variable": "assigned_md_premium_assistance", "state": "MD" },
+    { "variable": "assigned_nj_njhps", "state": "NJ" },
+    { "variable": "assigned_vt_premium_assistance", "state": "VT" },
+    { "variable": "assigned_wa_cascade_care_savings", "state": "WA" }
   ]
 }
