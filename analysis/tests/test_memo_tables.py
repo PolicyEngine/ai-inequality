@@ -78,6 +78,10 @@ def _grid_row(run, label):
     raise KeyError(label)
 
 
+#: CBO's real GDP growth in the saved run's inputs, in percent: 2026, then each year after.
+CBO_GROWTH_PCT = (2.2, 1.8)
+
+
 def _cbo_growth_factor(run):
     """CBO's five-year growth factor, from the growth each saved scenario adds to it."""
     factors = [
@@ -85,6 +89,8 @@ def _cbo_growth_factor(run):
         for s in (row["scenario"] for row in run["scenarios"])
     ]
     assert factors == pytest.approx([factors[0]] * 12, rel=1e-12)
+    first, later = (1 + rate / 100 for rate in CBO_GROWTH_PCT)
+    assert factors[0] == pytest.approx(first * later**4, rel=1e-12)
     return factors[0]
 
 
@@ -293,8 +299,7 @@ def test_calibration_inputs_written_in_the_method_texts(run, paper):
     share = _grid_row(run, "Rapid / proportional")["scenario"]["baseline_labor_share"]
     growth = r"CBO growth of ([\d.]+)% in 2026 and ([\d.]+)% a year after that, "
     for path, rest in ((note, "or"), (method, "which compounds")):
-        first, later = (float(rate) / 100 for rate in _says(path, growth + rest))
-        assert (1 + first) * (1 + later) ** 4 == pytest.approx(total, rel=1e-12), path
+        _prints(_says(path, growth + rest), CBO_GROWTH_PCT, 1)
     _prints(_says(note, r"or ([\d.]+)% over five years"), [100 * (total - 1)], 2)
     _prints(_says(method, r"G_\{mathrm\{CBO\}\} approx ([\d.]+)\$, and"), [total], 4)
     _prints(_says(note, r"BASELINE_LABOR_SHARE = ([\d.]+)`"), [share], 3)
@@ -582,8 +587,7 @@ def test_opening_paragraph(run, paper):
     average = total ** (1 / 5) - 1
     assert float(baseline) == round(100 * average, 1)
     path = _memo_has(r"CBO's real GDP path of ([\d.]+)% in 2026 and ([\d.]+)% a year after")
-    first, later = (float(rate) / 100 for rate in path)
-    assert (1 + first) * (1 + later) ** 4 == pytest.approx(total, rel=1e-12)
+    _prints(path, CBO_GROWTH_PCT, 1)
 
 
 def _excess_without_corporate(cases):

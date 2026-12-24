@@ -145,6 +145,8 @@ def test_same_runtime_data_and_accounting(after):
         "capital_income_vars",
     ):
         assert before["metadata"][key] == after["metadata"][key], key
+    # Revision 2 of the shock is the first that moves specified-service income.
+    assert after["metadata"]["shock_revision"] >= 2
     assert (
         before["metadata"]["runtime_fingerprint"]["digest"]
         == after["metadata"]["runtime_fingerprint"]["digest"]
