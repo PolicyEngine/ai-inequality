@@ -637,6 +637,40 @@ def test_the_charts_lines_need_the_local_lines():
         )
 
 
+def test_a_run_of_totals_alone_counts_health_without_the_local_lines(monkeypatch):
+    """What the 2030 scenarios pass on policyengine-us 1.764.6."""
+    from analysis import fiscal
+
+    monkeypatch.setattr(fiscal, "_hh_sum", lambda sim, var, year: 1.0)
+    monkeypatch.setattr(fiscal, "_tu_sum", lambda sim, var, year: 0.0)
+    totals = dict.fromkeys(health_tanf.TOTAL_KEYS, 0.0)
+    monkeypatch.setattr(
+        health_tanf, "national_totals", lambda frame: {**totals, "health_total": frame}
+    )
+    refused = _benefits_sim(["snap"])  # check_local_lines refuses this model
+    before, after = (
+        fiscal.revenue_components(
+            refused, 2026, health_frame=health, local_lines=False, chart_lines=False
+        )
+        for health in (100.0, 130.0)
+    )
+    assert LOCAL_BENEFITS not in before
+    plain = fiscal.revenue_components(refused, 2026, local_lines=False)
+    assert {k: before[k] for k in plain} == plain
+    delta = fiscal.net_fiscal_impact(after, before, chart_lines=False)
+    assert delta["total_change"] == 0
+    assert delta["total_change_with_health_tanf"] == -30
+    # No chart line was measured, so none is checked.
+    assert "_chart_identity_residual" not in delta
+    # Saying so doesn't let a chart run off: the sweep passes neither argument,
+    # and its row refuses a delta without the residual.
+    assert "_chart_identity_residual" in {key for _, key in _import_sweep()._FISCAL_FIELDS}
+    assert "_chart_identity_residual" in fiscal.net_fiscal_impact(after, before)
+    # Local lines alone still get their check.
+    with pytest.raises(ValueError, match="doesn't add household_local_benefits's programs"):
+        fiscal.revenue_components(refused, 2026, health_frame=1.0, chart_lines=False)
+
+
 def test_local_lines_count_a_program_reached_twice():
     from analysis.fiscal import check_local_lines
 

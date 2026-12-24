@@ -521,6 +521,7 @@ def test_all_units_follow_the_selected_inputs(monkeypatch, version, shares, fact
     )
     assert result["metadata"]["budget_lab_version"] == version
     assert result["metadata"]["shock_revision"] == runner.SHOCK_REVISION
+    assert result["metadata"]["output_revision"] == runner.OUTPUT_REVISION
     grid = result["scenarios"]
     realization = result["sensitivities"]["realization"]
     scope = result["sensitivities"]["capital_scope_excluding_retirement"]

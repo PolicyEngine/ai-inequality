@@ -230,7 +230,9 @@ def _tu_sum(sim, var, year=YEAR):
     return float(sim.calculate(var, period=year).sum())
 
 
-def revenue_components(sim, year=YEAR, health_frame=None, local_lines=True):
+def revenue_components(
+    sim, year=YEAR, health_frame=None, local_lines=True, chart_lines=True
+):
     """Return a comprehensive, non-overlapping revenue/transfer decomposition.
 
     Top-line aggregates (these reconcile to household net income):
@@ -278,9 +280,12 @@ def revenue_components(sim, year=YEAR, health_frame=None, local_lines=True):
     programs. policyengine-us 1.764.6 needs it: its ``household_benefits``
     doesn't add Denver's property tax relief, so ``check_local_lines`` refuses
     the model. No total here uses the local amounts. The charts' lines do, so
-    a ``health_frame`` needs them.
+    a ``health_frame`` needs them, unless the run also passes
+    ``chart_lines=False`` to say that it reports totals alone. Such a run
+    passes ``chart_lines=False`` to ``net_fiscal_impact`` too, which then
+    leaves out the check on the charts' lines.
     """
-    if health_frame is not None and not local_lines:
+    if health_frame is not None and not local_lines and chart_lines:
         raise ValueError("the charts' lines subtract the local lines; pass local_lines=True")
     refundable_model, ptc_in_force = _refundable_credits(sim, year, local_lines)
     components = {
@@ -367,7 +372,7 @@ def revenue_components(sim, year=YEAR, health_frame=None, local_lines=True):
     return components
 
 
-def net_fiscal_impact(components, baseline_components):
+def net_fiscal_impact(components, baseline_components, chart_lines=True):
     """Return delta dictionary. Positive = more government revenue.
 
     Total change is computed from the *aggregates only* to avoid double-counting
@@ -377,7 +382,9 @@ def net_fiscal_impact(components, baseline_components):
     ``total_change_excluding_health`` counts TANF once and
     ``total_change_with_health_tanf`` also pays for health coverage, and
     ``_chart_identity_residual`` is what the site's charts and the taxes
-    outside them leave of that total, which should be zero.
+    outside them leave of that total, which should be zero. A run that reports
+    totals alone passes ``chart_lines=False`` and gets no residual: without the
+    local lines (``revenue_components``), one would read as measured.
     """
     delta = {f"{k}_change": components[k] - baseline_components[k] for k in components}
 
@@ -427,6 +434,7 @@ def net_fiscal_impact(components, baseline_components):
         delta["total_change_with_health_tanf"] = (
             delta["total_change_excluding_health"] - delta["health_total_change"]
         )
+    if "health_total" in components and chart_lines:
         delta["_chart_identity_residual"] = (
             delta["total_change_with_health_tanf"]
             - federal_chart_change(delta)

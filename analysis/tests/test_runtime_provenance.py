@@ -442,13 +442,24 @@ class TestScenarioScriptsShareBranchArrays:
 
         def fake_components(sim, year, **kwargs):
             asked.append(kwargs)
-            return {"total": 1.0}
+            return dict.fromkeys((key for _, key in scenarios.HEALTH_LEVELS), 0.0)
 
         monkeypatch.setattr(scenarios, "runtime_fingerprint", lambda: {"digest": "x"})
         monkeypatch.setattr(scenarios, "extract_results", lambda *args, **kwargs: {})
         monkeypatch.setattr(scenarios, "revenue_components", fake_components)
-        monkeypatch.setattr(scenarios, "state_revenue_components", lambda sim, year: {})
-        monkeypatch.setattr(scenarios, "net_fiscal_impact", lambda new, old: {})
+        monkeypatch.setattr(scenarios, "state_revenue_components", lambda *args, **kwargs: {})
+
+        def fake_impact(new, old, chart_lines=True):
+            assert not chart_lines
+            return dict.fromkeys((key for _, key in scenarios.HEALTH_FIELDS), 0.0)
+
+        monkeypatch.setattr(scenarios, "net_fiscal_impact", fake_impact)
+        # What the health lines read is test_ai_scenarios_accounting's to check.
+        monkeypatch.setattr(scenarios, "_health_frame", lambda sim, year: "baseline")
+        monkeypatch.setattr(scenarios, "_scenario_health_frame", lambda *args: "scenario")
+        monkeypatch.setattr(scenarios, "_health_checks", lambda *args: {})
+        for name in ("medicaid_denominator_by_state", "programs_metadata"):
+            monkeypatch.setattr(scenarios.health_tanf, name, lambda *args: {})
         monkeypatch.setattr(scenarios, "_baseline_context", lambda *args: {})
         monkeypatch.setattr(scenarios, "_metrics_row", lambda metrics: {})
         monkeypatch.setattr(scenarios, "modelled_factor_shares", lambda *args: {})
@@ -466,7 +477,10 @@ class TestScenarioScriptsShareBranchArrays:
             checkpoint_path=None,
         )
         assert len(result["scenarios"]) == 1
-        assert asked == [{"local_lines": False}, {"local_lines": False}]
+        assert asked == [
+            {"health_frame": frame, "local_lines": False, "chart_lines": False}
+            for frame in ("baseline", "scenario")
+        ]
 
     def test_transfer_detail_and_state_exposure_record_it_too(self, monkeypatch, tmp_path):
         from analysis import branch_arrays

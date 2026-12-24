@@ -158,7 +158,9 @@ We value two sets of programs but keep them out of household net income, and so
 out of benefits and net revenue.
 
 - Health programs (Medicaid, CHIP, ACA premium tax credits), because
-  `gov.simulation.include_health_benefits_in_net_income` defaults to false.
+  `gov.simulation.include_health_benefits_in_net_income` defaults to false. The
+  runner reports their cost to government in separate fields
+  ([Health spending](#health-spending)).
 - Head Start and Early Head Start. policyengine-us 1.764.6 lists both in
   `gov.household.household_benefits`; `policyengine_runtime.py` removes them
   (`NET_INCOME_EXCLUDED_BENEFITS`, `RUNTIME_REVISION` 3). Build p carries no
@@ -177,6 +179,89 @@ on policyengine-us 2.201.4 and policyengine 6.25.0 with Microcosm's release of 1
 September 2026 (`populace-us-2024-spm-20260915`). policyengine-us 2.x counts Head
 Start only when `gov.simulation.include_head_start_benefits_in_net_income` is
 set, and it defaults to false.
+
+## Health spending
+
+`total_rev_change_b` counts taxes less refundable credits and benefits. TANF is
+one of those benefits, and health coverage isn't. `compute_ai_scenarios.py` also
+reports what each scenario does to health spending, priced and split between
+governments by `health_tanf.py`, as in the income-shift sweep. No earlier field
+changes. The committed results come from before these fields, so they don't hold
+them until the next run is in.
+
+Each scenario row, in billions of dollars:
+
+| Field | What it holds |
+| --- | --- |
+| `total_rev_change_with_health_b` | `total_rev_change_b` less `health_spending_change_b`: the change in net revenue of all governments, counting health |
+| `health_spending_change_b` | Change in spending on Medicaid, CHIP, the Medicare Savings Programs, ACA premium tax credits, the Basic Health Program and state health programs |
+| `federal_health_spending_change_b` | The federal government's part |
+| `state_health_spending_change_b` | The states' part; the two add up to the change |
+| `premium_tax_credit_change_b` | Premium tax credits, inside the federal part |
+
+Each state in `state_deltas` carries the last four for its own residents, and:
+
+| Field | What it holds |
+| --- | --- |
+| `tanf_change_b` | Change in the state's TANF |
+| `state_net_change_with_health_and_tanf_b` | `state_net_change_b` less the state's TANF and its part of health spending |
+
+Three fields have names or meanings to watch:
+
+- `state_net_change_b` leaves out TANF for every state, and
+  `total_rev_change_b` counts it. So only the state field that counts health
+  subtracts TANF, and it charges the state for all of it.
+- `health_benefits_change_b` stays at zero. It reads policyengine-us's
+  `household_health_benefits`, which is zero while health sits outside net income.
+- `net_gini_including_health_benefits` values Medicaid at the scenario's own cost
+  per enrollee, as it always has, and the new fields use the baseline's.
+
+The baseline row's `context` holds 2030 levels: `health_spending_b`,
+`federal_health_spending_b`, `state_health_spending_b` and
+`premium_tax_credit_b`. The metadata's `health_programs` lists the programs
+counted and left out, and its `output_revision` gives the runner's
+`OUTPUT_REVISION`, which goes up each time a run's output gains fields. Files from
+before the health fields have no `output_revision`.
+
+On later policyengine-us releases, the baseline and each scenario row also carry
+two checks. Release 1.764.6 has nothing for them to check, so its rows leave them
+out.
+
+- `medicaid_relative_index_max_abs_diff`, from 2.180.1, is the largest gap between
+  a person's relative Medicaid cost index in the scenario and in the baseline. The
+  index has no unit, and a gap of zero means the model priced the scenario's
+  enrollees at the baseline.
+- `federal_match_flags`, where the model applies the federal immigration tests
+  itself, holds the spending it books for people its own tests bar, in billions of
+  dollars for each route. The `medicaid`, `chip_child` and `msp` routes should be
+  zero. Federal law may match `chip_pregnant_standard`.
+
+**What an enrollee costs.** Before release 2.180.1, policyengine-us divides each
+state's fixed Medicaid spending among the people enrolled in the same simulation.
+A scenario that enrolls more people would then leave the state's total alone and
+cut everyone's cost. The new fields price each scenario's enrollees at the
+baseline's cost per enrollee, so a new enrollee adds cost. The runner does this in
+a branch of its own, because `net_gini_including_health_benefits` reads the
+scenario's own price. It stops if a scenario enrolls people in a state where the
+baseline enrolls nobody, since the baseline then has no cost to give them. From
+2.180.1 the model prices enrollees at the baseline itself, and the runner changes
+no price.
+
+**New York and Vermont are an exception before 2.180.1.** They rate families by
+tier, and the model splits a tier's premium equally among the tax unit's enrolled
+members. When a scenario moves a parent into or out of Medicaid, the cost of a
+child who stays enrolled changes too. The income-shift sweep treats the two states
+the same way on those releases. We haven't measured how much of the change in
+health spending this explains. From 2.180.1 the model keeps each person's baseline
+cost index, so moving to a later release changes the method for these two states.
+
+The baseline runs once, and a resumed run reads it from the checkpoint. The
+checkpoint keeps the denominators that set the baseline's price as one number for
+each state. `OUTPUT_REVISION` is part of each unit's key, so a run doesn't resume
+units saved before these fields.
+
+`health_tanf.py` lists what the split between governments gets wrong and the
+coverage it leaves out.
 
 ## Limits
 
@@ -412,8 +497,9 @@ policyengine-core 3.30.3 and policyengine-us 1.764.6 at commit 92e6052, not on t
 versions in `requirements.txt`.
 
 The run writes `analysis/outputs/ai_scenarios.json`, with revenue by source,
-inequality and poverty measures, decile shares, state changes, Social Security
-maximum diagnostics, and a check that labor income landed on its target.
+health spending by who pays for it, inequality and poverty measures, decile
+shares, state changes, Social Security maximum diagnostics, and a check that
+labor income landed on its target.
 `python -m analysis.report_ai_scenarios` prints the tables, and
 `python -m analysis.emit_paper_values` regenerates the paper's values.
 

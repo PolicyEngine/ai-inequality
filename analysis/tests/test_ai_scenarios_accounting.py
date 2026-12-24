@@ -9,21 +9,29 @@ policyengine-us 1.764.6 and policyengine-core that the runner depends on:
   the list ``household_state_benefits`` adds also names Massachusetts's TAFDC;
 - ``adds`` lists are looked up on the simulation's tax-benefit system each time
   a variable is calculated, a branch shares that system, and each parameter
-  node caches the values it has read at an instant.
+  node caches the values it has read at an instant;
+- a branch copies its parent's inputs and everything its parent has calculated;
+- Medicaid enrolls people by their stored earnings and spreads each state's
+  fixed spending over the enrollees in the same simulation. With
+  ``LATER_MODEL``, it prices them from the root simulation instead, as
+  policyengine-us does from 2.180.1.
 
 The last tests run the same checks on policyengine-us itself where it is
 installed.
 """
 
 import copy
+import inspect
+import json
 import sys
+import threading
 import types
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
-from analysis import ai_scenarios, health_tanf
+from analysis import ai_scenarios, fiscal, health_tanf
 from analysis import compute_ai_scenarios as runner
 from analysis.ai_scenarios import (
     CAPITAL_INCOME_VARS,
@@ -41,6 +49,16 @@ from analysis.ai_scenarios import (
 STATES = np.array(["MA", "MA", "CA"])
 WEIGHTS = np.array([1e6, 2e6, 3e6])
 TAKES_UP_TANF = np.array([1.0, 0.0, 1.0])
+#: Medicaid covers stored earnings up to the limit. The first household earns
+#: $6,000 and enrolls in the baseline; the second earns $7,000 and enrolls once
+#: a scenario cuts that below the limit; California's household never does.
+MEDICAID_LIMIT = 6_950.0
+MEDICAID_COST_INDEX = np.array([1.0, 2.0, 1.0])
+MEDICAID_SPENDING = np.where(STATES == "MA", 12e9, 90e9)
+#: So the baseline's Massachusetts denominator is 1 x 1e6, and an enrollee costs
+#: $12,000 times their index at the baseline's price.
+BASELINE_PRICE = np.array([12_000.0, 24_000.0, 0.0])
+FEDERAL_MEDICAID_SHARE = 0.75
 INPUTS = {
     "employment_income": np.array([4_000.0, 6_000.0, 50_000.0]),
     "self_employment_income": np.array([0.0, 1_000.0, -500.0]),
@@ -100,18 +118,54 @@ class Parameter:
         return next(v.value for v in self.values_list if v.instant_str <= instant)
 
 
+class Constant:
+    def __init__(self, value):
+        self.value = value
+
+    def __call__(self, instant):
+        return self.value
+
+
 class TanfVariable:
     adds = None
 
 
+HEALTH_PROGRAMS = [*health_tanf.FMAP_SPLIT_HEALTH, *health_tanf.FEDERAL_HEALTH]
+
+
 class System:
-    def __init__(self, state_benefits, benefits=("snap", "tanf", "household_state_benefits")):
+    def __init__(
+        self,
+        state_benefits,
+        benefits=("snap", "tanf", "household_state_benefits"),
+        later_model=False,
+    ):
         self.parameters = Node(
             gov=Node(
                 household=Node(
                     household_benefits=Parameter({"2022-01-01": benefits}),
                     household_state_benefits=Parameter(state_benefits),
-                )
+                    household_health_benefits=Constant(
+                        ["medicaid", "msp_cost", "chip", "premium_tax_credit"]
+                    ),
+                    federal_benefit_cost=Constant(list(health_tanf.FEDERAL_SHARE_COSTS)),
+                    state_benefit_cost=Constant(list(health_tanf.STATE_SHARE_COSTS)),
+                ),
+                irs=Node(credits=Node(refundable=Constant(["eitc"]))),
+                simulation=Node(include_health_benefits_in_net_income=Constant(False)),
+                hhs=Node(
+                    medicaid=Node(
+                        eligibility=Node(
+                            eligible_immigration_statuses=Constant([]),
+                            bar_exempt_immigration_statuses=Constant([]),
+                            five_year_bar_years=Constant(5),
+                            undocumented_immigrant=Constant(SimpleNamespace(CA=1, MA=0)),
+                        )
+                    ),
+                    chip=Node(
+                        fcep=Node(income_limit=Constant(SimpleNamespace(CA=3.0, MA=2.0)))
+                    ),
+                ),
             )
         )
         plain = SimpleNamespace(adds=None)
@@ -123,7 +177,11 @@ class System:
                 adds="gov.household.household_state_benefits"
             ),
             "household_benefits": SimpleNamespace(adds="gov.household.household_benefits"),
+            "household_refundable_tax_credits": SimpleNamespace(adds=["eitc"]),
+            "healthcare_benefit_value": SimpleNamespace(adds=HEALTH_PROGRAMS),
         }
+        if later_model:
+            self.variables[health_tanf.MEDICAID_RELATIVE_INDEX] = plain
         self.modified = 0
 
     def modify_parameters(self, modifier):
@@ -149,6 +207,7 @@ class Simulation:
         self.inputs = {} if inputs is None else inputs
         self.calculated = {}
         self.branches = {}
+        self.root = self
         if inputs is None:
             for name, values in INPUTS.items():
                 self.inputs[name] = values
@@ -157,6 +216,8 @@ class Simulation:
 
     def get_branch(self, name):
         branch = type(self)(self.tax_benefit_system, dict(self.inputs))
+        branch.calculated = dict(self.calculated)
+        branch.root = self.root
         self.branches[name] = branch
         return branch
 
@@ -195,12 +256,41 @@ class Simulation:
             return self._added(INPUTS)
         if name == "household_net_income":
             return self._added(["household_market_income", "household_benefits"])
+        if name == "medicaid_enrolled":
+            return (stored <= MEDICAID_LIMIT).astype(float)
+        if name == health_tanf.MEDICAID_DENOMINATOR:
+            enrolled = WEIGHTS * MEDICAID_COST_INDEX * self._values("medicaid_enrolled")
+            return np.array([enrolled[STATES == state].sum() for state in STATES])
+        if name == "medicaid_cost_if_enrolled":
+            later = health_tanf.MEDICAID_RELATIVE_INDEX in self.tax_benefit_system.variables
+            priced_from = self.root if later else self
+            total = priced_from._values(health_tanf.MEDICAID_DENOMINATOR)
+            return np.divide(
+                MEDICAID_SPENDING * MEDICAID_COST_INDEX, total, out=np.zeros(3), where=total > 0
+            )
+        if name == "medicaid_cost":
+            return self._values("medicaid_cost_if_enrolled") * self._values("medicaid_enrolled")
+        if name in ("medicaid_federal_cost", "medicaid_state_cost"):
+            federal = name == "medicaid_federal_cost"
+            share = FEDERAL_MEDICAID_SHARE if federal else 1 - FEDERAL_MEDICAID_SHARE
+            return self._values("medicaid_cost") * share
+        if name == "assigned_aca_ptc":
+            return np.where(STATES == "CA", np.maximum(30_000 - 0.1 * stored, 0), 0)
+        if name in ("federal_benefit_cost", "state_benefit_cost"):
+            return self._added(getattr(household, name))
+        if name == "healthcare_benefit_value":
+            return self._added(HEALTH_PROGRAMS)
         return np.zeros(3)
 
-    def calculate(self, name, period=None, map_to=None):
+    def map_result(self, values, source, target):
+        return np.asarray(values)
+
+    def calculate(self, name, period=None, map_to=None, decode_enums=False):
         if name == "state_code_str":
             return Series(STATES, WEIGHTS)
-        if name == "household_weight":
+        if name == "immigration_status":
+            return Series(np.array(["CITIZEN"] * 3), WEIGHTS)
+        if name in ("household_weight", "person_weight"):
             return Series(WEIGHTS, WEIGHTS)
         return Series(self._values(name), WEIGHTS)
 
@@ -219,20 +309,31 @@ def _state_lists(system):
     return [dated.value for dated in node.values_list]
 
 
-def _run(monkeypatch, state_benefits=DUPLICATED, scenarios=None, **kwargs):
-    def metrics(sim, label, year):
-        net = sim.calculate("household_net_income", period=year)
-        return {"mean_net_income": net.sum() / net.weights.sum()}
+def _metrics(sim, label, year):
+    """Two stand-ins for ``extract_results``: one reads Medicaid's cost, as the
+    published Gini that counts health benefits does."""
+    net = sim.calculate("household_net_income", period=year)
+    health = sim.calculate("healthcare_benefit_value", period=year)
+    return {
+        "mean_net_income": net.sum() / net.weights.sum(),
+        "net_gini_including_health_benefits": (net.sum() + health.sum()) / 1e12,
+    }
 
-    monkeypatch.setattr(runner, "extract_results", metrics)
+
+def _run(
+    monkeypatch, state_benefits=DUPLICATED, scenarios=None, later_model=False, **kwargs
+):
+    monkeypatch.setattr(runner, "extract_results", _metrics)
     monkeypatch.setattr(runner, "_metrics_row", dict)
     monkeypatch.setattr(runner, "social_security_cap_diagnostics", lambda *args: {})
     monkeypatch.setattr(runner, "runtime_fingerprint", lambda: {"digest": "x"})
+    kwargs.setdefault("checkpoint_path", None)
+    kwargs.setdefault(
+        "microsim_factory",
+        lambda: Simulation(System(state_benefits, later_model=later_model)),
+    )
     return runner.run_ai_scenarios(
-        scenarios=scenarios or default_scenario_grid(),
-        microsim_factory=lambda: Simulation(System(state_benefits)),
-        checkpoint_path=None,
-        **kwargs,
+        scenarios=scenarios or default_scenario_grid(), **kwargs
     )
 
 
@@ -399,6 +500,20 @@ def test_the_run_counts_tafdc_once_everywhere(monkeypatch):
 
     # The same totals as a model that never listed the program twice.
     single = _run(monkeypatch, SINGLE)
+    for row in _all_rows(duplicated):
+        # With health, the total is still taxes less one count of TANF.
+        assert row["total_rev_change_with_health_b"] == pytest.approx(
+            -row["tanf_change_b"] - row["health_spending_change_b"], abs=1e-9
+        )
+        # A state's line holds no TANF until the line that counts health adds it.
+        massachusetts = row["state_deltas"]["MA"]
+        assert massachusetts["state_net_change_with_health_and_tanf_b"] == pytest.approx(
+            -massachusetts["tanf_change_b"] - massachusetts["state_health_spending_change_b"],
+            abs=1e-9,
+        )
+        assert sum(r["tanf_change_b"] for r in row["state_deltas"].values()) == (
+            pytest.approx(row["tanf_change_b"], abs=1e-9)
+        )
     for row, other in zip(_all_rows(duplicated), _all_rows(single), strict=True):
         assert {k: v for k, v in row.items() if k != "tanf_counted_once"} == {
             k: v for k, v in other.items() if k != "tanf_counted_once"
@@ -482,7 +597,334 @@ def test_parts_from_another_branch_are_refused():
         modelled_factor_shares(rapid, passthrough_parts=slow["passthrough_parts"])
 
 
+# --- 4. Health spending -----------------------------------------------------------
+
+SMALL = {"realization_sweep": (), "include_capital_scope_sensitivity": False}
+#: Wages spread, so the second household's $7,000 drops under Medicaid's limit
+#: and California's household earns more.
+SPREAD = build_scenario("Rapid", inequality="expansive")
+
+
+def _shocked(scenario, state_benefits=DUPLICATED):
+    """The branch the runner measures, with nothing calculated in it yet."""
+    sim = Simulation(System(state_benefits))
+    runner.count_tanf_once(sim, TARGET_YEAR)
+    branch, _ = apply_ai_scenario(
+        sim, "by_hand", scenario, labor_income_vars=LABOR_INCOME_VARS
+    )
+    return branch
+
+
+def test_health_spending_by_hand(monkeypatch):
+    result = _run(monkeypatch, scenarios=[SPREAD], **SMALL)
+    context, row = result["baseline"]["context"], result["scenarios"][0]
+    credit = (30_000 - 0.1 * (50_000 - 500 + 90_000)) * 3e6 / 1e9
+    assert context["health_spending_b"] == pytest.approx(12 + credit)
+    assert context["federal_health_spending_b"] == pytest.approx(9 + credit)
+    assert context["state_health_spending_b"] == pytest.approx(3)
+    assert context["premium_tax_credit_b"] == pytest.approx(credit)
+
+    # Two million people enroll at $24,000 each, the baseline's price for them.
+    enrolling = 48
+    # The credit falls ten cents for each dollar of labor income California gains.
+    labor = np.asarray(_shocked(SPREAD)._added(f"{v}_before_lsr" for v in LABOR_INCOME_VARS))
+    credit_change = -0.1 * (labor[2] - 139_500) * 3e6 / 1e9
+    assert credit_change < -0.1
+    assert row["health_spending_change_b"] == pytest.approx(enrolling + credit_change)
+    assert row["federal_health_spending_change_b"] == pytest.approx(36 + credit_change)
+    assert row["state_health_spending_change_b"] == pytest.approx(12)
+    assert row["premium_tax_credit_change_b"] == pytest.approx(credit_change)
+    assert row["total_rev_change_with_health_b"] == pytest.approx(
+        row["total_rev_change_b"] - enrolling - credit_change
+    )
+    # policyengine-us keeps health out of net income, so this stays zero.
+    assert row["health_benefits_change_b"] == 0
+
+    states = row["state_deltas"]
+    assert states["MA"]["health_spending_change_b"] == pytest.approx(enrolling)
+    assert states["MA"]["state_health_spending_change_b"] == pytest.approx(12)
+    assert states["MA"]["premium_tax_credit_change_b"] == 0
+    assert states["CA"]["health_spending_change_b"] == pytest.approx(credit_change)
+    assert states["CA"]["state_health_spending_change_b"] == 0
+    for name, _ in runner.HEALTH_FIELDS[1:]:
+        assert sum(state[name] for state in states.values()) == pytest.approx(row[name])
+
+
+def test_health_fields_leave_every_other_field_alone(monkeypatch):
+    """Each earlier field equals what the runner computed before it counted health."""
+    result = _run(monkeypatch)
+    base = Simulation(System(DUPLICATED))
+    runner.count_tanf_once(base, TARGET_YEAR)
+    base_metrics = _metrics(base, "Baseline", TARGET_YEAR)
+    base_revenue = fiscal.revenue_components(base, TARGET_YEAR, local_lines=False)
+    base_states = fiscal.state_revenue_components(base, TARGET_YEAR)
+    assert {k: result["baseline"][k] for k in base_metrics} == base_metrics
+
+    repriced = 0
+    grid = dict(
+        zip([s.label for s in default_scenario_grid()], default_scenario_grid(), strict=True)
+    )
+    for row in result["scenarios"]:
+        branch = _shocked(grid[row["scenario"]["label"]])
+        metrics = _metrics(branch, "", TARGET_YEAR)
+        delta = fiscal.net_fiscal_impact(
+            fiscal.revenue_components(branch, TARGET_YEAR, local_lines=False), base_revenue
+        )
+        expected = {**metrics, **runner._fiscal_row(delta)}
+        assert {k: row[k] for k in expected} == expected
+        assert set(expected) == {
+            *metrics, *(name for name, _ in runner.FISCAL_FIELDS), "payroll_change_b"
+        }
+        states = runner._state_delta_rows(
+            fiscal.state_revenue_components(branch, TARGET_YEAR), base_states
+        )
+        for code, state in states.items():
+            assert {k: row["state_deltas"][code][k] for k in state} == state
+        # At its own price a branch with any enrollee spends the state's $12
+        # billion, however many enroll. The published fields hold that price.
+        at_own_price = branch.calculate("medicaid_cost").sum() / 1e9 - 12
+        at_baseline_price = row["state_deltas"]["MA"]["health_spending_change_b"]
+        repriced += abs(at_own_price - at_baseline_price) > 1
+    assert repriced
+
+
+def test_enrollees_cost_what_they_cost_in_the_baseline(monkeypatch):
+    result = _run(monkeypatch)
+    enrolled = []
+    for row, scenario in zip(result["scenarios"], default_scenario_grid(), strict=True):
+        people = _shocked(scenario)._values("medicaid_enrolled")
+        enrolled.append(tuple(people))
+        change = (people * BASELINE_PRICE) @ WEIGHTS / 1e9 - 12
+        massachusetts = row["state_deltas"]["MA"]
+        assert massachusetts["health_spending_change_b"] == pytest.approx(change, abs=1e-9)
+        assert massachusetts["federal_health_spending_change_b"] == pytest.approx(
+            FEDERAL_MEDICAID_SHARE * change, abs=1e-9
+        )
+    assert len(set(enrolled)) > 1
+
+
+def test_a_later_model_prices_branches_itself(monkeypatch):
+    """From policyengine-us 2.180.1 no denominator and no second branch is needed."""
+    simulations = []
+
+    def factory():
+        simulations.append(Simulation(System(DUPLICATED, later_model=True)))
+        # The model's index, constant here as the root's is in every branch.
+        simulations[-1].inputs[health_tanf.MEDICAID_RELATIVE_INDEX] = np.ones(3)
+        return simulations[-1]
+
+    names = []
+    get_branch = Simulation.get_branch
+    monkeypatch.setattr(
+        Simulation, "get_branch", lambda sim, name: names.append(name) or get_branch(sim, name)
+    )
+    later = _run(monkeypatch, scenarios=[SPREAD], microsim_factory=factory, **SMALL)
+    assert names == ["ai_rapid___expansive"]
+    names.clear()
+    earlier = _run(monkeypatch, scenarios=[SPREAD], **SMALL)
+    assert names == ["ai_rapid___expansive", runner.HEALTH_BRANCH]
+    assert later["metadata"]["health_programs"]["medicaid_priced_from_root_index"]
+    assert not earlier["metadata"]["health_programs"]["medicaid_priced_from_root_index"]
+    drift = "medicaid_relative_index_max_abs_diff"
+    assert later["baseline"][drift] == later["scenarios"][0][drift] == 0
+    assert drift not in earlier["baseline"] and drift not in earlier["scenarios"][0]
+    for name, _ in runner.HEALTH_FIELDS:
+        assert later["scenarios"][0][name] == pytest.approx(earlier["scenarios"][0][name])
+
+
+def test_the_health_branch_is_gone_before_the_published_fields_run(monkeypatch):
+    """Only one branch at a time holds a full set of results."""
+    seen = []
+
+    def metrics(sim, label, year):
+        seen.append(dict(sim.branches))
+        return _metrics(sim, label, year)
+
+    simulations = []
+
+    def factory():
+        simulations.append(Simulation(System(DUPLICATED)))
+        return simulations[-1]
+
+    _run(monkeypatch, scenarios=[SPREAD], microsim_factory=factory, **SMALL)
+    monkeypatch.setattr(runner, "extract_results", metrics)
+    runner.run_ai_scenarios(
+        scenarios=[SPREAD], microsim_factory=factory, checkpoint_path=None, **SMALL
+    )
+    assert seen == [{}, {}]
+    # A scenario's parent calculates incomes alone, so the branches can't copy
+    # a benefit, a tax or a Medicaid price from it.
+    assert set(simulations[1].calculated) <= set(CAPITAL_INCOME_VARS)
+
+
+def test_a_run_that_counts_tafdc_twice_is_refused(monkeypatch):
+    skipped = {"parameter": runner.STATE_BENEFITS_PARAMETER, "programs_removed": []}
+    monkeypatch.setattr(runner, "count_tanf_once", lambda sim, year: skipped)
+    with pytest.raises(ValueError, match="still lists a state TANF program"):
+        _run(monkeypatch, scenarios=[SPREAD], **SMALL)
+    # A model that never listed it passes.
+    _run(monkeypatch, SINGLE, scenarios=[SPREAD], **SMALL)
+
+
+def test_the_run_uses_a_deep_stack(monkeypatch):
+    threads = []
+
+    def factory():
+        threads.append(threading.current_thread().name)
+        return Simulation(System(DUPLICATED))
+
+    _run(monkeypatch, scenarios=[SPREAD], microsim_factory=factory, **SMALL)
+    assert threads == ["deep-stack"] * 2
+
+
+def test_the_runner_takes_every_setting_it_documents():
+    inner = inspect.signature(runner._run_ai_scenarios.__wrapped__).parameters
+    assert list(inner) == list(inspect.signature(runner.run_ai_scenarios).parameters)
+
+
+def test_the_state_denominators_hold_the_whole_array():
+    sim = Simulation(System(DUPLICATED))
+    by_state = health_tanf.medicaid_denominator_by_state(sim, TARGET_YEAR)
+    assert by_state == {"CA": 0.0, "MA": 1e6}
+    np.testing.assert_array_equal(
+        health_tanf.medicaid_denominator_from_states(
+            sim, json.loads(json.dumps(by_state)), TARGET_YEAR
+        ),
+        health_tanf.medicaid_denominator(sim, TARGET_YEAR),
+    )
+    with pytest.raises(ValueError, match="no baseline .* for MA"):
+        health_tanf.medicaid_denominator_from_states(sim, {"CA": 0.0}, TARGET_YEAR)
+    sim.inputs[health_tanf.MEDICAID_DENOMINATOR] = np.array([1.0, 2.0, 3.0])
+    with pytest.raises(ValueError, match="2 values in MA"):
+        health_tanf.medicaid_denominator_by_state(sim, TARGET_YEAR)
+    later = Simulation(System(DUPLICATED, later_model=True))
+    assert health_tanf.medicaid_denominator_by_state(later, TARGET_YEAR) is None
+    assert health_tanf.medicaid_denominator_from_states(later, None, TARGET_YEAR) is None
+
+
 # --- Checkpoints ------------------------------------------------------------------
+
+
+def _undated(result):
+    metadata = {k: v for k, v in result["metadata"].items() if k != "run_date"}
+    return json.loads(json.dumps({**result, "metadata": metadata}, default=float))
+
+
+def test_a_run_resumed_unit_by_unit_equals_one_that_never_stopped(monkeypatch, tmp_path):
+    path = tmp_path / "checkpoint.jsonl"
+    scenarios = [SPREAD, build_scenario("Rapid", inequality="compressive")]
+    small = {"include_capital_scope_sensitivity": False, "realization_sweep": (0.0,)}
+    straight = _run(monkeypatch, scenarios=scenarios, **small)
+    for units in range(1, 4):
+        with pytest.raises(runner.UnitBudgetExhausted):
+            _run(
+                monkeypatch, scenarios=scenarios, checkpoint_path=str(path),
+                max_new_units=1, **small,
+            )
+        assert len(path.read_text().splitlines()) == units
+    resumed = _run(
+        monkeypatch, scenarios=scenarios, checkpoint_path=str(path), max_new_units=1, **small
+    )
+    assert _undated(resumed) == _undated(straight)
+    assert abs(resumed["scenarios"][0]["health_spending_change_b"]) > 1
+
+    # What the scenarios need of the baseline's Medicaid is a number per state,
+    # and neither the checkpoint nor the output holds a list of amounts.
+    baseline = json.loads(path.read_text().splitlines()[0])["payload"]
+    assert baseline["medicaid_denominator_by_state"] == {"CA": 0.0, "MA": 1e6}
+
+    def lists(value):
+        if isinstance(value, dict):
+            value = list(value.values())
+        elif isinstance(value, list):
+            yield value
+        else:
+            return
+        for item in value:
+            yield from lists(item)
+
+    records = [json.loads(line) for line in path.read_text().splitlines()]
+    for found in lists([_undated(resumed), *(r["payload"] for r in records)]):
+        assert not any(isinstance(item, (int, float)) for item in found), found
+
+
+def test_a_scenario_refuses_enrollees_the_baseline_has_no_price_for(monkeypatch):
+    """Spreading wages enrolls Massachusetts's second household. If nobody there
+    enrolled in the baseline, the model would price that household at $0."""
+
+    def run(denominators, scenario=SPREAD, state_benefits=DUPLICATED):
+        monkeypatch.setattr(
+            health_tanf, "medicaid_denominator_by_state", lambda sim, year: denominators
+        )
+        return _run(monkeypatch, state_benefits, scenarios=[scenario], **SMALL)
+
+    with pytest.raises(ValueError, match="enrolls nobody in Medicaid in MA, so"):
+        run({"CA": 0.0, "MA": 0.0})
+    # California's denominator is zero and no scenario enrolls its household.
+    run({"CA": 0.0, "MA": 1e6})
+    # A person who stands for nobody costs nothing.
+    monkeypatch.setitem(globals(), "WEIGHTS", np.array([0.0, 0.0, 3e6]))
+    run({"CA": 0.0, "MA": 0.0})
+
+
+def test_a_scenario_refuses_a_baseline_without_denominators(monkeypatch):
+    with pytest.raises(ValueError, match="pass the baseline's medicaid_denominator"):
+        runner._run_one(
+            SPREAD, {}, {}, lambda: Simulation(System(DUPLICATED)), TARGET_YEAR,
+            CAPITAL_INCOME_VARS, False,
+        )
+
+
+RAPID = build_scenario("Rapid")
+#: What the runner on main called these two units on 24 December 2026 (21b96cd).
+KEYS_BEFORE_HEALTH = ("baseline@00f80b61b790", "grid:Rapid / proportional@3e75563bcf53")
+
+
+def test_a_checkpoint_from_before_health_is_not_resumed(monkeypatch, tmp_path):
+    keys = (
+        runner.baseline_checkpoint_key(TARGET_YEAR, CAPITAL_INCOME_VARS),
+        runner.scenario_checkpoint_key(f"grid:{RAPID.label}", RAPID, CAPITAL_INCOME_VARS),
+    )
+    assert not set(keys) & set(KEYS_BEFORE_HEALTH)
+    # The keys above name these units and no others: they differ from today's by
+    # the output revision alone.
+    settings = runner._shock_settings
+    with monkeypatch.context() as patched:
+        patched.setattr(
+            runner,
+            "_shock_settings",
+            lambda *args: {
+                k: v for k, v in settings(*args).items() if k != "output_revision"
+            },
+        )
+        assert KEYS_BEFORE_HEALTH == (
+            runner.baseline_checkpoint_key(TARGET_YEAR, CAPITAL_INCOME_VARS),
+            runner.scenario_checkpoint_key(
+                f"grid:{RAPID.label}", RAPID, CAPITAL_INCOME_VARS
+            ),
+        )
+
+    path = tmp_path / "checkpoint.jsonl"
+    old = {"row": {"context": {}}, "revenue": {}, "states": {}, "metadata": {}}
+    for key, payload in zip(KEYS_BEFORE_HEALTH, (old, {"total_rev_change_b": 1.0}), strict=True):
+        runner.append_checkpoint(str(path), key, payload, "x")
+    result = _run(monkeypatch, scenarios=[RAPID], checkpoint_path=str(path), **SMALL)
+    assert "health_spending_b" in result["baseline"]["context"]
+    assert "total_rev_change_with_health_b" in result["scenarios"][0]
+    written = [json.loads(line)["key"] for line in path.read_text().splitlines()]
+    assert written == [*KEYS_BEFORE_HEALTH, *keys]
+
+
+def test_a_new_output_revision_is_a_new_unit(monkeypatch):
+    def keys():
+        return (
+            runner.baseline_checkpoint_key(2030, CAPITAL_INCOME_VARS),
+            runner.scenario_checkpoint_key("u", RAPID, CAPITAL_INCOME_VARS),
+        )
+
+    current = keys()
+    monkeypatch.setattr(runner, "OUTPUT_REVISION", runner.OUTPUT_REVISION + 1)
+    assert not set(current) & set(keys())
 
 
 @pytest.mark.parametrize("revision", [0, 1])
@@ -546,3 +988,74 @@ def test_the_engine_stores_specified_service_income(engine_simulation):
     assert diagnostics["labor_stored_inputs_set"] == [
         f"{var}_before_lsr" for var in LABOR_INCOME_VARS
     ]
+
+
+def _enrollment_people():
+    """Four workers who live alone. A 20% pay cut puts the second under Medicaid's limit."""
+    from analysis.tests.test_health_tanf import TAKE_UP
+
+    workers = [(25, 30, 12_000.0), (25, 58, 24_000.0), (48, 45, 30_000.0), (6, 50, 90_000.0)]
+    return [
+        (household, fips, age, {"employment_income_before_lsr": wages, **TAKE_UP})
+        for household, (fips, age, wages) in enumerate(workers)
+    ]
+
+
+def test_the_engine_prices_new_enrollees_at_the_baseline(monkeypatch):
+    """Pay cuts enroll someone: they add cost, and the published fields don't notice."""
+    pytest.importorskip("policyengine_us")
+    from policyengine_us import Microsimulation
+
+    from analysis.metrics import extract_results
+    from analysis.tests.test_health_tanf import _people_dataset
+
+    def factory():
+        return Microsimulation(dataset=_people_dataset(_enrollment_people()))
+
+    year = 2026
+    scenario = build_scenario("Rapid")
+    monkeypatch.setattr(type(scenario), "labor_growth", property(lambda self: -0.2))
+    result = runner.run_ai_scenarios(
+        scenarios=[scenario], year=year, microsim_factory=factory, checkpoint_path=None, **SMALL
+    )
+    row = result["scenarios"][0]
+
+    base = factory()
+    runner.count_tanf_once(base, year)
+    sim = factory()
+    runner.count_tanf_once(sim, year)
+    branch, _ = apply_ai_scenario(sim, "alone", scenario, year=year)
+    metrics = runner._metrics_row(extract_results(branch, "", year=year))
+    assert {k: row[k] for k in metrics} == metrics
+    delta = fiscal.net_fiscal_impact(
+        fiscal.revenue_components(branch, year, local_lines=False),
+        fiscal.revenue_components(base, year, local_lines=False),
+    )
+    expected = runner._fiscal_row(delta)
+    assert {k: row[k] for k in expected} == expected
+
+    enrolled = np.asarray(branch.calculate("medicaid_enrolled", year), dtype=float)
+    before = np.asarray(base.calculate("medicaid_enrolled", year), dtype=float)
+    assert (enrolled - before).max() == 1
+    price = np.asarray(base.calculate("medicaid_cost_if_enrolled", year), dtype=float)
+    weight = np.asarray(base.calculate("person_weight", year), dtype=float)
+    change = ((enrolled - before) * price) @ weight / 1e9
+    # A thousand new enrollees cost over a million dollars on every release.
+    assert change > 1e-3
+    # The rest is every other health program, such as Massachusetts's premium
+    # subsidy on later releases, which the new enrollee leaves.
+    others = [
+        name
+        for name in health_tanf.adds(base, health_tanf.HEALTH_VALUE_VARIABLE, year)
+        if name not in ("medicaid_cost", health_tanf.PTC_VALUE)
+    ]
+    rest = sum(
+        branch.calculate(name, year).sum() - base.calculate(name, year).sum()
+        for name in others
+    )
+    assert row["health_spending_change_b"] - row["premium_tax_credit_change_b"] == (
+        pytest.approx(change + rest / 1e9, rel=1e-5)
+    )
+    assert row["total_rev_change_with_health_b"] == pytest.approx(
+        row["total_rev_change_b"] - row["health_spending_change_b"], abs=1e-9
+    )
