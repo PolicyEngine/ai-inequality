@@ -18,6 +18,11 @@ Three families of run:
                  distributions in the capital set, because including them
                  routes part of the capital shock through ordinary rates.
 
+`total_rev_change_b` counts taxes, refundable credits and benefits, TANF among
+them, and no health coverage. `total_rev_change_with_health_b` also pays for
+Medicaid, CHIP, the Medicare Savings Programs, ACA premium tax credits and the
+other health programs `health_tanf` counts. AI_SCENARIOS.md describes both.
+
 Usage:
     python -m analysis.compute_ai_scenarios --max-new-units 1
     Repeat on exit status 3 to compute the next unit in a fresh process.
@@ -36,6 +41,8 @@ import warnings
 from dataclasses import replace
 from datetime import datetime, timezone
 from importlib.metadata import PackageNotFoundError, version
+
+import numpy as np
 
 try:
     import fcntl
@@ -72,6 +79,7 @@ from .metrics import extract_results
 from .policyengine_runtime import (
     managed_us_microsimulation,
     policyengine_bundle,
+    run_with_deep_stack,
     runtime_fingerprint,
 )
 from .website_exports import ai_scenarios_website_payload
@@ -102,8 +110,17 @@ BASELINE_KEY = "baseline"
 #: (``count_tanf_once``) and reports each scenario's factor totals from the
 #: labor and capital parts of passthrough income it grew. It is separate from
 #: ``policyengine_runtime.RUNTIME_REVISION``, which pins what a managed
-#: simulation computes for every study and which none of this changes.
+#: simulation computes for every study and which none of this changes. Every
+#: published run records it, and the state, transfer and ingest scripts compare
+#: it, so leave it alone for a change that only adds fields.
 SHOCK_REVISION = 2
+
+#: Bump when a unit's payload gains fields and the ones it had keep their
+#: meaning and values. Every unit's key carries it too, so a checkpoint from
+#: before the change is recomputed, not resumed without the new fields.
+#: Revision 1 adds health spending (``HEALTH_FIELDS``, ``STATE_HEALTH_FIELDS``)
+#: and the baseline's Medicaid denominators, which the scenarios need.
+OUTPUT_REVISION = 1
 
 #: Exit status of a run that stopped after its unit budget with work left, so
 #: a wrapper can relaunch it (fresh process, fresh memory) to resume.
@@ -211,6 +228,41 @@ FISCAL_FIELDS = (
     ("identity_residual_b", "_identity_residual"),
 )
 
+#: Health spending, which every field in ``FISCAL_FIELDS`` leaves out
+#: (``health_benefits_change_b`` is zero while policyengine-us keeps health
+#: coverage out of net income). Kept apart from ``FISCAL_FIELDS`` because the
+#: Windfall runner reports those too and counts no health spending. Names on
+#: the left, ``net_fiscal_impact`` keys on the right.
+HEALTH_FIELDS = (
+    # total_rev_change_b less health_spending_change_b.
+    ("total_rev_change_with_health_b", "total_change_with_health_tanf"),
+    # The federal and state parts add up to the total, and the premium tax
+    # credit sits inside the federal part.
+    ("health_spending_change_b", "health_total_change"),
+    ("federal_health_spending_change_b", "federal_health_change"),
+    ("state_health_spending_change_b", "state_health_change"),
+    ("premium_tax_credit_change_b", "premium_tax_credit_change"),
+)
+
+#: Baseline levels of the same spending, for the baseline row's context, as
+#: (context field, revenue component).
+HEALTH_LEVELS = (
+    ("health_spending_b", "health_total"),
+    ("federal_health_spending_b", "federal_health"),
+    ("state_health_spending_b", "state_health"),
+    ("premium_tax_credit_b", "premium_tax_credit"),
+)
+
+#: Each state's changes in the same spending and in its TANF, as (row field,
+#: state component).
+STATE_HEALTH_FIELDS = (
+    ("health_spending_change_b", "health_total"),
+    ("federal_health_spending_change_b", "federal_health"),
+    ("state_health_spending_change_b", "state_health"),
+    ("premium_tax_credit_change_b", "premium_tax_credit"),
+    ("tanf_change_b", "tanf"),
+)
+
 #: Payroll receipts, the line the Social Security cap acts on. Kept separate so
 #: the cap mechanism can be shown rather than asserted.
 PAYROLL_FIELDS = (
@@ -243,6 +295,7 @@ def _shock_settings(year, capital_income_vars):
     """The settings besides the scenario itself that decide a unit's numbers."""
     return {
         "shock_revision": SHOCK_REVISION,
+        "output_revision": OUTPUT_REVISION,
         "year": year,
         "capital_income_vars": list(capital_income_vars),
         "labor_income_vars": list(LABOR_INCOME_VARS),
@@ -263,7 +316,8 @@ def scenario_digest(scenario, capital_income_vars, year=TARGET_YEAR):
     from other scenario inputs under the same label. The Budget Lab's
     2026-10-09 revision moved the Moderate and Rapid labor shares without
     changing either label; keyed by label alone, a resume would have reused
-    the July cells. Bump ``SHOCK_REVISION`` for changes to the shock code.
+    the July cells. Bump ``SHOCK_REVISION`` for changes to the shock code and
+    ``OUTPUT_REVISION`` for new fields.
     """
     return _digest(
         {"scenario": scenario.to_dict(), **_shock_settings(year, capital_income_vars)}
@@ -322,6 +376,115 @@ def _state_delta_rows(scenario_states, baseline_states):
             ),
         }
     return rows
+
+
+def _health_row(delta):
+    """``HEALTH_FIELDS`` in billions. Refuses a delta that holds no health spending."""
+    return {name: delta[key] / 1e9 for name, key in HEALTH_FIELDS}
+
+
+def _add_state_health(rows, scenario_states, baseline_states):
+    """Add each state's health spending and TANF to ``_state_delta_rows``' rows.
+
+    ``state_net_change_b`` holds no TANF and no health spending, for any state:
+    ``count_tanf_once`` takes the one state TANF program that
+    ``household_state_benefits`` lists out of it. So
+    ``state_net_change_with_health_and_tanf_b`` subtracts all of the state's
+    TANF, once, and the state's share of health spending.
+    """
+    for code, row in rows.items():
+        scenario = scenario_states[code]
+        baseline = baseline_states[code]
+        for field, component in STATE_HEALTH_FIELDS:
+            row[field] = (scenario[component] - baseline[component]) / 1e9
+        row["state_net_change_with_health_and_tanf_b"] = (
+            row["state_net_change_b"]
+            - row["tanf_change_b"]
+            - row["state_health_spending_change_b"]
+        )
+    return rows
+
+
+def _health_frame(sim, year):
+    """``health_tanf.household_frame``, refusing a simulation that counts TANF twice.
+
+    ``household_benefits`` holds TANF once after ``count_tanf_once``, so the
+    total with health is the published total less health spending, with no TANF
+    left to add or take out.
+    """
+    frame = health_tanf.household_frame(sim, year)
+    if np.any(frame["tanf_in_state_benefits"]):
+        raise ValueError(
+            "household_state_benefits still lists a state TANF program; call "
+            "count_tanf_once on the simulation before branching it"
+        )
+    return frame
+
+
+#: The branch of a scenario's branch that holds the baseline's Medicaid prices.
+HEALTH_BRANCH = "health_at_baseline_prices"
+
+
+def _scenario_health_frame(branch, denominator_by_state, year):
+    """A scenario's health spending, with Medicaid at the baseline's cost per enrollee.
+
+    ``denominator_by_state`` is the baseline's
+    ``health_tanf.medicaid_denominator_by_state``. Call it before calculating
+    anything on ``branch``.
+
+    From policyengine-us 2.180.1 the model prices the branch's enrollees that
+    way itself, and this reads ``branch``. Before that, the model prices them
+    from the branch's own enrollment, and the published
+    ``net_gini_including_health_benefits`` holds that price. So the baseline's
+    denominators go into a second branch, made from ``branch`` with its shocked
+    inputs, and ``branch`` keeps computing what it always has. The second
+    branch goes once its households' totals are out, so only one of the two
+    holds a full set of results at a time.
+
+    Refuses a branch that enrolls people in a state where the baseline enrolls
+    nobody (``health_tanf.check_enrollees_priced``). In New York and Vermont an
+    enrollee's cost can still move with who else in the tax unit enrolls
+    (``health_tanf.price_medicaid_at_baseline``), as in the shift sweep.
+    """
+    if health_tanf.prices_medicaid_at_baseline_itself(branch):
+        return _health_frame(branch, year)
+    priced = branch.get_branch(HEALTH_BRANCH)
+    try:
+        health_tanf.price_medicaid_at_baseline(
+            priced,
+            health_tanf.medicaid_denominator_from_states(
+                priced, denominator_by_state, year
+            ),
+            year,
+        )
+        frame = _health_frame(priced, year)
+        health_tanf.check_enrollees_priced(priced, year)
+        return frame
+    finally:
+        del branch.branches[HEALTH_BRANCH], priced
+        gc.collect()
+
+
+def _health_checks(root, sim, year):
+    """What a later model lets a run check about its health spending, as row fields.
+
+    ``root`` is the unshocked simulation ``sim`` branches from, or ``sim``
+    itself. The fields carry the shift sweep's names and meanings:
+    ``medicaid_relative_index_max_abs_diff`` where the model prices a branch's
+    Medicaid from its root (zero when it does), and ``federal_match_flags``, in
+    billions, where it applies the federal immigration tests. policyengine-us
+    1.764.6 does neither, so there it returns nothing.
+    """
+    checks = {}
+    drift = health_tanf.relative_index_drift(root, sim, year)
+    if drift is not None:
+        checks["medicaid_relative_index_max_abs_diff"] = drift
+    if health_tanf.model_applies_federal_test(sim):
+        checks["federal_match_flags"] = {
+            route: value / 1e9
+            for route, value in health_tanf.model_federal_match_check(sim, year).items()
+        }
+    return checks
 
 
 def _metrics_row(metrics):
@@ -651,8 +814,13 @@ def _run_one(
     checkpoint_key=None,
     checkpoint_fingerprint=None,
     unit_budget=None,
+    medicaid_denominator_by_state=None,
 ):
-    """Run a single scenario from a fresh microsimulation."""
+    """Run a single scenario from a fresh microsimulation.
+
+    ``medicaid_denominator_by_state`` comes from the baseline, computed in this
+    process or read from its checkpoint. A model that needs it refuses None.
+    """
     key = scenario_checkpoint_key(
         checkpoint_key or scenario.label, scenario, capital_income_vars, year
     )
@@ -677,10 +845,14 @@ def _run_one(
         labor_income_vars=LABOR_INCOME_VARS,
     )
 
+    # First, while nothing has been calculated in the branch.
+    health = _scenario_health_frame(branch, medicaid_denominator_by_state, year)
     metrics = extract_results(branch, scenario.label, year=year)
-    revenue = revenue_components(branch, year=year, local_lines=False)
-    delta = net_fiscal_impact(revenue, baseline_revenue)
-    states = state_revenue_components(branch, year=year)
+    revenue = revenue_components(
+        branch, year=year, health_frame=health, local_lines=False, chart_lines=False
+    )
+    delta = net_fiscal_impact(revenue, baseline_revenue, chart_lines=False)
+    states = state_revenue_components(branch, year=year, health_frame=health)
 
     row = {
         "scenario": scenario.to_dict(),
@@ -699,27 +871,31 @@ def _run_one(
             ),
         },
         "social_security_cap": social_security_cap_diagnostics(branch, year),
-        "state_deltas": _state_delta_rows(states, baseline_states),
+        "state_deltas": _add_state_health(
+            _state_delta_rows(states, baseline_states), states, baseline_states
+        ),
     }
     row.update(_metrics_row(metrics))
     row.update(_fiscal_row(delta))
+    row.update(_health_row(delta))
+    row.update(_health_checks(sim, branch, year))
 
     if verbose:
         print(
             f"    revenue {row['total_rev_change_b']:+,.1f}B"
+            f" (with health {row['total_rev_change_with_health_b']:+,.1f}B)"
             f"  payroll {row['payroll_change_b']:+,.1f}B"
             f"  poverty {row['spm_poverty_rate']:.2%}"
             f"  net Gini {row['net_gini']:.4f}",
             flush=True,
         )
 
-    del branch, sim
+    del branch, sim, health
     gc.collect()
     append_checkpoint(checkpoint_path, key, row, checkpoint_fingerprint)
     return row
 
 
-@branch_arrays.sharing_where_ported()
 def run_ai_scenarios(
     scenarios=None,
     year=TARGET_YEAR,
@@ -747,7 +923,45 @@ def run_ai_scenarios(
 
     `input_version="v1.0.0"` restores the July labor shares and the rounded
     CBO factor used in the original replication, including in both sweeps.
+
+    Each scenario prices its Medicaid enrollees at the baseline's cost per
+    enrollee (`_scenario_health_frame`). Before policyengine-us 2.180.1 that
+    takes the baseline's Medicaid denominators, which the baseline's checkpoint
+    unit keeps as one number per state, and it leaves one exception, in New York
+    and Vermont (`health_tanf.price_medicaid_at_baseline`).
+
+    Runs on a deep stack (`run_with_deep_stack`), as the shift sweep does: a
+    scenario branch's first Medicaid read can recurse past Python's default
+    limit. Branches share arrays where `analysis.branch_arrays` applies.
     """
+    return run_with_deep_stack(
+        _run_ai_scenarios,
+        scenarios=scenarios,
+        year=year,
+        microsim_factory=microsim_factory,
+        capital_income_vars=capital_income_vars,
+        realization_sweep=realization_sweep,
+        include_capital_scope_sensitivity=include_capital_scope_sensitivity,
+        verbose=verbose,
+        checkpoint_path=checkpoint_path,
+        max_new_units=max_new_units,
+        input_version=input_version,
+    )
+
+
+@branch_arrays.sharing_where_ported()
+def _run_ai_scenarios(
+    scenarios,
+    year,
+    microsim_factory,
+    capital_income_vars,
+    realization_sweep,
+    include_capital_scope_sensitivity,
+    verbose,
+    checkpoint_path,
+    max_new_units,
+    input_version,
+):
     if input_version not in INPUT_VERSIONS:
         raise ValueError(f"Unknown Budget Lab input version {input_version!r}")
     budget = UnitBudget(max_new_units)
@@ -772,15 +986,24 @@ def run_ai_scenarios(
         baseline_revenue = cached_baseline["revenue"]
         baseline_states = cached_baseline["states"]
         metadata = cached_baseline["metadata"]
+        denominator_by_state = cached_baseline.get("medicaid_denominator_by_state")
     else:
         budget.spend()
         baseline = microsim_factory()
         counted_once = count_tanf_once(baseline, year)
         baseline_metrics = extract_results(baseline, "Baseline", year=year)
-        baseline_revenue = revenue_components(baseline, year=year, local_lines=False)
-        baseline_states = state_revenue_components(baseline, year=year)
+        health = _health_frame(baseline, year)
+        baseline_revenue = revenue_components(
+            baseline, year=year, health_frame=health, local_lines=False, chart_lines=False
+        )
+        baseline_states = state_revenue_components(
+            baseline, year=year, health_frame=health
+        )
+        # None where the model prices each branch at the baseline itself.
+        denominator_by_state = health_tanf.medicaid_denominator_by_state(baseline, year)
         metadata = {
             **_metadata(baseline, year, capital_income_vars),
+            "health_programs": health_tanf.programs_metadata(baseline, year),
             "labor_income_vars": list(LABOR_INCOME_VARS),
             "tanf_counted_once": {
                 **counted_once,
@@ -791,12 +1014,16 @@ def run_ai_scenarios(
         }
         baseline_row = {
             "scenario": {"name": "Baseline", "label": "Baseline"},
-            "context": _baseline_context(
-                baseline, year, capital_income_vars, LABOR_INCOME_VARS
-            ),
+            "context": {
+                **_baseline_context(
+                    baseline, year, capital_income_vars, LABOR_INCOME_VARS
+                ),
+                **{name: baseline_revenue[key] / 1e9 for name, key in HEALTH_LEVELS},
+            },
         }
         baseline_row.update(_metrics_row(baseline_metrics))
-        del baseline
+        baseline_row.update(_health_checks(baseline, baseline, year))
+        del baseline, health
         gc.collect()
         append_checkpoint(
             checkpoint_path,
@@ -806,6 +1033,7 @@ def run_ai_scenarios(
                 "revenue": baseline_revenue,
                 "states": baseline_states,
                 "metadata": metadata,
+                "medicaid_denominator_by_state": denominator_by_state,
             },
             checkpoint_fingerprint,
         )
@@ -817,6 +1045,7 @@ def run_ai_scenarios(
         "run_date": datetime.now(timezone.utc).date().isoformat(),
         "budget_lab_version": input_version,
         "shock_revision": SHOCK_REVISION,
+        "output_revision": OUTPUT_REVISION,
         "description": JULY_DESCRIPTION if july else DESCRIPTION,
         "model_url": MODEL_URL,
         "corporate_tax_scope_note": CORPORATE_TAX_SCOPE_NOTE,
@@ -858,6 +1087,7 @@ def run_ai_scenarios(
             checkpoint_fingerprint=checkpoint_fingerprint,
             checkpoint_key=key,
             unit_budget=budget,
+            medicaid_denominator_by_state=denominator_by_state,
         )
 
     rows = [run_one(f"grid:{scenario.label}", scenario) for scenario in scenarios]

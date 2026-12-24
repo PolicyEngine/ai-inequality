@@ -99,7 +99,9 @@ enrollees in each simulation (``medicaid_slcsp_state_denominator``). Left to
 itself, a branch that adds enrollees cuts every enrollee's cost and keeps the
 state's total. ``price_medicaid_at_baseline`` gives a branch the baseline's
 denominator, as policyengine-us's reform branches do, so each new enrollee adds
-the baseline's cost per enrollee. From policyengine-us 2.180.1, the model
+the baseline's cost per enrollee. In New York and Vermont that holds only while
+the same members of a tax unit enroll (``price_medicaid_at_baseline``). From
+policyengine-us 2.180.1, the model
 prices each enrollee from fixed per-enrollee amounts by state and cost group,
 and a branch reads the cost index that spreads them from its root simulation
 (``prices_medicaid_at_baseline_itself``), so a new enrollee already adds the
@@ -1184,6 +1186,51 @@ def medicaid_denominator(sim, year):
     return np.asarray(sim.calculate(MEDICAID_DENOMINATOR, period=year), dtype=float)
 
 
+def _person_states(sim, year):
+    return np.asarray(
+        sim.calculate("state_code_str", period=year, map_to="person")
+    ).astype(str)
+
+
+def medicaid_denominator_by_state(sim, year):
+    """``medicaid_denominator`` as one number per state, keyed by state code.
+
+    The denominator is a state total that policyengine-us repeats for each of
+    the state's people, so these few numbers hold all of it, and a run can keep
+    them between processes without keeping an array of people. Refuses a
+    denominator that differs within a state. None where ``medicaid_denominator``
+    returns None.
+    """
+    denominator = medicaid_denominator(sim, year)
+    if denominator is None:
+        return None
+    state = _person_states(sim, year)
+    by_state = {}
+    for code in np.unique(state):
+        values = np.unique(denominator[state == code])
+        if len(values) != 1:
+            raise ValueError(
+                f"{MEDICAID_DENOMINATOR} takes {len(values)} values in {code}, not one"
+            )
+        by_state[str(code)] = float(values[0])
+    return by_state
+
+
+def medicaid_denominator_from_states(sim, by_state, year):
+    """Each person's denominator from ``medicaid_denominator_by_state``'s numbers.
+
+    None for None. Refuses a simulation with people in a state the numbers
+    leave out.
+    """
+    if by_state is None:
+        return None
+    codes, index = np.unique(_person_states(sim, year), return_inverse=True)
+    missing = sorted(set(codes.tolist()) - set(by_state))
+    if missing:
+        raise ValueError(f"no baseline {MEDICAID_DENOMINATOR} for {', '.join(missing)}")
+    return np.asarray([by_state[code] for code in codes.tolist()], dtype=float)[index]
+
+
 def price_medicaid_at_baseline(branch, denominator, year):
     """Price a branch's Medicaid enrollees at the baseline's cost per enrollee.
 
@@ -1192,6 +1239,14 @@ def price_medicaid_at_baseline(branch, denominator, year):
     the cost indices of the state's enrollees in the same simulation. With the
     baseline's denominator, each enrollee costs what an enrollee with that cost
     index costs in the baseline, so the state's total moves with enrollment.
+
+    The cost index stays the branch's own. In every state but two it depends on age
+    and place alone, so an enrollee costs what they cost in the baseline. New York
+    and Vermont rate families by tier: there policyengine-us splits a tier's
+    premium equally among the tax unit's enrolled members, so when a parent
+    joins or leaves Medicaid, the cost of a child who stays enrolled changes
+    too. We haven't measured how much of a change in spending that explains.
+    The model freezes the index at the baseline's from 2.180.1.
 
     Does nothing where the model prices a branch at the baseline itself
     (``prices_medicaid_at_baseline_itself``), and refuses a missing
@@ -1210,3 +1265,22 @@ def price_medicaid_at_baseline(branch, denominator, year):
             "baseline's before calculating anything that depends on it"
         )
     branch.set_input(MEDICAID_DENOMINATOR, year, np.asarray(denominator, dtype=float))
+
+
+def check_enrollees_priced(branch, year):
+    """Refuse a priced branch whose Medicaid enrollees cost nothing.
+
+    A state with no enrollee in the baseline has a denominator of zero, and
+    ``medicaid_cost_if_enrolled`` returns zero there. So the baseline has no
+    price for people a branch enrolls in that state, and their cost would go
+    missing. Call it on a branch ``price_medicaid_at_baseline`` has priced.
+    """
+    enrolled = np.asarray(branch.calculate("medicaid_enrolled", period=year), dtype=bool)
+    weight = np.asarray(branch.calculate("person_weight", period=year), dtype=float)
+    unpriced = enrolled & (weight > 0) & (medicaid_denominator(branch, year) <= 0)
+    if unpriced.any():
+        states = ", ".join(np.unique(_person_states(branch, year)[unpriced]))
+        raise ValueError(
+            f"the baseline enrolls nobody in Medicaid in {states}, so it has no cost "
+            "per enrollee for the people this branch enrolls there"
+        )
