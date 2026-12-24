@@ -11,7 +11,9 @@ It writes OUT.json only if the files hold one run:
 - each records its run date and the engine, data file, code commit and labor
   income variables it used, from committed code, and all but the date are the
   same in every file;
-- their 0% rows and baseline facts match, number by number;
+- the 0% rows and baseline facts of every two files match, number by number;
+- each shift's decile impacts hold the baseline's ten deciles, finite and
+  measured against its baseline means;
 - together they hold every shift in the grid once, or in ``--levels``, and each
   shifted row holds the same finite numbers for the same states.
 
@@ -31,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import itertools
 import json
 import math
 import sys
@@ -140,13 +143,50 @@ def record_problems(sweep):
     if shifts.count(0) != 1:
         found.append(f"expected one 0% row, found {shifts.count(0)}")
     impacts = (metadata.get("baseline_facts") or {}).get("decile_impacts")
-    if impacts and sorted(row["shift_pct"] for row in impacts["scenarios"]) != sorted(shifts):
-        found.append("the decile impacts cover other shifts than the rows")
+    if impacts:
+        if sorted(row["shift_pct"] for row in impacts["scenarios"]) != sorted(shifts):
+            found.append("the decile impacts cover other shifts than the rows")
+        found += decile_problems(impacts)
+    return found
+
+
+def _decile_numbers(baseline, decile, shift):
+    """What a decile's entry must hold for its weight and baseline mean, and its change."""
+    before, after = baseline["mean_net"], decile["mean_net"]
+    return {
+        "decile": baseline["decile"],
+        "weight": baseline["weight"],
+        "baseline_mean_net": before,
+        "delta_mean_net": after - before,
+        "pct_change": (after / before - 1) * 100 if before > 0 else None,
+        "mean_net": before if shift == 0 else after,
+    }
+
+
+def decile_problems(impacts):
+    """Decile entries that don't follow from the file's own baseline deciles."""
+    baseline = impacts["baseline_mean_net_by_decile"]
+    if [row.get("decile") for row in baseline] != list(range(1, 11)):
+        return ["the baseline deciles aren't 1 to 10"]
+    found = []
+    for row in impacts["scenarios"]:
+        label = f"{row['shift_pct']}% deciles"
+        if [d.get("decile") for d in row["deciles"]] != list(range(1, 11)):
+            found.append(f"{label}: not deciles 1 to 10")
+            continue
+        for ours, decile in zip(baseline, row["deciles"]):
+            name = f"{label}: decile {decile['decile']}"
+            numbers = (ours.get("mean_net"), ours.get("weight"), decile.get("mean_net"))
+            if not all(_is_number(value) and math.isfinite(value) for value in numbers):
+                found.append(f"{name} lacks a finite mean or weight")
+                continue
+            expected = _decile_numbers(ours, decile, row["shift_pct"])
+            found += [f"{name}: {p}" for p in differences(expected, decile)]
     return found
 
 
 def pair_problems(first, other):
-    """Where another file's run or 0% row differs from the first file's."""
+    """Where one file's run or 0% row differs from another's."""
     found = record_differences(first["metadata"], other["metadata"])
     if first.get("year") != other.get("year"):
         found.append(f"year differs: {first.get('year')!r} and {other.get('year')!r}")
@@ -181,10 +221,14 @@ def join(sweeps, levels=SHIFT_GRID):
     problems = [f"{name}: {p}" for name, s in sweeps.items() for p in record_problems(s)]
     if problems:
         return None, problems
-    (first_name, first), *others = sweeps.items()
+    # Every pair: two files can each sit within the tolerance of a third and
+    # still lie further apart than it allows.
     problems = [
-        f"{first_name} and {name}: {p}" for name, s in others for p in pair_problems(first, s)
+        f"{one} and {other}: {p}"
+        for (one, s), (other, t) in itertools.combinations(sweeps.items(), 2)
+        for p in pair_problems(s, t)
     ]
+    first = next(iter(sweeps.values()))
     shifted = [row for s in sweeps.values() for row in s["scenarios"] if row["shift_pct"] != 0]
     held = sorted([0] + [row["shift_pct"] for row in shifted])
     if held != sorted(levels):
