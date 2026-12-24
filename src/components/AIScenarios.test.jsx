@@ -231,6 +231,53 @@ describe("AIScenarios", () => {
     );
   });
 
+  // Made-up amounts that take each revenue axis below and above zero. The small
+  // one gives ticks under $10B, which stay whole: "$6B", not "$6.0B".
+  it.each([150, 12])("signs falls only on every revenue axis, $%iB", (size) => {
+    const mixed = {
+      ...scenariosData,
+      scenarios: scenariosData.scenarios.map((row) => ({
+        ...row,
+        revenueChange:
+          row.inequality === "proportional" && !row.holdSharesFixed
+            ? -size
+            : size,
+      })),
+      sensitivities: {
+        ...scenariosData.sensitivities,
+        realization: [
+          { realizationRate: 0, revenueChange: -size },
+          { realizationRate: 1, revenueChange: size },
+        ],
+      },
+    };
+    const { container } = render(
+      <MemoryRouter>
+        <AIScenarios scenariosData={mixed} />
+      </MemoryRouter>,
+    );
+    const axes = [...container.querySelectorAll(".recharts-wrapper")]
+      .map((chart) =>
+        [
+          ...chart.querySelectorAll(
+            ".recharts-yAxis-tick-labels .recharts-cartesian-axis-tick-value",
+          ),
+        ].map((tick) => tick.textContent),
+      )
+      // Every y-axis but the poverty chart's, which prints percentage points.
+      .filter((ticks) => !ticks.some((tick) => tick.endsWith("pp")));
+    // The tilt chart, the wage variants and the realization chart.
+    expect(axes).toHaveLength(3);
+    for (const [index, ticks] of axes.entries()) {
+      for (const tick of ticks) {
+        expect(tick, `axis ${index}`).toMatch(/^(?:-?\$[1-9]\d*|\$0)B$/);
+      }
+      expect(ticks, `axis ${index}`).toContain("$0B");
+      expect(ticks.some((tick) => tick.startsWith("-$"))).toBe(true);
+      expect(ticks.some((tick) => /^\$[1-9]/.test(tick))).toBe(true);
+    }
+  });
+
   it("shows the revised realization and scope results from the payload", () => {
     render(
       <MemoryRouter>
