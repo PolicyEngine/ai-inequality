@@ -29,6 +29,7 @@ import {
   ZERO_LINE,
   fitTooltipProps,
 } from "../charts/kitTheme";
+import { billions } from "../charts/billions";
 import BottomTitle from "../charts/BottomTitle";
 import {
   SCENARIO_CAPITAL,
@@ -87,6 +88,8 @@ const TILT_COST_MARGIN = { left: 20, right: 30, top: 10 };
 const VARIANT_MARGIN = { left: 12, right: 12, top: 10 };
 const REALIZATION_MARGIN = { left: 20, right: 30, top: 10, bottom: 30 };
 
+// The revenue axes sign falls only: "-$75B", "$0B", "$75B".
+const axisBillions = (value) => billions(value, { sign: value < 0 });
 const fmtBillions = (value) =>
   `${value >= 0 ? "+" : "−"}$${Math.abs(value).toFixed(0)}B`;
 const fmtPp = (value) =>
@@ -184,7 +187,7 @@ function TiltCostChart({ scenarios }) {
           <XAxis {...AXIS_PROPS} dataKey="name" />
           <YAxis
             {...AXIS_PROPS}
-            tickFormatter={(v) => `$${v}B`}
+            tickFormatter={axisBillions}
             label={{
               value: "Revenue change ($B)",
               angle: -90,
@@ -245,7 +248,7 @@ function VariantPairCharts({ scenarios, scenarioName }) {
           <BarChart data={rows} margin={VARIANT_MARGIN}>
             <CartesianGrid stroke={COLOR_GRID} strokeDasharray="3 3" />
             <XAxis {...AXIS_PROPS} dataKey="variant" tick={SMALL_TICK} />
-            <YAxis {...AXIS_PROPS} tickFormatter={(v) => `$${v}B`} />
+            <YAxis {...AXIS_PROPS} tickFormatter={axisBillions} />
             <Tooltip
               {...fitTooltipProps(VARIANT_MARGIN)}
               formatter={(value) => [fmtBillions(value), "Revenue change"]}
@@ -329,7 +332,7 @@ function RealizationChart({ rows, breakeven }) {
           />
           <YAxis
             {...AXIS_PROPS}
-            tickFormatter={(v) => `$${v}B`}
+            tickFormatter={axisBillions}
             label={{
               value: "Revenue change ($B)",
               angle: -90,
