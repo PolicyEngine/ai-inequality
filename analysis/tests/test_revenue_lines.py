@@ -26,7 +26,6 @@ import sys
 
 import pytest
 
-from analysis import fiscal
 from analysis import revenue_lines as rl
 
 SWEEP_PATH = os.path.join(rl.ROOT, rl.SWEEP)
@@ -41,6 +40,15 @@ IDENTITY_TOLERANCE_B = 1.25e-5
 
 #: Three stored values, each rounded to six decimals.
 HEALTH_TOLERANCE_B = 1.5e-6
+
+#: The taxes the saved sweep keeps out of both its federal and its state lines.
+TAXES_OUTSIDE_LINES = (
+    "additional_medicare_tax",
+    "employee_state_payroll_tax",
+    "flat_tax",
+    "local_income_tax_before_refundable_credits",
+    "local_occupational_tax",
+)
 
 #: The tolerance compare_shift_sweeps.check_sweep holds the sweep's own
 #: float64 identities to.
@@ -172,8 +180,7 @@ def test_the_states_combined_add_up_the_state_rows(shift):
 def test_the_taxes_outside_both_lines_are_their_parts(shift):
     line = at(shift)
     row = next(r for r in sweep()["scenarios"] if r["shift_pct"] == shift)
-    parts = math.fsum(row[f"{tax}_change_b"] for tax in fiscal.OUTSIDE_CHART_TAXES)
-    assert len(fiscal.OUTSIDE_CHART_TAXES) == 5
+    parts = math.fsum(row[f"{tax}_change_b"] for tax in TAXES_OUTSIDE_LINES)
     assert parts == pytest.approx(row["taxes_outside_charts_change_b"], abs=1e-9)
     assert line["taxes_outside_charts_change_b"] == pytest.approx(parts, abs=2e-6)
     for tax in ("additional_medicare_tax", "employee_state_payroll_tax", "local_occupational_tax"):

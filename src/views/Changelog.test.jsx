@@ -13,6 +13,9 @@ import { memoMarkdown } from "../data/memoContent";
 import scenariosData from "../data/aiScenariosData.json";
 import sweepData from "../data/shiftSweepData.json";
 import sepTest from "../../analysis/outputs/shift_sep_test.json";
+// The runs the December 23 entry describes. The entry stays as history when a
+// rerun replaces the live data, so its figures are checked against this copy.
+import december23 from "../../tests/fixtures/changelog-2026-12-23.json";
 
 function renderAt(path) {
   window.history.replaceState(null, "", `${path}/changelog`);
@@ -36,6 +39,16 @@ function row(markdown, label) {
 }
 
 const flat = (text) => text.replace(/\s+/g, " ");
+
+// "2026-12-22" -> "December 22, 2026"
+const usDate = (iso) =>
+  new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-US", {
+    dateStyle: "long",
+    timeZone: "UTC",
+  });
+
+const ranOn = ({ runDate, countryModelVersion }) =>
+  `on ${usDate(runDate)}, with policyengine-us ${countryModelVersion}`;
 
 describe("Changelog", () => {
   afterEach(() => {
@@ -90,13 +103,35 @@ describe("Changelog", () => {
     );
   });
 
-  it("names the run the scenarios' data record", () => {
-    const { runDate } = scenariosData.metadata;
-    expect(runDate).toBe("2026-12-22");
+  it("names the scenario run the December 23 entry describes", () => {
     expect(flat(changelogMarkdown)).toContain(
       "We ran the new scenarios on December 22, 2026, with policyengine-us 1.764.6",
     );
-    expect(JSON.stringify(scenariosData.metadata)).toContain("1.764.6");
+    expect(ranOn(december23.scenarios)).toBe(
+      "on December 22, 2026, with policyengine-us 1.764.6",
+    );
+  });
+
+  it("names the run behind the scenarios the site shows", () => {
+    expect(flat(changelogMarkdown)).toContain(ranOn(scenariosData.metadata));
+  });
+
+  // A rerun replaces the live sweep and leaves the entry as it is, so this
+  // check is skipped once the site shows another run.
+  it.skipIf(
+    sweepData.metadata.code_commit !== december23.sweep.code_commit,
+  )("holds the live sweep's own figures in the frozen copy", () => {
+    const { metadata, scenarios } = sweepData;
+    expect(metadata.country_model_version).toBe(
+      december23.sweep.country_model_version,
+    );
+    expect(scenarios).toMatchObject(december23.sweep.scenarios);
+    const { deciles } = metadata.baseline_facts.decile_impacts.scenarios.find(
+      (s) => s.shift_pct === 100,
+    );
+    expect(
+      Object.fromEntries(deciles.map((d) => [d.decile, d.pct_change])),
+    ).toEqual(december23.sweep.decile_pct_change_at_100);
   });
 
   it("carries the memo's update date", () => {
@@ -104,22 +139,17 @@ describe("Changelog", () => {
     expect(changelogMarkdown).toContain(`## ${updated}: `);
   });
 
-  it("gives the shift experiment's Gini changes and middle deciles as its data do", () => {
+  it("gives the shift experiment's Gini changes and middle deciles as its data did", () => {
+    const { scenarios, decile_pct_change_at_100: losses } = december23.sweep;
     const [first, last] = [0, 100].map((pct) =>
-      sweepData.scenarios.find((s) => s.shift_pct === pct),
+      scenarios.find((s) => s.shift_pct === pct),
     );
     const net = (last.net_gini - first.net_gini).toFixed(3);
     const market = (last.market_gini - first.market_gini).toFixed(3);
     expect(flat(changelogMarkdown)).toContain(
       `the Gini index rises ${net} with taxes and benefits and ${market} without them`,
     );
-    const { deciles } =
-      sweepData.metadata.baseline_facts.decile_impacts.scenarios.find(
-        (s) => s.shift_pct === 100,
-      );
-    const [fifth, sixth] = [5, 6].map(
-      (n) => deciles.find((d) => d.decile === n).pct_change,
-    );
+    const [fifth, sixth] = [losses[5], losses[6]];
     expect(fifth).toBeLessThan(sixth);
     expect(Math.round(fifth / 10)).toBe(-5);
     expect(Math.round(sixth / 10)).toBe(-5);
@@ -148,7 +178,7 @@ describe("Changelog", () => {
     expect(gap(cut.scenarios, 50, "net_gini")).toBeLessThan(0);
     const withHealth = "net_gini_including_health_benefits";
     for (const scenarios of [
-      sweepData.scenarios,
+      december23.sweep.scenarios,
       stored.scenarios,
       cut.scenarios,
     ]) {

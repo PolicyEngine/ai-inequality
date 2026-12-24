@@ -876,8 +876,47 @@ def test_a_scenario_refuses_a_baseline_without_denominators(monkeypatch):
 
 
 RAPID = build_scenario("Rapid")
-#: What the runner on main called these two units on 24 December 2026 (21b96cd).
+#: What the runner on main called these two units on 24 December 2026 (21b96cd),
+#: and the settings and scenario it made the names from. All three are written
+#: out, because a later shock revision leaves that checkpoint as it was.
 KEYS_BEFORE_HEALTH = ("baseline@00f80b61b790", "grid:Rapid / proportional@3e75563bcf53")
+SETTINGS_BEFORE_HEALTH = {
+    "shock_revision": 2,
+    "year": 2030,
+    "capital_income_vars": [
+        "long_term_capital_gains",
+        "short_term_capital_gains",
+        "taxable_interest_income",
+        "qualified_dividend_income",
+        "non_qualified_dividend_income",
+        "rental_income",
+        "partnership_s_corp_income",
+        "taxable_pension_income",
+        "taxable_ira_distributions",
+    ],
+    "labor_income_vars": [
+        "employment_income",
+        "self_employment_income",
+        "sstb_self_employment_income",
+    ],
+    "passthrough_var": "partnership_s_corp_income",
+    "passthrough_capital_share": 0.25,
+}
+RAPID_BEFORE_HEALTH = {
+    "name": "Rapid",
+    "label": "Rapid / proportional",
+    "annual_gdp_growth": 0.033,
+    "target_labor_share": 0.52,
+    "baseline_labor_share": 0.555,
+    "inequality": "proportional",
+    "realization_rate": 1.0,
+    "hold_shares_fixed": False,
+    "gdp_growth": 0.07166636378284252,
+    "capital_growth": 0.15595472947362807,
+    "effective_capital_growth": 0.15595472947362807,
+    "labor_growth": 0.004083800301041524,
+    "inequality_lambda": 1.0,
+}
 
 
 def test_a_checkpoint_from_before_health_is_not_resumed(monkeypatch, tmp_path):
@@ -886,23 +925,13 @@ def test_a_checkpoint_from_before_health_is_not_resumed(monkeypatch, tmp_path):
         runner.scenario_checkpoint_key(f"grid:{RAPID.label}", RAPID, CAPITAL_INCOME_VARS),
     )
     assert not set(keys) & set(KEYS_BEFORE_HEALTH)
-    # The keys above name these units and no others: they differ from today's by
-    # the output revision alone.
-    settings = runner._shock_settings
-    with monkeypatch.context() as patched:
-        patched.setattr(
-            runner,
-            "_shock_settings",
-            lambda *args: {
-                k: v for k, v in settings(*args).items() if k != "output_revision"
-            },
-        )
-        assert KEYS_BEFORE_HEALTH == (
-            runner.baseline_checkpoint_key(TARGET_YEAR, CAPITAL_INCOME_VARS),
-            runner.scenario_checkpoint_key(
-                f"grid:{RAPID.label}", RAPID, CAPITAL_INCOME_VARS
-            ),
-        )
+    # The old keys are real ones: that runner's settings, which held no output
+    # revision, give them.
+    scenario = {"scenario": RAPID_BEFORE_HEALTH, **SETTINGS_BEFORE_HEALTH}
+    assert KEYS_BEFORE_HEALTH == (
+        f"baseline@{runner._digest(SETTINGS_BEFORE_HEALTH)}",
+        f"grid:Rapid / proportional@{runner._digest(scenario)}",
+    )
 
     path = tmp_path / "checkpoint.jsonl"
     old = {"row": {"context": {}}, "revenue": {}, "states": {}, "metadata": {}}

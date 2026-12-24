@@ -5,9 +5,12 @@
 are checked here against ``analysis/outputs/ai_scenarios.json`` at the
 precision each column prints, so a rerun that changes a cell fails CI until the
 memo is updated. The memo's generated copy must also match its source.
+
+These tests compare published text with saved results, never with the code that
+makes the next ones. A fix to that code changes no page until someone reruns it,
+so don't import its constants here.
 """
 
-import ast
 import json
 import re
 from datetime import datetime
@@ -17,15 +20,6 @@ import pandas as pd
 import pytest
 
 from analysis import reconcile_budget_lab as bridge
-from analysis.ai_scenarios import (
-    CBO_CUMULATIVE_GROWTH_FACTOR,
-    CBO_GROWTH_2026,
-    CBO_GROWTH_2027_ON,
-    LABOR_INCOME_VARS,
-    rescale_labor_income,
-)
-from analysis.compute_ai_scenarios import SHOCK_REVISION
-from analysis.fiscal import OUTSIDE_CHART_TAXES
 
 ROOT = Path(__file__).resolve().parents[2]
 MEMO = ROOT / "ai-scenarios-memo.md"
@@ -44,6 +38,9 @@ DATA_TEST = ROOT / "analysis" / "outputs" / "data_sensitivity.json"
 #: How far each fix to our code moves the scenarios (see _fix).
 FIX_SIZES = ROOT / "analysis" / "outputs" / "fix_sizes.json"
 VALUES = ROOT / "paper" / "values_generated.tex"
+#: The live income-shift sweep and the live state results.
+SWEEP = ROOT / "src" / "data" / "shiftSweepData.json"
+STATES = ROOT / "src" / "data" / "stateExposureData.json"
 
 
 def _num(text):
@@ -79,6 +76,40 @@ def _grid_row(run, label):
         if row["scenario"]["label"] == label:
             return row
     raise KeyError(label)
+
+
+def _cbo_growth_factor(run):
+    """CBO's five-year growth factor, from the growth each saved scenario adds to it."""
+    factors = [
+        (1 + s["annual_gdp_growth"]) ** 5 / (1 + s["gdp_growth"])
+        for s in (row["scenario"] for row in run["scenarios"])
+    ]
+    assert factors == pytest.approx([factors[0]] * 12, rel=1e-12)
+    return factors[0]
+
+
+def _taxes_beyond_the_columns(row):
+    """The household tax change that the income, payroll and state columns leave out."""
+    columns = (
+        "fed_income_tax",
+        "employee_ss_tax",
+        "employee_medicare_tax",
+        "self_employment_tax",
+        "state_tax",
+    )
+    return row["household_tax_change_b"] - sum(row[f"{c}_change_b"] for c in columns)
+
+
+def _revenue_counts_the_additional_medicare_tax(run):
+    """Whether the saved revenue holds that tax, which a separate run measured.
+
+    In every Rapid case, taking it out of the taxes beyond the columns must leave
+    less than was there. If revenue left it out, taking it out would leave more.
+    """
+    medicare = bridge.load_additional_medicare(run)
+    assert medicare.keys() == {f"Rapid / {case}" for case in bridge.CASES}
+    beyond = {label: _taxes_beyond_the_columns(_grid_row(run, label)) for label in medicare}
+    return all(abs(beyond[label] - tax) < abs(beyond[label]) for label, tax in medicare.items())
 
 
 def test_baseline_line(run):
@@ -123,9 +154,7 @@ def test_what_the_payroll_column_leaves_out(run):
         r"also includes the Additional Medicare Tax, unemployment taxes and state payroll "
         r"taxes, and it subtracts refundable credits and benefits\.",
     )
-    assert {"additional_medicare_tax", "employee_state_payroll_tax"} <= {
-        *OUTSIDE_CHART_TAXES
-    }
+    assert _revenue_counts_the_additional_medicare_tax(run)
     parts = ("employee_ss", "employee_medicare", "employer_ss", "employer_medicare")
     keys = [f"{part}_tax_change_b" for part in parts] + ["self_employment_tax_change_b"]
     for row in run["scenarios"]:
@@ -142,6 +171,9 @@ def test_what_the_payroll_column_leaves_out(run):
     paid_out = fixed["refundable_credits_change_b"] + fixed["benefits_change_b"]
     # Every worker earns more there, so the taxes left out add revenue.
     assert fixed["total_rev_change_b"] > columns - paid_out
+    # Workers' state payroll taxes add some beyond the Additional Medicare Tax.
+    medicare = bridge.load_additional_medicare(run)["Rapid / shares fixed"]
+    assert _taxes_beyond_the_columns(fixed) > medicare > 0
     # Employers owe more than the two federal taxes that the column counts.
     federal = fixed["employer_ss_tax_change_b"] + fixed["employer_medicare_tax_change_b"]
     assert fixed["employer_payroll_change_b"] > federal
@@ -217,14 +249,25 @@ def test_lambda_is_one_less_or_plus_rapids_added_growth(run):
     compressive, expansive = (
         _grid_row(run, f"Rapid / {case}")["scenario"] for case in ("compressive", "expansive")
     )
-    added = (1 + compressive["annual_gdp_growth"]) ** 5 / CBO_CUMULATIVE_GROWTH_FACTOR - 1
+    added = compressive["gdp_growth"]
     assert float(printed) == round(100 * added, 1)
     assert compressive["inequality_lambda"] == pytest.approx(1 - added, abs=1e-12)
     assert expansive["inequality_lambda"] == pytest.approx(1 + added, abs=1e-12)
 
 
+def _scaled_earnings(row, incomes):
+    """Earnings after a saved scenario's change: one factor when wages all scale
+    alike, and Y1 = Y0 * (Y0 / crossover) ** (lambda - 1) when their spread changes."""
+    exponent = row["diagnostics"]["inequality_lambda"]
+    assert exponent == row["scenario"]["inequality_lambda"]
+    if exponent == 1:
+        return incomes * (1 + row["scenario"]["labor_growth"])
+    crossover = row["diagnostics"]["labor_crossover_income"]
+    return incomes * (incomes / crossover) ** (exponent - 1)
+
+
 def test_what_lambda_does_to_low_and_high_incomes(run):
-    """The run's own exponents, on incomes either side of one crossover."""
+    """The run's own exponents and crossovers, on incomes either side of them."""
     _memo_has(
         r"We count a worker's wages and nonfarm self-employment income as earnings, positive "
         r"amounts only\."
@@ -235,13 +278,9 @@ def test_what_lambda_does_to_low_and_high_incomes(run):
     )
     incomes = pd.Series([5_000.0, 20_000.0, 60_000.0, 140_000.0, 400_000.0, 2_000_000.0])
     for case, below in (("compressive", 1), ("expansive", -1)):
-        scenario = _grid_row(run, f"Rapid / {case}")["scenario"]
-        lam = scenario["inequality_lambda"]
-        assert (lam < 1) is (below == 1)
-        moved = rescale_labor_income(
-            incomes.to_numpy(), [1.0] * len(incomes), scenario["labor_growth"], lam
-        )
-        change = below * (moved - incomes.to_numpy())
+        row = _grid_row(run, f"Rapid / {case}")
+        assert (row["scenario"]["inequality_lambda"] < 1) is (below == 1)
+        change = below * (_scaled_earnings(row, incomes) - incomes).to_numpy()
         assert change[0] > 0 > change[-1]
         # The change crosses zero once.
         assert sum((a > 0) != (b > 0) for a, b in zip(change, change[1:])) == 1
@@ -250,12 +289,12 @@ def test_what_lambda_does_to_low_and_high_incomes(run):
 def test_calibration_inputs_written_in_the_method_texts(run, paper):
     """The method note and the paper's method and limits print the inputs by hand."""
     note, method = "analysis/AI_SCENARIOS.md", "paper/sections/methodology.tex"
-    path = [100 * CBO_GROWTH_2026, 100 * CBO_GROWTH_2027_ON]
+    total = _cbo_growth_factor(run)
     share = _grid_row(run, "Rapid / proportional")["scenario"]["baseline_labor_share"]
     growth = r"CBO growth of ([\d.]+)% in 2026 and ([\d.]+)% a year after that, "
-    _prints(_says(note, growth + "or"), path, 1)
-    _prints(_says(method, growth + "which compounds"), path, 1)
-    total = CBO_CUMULATIVE_GROWTH_FACTOR
+    for path, rest in ((note, "or"), (method, "which compounds")):
+        first, later = (float(rate) / 100 for rate in _says(path, growth + rest))
+        assert (1 + first) * (1 + later) ** 4 == pytest.approx(total, rel=1e-12), path
     _prints(_says(note, r"or ([\d.]+)% over five years"), [100 * (total - 1)], 2)
     _prints(_says(method, r"G_\{mathrm\{CBO\}\} approx ([\d.]+)\$, and"), [total], 4)
     _prints(_says(note, r"BASELINE_LABOR_SHARE = ([\d.]+)`"), [share], 3)
@@ -539,12 +578,12 @@ def test_opening_paragraph(run, paper):
     speeds = [row["scenario"]["annual_gdp_growth"] for row in run["scenarios"]]
     assert float(growth) == round(100 * max(speeds), 1)
     assert all(_grid_row(run, x)["scenario"]["annual_gdp_growth"] == max(speeds) for x in labels)
-    average = CBO_CUMULATIVE_GROWTH_FACTOR ** (1 / 5) - 1
+    total = _cbo_growth_factor(run)
+    average = total ** (1 / 5) - 1
     assert float(baseline) == round(100 * average, 1)
     path = _memo_has(r"CBO's real GDP path of ([\d.]+)% in 2026 and ([\d.]+)% a year after")
-    assert [float(p) / 100 for p in path] == pytest.approx(
-        [CBO_GROWTH_2026, CBO_GROWTH_2027_ON]
-    )
+    first, later = (float(rate) / 100 for rate in path)
+    assert (1 + first) * (1 + later) ** 4 == pytest.approx(total, rel=1e-12)
 
 
 def _excess_without_corporate(cases):
@@ -1757,7 +1796,7 @@ def test_totals_with_the_additional_medicare_tax(run, theirs, cases):
     medicare = bridge.load_additional_medicare(run)
     # "For the Rapid cases only."
     assert medicare.keys() == {f"Rapid / {case}" for case in bridge.CASES}
-    assert "additional_medicare_tax" in OUTSIDE_CHART_TAXES
+    assert _revenue_counts_the_additional_medicare_tax(run)
     headline, low, high, *excesses = _memo_has(
         r"though our net revenue estimates, such as the (\S+B) for Rapid, include it\. We "
         r"measured it separately, for the Rapid cases only\. With it, our payroll figures "
@@ -2064,15 +2103,15 @@ def test_average_tax_rates(path, run, cases, their_inputs):
     assert max(abs(o - t) for o, t in zip(ours, them)) > 1
 
 
-def test_job_losses_limit():
-    """The spread change moves no worker to zero earnings."""
+def test_job_losses_limit(run):
+    """No saved scenario moves a worker to zero earnings."""
     _memo_has(
         r"We change what workers earn and keep every worker employed, so our poverty "
         r"estimates leave out job losses\."
     )
-    values = [1.0, 20_000.0, 90_000.0, 1_000_000.0]
-    for lam in (0.928, 1.0, 1.072):
-        assert (rescale_labor_income(values, [1.0] * 4, 0.0041, lam) > 0).all()
+    incomes = pd.Series([1.0, 20_000.0, 90_000.0, 1_000_000.0])
+    for row in run["scenarios"]:
+        assert (_scaled_earnings(row, incomes) > 0).all(), row["scenario"]["label"]
 
 
 def test_household_ratio_gap_is_the_corporate_tax(run, paper, cases):
@@ -2595,29 +2634,122 @@ def test_panel_prints_the_sampling_interval(run, data_tests):
     _prints((fall, low, high), (fell, *interval), 2)
 
 
+#: What the live sweep says about its own run, beside the published sentences
+#: that say the same. A rerun that saves another description fails here until its
+#: texts are read again.
+SWEEP_DESCRIPTION = (
+    (
+        "Positive employment income and positive nonfarm self-employment income outside "
+        "specified service businesses fall by the selected share,",
+        (
+            ("ai-scenarios-memo.md", r"That experiment leaves out self-employment income from specified service businesses\."),
+            ("paper/main.tex", r"The sweep still leaves out self-employment income from specified service businesses\."),
+            ("paper/sections/methodology.tex", r"the sweep cuts every person's positive wages and ordinary nonfarm self-employment income by the step share"),
+            ("paper/sections/methodology.tex", r"The sweep leaves self-employment income from specified service businesses, such as law and medical practices, at its baseline level\."),
+            ("analysis/AI_SCENARIOS.md", r"It leaves `sstb_self_employment_income`, the self-employment income of specified service businesses, at its baseline level;"),
+            ("src/utils/countryConfig.js", r"The US run leaves out self-employment income from specified service businesses"),
+            ("src/utils/routeMetadata.js", r"If AI shifted 10% of US wages and 10% of most self-employment income to capital income"),
+            ("src/utils/routeMetadata.js", r"by share of wages and most self-employment income shifted to capital income"),
+        ),
+    ),
+    (
+        "and the same weighted total goes to positive capital income: long- and short-term "
+        "capital gains, taxable interest, qualified and non-qualified dividends, and rental "
+        "income.",
+        (
+            ("paper/sections/methodology.tex", r"adds the same weighted total to positive capital income, in proportion to what each person already receives\."),
+            ("paper/sections/methodology.tex", r"Capital income in the sweep means six flows that households hold directly: long- and short-term capital gains, taxable interest, qualified and non-qualified dividends, and rental income\."),
+            ("src/views/IncomeShift.jsx", r"then add the same weighted total to positive capital income\."),
+            ("src/views/PolicyAnalysis.jsx", r"then add the same weighted total to positive capital income\."),
+        ),
+    ),
+    (
+        "We scale every positive amount by one common factor, so each person gains in "
+        "proportion to the capital income they already receive, and losses stay as they are.",
+        (
+            ("src/views/IncomeShift.jsx", r"We scale every positive amount by one common factor, so each person gains in proportion to the capital income they already receive\."),
+            ("src/views/PolicyAnalysis.jsx", r"We scale every positive amount by one common factor, so each person gains in proportion to the capital income they already receive\."),
+        ),
+    ),
+    (
+        "We simulate current law with no behavioral responses.",
+        (("src/utils/countryConfig.js", r"and we model no behavioral responses\."),),
+    ),
+)
+
+#: The same for the live state results and the scope note they carry.
+STATE_SCOPE = (
+    (
+        "Net = state income and use tax − refundable state credits − state-paid benefits.",
+        (
+            ("ai-scenarios-memo.md", r"counting income and use taxes and Washington's tax on capital gains\."),
+            ("paper/sections/results.tex", r"We count income and use taxes and Washington's tax on capital gains\."),
+        ),
+    ),
+    (
+        "Washington's tax base is narrow: we count its excise tax on capital gains and its "
+        "tax on income above about $1 million per individual or couple, which is due to "
+        "start in 2028.",
+        (
+            ("ai-scenarios-memo.md", r"The model applies its tax on capital gains and its 9\.9% tax on income above about \$1 million per individual or couple, which is due to start in 2028"),
+            ("paper/sections/results.tex", r"through its excise tax on long-term capital gains and its 9\.9% tax on income above about \$1 million per individual or couple, which is due to start in 2028"),
+        ),
+    ),
+    (
+        "We count state supplements to SSI, child care subsidies and other programs, such "
+        "as New Jersey's property tax relief, as state-paid.",
+        (),
+    ),
+    (
+        "New York's and Maryland's figures include New York City's income tax and refundable "
+        "credits, Maryland's county income taxes and Montgomery County's earned income "
+        "credit. California's include San Francisco's Working Families Tax Credit.",
+        (
+            ("ai-scenarios-memo.md", r"New York's figure includes New York City's income tax, and Maryland's includes its counties' income taxes\."),
+            ("paper/sections/results.tex", r"New York's figure includes New York City's income tax, and Maryland's includes its counties' income taxes\."),
+            ("src/components/AIScenarios.jsx", r"Those state taxes include New York City's income tax and Maryland's county income taxes\."),
+        ),
+    ),
+    (
+        "We leave out Medicaid, CHIP and TANF.",
+        (),
+    ),
+    (
+        "We count no sales, property, corporate or severance taxes, so we measure no "
+        "exposure through them.",
+        (
+            ("ai-scenarios-memo.md", r"We count no sales, property, corporate or severance taxes, so we leave out any change in what states collect through them\."),
+            ("paper/sections/results.tex", r"We count no sales, property, corporate or severance taxes, so we leave out any change in what states collect through them\."),
+            ("paper/sections/discussion.tex", r"leaves out corporate, sales, property and severance taxes\."),
+            ("paper/sections/methodology.tex", r"leaves out corporate, sales, property and severance taxes\."),
+            ("src/components/AIScenarios.jsx", r"but no sales, property, corporate or severance taxes,"),
+        ),
+    ),
+)
+
+
+@pytest.mark.parametrize(
+    "path, keys, statements",
+    [
+        (SWEEP, ("metadata", "description"), SWEEP_DESCRIPTION),
+        (STATES, ("scope_note",), STATE_SCOPE),
+    ],
+    ids=["sweep", "states"],
+)
+def test_texts_describe_the_saved_runs_as_the_runs_do(path, keys, statements):
+    held = json.loads(path.read_text())
+    for key in keys:
+        held = held[key]
+    assert held == " ".join(statement for statement, _ in statements)
+    for _, texts in statements:
+        for text, sentence in texts:
+            _says(text, sentence)
+
+
 def test_texts_name_the_taxes_we_leave_out():
-    """The state results' own scope note lists them, and each text repeats them."""
-    note = json.loads((ROOT / "src/data/stateExposureData.json").read_text())["scope_note"]
-    assert "We count no sales, property, corporate or severance taxes" in note
-    for path in ("ai-scenarios-memo.md", "paper/sections/results.tex"):
-        _says(path, r"We count no sales, property, corporate or severance taxes, so we leave out any change in what states collect through them\.")
-    for path in ("paper/sections/discussion.tex", "paper/sections/methodology.tex"):
-        _says(path, r"leaves out corporate, sales, property and severance taxes\.")
+    """The totals leave out most of what the state results leave out too."""
     _memo_has(r"It leaves out corporate, sales and property taxes, and health programs such as Medicaid\.")
     _says("paper/main.tex", r"leaves out corporate, sales and property taxes\.")
-
-
-def test_texts_say_what_the_sweep_leaves_out():
-    """The sweep moves two of the three labor variables that the scenarios change."""
-    source = (ROOT / "analysis/labor_capital_shift.py").read_text()
-    assert '"sstb_self_employment_income"' not in source
-    for path, sentence in (
-        ("ai-scenarios-memo.md", r"That experiment leaves out self-employment income from specified service businesses\."),
-        ("paper/main.tex", r"The sweep still leaves out self-employment income from specified service businesses\."),
-        ("paper/sections/methodology.tex", r"The sweep leaves self-employment income from specified service businesses, such as law and medical practices, at its baseline level\."),
-        ("src/utils/countryConfig.js", r"The US run leaves out self-employment income from specified service businesses"),
-    ):
-        _says(path, sentence)
 
 
 def test_opening_says_the_rental_cut_removes_two_thirds_of_the_increase(run, data_tests):
@@ -2854,9 +2986,15 @@ def test_tax_on_each_added_dollar(run):
 
 
 def test_specified_service_income_moves_with_labor_income(run):
-    """The run uses the labor shock that includes it, and the texts say so."""
-    assert "sstb_self_employment_income" in LABOR_INCOME_VARS
-    assert run["metadata"]["shock_revision"] == SHOCK_REVISION >= 2
+    """The run's own record of the labor income it moved, and what the texts say."""
+    moved = ["employment_income", "self_employment_income", "sstb_self_employment_income"]
+    assert run["metadata"]["labor_income_vars"] == moved
+    for row in run["scenarios"]:
+        assert row["diagnostics"]["labor_income_vars"] == moved, row["scenario"]["label"]
+    _memo_has(
+        r"Labor income means wages, nonfarm self-employment income and three-quarters of "
+        r"partnership and S-corporation profits\."
+    )
     _memo_has(
         r"We had held self-employment income from specified service businesses, .*? at its "
         r"baseline level, and we now change it with other labor income\."
@@ -3002,24 +3140,3 @@ def test_sampling_interval(path, data_tests):
 )
 def test_texts_keep_the_limits_on_what_the_runs_show(path, pattern):
     _says(path, pattern)
-
-
-@pytest.mark.parametrize(
-    "script, name, export, keys",
-    [
-        ("compute_shift_sweep.py", "SHIFT_SWEEP_DESCRIPTION", "shiftSweepData.json", ("metadata", "description")),
-        ("compute_state_exposure.py", "SCOPE_NOTE", "stateExposureData.json", ("scope_note",)),
-    ],
-)
-def test_exports_carry_their_generators_text(script, name, export, keys):
-    # Read the constant without importing the simulation engine.
-    tree = ast.parse((ROOT / "analysis" / script).read_text())
-    (text,) = (
-        ast.literal_eval(node.value)
-        for node in tree.body
-        if isinstance(node, ast.Assign) and node.targets[0].id == name
-    )
-    held = json.loads((ROOT / "src" / "data" / export).read_text())
-    for key in keys:
-        held = held[key]
-    assert held == text
