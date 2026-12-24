@@ -1,0 +1,116 @@
+<!doctype html>
+<!--
+  The income-shift page's link-preview card. It quotes no results and names no
+  country, so a data refresh leaves it alone and the UK page can share it.
+
+  To redraw public/images/og/income-shift.png, run this from the repo root with
+  Chrome, online so that Inter loads from Google Fonts as in app/layout.jsx:
+
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
+      --headless=new --hide-scrollbars --force-device-scale-factor=1 \
+      --user-data-dir="$(mktemp -d)" --window-size=1200,630 \
+      --virtual-time-budget=10000 \
+      --screenshot="$PWD/public/images/og/income-shift.png" \
+      "file://$PWD/scripts/income-shift-card.html"
+
+  The colours are UI kit light-mode tokens, named below. The staircase is the
+  experiment's design, not a result: each column moves another tenth of the
+  income from work to capital.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Income-shift link-preview card</title>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700&display=block"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --background: #ffffff;
+        --foreground: #000000;
+        --muted-foreground: #475569;
+        --border: #e2e8f0;
+        --chart-3: #285e61;
+      }
+      * {
+        box-sizing: border-box;
+        margin: 0;
+      }
+      body {
+        position: relative;
+        width: 1200px;
+        height: 630px;
+        overflow: hidden;
+        background: var(--background);
+        color: var(--foreground);
+        font-family: Inter, sans-serif;
+      }
+      h1 {
+        position: absolute;
+        top: 44px;
+        left: 56px;
+        font-size: 76px;
+        font-weight: 700;
+        line-height: 1.1;
+        letter-spacing: -0.03em;
+      }
+      .steps {
+        position: absolute;
+        top: 244px;
+        left: 0;
+        display: block;
+      }
+      .label {
+        position: absolute;
+        font-size: 40px;
+        font-weight: 600;
+        letter-spacing: -0.015em;
+      }
+      .work {
+        top: 272px;
+        left: 56px;
+      }
+      .capital {
+        top: 468px;
+        right: 56px;
+        color: var(--background);
+      }
+      .caption {
+        position: absolute;
+        bottom: 31px;
+        left: 56px;
+        color: var(--muted-foreground);
+        font-size: 26px;
+        font-weight: 500;
+      }
+      .logo {
+        position: absolute;
+        right: 56px;
+        bottom: 27px;
+        height: 38px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>What if income shifts<br />from work to capital?</h1>
+    <!-- Nine columns, 10% to 90% shifted, on a 9 by 10 grid. -->
+    <svg
+      class="steps"
+      width="1200"
+      height="296"
+      viewBox="0 0 9 10"
+      preserveAspectRatio="none"
+    >
+      <rect width="9" height="10" fill="var(--border)" />
+      <path
+        d="M0 10V9H1V8H2V7H3V6H4V5H5V4H6V3H7V2H8V1H9V10Z"
+        fill="var(--chart-3)"
+      />
+    </svg>
+    <p class="label work">Income from work</p>
+    <p class="label capital">Income from capital</p>
+    <p class="caption">Each step moves more income from work to capital</p>
+    <img class="logo" src="../public/policyengine-logo.svg" alt="PolicyEngine" />
+  </body>
+</html>

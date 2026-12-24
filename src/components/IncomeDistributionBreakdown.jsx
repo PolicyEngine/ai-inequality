@@ -24,6 +24,7 @@ import {
   ZERO_LINE,
   fitTooltipProps,
 } from "../charts/kitTheme";
+import { billions } from "../charts/billions";
 import BottomTitle from "../charts/BottomTitle";
 import RunLine from "./RunLine";
 import { niceTicks } from "../utils/chartTicks";
@@ -54,7 +55,8 @@ const VIEWS = {
     label: "Absolute",
     axisLabel: "Aggregate dollars ($B)",
     valueFor: (componentValue) => componentValue,
-    formatter: (value) => `$${value.toFixed(0)}B`,
+    formatter: (value) =>
+      billions(value, { sign: value < 0, precision: 0, grouping: false }),
     note: "Shows aggregate dollars in each percentile group.",
   },
   shareOfTotal: {
