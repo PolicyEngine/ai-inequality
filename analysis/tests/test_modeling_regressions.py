@@ -133,8 +133,14 @@ def test_apply_shift_conserves_labor_income_without_payroll_uplift(monkeypatch):
     assert total_freed == pytest.approx(expected_freed)
     assert branch.inputs["employment_income"].tolist() == pytest.approx([50.0, 25.0, 0.0])
     assert branch.inputs["self_employment_income"].tolist() == pytest.approx([10.0, -10.0, 5.0])
-    # Specified-service self-employment income stays at its baseline level.
+    # Specified-service self-employment income stays at its baseline level, and
+    # the description that every new sweep saves says so.
     assert "sstb_self_employment_income" not in branch.inputs
+    sweep = _import_with_policyengine_stubs(monkeypatch, "analysis.compute_shift_sweep")
+    assert (
+        "self-employment income outside specified service businesses fall"
+        in sweep.SHIFT_SWEEP_DESCRIPTION
+    )
 
     total_added = 0.0
     for var in labor_shift.CAPITAL_INCOME_VARS:

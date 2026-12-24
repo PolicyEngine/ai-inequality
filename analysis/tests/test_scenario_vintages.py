@@ -9,35 +9,24 @@ Moderate and Rapid 2030 labor shares changed, as did the CBO growth factor
 
 - the baseline is the same up to rounding in the last digits, which differs
   between cloud machines;
-- every row of the current run carries exactly the scenario this module builds
-  today, so the file cannot be a stale run under current labels;
-- every row of the July run carries the July labor shares and growth factor;
+- every row of each run carries the scenario its label names, on that run's
+  labor shares and growth factor, so neither file can hold another run's rows;
 - cells the labor-share revision does not touch (Slow, and every shares-fixed
   counterfactual) move only by what a 5e-6 change in the growth factor can
   move them.
+
+The expected inputs are written out below, not read from ``ai_scenarios.py``:
+these files are finished runs, and a change to the code that makes the next one
+doesn't make them wrong.
 """
 
 import json
-from dataclasses import replace
 from pathlib import Path
 
 import pandas as pd
 import pytest
 
-from analysis.ai_scenarios import (
-    CAPITAL_INCOME_VARS,
-    CAPITAL_INCOME_VARS_EXCL_RETIREMENT,
-    INEQUALITY_VARIANTS,
-    build_scenario,
-    default_scenario_grid,
-)
-from analysis.compare_scenario_vintages import (
-    JULY_CBO_GROWTH_FACTOR,
-    JULY_TARGET_LABOR_SHARES,
-    labor_share_moved,
-    vintage_rows,
-)
-from analysis.compute_ai_scenarios import REALIZATION_SWEEP, SHOCK_REVISION
+from analysis.compare_scenario_vintages import labor_share_moved, vintage_rows
 from analysis.reconcile_budget_lab import LABOR, VARIANT
 
 OUTPUTS = Path(__file__).resolve().parents[1] / "outputs"
@@ -48,6 +37,35 @@ OUTPUTS = Path(__file__).resolve().parents[1] / "outputs"
 #: A labor-share change moves the Moderate and Rapid cells by billions,
 #: so 0.1 cannot hide one.
 UNTOUCHED_TOL_B = 0.1
+
+#: Real GDP growth a year in each scenario.
+SPEEDS = {"Slow": 0.02, "Moderate": 0.026, "Rapid": 0.033}
+SPREADS = ("compressive", "proportional", "expansive")
+#: The shares of the new capital income that households realize.
+REALIZATION = (0.0, 0.25, 0.5, 0.75, 1.0)
+BASELINE_LABOR_SHARE = 0.555
+#: Each run's 2030 labor shares and CBO's five-year growth factor.
+INPUTS = {
+    "ai_scenarios.json": (
+        {"Slow": 0.55, "Moderate": 0.54, "Rapid": 0.52},
+        1.022 * 1.018**4,
+    ),
+    "ai_scenarios_v1_0_0_inputs.json": (
+        {"Slow": 0.55, "Moderate": 0.538, "Rapid": 0.513},
+        1.0976,
+    ),
+}
+RETIREMENT_INCOME = ["taxable_pension_income", "taxable_ira_distributions"]
+CAPITAL_INCOME = [
+    "long_term_capital_gains",
+    "short_term_capital_gains",
+    "taxable_interest_income",
+    "qualified_dividend_income",
+    "non_qualified_dividend_income",
+    "rental_income",
+    "partnership_s_corp_income",
+    *RETIREMENT_INCOME,
+]
 
 
 def _load(name):
@@ -63,18 +81,47 @@ def after():
     return _load("ai_scenarios.json")
 
 
-def _expected_current_scenarios():
-    """What compute_ai_scenarios runs today, in the order it writes rows."""
-    expected = default_scenario_grid()
-    expected += [
-        build_scenario("Rapid", inequality="proportional", realization_rate=rate)
-        for rate in REALIZATION_SWEEP
+def _scenario(run_name, name, spread, realized=1.0):
+    """A scenario's saved record, worked out from the run's inputs.
+
+    ``spread`` is "none" where labor and capital keep their shares of income.
+    """
+    fixed = spread == "none"
+    shares, cbo_growth = INPUTS[run_name]
+    output = (1 + SPEEDS[name]) ** 5 / cbo_growth
+    labor = capital = output - 1
+    if not fixed:
+        labor = output * shares[name] / BASELINE_LABOR_SHARE - 1
+        capital = output * (1 - shares[name]) / (1 - BASELINE_LABOR_SHARE) - 1
+    label = f"{name} / {'shares fixed' if fixed else spread}"
+    if realized != 1:
+        label += f" / realization {realized:.0%}"
+    return {
+        "name": name,
+        "label": label,
+        "annual_gdp_growth": SPEEDS[name],
+        "target_labor_share": shares[name],
+        "baseline_labor_share": BASELINE_LABOR_SHARE,
+        "inequality": spread,
+        "realization_rate": realized,
+        "hold_shares_fixed": fixed,
+        "gdp_growth": output - 1,
+        "capital_growth": capital,
+        "effective_capital_growth": capital * realized,
+        "labor_growth": labor,
+        "inequality_lambda": {"compressive": 2 - output, "expansive": output}.get(spread, 1.0),
+    }
+
+
+def _expected_scenarios(run_name):
+    """Every scenario in a run, in the order of its rows."""
+    expected = [
+        _scenario(run_name, name, spread) for name in SPEEDS for spread in ("none", *SPREADS)
     ]
     expected += [
-        build_scenario(name, inequality="proportional")
-        for name in ("Slow", "Moderate", "Rapid")
+        _scenario(run_name, "Rapid", "proportional", realized=rate) for rate in REALIZATION
     ]
-    return expected
+    return expected + [_scenario(run_name, name, "proportional") for name in SPEEDS]
 
 
 def _scenario_rows(doc):
@@ -88,7 +135,6 @@ def test_same_runtime_data_and_accounting(after):
     before = _july_run()
     assert before["metadata"]["budget_lab_version"] == "v1.0.0"
     assert after["metadata"]["budget_lab_version"] == "v1.0.1"
-    assert before["metadata"]["shock_revision"] == SHOCK_REVISION
     for key in (
         "shock_revision",
         "policyengine_version",
@@ -99,6 +145,8 @@ def test_same_runtime_data_and_accounting(after):
         "capital_income_vars",
     ):
         assert before["metadata"][key] == after["metadata"][key], key
+    # Revision 2 of the shock is the first that moves specified-service income.
+    assert after["metadata"]["shock_revision"] >= 2
     assert (
         before["metadata"]["runtime_fingerprint"]["digest"]
         == after["metadata"]["runtime_fingerprint"]["digest"]
@@ -126,39 +174,29 @@ def test_baseline_is_identical(after):
 
 def test_rows_pair_one_to_one(after):
     pairs = vintage_rows(_july_run(), after)
-    assert len(pairs) == 1 + len(_expected_current_scenarios())
+    assert len(pairs) == 1 + len(_expected_scenarios("ai_scenarios.json"))
 
 
-def test_current_run_carries_the_scenarios_this_module_builds(after):
-    rows = _scenario_rows(after)
-    expected = _expected_current_scenarios()
+@pytest.mark.parametrize("run_name", INPUTS)
+def test_each_run_carries_the_scenarios_its_inputs_give(run_name):
+    rows = _scenario_rows(_load(run_name))
+    expected = _expected_scenarios(run_name)
     assert len(rows) == len(expected)
     for row, scenario in zip(rows, expected):
-        # Exact: both sides are AIScenario.to_dict() from the same code, and
-        # JSON round-trips a float's repr.
-        assert row["scenario"] == scenario.to_dict(), row["scenario"]["label"]
+        close = {
+            key: pytest.approx(value, rel=0, abs=1e-14) if isinstance(value, float) else value
+            for key, value in scenario.items()
+        }
+        assert row["scenario"] == close, scenario["label"]
 
 
 def test_capital_scope_rows_used_the_narrower_capital_set(after):
+    narrower = [var for var in CAPITAL_INCOME if var not in RETIREMENT_INCOME]
     for row in after["sensitivities"]["capital_scope_excluding_retirement"]:
-        assert row["diagnostics"]["capital_income_vars"] == list(
-            CAPITAL_INCOME_VARS_EXCL_RETIREMENT
-        )
+        assert row["diagnostics"]["capital_income_vars"] == narrower
+    assert after["metadata"]["capital_income_vars"] == CAPITAL_INCOME
     for row in after["scenarios"]:
-        assert row["diagnostics"]["capital_income_vars"] == list(CAPITAL_INCOME_VARS)
-
-
-def test_july_run_carries_the_july_inputs():
-    rows = _scenario_rows(_july_run())
-    expected = _expected_current_scenarios()
-    assert len(rows) == len(expected)
-    for row, scenario in zip(rows, expected):
-        july = replace(
-            scenario,
-            target_labor_share=JULY_TARGET_LABOR_SHARES[scenario.name],
-            cbo_growth_factor=JULY_CBO_GROWTH_FACTOR,
-        )
-        assert row["scenario"] == july.to_dict(), july.label
+        assert row["diagnostics"]["capital_income_vars"] == CAPITAL_INCOME
 
 
 @pytest.mark.parametrize(
@@ -240,4 +278,4 @@ def test_the_revision_moves_every_reallocated_moderate_and_rapid_cell(after):
         assert abs(new["total_rev_change_b"] - old["total_rev_change_b"]) > 1.0, key
     # Moderate and Rapid in three variants, the five realization points and
     # two capital-scope rows.
-    assert moved == 2 * len(INEQUALITY_VARIANTS) + len(REALIZATION_SWEEP) + 2
+    assert moved == 2 * len(SPREADS) + len(REALIZATION) + 2
