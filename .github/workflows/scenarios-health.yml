@@ -1,0 +1,170 @@
+name: AI scenarios, health spending
+
+# Every published 2030 scenario and sensitivity, on the July data file, with the code on this branch,
+# which adds health spending to analysis/compute_ai_scenarios.py. Fails unless every field main's
+# outputs hold comes back to 1e-6. Not meant to merge: the branch is the change plus these files.
+on:
+  push:
+    branches:
+      - scenarios-health-run
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scenarios-health-run
+  cancel-in-progress: true
+
+env:
+  DATA_REVISION: 26dcad66867687f15735dc4926523e3741920836
+  DATA_SHA256: 48b9d479fb4fd1c3537f9383ce4697d130b6f618658409d74f6233c43b994c7e
+  POLICYENGINE_US_FILES: 398dfe7d302fb978877f573a33ceb58a135fa496d0e111dee70e9408d7e13a47
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+  H: .github/scenarios-health
+
+jobs:
+  # One baseline serves every scenario and both sets of inputs. It fails here, before the other jobs
+  # start, if the baseline doesn't match main's.
+  baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      UNITS_LOG: ${{ github.workspace }}/out/units.log
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Record the code
+        run: |
+          set -euo pipefail
+          mkdir -p out published
+          git fetch origin main
+          for f in ai_scenarios ai_scenarios_v1_0_0_inputs; do
+            git show "origin/main:analysis/outputs/$f.json" > "published/$f.json"
+          done
+          jq -n --arg run_commit "$(git rev-parse HEAD)" --arg main "$(git rev-parse origin/main)" \
+            --arg analysis_commit "$(git log -1 --format=%H -- analysis)" \
+            --arg analysis_tree "$(git rev-parse HEAD:analysis)" --arg run "$RUN_URL" \
+            '$ARGS.named' | tee out/code.json
+      - name: Install the July runtime, add swap and fetch the study's file
+        run: '"$H/setup.sh"'
+      - name: Run the baseline
+        run: '"$H/run_shard.sh" v1.0.1 baseline out/checkpoint.jsonl'
+      - name: Compare the baseline with main's
+        run: 'python -I "$H/check.py" published/ai_scenarios.json --checkpoint out/checkpoint.jsonl'
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: health-baseline
+          path: out
+      - uses: actions/upload-artifact@v7
+        with:
+          name: health-published
+          path: published
+
+  shard:
+    name: ${{ matrix.inputs }} ${{ matrix.family }}
+    needs: baseline
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        inputs: [v1.0.1, v1.0.0]
+        family: [Slow, Moderate, Rapid, realization, capital_scope]
+    env:
+      UNITS_LOG: ${{ github.workspace }}/out/units.log
+      INPUTS: ${{ matrix.inputs }}
+      FAMILY: ${{ matrix.family }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v8
+        with:
+          name: health-baseline
+          path: baseline
+      - uses: actions/download-artifact@v8
+        with:
+          name: health-published
+          path: published
+      - name: Install the July runtime, add swap and fetch the study's file
+        run: |
+          mkdir -p out
+          "$H/setup.sh"
+      - name: Run the shard from the baseline's checkpoint
+        run: |
+          set -euo pipefail
+          cp baseline/checkpoint.jsonl out/checkpoint.jsonl
+          "$H/run_shard.sh" "$INPUTS" "$FAMILY" out/checkpoint.jsonl
+          [ "$(grep -c '"key": "baseline@' out/checkpoint.jsonl)" = 1 ]
+      - name: Compare the shard with main's
+        if: always()
+        run: |
+          case "$INPUTS" in v1.0.1) f=ai_scenarios ;; v1.0.0) f=ai_scenarios_v1_0_0_inputs ;; esac
+          python -I "$H/check.py" "published/$f.json" --checkpoint out/checkpoint.jsonl
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: health-shard-${{ matrix.inputs }}-${{ matrix.family }}
+          path: out
+
+  # The runner's own command, on all the shards' units. It writes the files from the checkpoint and
+  # stops at the first unit it would have to simulate.
+  assemble:
+    name: assemble ${{ matrix.inputs }}
+    needs: [baseline, shard]
+    # A shard that fails its comparison still uploads its units, so write the output from them and
+    # report every difference at once.
+    if: ${{ !cancelled() && needs.baseline.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        inputs: [v1.0.1, v1.0.0]
+    env:
+      INPUTS: ${{ matrix.inputs }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: health-shard-${{ matrix.inputs }}-*
+          path: shards
+      - uses: actions/download-artifact@v8
+        with:
+          name: health-baseline
+          path: baseline
+      - uses: actions/download-artifact@v8
+        with:
+          name: health-published
+          path: published
+      - name: Install the July runtime
+        run: 'python -m pip install --no-deps -r "$H/requirements-frozen.txt"'
+      - name: Write the output from the shards' units and compare it with main's
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          cp baseline/code.json out/
+          { cat baseline/checkpoint.jsonl; cat shards/*/checkpoint.jsonl | grep -v '"key": "baseline@'; } > out/checkpoint.jsonl
+          cat baseline/units.log shards/*/units.log > out/units.log
+          cp out/checkpoint.jsonl before.jsonl
+          case "$INPUTS" in
+            v1.0.1) f=ai_scenarios; site=(--website-output out/aiScenariosData.json) ;;
+            v1.0.0) f=ai_scenarios_v1_0_0_inputs; site=() ;;
+          esac
+          python -u "$H/assemble.py" --inputs "$INPUTS" --output "out/$f.json" "${site[@]}" --checkpoint out/checkpoint.jsonl
+          cmp before.jsonl out/checkpoint.jsonl
+          python -I "$H/check.py" "published/$f.json" "out/$f.json"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: health-${{ matrix.inputs }}
+          path: out
