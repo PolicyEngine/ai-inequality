@@ -1,0 +1,82 @@
+[
+  {
+    "phrase": "Employers' payroll taxes account for most of the rest",
+    "needs": "new wording",
+    "why": "employers' payroll taxes equal all of what household net income and health coverage leave, apart from how the model values coverage"
+  },
+  {
+    "phrase": "Two forces separate the states",
+    "needs": "new wording",
+    "why": "health coverage alone turns a gain into a loss in HI, NY, VT, so it separates the states too"
+  },
+  {
+    "phrase": "All of them sit within California's",
+    "needs": "new wording",
+    "why": "the benefits total nets rises against falls, so a part can exceed it; the sweep saves the total, not these parts"
+  },
+  {
+    "phrase": "Only a fall in that federal support",
+    "needs": "new wording",
+    "why": "such a fall would be enough to turn Connecticut's gain into a loss, but the other approximations could do so too"
+  },
+  {
+    "phrase": "Line chart of California's budget lines by shift",
+    "needs": "new wording",
+    "why": "the figure has two panels"
+  },
+  {
+    "phrase": "our data lack the inputs that requires",
+    "needs": "the sweep to save paper_facts.marketplace_response_inputs",
+    "why": "the text needs False: whether the data carry the inputs for Marketplace enrollment to respond to price"
+  },
+  {
+    "phrase": "our data record no estates",
+    "needs": "the sweep to save paper_facts.estates",
+    "why": "the text needs False: whether the data hold any estate for the estate tax"
+  },
+  {
+    "phrase": "Our data don't identify long-term care that enrollees receive at home",
+    "needs": "the sweep to save paper_facts.home_long_term_care",
+    "why": "the text needs False: whether the data identify long-term care received at home"
+  },
+  {
+    "phrase": "3.8% of the lesser of net investment income",
+    "needs": "the sweep to save paper_facts.niit_rate",
+    "why": "the text needs 0.038: the net investment income tax rate the model applies in 2026"
+  },
+  {
+    "phrase": "$7,000 in California",
+    "needs": "the sweep to save paper_facts.ca_ui_wage_base",
+    "why": "the text needs 7000: California's unemployment insurance wage base in the model in 2026"
+  },
+  {
+    "phrase": "13.3% where its 12.3% bracket",
+    "needs": "the sweep to save paper_facts.ca_top_bracket_rate",
+    "why": "the text needs 0.123: California's top income tax bracket rate in the model in 2026"
+  },
+  {
+    "phrase": "the 1% Behavioral Health Services Tax",
+    "needs": "the sweep to save paper_facts.ca_behavioral_health_tax_rate",
+    "why": "the text needs 0.01: California's Behavioral Health Services Tax rate in the model in 2026"
+  },
+  {
+    "phrase": "on taxable income above $1 million",
+    "needs": "the sweep to save paper_facts.ca_behavioral_health_tax_threshold",
+    "why": "the text needs 1000000: the income above which that tax applies in the model in 2026"
+  },
+  {
+    "phrase": "falls from 59.83% to 58.54%",
+    "needs": "the sweep to save paper_facts.tx_fmap_fy2026",
+    "why": "the text needs 0.5983: Texas's regular matching rate in the model for fiscal year 2026"
+  },
+  {
+    "phrase": "falls from 59.83% to 58.54%",
+    "needs": "the sweep to save paper_facts.tx_fmap_fy2027",
+    "why": "the text needs 0.5854: Texas's regular matching rate in the model for fiscal year 2027"
+  },
+  {
+    "phrase": "federal revenue gains nearly twice as much by 2030",
+    "needs": "its outside source",
+    "why": "the Budget Lab's 9 October 2026 revision gives this comparison and the 52% labor share; no saved result holds them"
+  }
+]
