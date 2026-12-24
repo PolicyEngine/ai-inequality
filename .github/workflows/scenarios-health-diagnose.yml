@@ -1,0 +1,86 @@
+name: AI scenarios, health spending explained
+
+# Why health spending moves in the Rapid scenarios, on the July data file: enrollment, entrants,
+# leavers and cost per enrollee, as national totals. Fails unless the totals match the run that
+# reported them. Not meant to merge: the branch is scenarios-health plus these files.
+on:
+  push:
+    branches:
+      - scenarios-health-diagnose
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scenarios-health-diagnose
+  cancel-in-progress: true
+
+env:
+  DATA_REVISION: 26dcad66867687f15735dc4926523e3741920836
+  DATA_SHA256: 48b9d479fb4fd1c3537f9383ce4697d130b6f618658409d74f6233c43b994c7e
+  POLICYENGINE_US_FILES: 398dfe7d302fb978877f573a33ceb58a135fa496d0e111dee70e9408d7e13a47
+  D: .github/scenarios-health-diagnose
+
+jobs:
+  scenario:
+    name: ${{ matrix.label }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {label: baseline, slug: baseline}
+          - {label: Rapid / shares fixed, slug: shares-fixed}
+          - {label: Rapid / proportional, slug: proportional}
+          - {label: Rapid / compressive, slug: compressive}
+          - {label: Rapid / expansive, slug: expansive}
+    env:
+      UNITS_LOG: ${{ github.workspace }}/out/units.log
+      LABEL: ${{ matrix.label }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Check that the study's code is the run's
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          [ "$(git rev-parse HEAD:analysis)" = "$(jq -r .source.analysis_tree "$D/expected.json")" ]
+      - name: Install the July runtime, add swap and fetch the study's file
+        run: '"$D/setup.sh"'
+      - name: Run the simulations and compare their totals with the study's
+        run: '"$D/job.sh" "$LABEL" out'
+      # Totals and the memory log, by name: nothing else can go up.
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: diagnose-${{ matrix.slug }}
+          path: |
+            out/diagnosis.json
+            out/units.log
+
+  report:
+    needs: scenario
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: diagnose-*
+          path: jobs
+      - name: Put the jobs' totals together
+        run: |
+          mkdir -p out
+          rc=0
+          python3 "$D/report.py" jobs out/diagnosis.json out/diagnosis.md || rc=$?
+          cat out/diagnosis.md >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: health-diagnosis
+          path: out
