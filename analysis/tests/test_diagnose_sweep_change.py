@@ -519,6 +519,17 @@ def test_the_report_reads_main_before_this_sweep_by_default(monkeypatch, tmp_pat
     assert refs == ["a78aa979a05d5be3028324ff2cc8fe0fd72ed346"]
 
 
+def _stand_in_shift(monkeypatch):
+    """Stand-ins for the two modules a configuration changes, whichever tests ran before."""
+    _stand_in(monkeypatch, "labor_capital_shift", cut_labor=object())
+    _stand_in(
+        monkeypatch,
+        "compute_shift_sweep",
+        LABOR_VARS=("wages",),
+        SHIFT_SWEEP_DESCRIPTION="today's",
+    )
+
+
 def _stand_in(monkeypatch, module, **attributes):
     """Put a stand-in module at ``analysis.<module>`` for the test."""
     import analysis
@@ -637,7 +648,7 @@ def test_a_baseline_pricing_that_sets_nothing_counts_as_own_enrollees(monkeypatc
     # that leaves the denominator unset shows up as the wrong kind of call.
     from analysis import health_tanf
 
-    _stand_in(monkeypatch, "labor_capital_shift", cut_labor=object())
+    _stand_in_shift(monkeypatch)
     monkeypatch.setattr(health_tanf, "price_medicaid_at_baseline", lambda branch, denominator, year: None)
     with diagnose.configuration("medicaid_at_baseline") as record:
         health_tanf.price_medicaid_at_baseline(FakeBranch(), [1.0], 2026)
@@ -650,7 +661,7 @@ def test_a_branch_that_held_a_denominator_before_pricing_counts_as_other(monkeyp
     # over the branch's own enrollees, so the count flags it.
     from analysis import health_tanf
 
-    _stand_in(monkeypatch, "labor_capital_shift", cut_labor=object())
+    _stand_in_shift(monkeypatch)
     monkeypatch.setattr(health_tanf, "price_medicaid_at_baseline", _baseline_pricing([]))
     for name in diagnose.RUNS:
         with diagnose.configuration(name) as record:
@@ -667,7 +678,7 @@ def test_a_branch_that_held_a_denominator_before_pricing_counts_as_other(monkeyp
 def test_a_pricing_that_stores_another_denominator_counts_as_other(monkeypatch):
     from analysis import health_tanf
 
-    _stand_in(monkeypatch, "labor_capital_shift", cut_labor=object())
+    _stand_in_shift(monkeypatch)
     monkeypatch.setattr(health_tanf, "price_medicaid_at_baseline", _baseline_pricing([], scale=2.0))
     with diagnose.configuration("medicaid_at_baseline") as record:
         health_tanf.price_medicaid_at_baseline(FakeBranch(), [1.0, 3.0], 2026)
@@ -682,7 +693,7 @@ def test_a_pricing_that_stores_another_denominator_counts_as_other(monkeypatch):
 def test_run_records_how_the_sweep_priced_medicaid(monkeypatch, tmp_path):
     from analysis import health_tanf
 
-    _stand_in(monkeypatch, "labor_capital_shift", cut_labor=object())
+    _stand_in_shift(monkeypatch)
     monkeypatch.setattr(health_tanf, "price_medicaid_at_baseline", _baseline_pricing([]))
 
     def run_shift_sweep(shift_levels, microdata_output_dir):

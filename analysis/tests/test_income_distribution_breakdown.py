@@ -401,3 +401,45 @@ def test_rounding_on_another_processor_is_no_difference():
     now["household_net_income"] = [900.0, 40e3 + 2]
     with pytest.raises(ValueError, match="household_net_income differs"):
         breakdown._validate_same_households(baseline, _FakeSim(now))
+
+
+@pytest.mark.parametrize("digest_in_record", [True, False])
+def test_an_explicit_local_file_may_move(tmp_path, digest_in_record):
+    # policyengine writes such a file's path as its address too.
+    def bundle(folder, content=b"households"):
+        path = tmp_path / folder / "people.h5"
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(content)
+        record = {
+            "model_version": "2.247.2",
+            "runtime_dataset": "people",
+            "runtime_dataset_uri": str(path),
+            "runtime_dataset_source": str(path),
+        }
+        if digest_in_record:  # policyengine 6 hashes the file itself
+            record["runtime_dataset_sha256"] = dataset_sha256(record)
+        return record
+
+    here = bundle("here")
+    manifest = {
+        "dataset_name": "people",
+        "dataset_uri": here["runtime_dataset_uri"],
+        "dataset_sha256": dataset_sha256(here),
+        "policyengine_bundle": here,
+    }
+
+    def validate(record, manifest=manifest):
+        breakdown._validate_runtime_bundle(manifest, SimpleNamespace(policyengine_bundle=record))
+
+    validate(here)
+    validate(bundle("there"))
+    with pytest.raises(ValueError, match="dataset_sha256: expected"):
+        validate(bundle("other", b"other households"))
+    with pytest.raises(ValueError, match="dataset_uri: expected"):
+        validate({**bundle("there"), "runtime_dataset_uri": "hf://policyengine/people.h5"})
+    # An older export that kept no digest can't say that a moved file is the same.
+    old = {k: v for k, v in here.items() if k != "runtime_dataset_sha256"}
+    unhashed = {**manifest, "dataset_sha256": None, "policyengine_bundle": old}
+    validate(here, unhashed)
+    with pytest.raises(ValueError, match="dataset_uri: expected"):
+        validate(bundle("there"), unhashed)

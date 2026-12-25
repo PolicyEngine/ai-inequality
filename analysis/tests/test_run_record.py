@@ -119,3 +119,32 @@ def test_the_record_names_the_labor_income_the_shift_cuts():
     assert record["dataset_sha256"] == "a" * 64
     assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", record["run_date"])
     assert set(record) == {"run_date", "labor_income_vars", "code_commit", "dataset_sha256"}
+
+
+def test_a_digest_stands_for_a_local_path_and_nothing_else():
+    digest = "a" * 64
+
+    def record(path, uri=None, **changes):
+        bundle = {"runtime_dataset_source": path, "runtime_dataset_uri": uri or path, **changes}
+        return {"dataset_uri": uri or path, "policyengine_bundle": bundle}
+
+    def same(ours, theirs, digest=digest):
+        return run_record.without_location(ours, digest) == run_record.without_location(
+            theirs, digest
+        )
+
+    here, there = record("/a/people.h5"), record("/b/people.h5")
+    assert same(here, there)
+    assert same(record("file:///a/people.h5"), there)
+    # Without a digest, the path is all there is.
+    for missing in (None, "", "unknown"):
+        assert not same(here, there, missing)
+        assert same(here, record("/a/people.h5"), missing)
+    # A release's address and every other setting still count.
+    release = "hf://policyengine/people.h5@1"
+    assert same(record("/a/people.h5", release), record("/b/people.h5", release))
+    assert not same(here, record("/a/people.h5", release))
+    assert not same(record("/a/x.h5", release), record("/a/x.h5", release + ".1"))
+    assert not same(here, record("/b/people.h5", model_version="2"))
+    # The record itself stays as it was.
+    assert here == record("/a/people.h5")
