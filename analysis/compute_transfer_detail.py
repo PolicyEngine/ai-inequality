@@ -256,13 +256,20 @@ def _run(
     stamp = fingerprint["digest"] if checkpoint_path else None
     checkpoint = load_checkpoint(checkpoint_path, stamp)
 
-    baseline_key, programs_key, health_key, bundle_key = keys = [
+    baseline_key, names_key, programs_key, health_key, bundle_key = keys = [
         f"{name}@{year}@shock{SHOCK_REVISION}"
-        for name in ("baseline", "programs", "health_programs", "bundle")
+        for name in ("baseline", "names", "programs", "health_programs", "bundle")
     ]
+    # ``names`` lists what the baseline held when it was saved. Only the engine
+    # knows whether its credit line has parts of its own (``program_totals``).
     if all(key in checkpoint for key in keys) and _is_complete(
         checkpoint[baseline_key],
-        [*checkpoint[programs_key], *checkpoint[health_key], *AGGREGATES],
+        [
+            *checkpoint[names_key],
+            *checkpoint[programs_key],
+            *checkpoint[health_key],
+            *AGGREGATES,
+        ],
     ):
         baseline_totals = checkpoint[baseline_key]
         programs = checkpoint[programs_key]
@@ -281,6 +288,7 @@ def _run(
         baseline_totals = program_totals(sim, year, programs, health)
         bundle = policyengine_bundle(sim)
         append_checkpoint(checkpoint_path, baseline_key, baseline_totals, stamp)
+        append_checkpoint(checkpoint_path, names_key, sorted(baseline_totals), stamp)
         append_checkpoint(checkpoint_path, programs_key, programs, stamp)
         append_checkpoint(checkpoint_path, health_key, health, stamp)
         append_checkpoint(checkpoint_path, bundle_key, bundle or {}, stamp)
@@ -293,7 +301,6 @@ def _run(
         key = scenario_checkpoint_key(
             f"rapid:{variant}", scenario, CAPITAL_INCOME_VARS, year
         )
-        # The baseline's names include what its credit line leaves out.
         if _is_complete(checkpoint.get(key), baseline_totals):
             rows[variant] = checkpoint[key]
             if verbose:

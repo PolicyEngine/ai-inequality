@@ -640,7 +640,8 @@ def test_transfer_detail_saves_no_unit_without_every_amount(monkeypatch, tmp_pat
     assert not runs
     for index in (0, len(lines) - 1):
         whole = lines[index]["payload"]
-        for name in ("snap", "chip", credits):
+        assert {premium, repaid, f"{credits}_model"} < whole.keys()
+        for name in whole:
             without = {key: value for key, value in whole.items() if key != name}
             for holed in ({}, None, without, {**whole, name: None}, {**whole, name: float("inf")}):
                 saved = [dict(line) for line in lines]

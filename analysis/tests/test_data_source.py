@@ -271,7 +271,7 @@ def test_a_checkpoint_from_one_file_is_refused_for_the_other(
 
     assert run(files[0]) == 0 and engine.loads == [files[0]] * 4
     assert run(files[0]) == 0 and engine.loads == []
-    with pytest.warns(UserWarning, match="skipped 7 checkpoint unit"):
+    with pytest.warns(UserWarning, match="skipped 8 checkpoint unit"):
         assert run(files[1]) == 0
     assert engine.loads == [files[1]] * 4
     metadata = json.loads(output.read_text())["metadata"]
