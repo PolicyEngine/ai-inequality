@@ -519,6 +519,7 @@ def test_all_units_follow_the_selected_inputs(monkeypatch, version, shares, fact
         input_version=version,
         microsim_factory=lambda: pytest.fail("a simulation started"),
         dataset_sha256="a" * 64,
+        factory_settings={},
     )
     assert result["metadata"]["budget_lab_version"] == version
     assert result["metadata"]["shock_revision"] == runner.SHOCK_REVISION

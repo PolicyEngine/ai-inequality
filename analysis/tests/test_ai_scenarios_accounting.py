@@ -326,8 +326,9 @@ def _run(
     monkeypatch.setattr(runner, "extract_results", _metrics)
     monkeypatch.setattr(runner, "_metrics_row", dict)
     monkeypatch.setattr(runner, "social_security_cap_diagnostics", lambda *args: {})
-    monkeypatch.setattr(runner, "runtime_fingerprint", lambda sha256: {"digest": "x"})
+    monkeypatch.setattr(runner, "runtime_fingerprint", lambda *args, **kwargs: {"digest": "x"})
     kwargs.setdefault("checkpoint_path", None)
+    kwargs.setdefault("factory_settings", {})
     kwargs.setdefault(
         "microsim_factory",
         lambda: Simulation(System(state_benefits, later_model=later_model)),

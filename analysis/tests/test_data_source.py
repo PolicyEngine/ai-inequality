@@ -126,6 +126,71 @@ def test_a_run_with_its_own_factory_must_name_its_file():
         run(microsim_factory=factory, dataset="file.h5", dataset_sha256=SHA)
     with pytest.raises(ValueError, match="of your own"):
         run(dataset_sha256=SHA)
+    with pytest.raises(ValueError, match="of your own"):
+        run(factory_settings={})
+
+
+def test_a_factory_of_ones_own_resumes_only_units_with_its_settings(tmp_path, monkeypatch):
+    # Resuming calls no factory, so the settings must be in what is compared.
+    path = str(tmp_path / "units.jsonl")
+    key = scenarios.baseline_checkpoint_key(2030, scenarios.CAPITAL_INCOME_VARS)
+
+    def digest(settings):
+        return runtime.runtime_fingerprint(SHA, factory_settings=settings)["digest"]
+
+    unit = {"row": {}, "revenue": {}, "states": {}, "metadata": {}}
+    scenarios.append_checkpoint(path, key, unit, digest({"multiplier": 0.5}))
+    monkeypatch.setattr(scenarios, "_run_one", lambda scenario, *a, **kw: scenario)
+    started = []
+
+    def run(**kwargs):
+        return scenarios.run_ai_scenarios(
+            scenarios=scenarios.default_scenario_grid()[:1],
+            realization_sweep=(),
+            include_capital_scope_sensitivity=False,
+            microsim_factory=lambda: started.append(True) or pytest.fail("a simulation started"),
+            dataset_sha256=SHA,
+            checkpoint_path=path,
+            **kwargs,
+        )
+
+    with pytest.raises(ValueError, match="give factory_settings"):
+        run()
+    run(factory_settings={"multiplier": 0.5})
+    assert started == []
+    for other in ({}, {"multiplier": 1.0}):
+        with pytest.raises(pytest.fail.Exception, match="a simulation started"):
+            run(factory_settings=other)
+    # A managed run's units keep the digest they had.
+    assert "factory_settings" not in runtime.runtime_fingerprint(SHA)
+
+
+def test_every_simulation_of_ones_own_must_match_what_the_run_says():
+    def factory(settings=None, **bundle):
+        sim = SimpleNamespace(policyengine_bundle=bundle)
+        return scenarios._checked(lambda: sim, SHA, settings)
+
+    factory(runtime_dataset_sha256=SHA)()
+    with pytest.raises(ValueError, match="the simulation loaded a data file with sha256 bbb"):
+        factory(runtime_dataset_sha256="b" * 64)()
+    half = {"gov.x": 0.5}
+    factory({"parameter_overrides": half}, parameter_overrides=half)()
+    for settings in (None, {}, {"parameter_overrides": {"gov.x": 1.0}}):
+        with pytest.raises(ValueError, match="which factory_settings doesn't name"):
+            factory(settings, parameter_overrides=half)()
+    # A run that says so and a simulation that doesn't is as wrong.
+    with pytest.raises(ValueError, match="which factory_settings doesn't name"):
+        factory({"parameter_overrides": half})()
+    # A stand-in without a record has nothing to compare.
+    scenarios._checked(object, SHA, None)()
+
+
+def test_the_run_checks_its_own_factorys_simulations():
+    sim = SimpleNamespace(policyengine_bundle={"runtime_dataset_sha256": "b" * 64})
+    with pytest.raises(ValueError, match="not the dataset_sha256 given"):
+        scenarios.run_ai_scenarios(
+            microsim_factory=lambda: sim, dataset_sha256=SHA, checkpoint_path=None
+        )
 
 
 def test_every_simulation_must_load_the_hashed_file(engine, files):

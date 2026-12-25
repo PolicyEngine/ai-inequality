@@ -52,7 +52,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX fallback
     fcntl = None
 
-from . import branch_arrays, health_tanf
+from . import branch_arrays, health_tanf, run_record
 from .ai_scenarios import (
     CAPITAL_INCOME_VARS,
     CAPITAL_INCOME_VARS_EXCL_RETIREMENT,
@@ -117,9 +117,10 @@ BASELINE_KEY = "baseline"
 #: service self-employment income, counts each state's TANF once
 #: (``count_tanf_once``) and reports each scenario's factor totals from the
 #: labor and capital parts of passthrough income it grew. Revision 3 moves what
-#: goes with the shocked income: tips, overtime premium, deferrals and business
-#: wage bills with wages, and the stored parts of partnership and pension income
-#: with their totals (``income_columns``). It is separate from
+#: goes with the shocked income: tips, overtime premium and deferrals with each
+#: worker's wages, business wage bills with total labor income, and the stored
+#: parts of partnership and pension income with their totals (``income_columns``).
+#: It is separate from
 #: ``policyengine_runtime.RUNTIME_REVISION``, which pins what a managed
 #: simulation computes for every study and which none of this changes. Every
 #: published run records it, and the state, transfer and ingest scripts compare
@@ -1056,6 +1057,7 @@ def run_ai_scenarios(
     allow_unmanaged=False,
     dataset_sha256=None,
     parameter_overrides=None,
+    factory_settings=None,
 ):
     """Run the scenario grid plus sensitivities and return an export payload.
 
@@ -1073,7 +1075,10 @@ def run_ai_scenarios(
     `dataset` and `allow_unmanaged` pick the data file, as in
     `managed_us_microsimulation`. A caller that passes its own
     `microsim_factory` picks the file itself, and must give its
-    `dataset_sha256`. `parameter_overrides` maps parameter paths to values for a
+    `dataset_sha256`. With a checkpoint it must also give `factory_settings`,
+    a JSON value that names whatever else its simulations depend on (`{}` for
+    nothing), because units are resumed without calling the factory. Each
+    simulation's own record is checked against both. `parameter_overrides` maps parameter paths to values for a
     sensitivity run; the output's `policyengine_bundle` records them.
 
     `input_version="v1.0.0"` restores the July labor shares and the rounded
@@ -1105,7 +1110,35 @@ def run_ai_scenarios(
         allow_unmanaged=allow_unmanaged,
         dataset_sha256=dataset_sha256,
         parameter_overrides=parameter_overrides,
+        factory_settings=factory_settings,
     )
+
+
+def _checked(microsim_factory, dataset_sha256, factory_settings):
+    """``microsim_factory``, refusing a simulation whose record says otherwise.
+
+    A simulation without a policyengine record has nothing to compare.
+    """
+    declared = factory_settings if isinstance(factory_settings, dict) else {}
+
+    def factory():
+        sim = microsim_factory()
+        bundle = policyengine_bundle(sim) or {}
+        loaded = run_record.dataset_sha256(bundle)
+        if loaded and loaded != dataset_sha256:
+            raise ValueError(
+                f"the simulation loaded a data file with sha256 {loaded}, not the "
+                f"dataset_sha256 given, {dataset_sha256}"
+            )
+        overrides = bundle.get("parameter_overrides") or {}
+        if overrides != (declared.get("parameter_overrides") or {}):
+            raise ValueError(
+                f"the simulation records parameter_overrides {overrides}, which "
+                "factory_settings doesn't name"
+            )
+        return sim
+
+    return factory
 
 
 @branch_arrays.sharing_where_ported()
@@ -1124,6 +1157,7 @@ def _run_ai_scenarios(
     allow_unmanaged,
     dataset_sha256,
     parameter_overrides,
+    factory_settings,
 ):
     if input_version not in INPUT_VERSIONS:
         raise ValueError(f"Unknown Budget Lab input version {input_version!r}")
@@ -1132,8 +1166,10 @@ def _run_ai_scenarios(
         scenarios = default_scenario_grid()
 
     if microsim_factory is None:
-        if dataset_sha256 is not None:
-            raise ValueError("dataset_sha256 goes with a microsim_factory of your own")
+        if dataset_sha256 is not None or factory_settings is not None:
+            raise ValueError(
+                "dataset_sha256 and factory_settings go with a microsim_factory of your own"
+            )
         microsim_factory, fingerprint = managed_us_run(
             dataset=dataset,
             allow_unmanaged=allow_unmanaged,
@@ -1145,7 +1181,13 @@ def _run_ai_scenarios(
                 "a microsim_factory picks its own data file and parameters; give "
                 "its dataset_sha256"
             )
-        fingerprint = runtime_fingerprint(dataset_sha256)
+        if checkpoint_path and factory_settings is None:
+            raise ValueError(
+                "a checkpoint is resumed without calling microsim_factory; give "
+                "factory_settings, or checkpoint_path=None"
+            )
+        fingerprint = runtime_fingerprint(dataset_sha256, factory_settings=factory_settings)
+        microsim_factory = _checked(microsim_factory, dataset_sha256, factory_settings)
     checkpoint_fingerprint = fingerprint["digest"] if checkpoint_path else None
     checkpoint = load_checkpoint(checkpoint_path, checkpoint_fingerprint)
     if checkpoint and verbose:

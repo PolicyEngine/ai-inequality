@@ -87,10 +87,12 @@ DERIVED = frozenset(
     + tuple(part for parts in CAPITAL_SUBSETS.values() for part in parts)
 )
 
-#: Some of these mark part of the income that moves, for one tax rule: partners'
-#: net earnings from self-employment, gains on collectibles, interest on federal
-#: bonds. The scenarios have always held them, so the tax rules that read only the
-#: marked part still see its baseline value.
+#: Some of these mark part of the income that moves, for one tax rule: gains on
+#: collectibles, interest on federal bonds. The scenarios have always held them, so
+#: the tax rules that read only the marked part still see its baseline value.
+#: Partners' net earnings from self-employment stay for a reason of their own: the
+#: partnership income a scenario adds is a return to capital, not pay for a
+#: partner's work, so it owes no self-employment tax.
 HELD = frozenset(
     """
     alimony_income boarder_income roomer_income debt_relief gambling_winnings
@@ -106,6 +108,7 @@ HELD = frozenset(
     qualified_reit_and_ptp_income qualified_bdc_income
 
     tax_exempt_interest_income us_govt_interest_person us_bonds_for_higher_ed
+    in_oos_municipal_obligation_interest_add_back
     investment_income_elected_form_4952 investment_income_form_4952
 
     collectibles_gain_or_loss long_term_capital_gains_on_collectibles
@@ -188,11 +191,32 @@ NOT_INCOME = frozenset(
     household_rental_property_debt
     prior_energy_efficient_home_improvement_credits
     prior_energy_efficient_window_credits
+    heating_expense_last_year non_public_school_tuition cost_of_attending_college
+    household_vehicles_value
+    ct_section_179_expense_add_back in_section_179_expense_add_back
+    in_nol_add_back in_tax_add_back
+    in_bonus_depreciation_add_back oh_bonus_depreciation_add_back
+    az_charitable_contributions_to_qualifying_charitable_organizations
+    az_charitable_contributions_to_qualifying_foster_care_organizations
+    ms_charitable_contributions_to_qualifying_foster_care_organizations
     other_limited_miscellaneous_deductions
     household_income_ami_ratio tax_unit_income_ami_ratio
     social_security_survivors_worker_benefit_ratio
     social_security_dependents_worker_benefit_ratio
     social_security_retirement_data_year social_security_retirement_data_year_age
+    """.split()
+)
+
+#: Numbers the model gives no unit that aren't amounts of money.
+NOT_MONEY = frozenset(
+    """
+    age family_id
+    person_weight household_weight family_weight marital_unit_weight
+    tax_unit_weight spm_unit_weight projected_year_reweighted
+    person_count household_count tax_unit_count spm_unit_count
+    pell_grant_months_in_school
+    ky_service_credit_months_pre_1998 ky_service_credit_months_post_1997
+    head_start_age_at_public_school_cutoff head_start_compulsory_school_age
     """.split()
 )
 
@@ -224,16 +248,17 @@ def list_of(name):
 
 
 def _is_money(name, variable):
-    """Whether a model variable is an amount of money.
+    """Whether a model variable is an amount of money, as far as the model says.
 
-    One without a unit counts if its name has an income word: policyengine-us
-    1.764.6 gives railroad benefits no unit.
+    policyengine-us gives some amounts no unit: railroad benefits in 1.764.6,
+    state add-backs and the public use file's columns in 2.x. So a number
+    without a unit counts as money unless ``NOT_MONEY`` names it.
     """
     if getattr(variable, "value_type", None) is not float:
         return False
     unit = getattr(variable, "unit", None)
     if unit is None:
-        return bool(INCOME_WORD.search(name))
+        return name not in NOT_MONEY
     return "currency" in str(unit).lower()
 
 
@@ -275,7 +300,9 @@ def check_parts(sim):
     """
     variables = getattr(getattr(sim, "tax_benefit_system", None), "variables", None)
     for total in sorted(MOVED) if variables else ():
-        parts = CAPITAL_PARTS.get(total, (f"{total}{STORED_INPUT_SUFFIX}",))
+        # Only labor income has a stored input the scenarios set by its suffix.
+        stored = (f"{total}{STORED_INPUT_SUFFIX}",) if total in LABOR_VARS else ()
+        parts = CAPITAL_PARTS.get(total, stored)
         queue = [total]
         while queue:
             for name in getattr(variables.get(queue.pop()), "adds", None) or ():

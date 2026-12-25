@@ -6,6 +6,7 @@ policyengine-us where it is installed.
 
 import functools
 import json
+import re
 import sys
 from types import SimpleNamespace
 
@@ -113,7 +114,9 @@ RELATED = WAGE_COMPONENTS + WAGE_DEFERRALS + BUSINESS_WAGE_BILLS
 
 
 def test_each_column_is_on_one_list():
-    lists = (columns.MOVED, columns.DERIVED, columns.HELD, columns.NOT_INCOME)
+    lists = (
+        columns.MOVED, columns.DERIVED, columns.HELD, columns.NOT_INCOME, columns.NOT_MONEY
+    )
     assert sum(map(len, lists)) == len(frozenset().union(*lists))
     assert columns.MOVED == {*CAPITAL_INCOME_VARS, *LABOR_INCOME_VARS}
     for parts in (*columns.CAPITAL_PARTS.values(), *columns.CAPITAL_SUBSETS.values()):
@@ -150,16 +153,25 @@ def test_an_unlisted_money_column_stops_the_run():
     for other in (variable(value_type=int), variable(unit="year"), variable(unit="/1")):
         system.variables["new_partner_income"] = other
         columns.check_columns(unlisted)
-    # A model variable without a unit counts by its name.
+    # A number without a unit is money, whatever its name, until a list says otherwise.
     system.variables["new_partner_income"] = variable(unit=None)
     with pytest.raises(ValueError, match="new_partner_income"):
         columns.check_columns(unlisted)
+    unnamed = Sim({**STORED, "e02000": [1, 0], "household_weight": [1, 1]}, ADDS)
+    unnamed.tax_benefit_system.variables["e02000"] = variable(unit=None)
+    unnamed.tax_benefit_system.variables["household_weight"] = variable(unit=None)
+    with pytest.raises(ValueError, match=r"\['e02000'\]"):
+        columns.check_columns(unnamed)
 
 
 def test_a_part_the_lists_leave_out_stops_the_run():
     adds = {**ADDS, PASSTHROUGH_VAR: [*ADDS[PASSTHROUGH_VAR], "publicly_traded_income"]}
     with pytest.raises(ValueError, match="adds publicly_traded_income"):
         columns.check_parts(Sim({**STORED, "publicly_traded_income": [1, 1]}, adds))
+    # The suffix of a stored labor input doesn't excuse a part of capital income.
+    stored = "rental_income_before_lsr"
+    with pytest.raises(ValueError, match=f"adds {stored}"):
+        columns.check_parts(Sim({**STORED, stored: [1, 1]}, {**ADDS, "rental_income": [stored]}))
 
 
 # --- The shock ---
@@ -465,6 +477,22 @@ def test_the_engines_parts_move_in_step(made_up):
         assert after / before == pytest.approx(factor(PASSTHROUGH_VAR), rel=1e-4)
     held = "partnership_self_employment_net_earnings"
     assert columns.list_of(held) == "held"
+
+
+def test_every_number_the_engine_gives_no_unit_is_classified(made_up):
+    from policyengine_us.system import system
+
+    # The public use file's columns stay off the lists: no file we use stores them.
+    unlisted = [
+        name
+        for name, variable in system.variables.items()
+        if variable.value_type is float
+        and getattr(variable, "unit", None) is None
+        and not (variable.formulas or getattr(variable, "adds", None))
+        and name not in columns.NOT_MONEY
+        and columns.list_of(name) is None
+    ]
+    assert [name for name in unlisted if not re.fullmatch(r"[ep]\d{5}", name)] == []
 
 
 def test_the_engine_stops_on_an_unlisted_column(made_up, capsys):

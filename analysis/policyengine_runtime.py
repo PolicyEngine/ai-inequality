@@ -372,7 +372,9 @@ def _fingerprint(revision: int, **data) -> dict:
 
 
 def runtime_fingerprint(
-    dataset_sha256: str, parameter_overrides: dict[str, float] | None = None
+    dataset_sha256: str,
+    parameter_overrides: dict[str, float] | None = None,
+    factory_settings=None,
 ) -> dict:
     """Identify the runtime and data file whose results a resume store may reuse.
 
@@ -380,7 +382,8 @@ def runtime_fingerprint(
     pin what a run computes. The digest is what resume stores compare. Refuses
     a missing or malformed sha256: two runs that both lack one would otherwise
     share a digest whatever files they loaded. A sensitivity run's
-    ``parameter_overrides`` change the digest too.
+    ``parameter_overrides`` change the digest too, and so does what a caller's
+    own simulation factory says it depends on (``factory_settings``).
     """
 
     data = {"dataset_sha256": checked_sha256(dataset_sha256)}
@@ -388,6 +391,8 @@ def runtime_fingerprint(
         data["parameter_overrides"] = {
             path: float(value) for path, value in sorted(parameter_overrides.items())
         }
+    if factory_settings is not None:
+        data["factory_settings"] = factory_settings
     return _fingerprint(RUNTIME_REVISION, **data)
 
 
