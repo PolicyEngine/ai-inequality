@@ -63,6 +63,8 @@ def test_the_data_hash_describes_the_file_that_ran(tmp_path):
         "certified_data_artifact_sha256": "b" * 64,
     }
     assert run_record.dataset_sha256(bundle) == digest
+    # A placeholder doesn't stand in the way of the file.
+    assert run_record.dataset_sha256({**bundle, "runtime_dataset_sha256": "unknown"}) == digest
     del bundle["runtime_dataset_source"]
     assert run_record.dataset_sha256(bundle) is None
     assert run_record.dataset_sha256({}) is None
@@ -93,7 +95,14 @@ def test_a_later_simulation_must_run_on_the_baselines_data_and_model(tmp_path):
 
 @pytest.mark.parametrize(
     "bundle",
-    [None, {}, {"model_version": "2.247.2"}, {"runtime_dataset_uri": "hf://policyengine/a.h5"}],
+    [
+        None,
+        {},
+        {"model_version": "2.247.2"},
+        {"runtime_dataset_uri": "hf://policyengine/a.h5"},
+        # Placeholders say no more than nothing does.
+        *({"runtime_dataset_sha256": value} for value in ("unknown", " ", True, "a" * 63, "A" * 64)),
+    ],
 )
 def test_a_simulation_on_unidentified_data_is_refused(bundle):
     # Two files without a sha256 would look the same.

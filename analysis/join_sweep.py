@@ -39,7 +39,7 @@ import math
 import sys
 
 from .compare_shift_sweeps import SHIFT_GRID
-from .run_record import DIRTY
+from .run_record import DIRTY, is_sha256
 
 RELATIVE_TOLERANCE = 1e-6
 #: $1,000, in the units of a field's suffix: $ billion and $ trillion.
@@ -137,6 +137,9 @@ def record_problems(sweep):
     """What a file's own record lacks, and shifts it repeats."""
     metadata = sweep["metadata"]
     found = [f"metadata.{key} is missing" for key in REQUIRED if not metadata.get(key)]
+    digest = metadata.get("dataset_sha256")
+    if digest and not is_sha256(digest):
+        found.append(f"metadata.dataset_sha256 is {digest!r}, not a sha256")
     if str(metadata.get("code_commit") or "").endswith(DIRTY):
         found.append("metadata.code_commit says the code had uncommitted changes")
     shifts = _shifts(sweep)

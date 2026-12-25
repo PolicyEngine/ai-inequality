@@ -46,6 +46,14 @@ def shards(whole):
     return {f"{shifts[0]}.json": _shard(whole, shifts) for shifts in SPLITS}
 
 
+def test_a_placeholder_is_no_data_digest(shards):
+    # The same placeholder in every file would hide different data.
+    for shard in shards.values():
+        shard["metadata"]["dataset_sha256"] = "unknown"
+    _, problems = join_sweep.join(shards)
+    assert any("dataset_sha256 is 'unknown', not a sha256" in problem for problem in problems)
+
+
 def _zero(sweep):
     return next(row for row in sweep["scenarios"] if row["shift_pct"] == 0)
 

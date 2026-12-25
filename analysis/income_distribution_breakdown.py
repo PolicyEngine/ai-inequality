@@ -12,6 +12,7 @@ import pandas as pd
 
 from .constants import CAPITAL_INCOME_VARS, YEAR
 from .labor_inputs import LABOR_VARS
+from .microdata_export import _package_version
 from .policyengine_runtime import (
     managed_us_microsimulation,
     policyengine_bundle,
@@ -47,6 +48,10 @@ REQUIRED_BASELINE_COLUMNS = [
     "self_employment_income",
     *CAPITAL_INCOME_VARS,
 ]
+
+RUNTIME_PACKAGES = ("policyengine", "policyengine-us", "policyengine-core")
+#: How a policyengine record points at the data file. The sha256 is compared by itself.
+DATA_FILE_FIELDS = {"runtime_dataset_sha256", "runtime_dataset_source"}
 
 GROUP_EDGES = (
     (0.0, 0.1, "Bottom 10%"),
@@ -211,38 +216,83 @@ def _instantiate_runtime_microsim(microsim_factory, manifest, dataset, allow_unm
         return microsim_factory()
 
 
+def _runtime_record(sim):
+    """What ``sim`` runs on, under the names ``compute_shift_sweep`` gives the manifest."""
+    bundle = policyengine_bundle(sim) or {}
+    installed = {name: _package_version(name) for name in RUNTIME_PACKAGES}
+    return {
+        "dataset_name": bundle.get("runtime_dataset")
+        or getattr(getattr(sim, "dataset", None), "name", None),
+        "dataset_uri": bundle.get("runtime_dataset_uri"),
+        "policyengine_version": bundle.get("policyengine_version") or installed["policyengine"],
+        "country_model_version": bundle.get("model_version") or installed["policyengine-us"],
+        # The engine that runs, whatever the bundle names.
+        "policyengine_us_version": installed["policyengine-us"] or bundle.get("model_version"),
+        "policyengine_core_version": installed["policyengine-core"],
+        "data_package": bundle.get("data_package"),
+        "data_version": bundle.get("data_version"),
+    }
+
+
 def _validate_runtime_bundle(manifest, sim):
-    """Raise unless ``sim`` runs on the model and data the manifest records.
+    """Raise unless ``sim`` runs on the model, settings and data the manifest records.
 
-    Everything the manifest records must be there to compare on the new
-    simulation. Older manifests record less, and only what they hold is checked.
+    Compares each field the manifest holds and the whole policyengine record,
+    settings and package versions included. The data file's sha256 stands for
+    its location on disk. Older manifests record less, and what they hold is
+    checked. ``_validate_same_households`` then compares the incomes.
     """
-    expected_bundle = manifest.get("policyengine_bundle") or {}
-    actual_bundle = dict(policyengine_bundle(sim) or {})
-    if expected_bundle.get("runtime_dataset_sha256"):
-        # An older policyengine keeps no sha256, so read the file it names.
-        actual_bundle["runtime_dataset_sha256"] = dataset_sha256(actual_bundle)
+    runtime = _runtime_record(sim)
+    recorded = {key: manifest[key] for key in runtime if manifest.get(key) is not None}
+    actual = {key: runtime[key] for key in recorded}
 
-    comparisons = [
-        ("policyengine_version", "PolicyEngine version"),
-        ("model_version", "country model version"),
-        ("data_version", "data package version"),
-        ("runtime_dataset", "dataset name"),
-        ("runtime_dataset_uri", "dataset URI"),
-        ("runtime_dataset_sha256", "dataset sha256"),
+    old_bundle = manifest.get("policyengine_bundle") or {}
+    # Through JSON, as the manifest's went.
+    new_bundle = json.loads(json.dumps(policyengine_bundle(sim) or {}))
+    digest = manifest.get("dataset_sha256") or old_bundle.get("runtime_dataset_sha256")
+    if digest:
+        recorded["dataset_sha256"] = digest
+        # An older policyengine keeps no sha256, so this reads the file it names.
+        actual["dataset_sha256"] = dataset_sha256(new_bundle)
+    if old_bundle:
+        for key in (old_bundle.keys() | new_bundle.keys()) - DATA_FILE_FIELDS:
+            recorded[f"policyengine_bundle.{key}"] = old_bundle.get(key)
+            actual[f"policyengine_bundle.{key}"] = new_bundle.get(key)
+
+    mismatches = [
+        f"{key}: expected {recorded[key]!r}, got {actual[key]!r}"
+        for key in sorted(recorded)
+        if recorded[key] != actual[key]
     ]
-    mismatches = []
-    for key, label in comparisons:
-        expected = expected_bundle.get(key)
-        actual = actual_bundle.get(key)
-        if expected and expected != actual:
-            mismatches.append(f"{label}: expected {expected}, got {actual or 'none recorded'}")
-
     if mismatches:
         raise ValueError(
             "Installed PolicyEngine runtime does not match the microdata manifest. "
             + "; ".join(mismatches)
         )
+
+
+def _validate_same_households(baseline, sim):
+    """Raise unless ``sim`` gives each household the export's weight and incomes.
+
+    The payload adds the export's incomes to amounts calculated here, row by
+    row, so the two must hold the same households in the same order.
+    """
+    incomes = ["household_market_income", "household_net_income"]
+    # policyengine-us stores float32, so rounding on another processor can move a
+    # large income by a dollar or more, and what is left of it after taxes by as much.
+    size = baseline[incomes].abs().max(axis=1).to_numpy(dtype=float)
+    for column in ("household_weight", *incomes):
+        now = np.asarray(sim.calculate(column, period=YEAR), dtype=float)
+        then = baseline[column].to_numpy(dtype=float)
+        if len(now) != len(then):
+            raise ValueError(f"the export holds {len(then)} households, the simulation {len(now)}")
+        allowed = np.maximum(1.0, 1e-6 * size) if column in incomes else 1e-6 * np.abs(then)
+        differ = ~(np.abs(now - then) <= allowed)
+        if differ.any():
+            raise ValueError(
+                f"{column} differs from the export's for {int(differ.sum())} of {len(then)} "
+                "households, so the simulation isn't the one exported"
+            )
 
 
 def _weighted_top_share(frame, value_column, rank_column, top_share):
@@ -529,8 +579,8 @@ def build_income_distribution_payload(
 
     ``dataset`` names the explicit local file the sweep ran on, with
     ``allow_unmanaged``. Without either, the simulation loads the dataset the
-    microdata manifest names. Either way the runtime must match everything the
-    manifest records of its own.
+    microdata manifest names. Either way it must match what the manifest
+    records and give each household the export's incomes.
     """
     manifest, baseline_entry = _read_microdata_manifest(microdata_manifest_path)
     baseline = pd.read_csv(baseline_microdata_path)
@@ -544,11 +594,12 @@ def build_income_distribution_payload(
         microsim_factory, manifest, dataset, allow_unmanaged
     )
     _validate_runtime_bundle(manifest, sim)
+    # policyengine-us nests these formulas deeper than Python's default limit.
+    run_with_deep_stack(_validate_same_households, baseline, sim)
 
     _add_income_groups(baseline)
     return payload_from_frames(
         baseline,
-        # policyengine-us nests these formulas deeper than Python's default limit.
         run_with_deep_stack(_net_component_frame, sim, baseline),
         _source_metadata(manifest, baseline_entry, baseline_microdata_path),
     )
