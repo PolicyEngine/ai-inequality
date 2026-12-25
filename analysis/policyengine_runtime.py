@@ -84,12 +84,19 @@ def _reserve_deep_limit():
 
 
 def _release_deep_limit():
-    """Drop one worker's reservation; the last restores the earlier limit."""
+    """Drop one worker's reservation; the last restores the earlier limit.
+
+    policyengine-us 2.x raises the limit once, when it is first imported. A
+    worker that did that import would otherwise take the engine's own limit away
+    from every later run in the process.
+    """
     global _deep_stack_users
     with _deep_stack_lock:
         _deep_stack_users -= 1
         if _deep_stack_users == 0:
-            _set_recursion_limit(_deep_stack_previous_limit)
+            engine = sys.modules.get("policyengine_us")
+            floor = getattr(engine, "_RECURSION_LIMIT_FLOOR", 0)
+            _set_recursion_limit(max(_deep_stack_previous_limit, floor))
 
 
 def run_with_deep_stack(fn, *args, **kwargs):

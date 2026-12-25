@@ -42,7 +42,7 @@ def start(name, folder):
 
 def check(done):
     missing = re.search(r"No module named '(\w+)'\s*$", done.stderr)
-    if missing and not (ROOT / "analysis" / f"{missing[1]}.py").exists():
+    if missing and missing[1] != "analysis" and not (ROOT / "analysis" / f"{missing[1]}.py").exists():
         pytest.skip(f"{missing[1]} isn't installed")
     assert done.returncode == 0, done.stderr
 

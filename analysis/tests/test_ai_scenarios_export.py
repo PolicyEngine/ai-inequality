@@ -1,5 +1,7 @@
 """Tests for the AI scenario website export shape."""
 
+import json
+
 import pytest
 
 from analysis.website_exports import (
@@ -584,6 +586,52 @@ def test_transfer_detail_resumes_one_simulation_at_a_time(monkeypatch, tmp_path)
     assert detail.main(args) == 0
     assert len(runs) == 4
     assert output.exists()
+
+
+def test_transfer_detail_saves_no_unit_without_every_amount(monkeypatch, tmp_path):
+    from analysis import compute_transfer_detail as detail
+
+    failing, runs = set(), []
+
+    def total(sim, variable, year):
+        if variable in failing:
+            raise RecursionError("too deep")
+        return 1.0
+
+    def fake_sim():
+        runs.append(1)
+        return object()
+
+    fingerprint = {"digest": "x", "dataset_sha256": "a" * 64}
+    monkeypatch.setattr(detail, "managed_us_run", lambda **kwargs: (fake_sim, fingerprint))
+    monkeypatch.setattr(detail, "apply_ai_scenario", lambda sim, *args, **kwargs: (sim, {}))
+    monkeypatch.setattr(detail, "count_tanf_once", lambda *args: None)
+    monkeypatch.setattr(detail, "policyengine_bundle", lambda sim: {})
+    monkeypatch.setattr(detail, "benefit_programs", lambda sim, year: ["snap", "wic"])
+    monkeypatch.setattr(detail, "health_programs", lambda sim, year: ["chip"])
+    monkeypatch.setattr(detail.health_tanf, "ptc_in_credit_lines", lambda sim, year: False)
+    monkeypatch.setattr(detail, "_sum", total)
+    store, output = tmp_path / "checkpoint.jsonl", tmp_path / "detail.json"
+
+    def run():
+        return detail.run(verbose=False, output_path=str(output), checkpoint_path=str(store))
+
+    failing.update(("snap", "wic"))
+    with pytest.raises(RuntimeError, match="no total for snap: RecursionError.*; wic: Rec"):
+        run()
+    assert not store.exists() and not output.exists()
+    failing.clear()
+    run()
+    assert len(runs) == 5
+    # A unit an earlier run saved with a hole runs again; the others don't.
+    lines = [json.loads(line) for line in store.read_text().splitlines()]
+    for holed in (lines[0], lines[-1]):
+        saved = [dict(line) for line in lines]
+        saved[lines.index(holed)]["payload"] = {**holed["payload"], "snap": None}
+        store.write_text("".join(json.dumps(line) + "\n" for line in saved))
+        runs.clear()
+        assert run()["baseline_totals"]["snap"] == 1.0
+        assert len(runs) == 1
 
 
 @pytest.mark.parametrize("version", ["v1.0.0", "v1.0.1"])

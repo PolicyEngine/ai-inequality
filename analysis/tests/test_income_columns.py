@@ -7,7 +7,9 @@ policyengine-us where it is installed.
 import functools
 import json
 import re
+import subprocess
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -142,7 +144,7 @@ def test_the_list_of_a_column(name, expected):
 
 
 def test_inputs_only_an_older_engine_leaves_without_a_unit_are_listed():
-    # policyengine-us 1.764.6, which the engine tests on GitHub don't install.
+    # policyengine-us 1.764.6, which engine-tests.yml doesn't install.
     assert "average_home_energy_use_in_state" in columns.NOT_MONEY
     for name in ("oh_section_179_expense_add_back", "oh_other_add_backs", "in_other_add_backs"):
         assert columns.list_of(name) == "not income"
@@ -217,6 +219,20 @@ def test_what_goes_with_the_income_moves_in_step():
     assert set(diagnostics["related_inputs_set"]) == {
         name for name in STORED if name in columns.DERIVED
     }
+
+
+def test_a_shock_that_leaves_wages_out_moves_nothing_paid_as_wages():
+    stored = {**STORED, "self_employment_income": [20_000, 0]}
+    base = Sim(stored, ADDS)
+    branch, diagnostics = apply_ai_scenario(
+        base, "ai", RAPID, labor_income_vars=("self_employment_income",)
+    )
+    assert branch.calculate("self_employment_income")[0] != 20_000
+    for name in ("employment_income", *(name for name in RELATED if name in stored)):
+        np.testing.assert_array_equal(branch.calculate(name), base.calculate(name), name)
+    # Capital's parts still move with their totals.
+    assert "taxable_public_pension_income" in diagnostics["related_inputs_set"]
+    assert not set(diagnostics["related_inputs_set"]) & set(RELATED)
 
 
 @pytest.mark.parametrize("legacy", [True, False])
@@ -588,3 +604,31 @@ def test_the_engines_credits_add_up(made_up):
     assert sum(totals[name] for name in health) == pytest.approx(
         totals["healthcare_benefit_value"], rel=1e-6, abs=1
     )
+
+
+def test_transfer_detail_can_follow_the_scenarios_in_one_process(made_up, tmp_path):
+    """In a new process, so the scenarios' own thread imports the engine first."""
+    path, _ = made_up(_people())
+    code = f"""
+import json, sys
+from analysis import compute_ai_scenarios as scenarios, compute_transfer_detail as detail
+assert "policyengine_us" not in sys.modules
+result = scenarios.run_ai_scenarios(
+    scenarios=[scenarios.build_scenario("Rapid", inequality="proportional")],
+    realization_sweep=(), include_capital_scope_sensitivity=False, checkpoint_path=None,
+    dataset={path!r}, allow_unmanaged=True,
+)
+floor = getattr(sys.modules["policyengine_us"], "_RECURSION_LIMIT_FLOOR", 0)
+assert sys.getrecursionlimit() >= floor
+found = detail.run(
+    verbose=False, output_path={str(tmp_path / "detail.json")!r}, checkpoint_path="none",
+    dataset={path!r}, allow_unmanaged=True,
+)
+rows = [found["baseline_totals"], *(row["totals"] for row in found["scenarios"].values())]
+assert all(value is not None for row in rows for value in row.values())
+ours = found["scenarios"]["proportional"]["deltas_b"]["snap"]
+assert abs(ours - result["scenarios"][0]["snap_change_b"]) < 1e-6
+"""
+    root = Path(__file__).resolve().parents[2]
+    done = subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr[-3000:]

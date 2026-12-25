@@ -1150,6 +1150,28 @@ def test_overlapping_deep_stack_calls_keep_the_limit_until_the_last_ends():
     assert sys.getrecursionlimit() == limit
 
 
+def test_the_limit_an_engine_sets_on_import_outlasts_the_worker(monkeypatch):
+    # The engine raises the limit only once, so taking it back would break later runs.
+    import sys
+    import types
+
+    from analysis.policyengine_runtime import run_with_deep_stack
+
+    limit = sys.getrecursionlimit()
+    engine = types.ModuleType("policyengine_us")
+    engine._RECURSION_LIMIT_FLOOR = limit + 500
+    try:
+        monkeypatch.setitem(sys.modules, "policyengine_us", engine)
+        run_with_deep_stack(lambda: None)
+        assert sys.getrecursionlimit() == limit + 500
+        # An earlier limit above the engine's stays.
+        engine._RECURSION_LIMIT_FLOOR = 10
+        run_with_deep_stack(lambda: None)
+        assert sys.getrecursionlimit() == limit + 500
+    finally:
+        sys.setrecursionlimit(limit)
+
+
 def test_the_sweep_runs_on_a_deep_stack_however_it_is_called(monkeypatch):
     import threading
 

@@ -66,7 +66,7 @@ from .compute_ai_scenarios import (
     parse_unit_args,
     scenario_checkpoint_key,
 )
-from .policyengine_runtime import managed_us_run, policyengine_bundle
+from .policyengine_runtime import managed_us_run, policyengine_bundle, run_with_deep_stack
 
 OUTPUT_PATH = os.path.join(
     os.path.dirname(__file__), "outputs", "transfer_detail.json"
@@ -169,17 +169,19 @@ def program_totals(sim, year, programs, health):
     out, because a health program counts it. It also leaves out any repaid
     advance credit, which cancels a repayment inside income tax.
     `household_refundable_tax_credits_model` is the model's total.
-    `fiscal.revenue_components` uses the same names.
+    `fiscal.revenue_components` uses the same names. Raises, naming every one,
+    if the engine can't calculate a total.
     """
-    totals = {}
+    totals, failed = {}, []
     for variable in list(programs) + list(health) + AGGREGATES:
         try:
             totals[variable] = _sum(sim, variable, year)
-        except Exception as error:  # noqa: BLE001 - report, do not abort the run
-            totals[variable] = None
-            print(f"    ! {variable}: {type(error).__name__}: {error}", flush=True)
+        except Exception as error:  # noqa: BLE001 - name every failure at once
+            failed.append(f"{variable}: {type(error).__name__}: {error}")
+    if failed:
+        raise RuntimeError("no total for " + "; ".join(failed))
     credits = "household_refundable_tax_credits"
-    if totals[credits] is not None and health_tanf.ptc_in_credit_lines(sim, year):
+    if health_tanf.ptc_in_credit_lines(sim, year):
         premium = _sum(sim, health_tanf.PTC_IN_FORCE, year)
         totals[health_tanf.PTC_IN_FORCE] = premium
         totals[f"{credits}_model"] = totals[credits]
@@ -189,6 +191,11 @@ def program_totals(sim, year, programs, health):
             totals[fiscal.REPAID_ADVANCE_PTC] = repaid
             totals[credits] -= repaid
     return totals
+
+
+def _is_complete(totals):
+    """Whether a saved unit has every amount. Earlier runs could save None for one."""
+    return all(value is not None for value in totals.values())
 
 
 def _deltas(scenario_totals, baseline_totals):
@@ -202,7 +209,6 @@ def _deltas(scenario_totals, baseline_totals):
     }
 
 
-@branch_arrays.sharing_where_ported()
 def run(
     year=TARGET_YEAR,
     verbose=True,
@@ -211,6 +217,26 @@ def run(
     max_new_units=None,
     dataset=None,
     allow_unmanaged=False,
+):
+    """Run the four units and write the output. Returns it.
+
+    Runs on a deep stack (``run_with_deep_stack``), as the scenarios do.
+    """
+    return run_with_deep_stack(
+        _run,
+        year,
+        verbose,
+        output_path,
+        checkpoint_path,
+        max_new_units,
+        dataset,
+        allow_unmanaged,
+    )
+
+
+@branch_arrays.sharing_where_ported()
+def _run(
+    year, verbose, output_path, checkpoint_path, max_new_units, dataset, allow_unmanaged
 ):
     budget = UnitBudget(max_new_units)
     output_path = output_path or OUTPUT_PATH
@@ -227,7 +253,7 @@ def run(
         f"{name}@{year}@shock{SHOCK_REVISION}"
         for name in ("baseline", "programs", "health_programs", "bundle")
     ]
-    if all(key in checkpoint for key in keys):
+    if all(key in checkpoint for key in keys) and _is_complete(checkpoint[baseline_key]):
         baseline_totals = checkpoint[baseline_key]
         programs = checkpoint[programs_key]
         health = checkpoint[health_key]
@@ -257,7 +283,7 @@ def run(
         key = scenario_checkpoint_key(
             f"rapid:{variant}", scenario, CAPITAL_INCOME_VARS, year
         )
-        if key in checkpoint:
+        if key in checkpoint and _is_complete(checkpoint[key]):
             rows[variant] = checkpoint[key]
             if verbose:
                 print(f"Rapid / {variant} ... (from checkpoint)", flush=True)

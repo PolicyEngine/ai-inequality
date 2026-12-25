@@ -490,9 +490,10 @@ def apply_ai_scenario(
     elective deferrals take each worker's own change in wages, and business wage
     bills the change in total labor income, as in the income shift
     (``labor_inputs.move_with_labor``). The stored parts of a capital total take
-    each person's own change in it (``income_columns.scale_parts``). Refuses a
-    data file with a money column, or a model with a part of an income total,
-    that ``income_columns`` doesn't list.
+    each person's own change in it (``income_columns.scale_parts``). Where
+    ``labor_income_vars`` leaves out wages, nothing that goes with wages moves.
+    Refuses a data file with a money column, or a model with a part of an income
+    total, that ``income_columns`` doesn't list.
 
     ``labor_income_vars`` defaults to ``LABOR_INCOME_VARS``. Only the Windfall
     runner passes ``legacy_built_labor_only``: True, for its historical
@@ -550,7 +551,9 @@ def apply_ai_scenario(
                 stored_inputs.append(stored)
 
     related_inputs = []
-    if move_related:
+    # Everything ``move_with_labor`` moves is paid as wages, so it stays where a
+    # caller's ``labor_income_vars`` leaves wages out.
+    if move_related and "employment_income" in components:
         wages = components["employment_income"][0]
         related_inputs += move_with_labor(
             baseline,
