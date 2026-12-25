@@ -799,7 +799,10 @@ def test_full_sweep_requires_exactly_the_one_override(full_run, overrides):
         (lambda run: run.pop("metadata"), "missing or malformed metadata.policyengine_bundle"),
         (lambda run: run["scenarios"].append(None), "expected a list of scenario rows"),
         (lambda run: run.update(year=2027), "year 2027"),
-        (lambda run: run["metadata"].update(dataset_name="other"), "metadata.dataset_name differs"),
+        (
+            lambda run: run["metadata"].update(country_model_version="other"),
+            "metadata.country_model_version differs",
+        ),
         (lambda run: run["metadata"].update(health_tanf_programs={}), "metadata.health_tanf_programs differs"),
         (
             lambda run: run["metadata"]["policyengine_bundle"].update(model_version="other"),
@@ -845,6 +848,17 @@ def test_full_sweep_reports_each_defect(full_run, change, expected):
     change(full_run)
     found = esi.check_full_sweep(PUBLISHED, full_run, independent_run())
     assert any(expected in p for p in found), found
+
+
+def test_a_full_sweep_may_run_on_a_renamed_copy_of_the_data(full_run):
+    # The published sweep records its local file's sha256, and policyengine names
+    # a local file's dataset after the file.
+    full_run["metadata"]["dataset_name"] = "data"
+    full_run["metadata"]["policyengine_bundle"]["runtime_dataset"] = "data"
+    assert esi.check_full_sweep(PUBLISHED, full_run, independent_run()) == []
+    full_run["metadata"]["policyengine_bundle"]["runtime_dataset_sha256"] = "b" * 64
+    found = esi.check_full_sweep(PUBLISHED, full_run, independent_run())
+    assert any("metadata.dataset_name differs" in p for p in found), found
 
 
 @pytest.mark.parametrize("overrides", [None, {PARAM: 0.22}, {PARAM: True}, {PARAM: 1.0, "extra": 2}])

@@ -561,6 +561,39 @@ def state_revenue_components(sim, year=YEAR, health_frame=None):
     return per_state
 
 
+def household_net_revenue(sim, year, health_frame):
+    """Each household's part of two totals, unweighted, as ``(all governments, its state)``.
+
+    Their weighted changes add up to ``net_fiscal_impact``'s
+    ``total_change_with_health_tanf`` and to the sweep's ``state_net_change_b``,
+    so an interval that resamples households measures the published lines.
+    """
+
+    def household(variable):
+        return np.asarray(sim.calculate(variable, map_to="household", period=year), dtype=float)
+
+    credits = household("household_refundable_tax_credits")
+    if health_tanf.ptc_in_credit_lines(sim, year):
+        # As revenue_components: the federal health line counts the credit.
+        credits = credits - household(health_tanf.PTC_IN_FORCE)
+    everyone = (
+        household("household_tax_before_refundable_credits")
+        + household("employer_payroll_tax")
+        - credits
+        - household("household_benefits")
+        + health_frame["tanf_in_state_benefits"]
+        - health_frame["health_total"]
+    )
+    state = (
+        household("household_state_tax_before_refundable_credits")
+        - household("household_refundable_state_tax_credits")
+        - household("household_state_benefits")
+        - health_frame["tanf_charge"]
+        - health_frame["state_health"]
+    )
+    return everyone, state
+
+
 def state_revenue_delta(scenario_state, baseline_state):
     """Compute per-state delta dicts, aligned on state codes."""
     states = set(scenario_state) | set(baseline_state)

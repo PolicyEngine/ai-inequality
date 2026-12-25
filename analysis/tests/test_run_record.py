@@ -140,6 +140,21 @@ def test_a_digest_stands_for_a_local_path_and_nothing_else():
     for missing in (None, "", "unknown"):
         assert not same(here, there, missing)
         assert same(here, record("/a/people.h5"), missing)
+    # So may a local file's name, which policyengine takes from the file.
+    named = {**record("/a/people.h5", runtime_dataset="people"), "dataset_name": "people"}
+    renamed = {**record("/b/data.h5", runtime_dataset="data"), "dataset_name": "data"}
+    assert same(named, renamed)
+    assert not same(named, renamed, None)
+    # A release's name counts.
+    uri = "hf://policyengine/people.h5@1"
+    assert not same(
+        {**record("/a/x.h5", uri), "dataset_name": "people"},
+        {**record("/a/x.h5", uri), "dataset_name": "data"},
+    )
+    assert not same(
+        record("/a/x.h5", uri, runtime_dataset="people"),
+        record("/a/x.h5", uri, runtime_dataset="data"),
+    )
     # A release's address and every other setting still count.
     release = "hf://policyengine/people.h5@1"
     assert same(record("/a/people.h5", release), record("/b/people.h5", release))

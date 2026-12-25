@@ -1056,6 +1056,20 @@ def _float32_allowance(scale):
     return np.maximum(1.0, FLOAT32_TOLERANCE * np.abs(np.asarray(scale, dtype=float)))
 
 
+def _weighted_allowance(weighted_scale):
+    """A weighted residual's allowance: $1 million or a millionth of the weighted scale."""
+    return max(1e6, FLOAT32_TOLERANCE * weighted_scale)
+
+
+def _weighted_gap(residual, weights, scale):
+    """The weighted residual and the weighted scale it is judged against."""
+    weights = np.asarray(weights, dtype=float)
+    return (
+        float((np.asarray(residual, dtype=float) * weights).sum()),
+        float((np.abs(np.asarray(scale, dtype=float)) * np.abs(weights)).sum()),
+    )
+
+
 def _refuse_gap(name, residual, weights, scale):
     """Refuse a residual beyond float32 rounding of the amounts it compares.
 
@@ -1064,16 +1078,63 @@ def _refuse_gap(name, residual, weights, scale):
     the weighted ``scale``.
     """
     residual = np.asarray(residual, dtype=float)
-    scale = np.abs(np.asarray(scale, dtype=float))
-    weights = np.asarray(weights, dtype=float)
     allowed = _float32_allowance(scale)
     worst = float(np.abs(residual).max()) if residual.size else 0.0
-    weighted = float((residual * weights).sum())
-    weighted_allowed = max(1e6, FLOAT32_TOLERANCE * float((scale * np.abs(weights)).sum()))
-    if (np.abs(residual) >= allowed).any() or abs(weighted) >= weighted_allowed:
+    weighted, weighted_scale = _weighted_gap(residual, weights, scale)
+    if (np.abs(residual) >= allowed).any() or abs(weighted) >= _weighted_allowance(
+        weighted_scale
+    ):
         raise AssertionError(
             f"{name} by up to ${worst:,.2f} a household (${weighted:,.0f} weighted)"
         )
+
+
+def _split_gap(frame):
+    """What the payer shares leave of the costs they split, and those costs."""
+    return (
+        "federal_benefit_cost + state_benefit_cost differ from Medicaid, CHIP and MSP cost",
+        frame["fmap_split_cost"] - frame["federal_health_split"] - frame["state_health_split"],
+        frame["weight"],
+        frame["fmap_split_cost"],
+    )
+
+
+def _value_gap(frame):
+    """What the federal and state parts leave of the model's health value, and that value."""
+    zeros = np.zeros_like(np.asarray(frame["health_value"], dtype=float))
+    left_out = (
+        frame["healthier_oregon_overlap"]
+        + frame.get("excluded_health_programs", zeros)
+        + frame.get("unfunded_federal", zeros)
+        + frame.get("unfunded_state", zeros)
+        + frame.get("ptc_value_not_in_force", zeros)
+    )
+    return (
+        f"the federal and state health parts differ from {HEALTH_VALUE_VARIABLE}",
+        frame["health_total"] - (frame["health_value"] - left_out),
+        frame["weight"],
+        frame["health_value"],
+    )
+
+
+def frame_gaps(frame):
+    """Each check's weighted residual and weighted scale, which add up across frames.
+
+    ``check_frame`` allows every frame $1 million, so a run that splits the
+    country into frames adds these up and repeats the check on the sums with
+    ``check_national_gaps``.
+    """
+    return {
+        name: dict(zip(("residual", "scale"), _weighted_gap(*gap)))
+        for name, *gap in (_split_gap(frame), _value_gap(frame))
+    }
+
+
+def check_national_gaps(gaps):
+    """Refuse national residuals that no single frame could have (``frame_gaps``)."""
+    for name, gap in gaps.items():
+        if abs(gap["residual"]) >= _weighted_allowance(gap["scale"]):
+            raise AssertionError(f"{name} (${gap['residual']:,.0f} weighted)")
 
 
 def check_health_split(frame):
@@ -1088,12 +1149,7 @@ def check_health_split(frame):
     add the moved and unfunded shares in float64, so a person with more than
     one share can differ by that rounding. None of them can fall below zero.
     """
-    _refuse_gap(
-        "federal_benefit_cost + state_benefit_cost differ from Medicaid, CHIP and MSP cost",
-        frame["fmap_split_cost"] - frame["federal_health_split"] - frame["state_health_split"],
-        frame["weight"],
-        frame["fmap_split_cost"],
-    )
+    _refuse_gap(*_split_gap(frame))
     zeros = np.zeros_like(np.asarray(frame["state_only_coverage"], dtype=float))
     moved = frame["state_only_coverage"]
     unfunded_federal = frame.get("unfunded_federal", zeros)
@@ -1120,20 +1176,7 @@ def check_frame(frame):
     excluded programs and the unfunded coverage.
     """
     check_health_split(frame)
-    zeros = np.zeros_like(np.asarray(frame["health_value"], dtype=float))
-    left_out = (
-        frame["healthier_oregon_overlap"]
-        + frame.get("excluded_health_programs", zeros)
-        + frame.get("unfunded_federal", zeros)
-        + frame.get("unfunded_state", zeros)
-        + frame.get("ptc_value_not_in_force", zeros)
-    )
-    _refuse_gap(
-        f"the federal and state health parts differ from {HEALTH_VALUE_VARIABLE}",
-        frame["health_total"] - (frame["health_value"] - left_out),
-        frame["weight"],
-        frame["health_value"],
-    )
+    _refuse_gap(*_value_gap(frame))
 
 
 def household_frame(sim, year):
