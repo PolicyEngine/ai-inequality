@@ -842,7 +842,7 @@ def test_run_records_both_allocations(monkeypatch):
         sys.modules, "analysis.labor_capital_shift", SimpleNamespace(_apply_shift=fake_national)
     )
     monkeypatch.setattr(cs, "_apply_within_state_shift", fake_within)
-    monkeypatch.setattr(cs, "policyengine_bundle", lambda sim: {"policyengine_version": "test"})
+    monkeypatch.setattr(cs, "policyengine_bundle", lambda sim: {"policyengine_version": "test", "runtime_dataset_sha256": "a" * 64})
     monkeypatch.setattr(cs, "revenue_components", lambda sim: {"total": 1.0})
     monkeypatch.setattr(cs, "net_fiscal_impact", lambda rev, base: {"total_change": -5e9})
     monkeypatch.setattr(cs, "state_revenue_components", lambda sim: {})

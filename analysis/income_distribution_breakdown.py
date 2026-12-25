@@ -17,6 +17,7 @@ from .policyengine_runtime import (
     policyengine_bundle,
     run_with_deep_stack,
 )
+from .run_record import dataset_sha256
 
 BASELINE_MICRODATA_PATH = os.path.join(
     os.path.dirname(__file__),
@@ -211,11 +212,16 @@ def _instantiate_runtime_microsim(microsim_factory, manifest, dataset, allow_unm
 
 
 def _validate_runtime_bundle(manifest, sim):
-    expected_bundle = manifest.get("policyengine_bundle") or {}
-    actual_bundle = policyengine_bundle(sim)
+    """Raise unless ``sim`` runs on the model and data the manifest records.
 
-    if not expected_bundle or not actual_bundle:
-        return
+    Everything the manifest records must be there to compare on the new
+    simulation. Older manifests record less, and only what they hold is checked.
+    """
+    expected_bundle = manifest.get("policyengine_bundle") or {}
+    actual_bundle = dict(policyengine_bundle(sim) or {})
+    if expected_bundle.get("runtime_dataset_sha256"):
+        # An older policyengine keeps no sha256, so read the file it names.
+        actual_bundle["runtime_dataset_sha256"] = dataset_sha256(actual_bundle)
 
     comparisons = [
         ("policyengine_version", "PolicyEngine version"),
@@ -229,8 +235,8 @@ def _validate_runtime_bundle(manifest, sim):
     for key, label in comparisons:
         expected = expected_bundle.get(key)
         actual = actual_bundle.get(key)
-        if expected and actual and expected != actual:
-            mismatches.append(f"{label}: expected {expected}, got {actual}")
+        if expected and expected != actual:
+            mismatches.append(f"{label}: expected {expected}, got {actual or 'none recorded'}")
 
     if mismatches:
         raise ValueError(
@@ -523,7 +529,8 @@ def build_income_distribution_payload(
 
     ``dataset`` names the explicit local file the sweep ran on, with
     ``allow_unmanaged``. Without either, the simulation loads the dataset the
-    microdata manifest names. Either way the runtime must match the manifest's.
+    microdata manifest names. Either way the runtime must match everything the
+    manifest records of its own.
     """
     manifest, baseline_entry = _read_microdata_manifest(microdata_manifest_path)
     baseline = pd.read_csv(baseline_microdata_path)

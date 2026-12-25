@@ -257,6 +257,8 @@ def test_shift_sweep_uses_fresh_simulation_for_each_shift_level(monkeypatch):
     priced = []
 
     class DummySim:
+        policyengine_bundle = {"runtime_dataset_sha256": "a" * 64}
+
         def __init__(self):
             self.shift_pct = 0.0
             self.kind = "baseline"
