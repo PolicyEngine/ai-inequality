@@ -81,20 +81,26 @@ def dataset_sha256(bundle):
 
 
 def without_location(record, digest):
-    """A run's record, less where on its machine the data file sat.
+    """A run's record, less the path and name of a local data file.
 
     ``digest`` is the file's sha256. A comparison of two records must compare
-    their digests too: the same file at two paths is the same data. Without a
-    digest the path is all that names a local file, so it stays. A release's
-    address, such as ``hf://...``, always stays.
+    their digests too: the same file at two paths, or under two names, is the
+    same data. policyengine takes a local file's dataset name from its file name.
+    Without a digest the path is all that names a local file, so it stays. A
+    release's address, such as ``hf://...``, and its name always stay.
     """
     if not is_sha256(digest):
         return dict(record)
     same = {key: value for key, value in record.items() if key != "runtime_dataset_source"}
-    for key in ("dataset_uri", "runtime_dataset_uri"):
-        uri = same.get(key)
+    for address, name in (
+        ("dataset_uri", "dataset_name"),
+        ("runtime_dataset_uri", "runtime_dataset"),
+    ):
+        uri = same.get(address)
         if isinstance(uri, str) and ("://" not in uri or uri.startswith("file://")):
-            same[key] = "a local file"
+            same[address] = "a local file"
+            if name in same:
+                same[name] = "a local file"
     if isinstance(same.get("policyengine_bundle"), dict):
         same["policyengine_bundle"] = without_location(same["policyengine_bundle"], digest)
     return same

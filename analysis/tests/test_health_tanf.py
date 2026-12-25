@@ -761,8 +761,14 @@ def state_components(draw):
 @settings(max_examples=300, deadline=None)
 @given(state_components(), state_components())
 def test_state_rows_net_health_and_tanf(scenario, baseline):
+    if scenario.keys() != baseline.keys():
+        # A state on one side only would count as zero on the other.
+        with pytest.raises(ValueError, match="hold different states"):
+            sweep._state_delta_rows(scenario, baseline)
+        shared = scenario.keys() & baseline.keys()
+        scenario, baseline = ({c: d[c] for c in shared} for d in (scenario, baseline))
     rows = sweep._state_delta_rows(scenario, baseline)
-    assert list(rows) == sorted(set(scenario) | set(baseline))
+    assert list(rows) == sorted(baseline)
     for code, row in rows.items():
         scen, base = scenario.get(code, {}), baseline.get(code, {})
 

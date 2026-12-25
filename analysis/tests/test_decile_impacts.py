@@ -89,6 +89,15 @@ def test_refuses_a_manifest_without_a_baseline(tmp_path):
         decile_impacts(tmp_path)
 
 
+def test_refuses_a_shift_that_is_not_a_whole_percentage(tmp_path):
+    frame = _frame([1.0] * 10, list(range(10)), list(range(10)))
+    _write(tmp_path, {0: frame, 10: frame, 20: frame})
+    path = tmp_path / "manifest.json"
+    path.write_text(path.read_text().replace('"shift_pct": 20', '"shift_pct": 10.5'))
+    with pytest.raises(ValueError, match="isn't a whole percentage"):
+        decile_impacts(tmp_path)
+
+
 households = st.integers(min_value=10, max_value=60).flatmap(
     lambda n: st.tuples(
         st.lists(st.floats(0.5, 1_000.0), min_size=n, max_size=n),
