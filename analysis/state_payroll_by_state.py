@@ -30,7 +30,7 @@ from .compute_shift_sweep import SHIFT_LEVELS
 from .constants import YEAR
 from .labor_capital_shift import _apply_shift
 from .policyengine_runtime import managed_us_microsimulation, policyengine_bundle
-from .run_record import run_record
+from .run_record import require_same_source, run_record, run_source
 
 VARIABLES = (
     "employee_state_payroll_tax",
@@ -72,6 +72,8 @@ def changes(scenario: dict, baseline: dict) -> dict[str, dict[str, float]]:
 def run(factory, levels=SHIFT_LEVELS, verbose=True) -> dict:
     baseline_sim = factory()
     bundle = policyengine_bundle(baseline_sim)
+    source = run_source(bundle)
+    record = run_record(bundle)
     baseline = totals_by_state(baseline_sim)
     del baseline_sim
     shifted = {}
@@ -81,10 +83,11 @@ def run(factory, levels=SHIFT_LEVELS, verbose=True) -> dict:
         if verbose:
             print(f"{int(round(pct * 100))}% shift...", flush=True)
         sim = factory()
+        require_same_source(source, policyengine_bundle(sim))
         branch, _ = _apply_shift(sim, f"payroll_{int(round(pct * 100))}", pct)
         shifted[int(round(pct * 100))] = totals_by_state(branch)
         del branch, sim
-    return run_output(baseline, shifted, {**run_record(bundle), "policyengine_bundle": bundle})
+    return run_output(baseline, shifted, {**record, "policyengine_bundle": bundle})
 
 
 def run_output(baseline: dict, shifted: dict, metadata: dict) -> dict:

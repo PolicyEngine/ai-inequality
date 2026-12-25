@@ -105,7 +105,7 @@ from .fiscal import (
 )
 from .labor_inputs import LABOR_VARS, cut_labor
 from .policyengine_runtime import managed_us_microsimulation, policyengine_bundle
-from .run_record import run_record
+from .run_record import require_same_source, run_record, run_source
 
 DEFAULT_LEVELS = [0.10, 0.20, 0.50, 1.00]
 DEFAULT_WITHIN_STATE_LEVELS = [0.10, 0.50]
@@ -662,6 +662,7 @@ def run(
 
     base_sim = microsim_factory()
     bundle = policyengine_bundle(base_sim)
+    source = run_source(bundle)
     record = run_record(bundle)
     base_rev = revenue_components(base_sim)
     base_states = state_revenue_components(base_sim)
@@ -681,6 +682,7 @@ def run(
     rows = []
     for pct in levels:
         sim = microsim_factory()
+        require_same_source(source, policyengine_bundle(sim))
         branch, freed = _apply_shift(sim, f"ca_{int(round(pct * 100))}", pct)
         _price_medicaid_at_baseline(branch, medicaid_denominator)
         row = _level_row(branch, freed, pct, base, base_rev, base_states, "national")
@@ -693,6 +695,7 @@ def run(
     within_rows = []
     for pct in within_state_levels:
         sim = microsim_factory()
+        require_same_source(source, policyengine_bundle(sim))
         branch, freed, freed_by_state = _apply_within_state_shift(
             sim, f"ca_within_{int(round(pct * 100))}", pct
         )

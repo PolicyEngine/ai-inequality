@@ -956,6 +956,27 @@ def test_a_new_output_revision_is_a_new_unit(monkeypatch):
     assert not set(current) & set(keys())
 
 
+@pytest.mark.parametrize(
+    "setting, value",
+    [
+        ("LABOR_INCOME_VARS", ("employment_income",)),
+        ("PASSTHROUGH_VAR", "another_income"),
+        ("PASSTHROUGH_CAPITAL_SHARE", 0.5),
+    ],
+)
+def test_a_changed_shock_setting_is_a_new_unit(monkeypatch, setting, value):
+    def keys():
+        return (
+            runner.baseline_checkpoint_key(2030, CAPITAL_INCOME_VARS),
+            runner.scenario_checkpoint_key("u", RAPID, CAPITAL_INCOME_VARS),
+        )
+
+    current = keys()
+    assert getattr(runner, setting) != value
+    monkeypatch.setattr(runner, setting, value)
+    assert not set(current) & set(keys())
+
+
 @pytest.mark.parametrize("revision", [0, 1])
 def test_units_from_before_these_changes_are_not_resumed(monkeypatch, revision):
     scenario = build_scenario("Rapid")

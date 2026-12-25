@@ -50,6 +50,23 @@ test("switches income distribution breakdown between concepts and views", () => 
   expect(document.body).toHaveTextContent(/national total income/i);
 });
 
+test("the dollar axis puts the minus before the dollar sign", () => {
+  render(<IncomeDistributionBreakdown />);
+  fireEvent.click(screen.getByRole("tab", { name: /net income/i }));
+  fireEvent.click(screen.getByRole("tab", { name: /absolute/i }));
+  // The one axis whose ticks print dollars; taxes take it below zero.
+  const ticks = [
+    ...document.querySelectorAll(".recharts-cartesian-axis-tick-value"),
+  ]
+    .map((tick) => tick.textContent)
+    .filter((text) => text.includes("$"));
+  expect(ticks).toContain("$0B");
+  expect(ticks.some((tick) => tick.startsWith("-$"))).toBe(true);
+  for (const tick of ticks) {
+    expect(tick).toMatch(/^(?:-?\$[1-9]\d*|\$0)B$/);
+  }
+});
+
 test("segments take kit colours by key, never the data file's", () => {
   expect(SEGMENT_COLOURS.taxes).toBe(LOSS);
   expect(SEGMENT_COLOURS.benefits).toBe(GAIN);

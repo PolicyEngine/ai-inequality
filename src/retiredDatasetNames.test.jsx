@@ -3034,9 +3034,13 @@ describe("retired dataset names", () => {
           ({ path }) => `${OUT}/${path.replace(/^\//, "") || "index"}.html`,
         ).filter((path) => !BUILT_PAGES.includes(path)),
       ).toEqual([]);
-      expect(read(`${OUT}/policy-analysis.html`)).toContain(
-        'property="og:image"',
-      );
+      for (const route of ["policy-analysis", "income-shift"]) {
+        expect(read(`${OUT}/${route}.html`), route).toMatch(
+          new RegExp(
+            `property="og:image" content="[^"]*/images/og/${route}\\.png"`,
+          ),
+        );
+      }
       expect(
         BUILT_PAGES.filter((path) => {
           const text = read(path);

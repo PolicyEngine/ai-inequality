@@ -698,11 +698,19 @@ def full_run():
     return run
 
 
+def independent_run():
+    """The separate 10% run at 1.0, on the published sweep's setup."""
+    run = result(1.0)
+    run["metadata"] = copy.deepcopy(PUBLISHED["metadata"])
+    run["metadata"]["policyengine_bundle"]["parameter_overrides"] = {PARAM: 1.0}
+    return run
+
+
 def test_full_sweep_allows_health_and_small_rounding_changes(full_run):
     esi.row_at(full_run, 50)["fed_revenue_b"] += 0.9 * esi.TOLERANCE
     esi.row_at(full_run, 80)["identity_residual_b"] += 1e-5
     esi.row_at(full_run)["health_value_change_b"] += 0.9 * esi.TOLERANCE
-    assert esi.check_full_sweep(PUBLISHED, full_run, result(1.0)) == []
+    assert esi.check_full_sweep(PUBLISHED, full_run, independent_run()) == []
 
 
 @pytest.mark.parametrize(
@@ -715,7 +723,7 @@ def test_full_sweep_allows_health_and_small_rounding_changes(full_run):
 )
 def test_full_sweep_rejects_movement_outside_the_list(full_run, pct, path):
     full_run = _set(full_run, path, delta=1.1 * esi.TOLERANCE, pct=pct)
-    found = esi.check_full_sweep(PUBLISHED, full_run, result(1.0))
+    found = esi.check_full_sweep(PUBLISHED, full_run, independent_run())
     assert any(p.startswith(f"{pct}%: {path}: published") for p in found), found
 
 
@@ -729,7 +737,7 @@ def test_full_sweep_rejects_movement_outside_the_list(full_run, pct, path):
     ],
 )
 def test_full_sweep_checks_even_allowed_fields_against_the_independent_run(full_run, path):
-    ten = _set(result(1.0), path, delta=1.1 * esi.TOLERANCE)
+    ten = _set(independent_run(), path, delta=1.1 * esi.TOLERANCE)
     found = esi.check_full_sweep(PUBLISHED, full_run, ten)
     assert any(p.startswith(f"10%: {path}: independent run") for p in found), found
 
@@ -747,7 +755,7 @@ def test_full_sweep_checks_even_allowed_fields_against_the_independent_run(full_
     ],
 )
 def test_full_sweep_reports_malformed_independent_run(full_run, change, expected):
-    ten = result(1.0)
+    ten = independent_run()
     change(ten)
     found = esi.check_full_sweep(PUBLISHED, full_run, ten)
     assert any(expected in p for p in found), found
@@ -756,7 +764,7 @@ def test_full_sweep_reports_malformed_independent_run(full_run, change, expected
 @pytest.mark.parametrize("overrides", [None, {PARAM: 0.5}, {PARAM: True}, {PARAM: 1.0, "extra": 2}])
 def test_full_sweep_requires_exactly_the_one_override(full_run, overrides):
     full_run["metadata"]["policyengine_bundle"]["parameter_overrides"] = overrides
-    found = esi.check_full_sweep(PUBLISHED, full_run, result(1.0))
+    found = esi.check_full_sweep(PUBLISHED, full_run, independent_run())
     assert any(f"override only {PARAM}=1.0" in p for p in found), found
 
 
@@ -810,19 +818,50 @@ def test_full_sweep_requires_exactly_the_one_override(full_run, overrides):
 )
 def test_full_sweep_reports_each_defect(full_run, change, expected):
     change(full_run)
-    found = esi.check_full_sweep(PUBLISHED, full_run, result(1.0))
+    found = esi.check_full_sweep(PUBLISHED, full_run, independent_run())
     assert any(expected in p for p in found), found
+
+
+@pytest.mark.parametrize("overrides", [None, {PARAM: 0.22}, {PARAM: True}, {PARAM: 1.0, "extra": 2}])
+def test_full_sweep_requires_the_same_override_of_the_independent_run(full_run, overrides):
+    ten = independent_run()
+    ten["metadata"]["policyengine_bundle"]["parameter_overrides"] = overrides
+    found = esi.check_full_sweep(PUBLISHED, full_run, ten)
+    assert any(f"independent 10% run must override only {PARAM}=1.0" in p for p in found), found
+
+
+@pytest.mark.parametrize(
+    "change, expected",
+    [
+        (lambda m: m.update(policyengine_us_version="2.0.0"), "policyengine_us_version differs"),
+        (lambda m: m["policyengine_bundle"].update(runtime_dataset_sha256="b"), "policyengine_bundle differs"),
+        (lambda m: m.update(dataset_sha256="b"), "dataset_sha256 differs between"),
+        (lambda m: m.update(labor_income_vars=["wages"]), "labor_income_vars differs between"),
+    ],
+)
+def test_full_sweep_checks_the_independent_runs_setup(full_run, change, expected):
+    ten = independent_run()
+    change(ten["metadata"])
+    found = esi.check_full_sweep(PUBLISHED, full_run, ten)
+    assert any(expected in p for p in found), found
+    # The full sweep gets the same check against the published one.
+    published = copy.deepcopy(PUBLISHED)
+    published["metadata"].update(dataset_sha256="a", labor_income_vars=["pay"])
+    for key in ("dataset_sha256", "labor_income_vars"):
+        assert f"metadata.{key} differs from the published sweep's" in esi.check_full_sweep(
+            published, full_run, independent_run()
+        )
 
 
 def test_full_sweep_cli(tmp_path, capsys, full_run):
     args = ["--check-full-sweep"]
-    for name, data in (("published", PUBLISHED), ("full", full_run), ("ten", result(1.0))):
+    for name, data in (("published", PUBLISHED), ("full", full_run), ("ten", independent_run())):
         path = tmp_path / f"{name}.json"
         path.write_text(json.dumps(data))
         args.append(str(path))
     assert esi.main(args) == 0
     assert "FULL SWEEP OK" in capsys.readouterr().out
-    bad_ten = _set(result(1.0), "health_change_b", remove=True)
+    bad_ten = _set(independent_run(), "health_change_b", remove=True)
     (tmp_path / "ten.json").write_text(json.dumps(bad_ten))
     assert esi.main(args) == 1
     assert "health_change_b is on one side only" in capsys.readouterr().out
