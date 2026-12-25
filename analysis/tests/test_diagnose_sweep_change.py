@@ -684,7 +684,9 @@ def test_run_records_how_the_sweep_priced_medicaid(monkeypatch, tmp_path):
                 health_tanf.price_medicaid_at_baseline(FakeBranch(), [1.0], 2026)
         return {"metadata": {}, "scenarios": [{"shift_pct": 0}, {"shift_pct": 10}]}
 
-    _stand_in(monkeypatch, "compute_shift_sweep", run_shift_sweep=run_shift_sweep)
+    _stand_in(
+        monkeypatch, "compute_shift_sweep", run_shift_sweep=run_shift_sweep, LABOR_VARS=("wages",)
+    )
     _stand_in(monkeypatch, "compute_decile_impacts", decile_impacts=lambda folder: {"scenarios": []})
     for name in diagnose.RUNS:
         out = tmp_path / f"{name}.json"

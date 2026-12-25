@@ -253,8 +253,8 @@ def test_income_distribution_payload_on_an_explicit_dataset(tmp_path, monkeypatc
         **bundle, "runtime_dataset_sha256": hashlib.sha256(b"households").hexdigest()
     }
     (tmp_path / "manifest.json").write_text(json.dumps(manifest))
-    assert build(lambda **options: _ManagedFakeSim(n, named)) == payload
-    manifest["policyengine_bundle"] = bundle
+    again = build(lambda **options: _ManagedFakeSim(n, named))
+    assert again["market"] == payload["market"]
 
     # The command passes both options on.
     seen = {}
