@@ -254,7 +254,7 @@ def test_a_checkpoint_from_one_file_is_refused_for_the_other(
     monkeypatch.setattr(detail, "count_tanf_once", lambda sim, year: None)
     monkeypatch.setattr(detail, "benefit_programs", lambda sim, year: ["snap"])
     monkeypatch.setattr(detail, "health_programs", lambda sim, year: [])
-    totals = {"household_benefits": 1.0, "snap": 1.0, "healthcare_benefit_value": 2.0}
+    totals = dict.fromkeys(["snap", *detail.AGGREGATES], 1.0)
     monkeypatch.setattr(detail, "program_totals", lambda *args: totals)
     monkeypatch.setattr(detail, "apply_ai_scenario", lambda sim, *a, **k: (sim, {}))
     output = tmp_path / "detail.json"
@@ -328,7 +328,7 @@ def test_state_exposure_refuses_the_other_files_scenarios(
         "dataset_sha256": fingerprint["dataset_sha256"],
         "dataset_uri": files[0],
     }
-    source.write_text(json.dumps({"metadata": metadata, "scenarios": []}))
+    source.write_text(json.dumps({"year": 2030, "metadata": metadata, "scenarios": []}))
     output = tmp_path / "states.json"
 
     def run(path):

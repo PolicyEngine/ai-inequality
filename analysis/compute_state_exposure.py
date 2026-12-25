@@ -274,6 +274,11 @@ def build(
             "data options, or rerun one of them."
         )
 
+    if scenarios.get("year") != year:
+        raise ValueError(
+            f"The scenarios file is for {scenarios.get('year')} and this baseline for {year}."
+        )
+
     rows_by_label = {r["scenario"]["label"]: r for r in scenarios["scenarios"]}
     baseline = baseline_state_levels(
         microsim_factory,

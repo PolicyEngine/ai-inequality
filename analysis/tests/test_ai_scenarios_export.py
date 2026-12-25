@@ -565,7 +565,7 @@ def test_transfer_detail_resumes_one_simulation_at_a_time(monkeypatch, tmp_path)
         assert scenario.target_labor_share == 0.520
         return sim, {}
 
-    totals = {"household_benefits": 1.0, "snap": 1.0, "healthcare_benefit_value": 2.0}
+    totals = dict.fromkeys(["snap", "chip", *detail.AGGREGATES], 1.0)
     fingerprint = {"digest": "x", "dataset_sha256": "a" * 64}
     monkeypatch.setattr(detail, "managed_us_run", lambda **kwargs: (fake_sim, fingerprint))
     monkeypatch.setattr(detail, "apply_ai_scenario", fake_shock)
@@ -591,12 +591,12 @@ def test_transfer_detail_resumes_one_simulation_at_a_time(monkeypatch, tmp_path)
 def test_transfer_detail_saves_no_unit_without_every_amount(monkeypatch, tmp_path):
     from analysis import compute_transfer_detail as detail
 
-    failing, runs = set(), []
+    failing, amounts, runs = set(), {}, []
 
     def total(sim, variable, year):
         if variable in failing:
             raise RecursionError("too deep")
-        return 1.0
+        return amounts.get(variable, 1.0)
 
     def fake_sim():
         runs.append(1)
@@ -609,29 +609,48 @@ def test_transfer_detail_saves_no_unit_without_every_amount(monkeypatch, tmp_pat
     monkeypatch.setattr(detail, "policyengine_bundle", lambda sim: {})
     monkeypatch.setattr(detail, "benefit_programs", lambda sim, year: ["snap", "wic"])
     monkeypatch.setattr(detail, "health_programs", lambda sim, year: ["chip"])
-    monkeypatch.setattr(detail.health_tanf, "ptc_in_credit_lines", lambda sim, year: False)
+    monkeypatch.setattr(detail.health_tanf, "ptc_in_credit_lines", lambda sim, year: True)
+    monkeypatch.setattr(detail.fiscal, "repays_advance_ptc", lambda sim, year: True)
     monkeypatch.setattr(detail, "_sum", total)
     store, output = tmp_path / "checkpoint.jsonl", tmp_path / "detail.json"
 
     def run():
         return detail.run(verbose=False, output_path=str(output), checkpoint_path=str(store))
 
-    failing.update(("snap", "wic"))
-    with pytest.raises(RuntimeError, match="no total for snap: RecursionError.*; wic: Rec"):
+    premium, repaid = detail.health_tanf.PTC_IN_FORCE, detail.fiscal.REPAID_ADVANCE_PTC
+    failing.update(("snap", "wic", premium, repaid))
+    named = f"no total for snap: RecursionError.*; wic: Rec.*; {premium}: Rec.*; {repaid}: Rec"
+    with pytest.raises(RuntimeError, match=named):
+        run()
+    failing.clear()
+    amounts["wic"] = float("nan")
+    with pytest.raises(RuntimeError, match="no total for wic: nan"):
         run()
     assert not store.exists() and not output.exists()
-    failing.clear()
+    amounts.clear()
+    runs.clear()
     run()
-    assert len(runs) == 5
+    assert len(runs) == 4
     # A unit an earlier run saved with a hole runs again; the others don't.
     lines = [json.loads(line) for line in store.read_text().splitlines()]
-    for holed in (lines[0], lines[-1]):
-        saved = [dict(line) for line in lines]
-        saved[lines.index(holed)]["payload"] = {**holed["payload"], "snap": None}
-        store.write_text("".join(json.dumps(line) + "\n" for line in saved))
-        runs.clear()
-        assert run()["baseline_totals"]["snap"] == 1.0
-        assert len(runs) == 1
+    credits = "household_refundable_tax_credits"
+    assert lines[0]["payload"][credits] == -1.0  # 1 less the premium and the repaid credit.
+    runs.clear()
+    run()
+    assert not runs
+    for index in (0, len(lines) - 1):
+        whole = lines[index]["payload"]
+        for name in ("snap", "chip", credits):
+            without = {key: value for key, value in whole.items() if key != name}
+            for holed in ({}, None, without, {**whole, name: None}, {**whole, name: float("inf")}):
+                saved = [dict(line) for line in lines]
+                saved[index]["payload"] = holed
+                store.write_text("".join(json.dumps(line) + "\n" for line in saved))
+                runs.clear()
+                found = run()
+                assert len(runs) == 1, (index, name, holed)
+                last = found["scenarios"][detail.VARIANTS[-1]]["totals"]
+                assert found["baseline_totals"] == last == whole
 
 
 @pytest.mark.parametrize("version", ["v1.0.0", "v1.0.1"])

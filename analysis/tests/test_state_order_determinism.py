@@ -117,7 +117,11 @@ def _scenarios_file(tmp_path, order_seed):
     path = tmp_path / f"scenarios_{order_seed}.json"
     path.write_text(
         json.dumps(
-            {"metadata": {"runtime_fingerprint": {"digest": "d"}}, "scenarios": rows}
+            {
+                "year": 2030,
+                "metadata": {"runtime_fingerprint": {"digest": "d"}},
+                "scenarios": rows,
+            }
         )
     )
     baseline = {
@@ -132,7 +136,7 @@ def _scenarios_file(tmp_path, order_seed):
     return path, baseline
 
 
-def _build(monkeypatch, tmp_path, order_seed):
+def _build(monkeypatch, tmp_path, order_seed, **options):
     path, baseline = _scenarios_file(tmp_path, order_seed)
     monkeypatch.setattr(
         exposure, "managed_us_run", lambda **kwargs: (None, {"digest": "d"})
@@ -145,6 +149,7 @@ def _build(monkeypatch, tmp_path, order_seed):
         scenarios_path=str(path),
         output_path=str(tmp_path / f"out_{order_seed}.json"),
         website_output_path="none",
+        **options,
     )
 
 
@@ -159,6 +164,11 @@ def test_exposure_ranking_is_independent_of_input_order(monkeypatch, tmp_path):
     unmeasured = [s for s in order if s in {"FL", "NH", "NV", "SD", "TN", "TX", "WY"}]
     assert unmeasured == sorted(unmeasured)
     assert list(order[-len(unmeasured) :]) == unmeasured
+
+
+def test_exposure_refuses_scenarios_for_another_year(monkeypatch, tmp_path):
+    with pytest.raises(ValueError, match="file is for 2030 and this baseline for 2029"):
+        _build(monkeypatch, tmp_path, 0, year=2029)
 
 
 def test_the_generator_names_each_kind_of_base(monkeypatch, tmp_path):

@@ -43,6 +43,7 @@ from __future__ import annotations
 import argparse
 import gc
 import json
+import math
 import os
 from datetime import datetime, timezone
 
@@ -170,32 +171,38 @@ def program_totals(sim, year, programs, health):
     advance credit, which cancels a repayment inside income tax.
     `household_refundable_tax_credits_model` is the model's total.
     `fiscal.revenue_components` uses the same names. Raises, naming every one,
-    if the engine can't calculate a total.
+    if the engine can't calculate a total or gives one that isn't finite.
     """
+    # What the credit line holds that this script counts elsewhere or not at all.
+    outside_credits = []
+    if health_tanf.ptc_in_credit_lines(sim, year):
+        outside_credits.append(health_tanf.PTC_IN_FORCE)
+        if fiscal.repays_advance_ptc(sim, year):
+            outside_credits.append(fiscal.REPAID_ADVANCE_PTC)
     totals, failed = {}, []
-    for variable in list(programs) + list(health) + AGGREGATES:
+    for variable in [*programs, *health, *AGGREGATES, *outside_credits]:
         try:
             totals[variable] = _sum(sim, variable, year)
         except Exception as error:  # noqa: BLE001 - name every failure at once
             failed.append(f"{variable}: {type(error).__name__}: {error}")
+        else:
+            if not math.isfinite(totals[variable]):
+                failed.append(f"{variable}: {totals[variable]}")
     if failed:
         raise RuntimeError("no total for " + "; ".join(failed))
-    credits = "household_refundable_tax_credits"
-    if health_tanf.ptc_in_credit_lines(sim, year):
-        premium = _sum(sim, health_tanf.PTC_IN_FORCE, year)
-        totals[health_tanf.PTC_IN_FORCE] = premium
+    if outside_credits:
+        credits = "household_refundable_tax_credits"
         totals[f"{credits}_model"] = totals[credits]
-        totals[credits] -= premium
-        if fiscal.repays_advance_ptc(sim, year):
-            repaid = _sum(sim, fiscal.REPAID_ADVANCE_PTC, year)
-            totals[fiscal.REPAID_ADVANCE_PTC] = repaid
-            totals[credits] -= repaid
+        totals[credits] -= sum(totals[variable] for variable in outside_credits)
     return totals
 
 
-def _is_complete(totals):
-    """Whether a saved unit has every amount. Earlier runs could save None for one."""
-    return all(value is not None for value in totals.values())
+def _is_complete(totals, names):
+    """Whether a saved unit has a finite amount under each of ``names``."""
+    return isinstance(totals, dict) and all(
+        isinstance(totals.get(name), (int, float)) and math.isfinite(totals[name])
+        for name in names
+    )
 
 
 def _deltas(scenario_totals, baseline_totals):
@@ -253,7 +260,10 @@ def _run(
         f"{name}@{year}@shock{SHOCK_REVISION}"
         for name in ("baseline", "programs", "health_programs", "bundle")
     ]
-    if all(key in checkpoint for key in keys) and _is_complete(checkpoint[baseline_key]):
+    if all(key in checkpoint for key in keys) and _is_complete(
+        checkpoint[baseline_key],
+        [*checkpoint[programs_key], *checkpoint[health_key], *AGGREGATES],
+    ):
         baseline_totals = checkpoint[baseline_key]
         programs = checkpoint[programs_key]
         health = checkpoint[health_key]
@@ -283,7 +293,8 @@ def _run(
         key = scenario_checkpoint_key(
             f"rapid:{variant}", scenario, CAPITAL_INCOME_VARS, year
         )
-        if key in checkpoint and _is_complete(checkpoint[key]):
+        # The baseline's names include what its credit line leaves out.
+        if _is_complete(checkpoint.get(key), baseline_totals):
             rows[variant] = checkpoint[key]
             if verbose:
                 print(f"Rapid / {variant} ... (from checkpoint)", flush=True)
