@@ -85,7 +85,7 @@ def plan_groups(people_by_state, groups=GROUPS, max_people=MAX_PEOPLE):
     if max(sizes) > max_people:
         raise ValueError(
             f"a group would hold {max(sizes):,} people, over the limit of {max_people:,}: "
-            "use more groups, or split the largest state"
+            "use more groups, or a larger machine if one state is over it alone"
         )
     return [sorted(states) for states in members]
 

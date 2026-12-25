@@ -18,7 +18,9 @@ engine and no data file.
 
 It writes nothing unless the units hold one run: the same data file, engine,
 settings, code commit, horizon and national constants, from committed code,
-with one baseline and each level once. Units may use different numbers of groups.
+with one baseline and each level once. Each unit must hold every part, and its
+states, deciles, charts and interval must add up to its own totals. Units may
+use different numbers of groups.
 """
 
 from __future__ import annotations
@@ -32,11 +34,12 @@ from . import state_payroll_by_state, upload
 from .compare_shift_sweeps import SHIFT_GRID
 from .compute_decile_impacts import impacts_table
 from .fiscal import net_fiscal_impact
+from .income_distribution_breakdown import payload_problems
 from .join_sweep import leaves
 from .metrics import results
 from .national_constants import record_problems
 from .run_record import DIRTY, is_sha256, without_location
-from .run_unit import check_levels
+from .run_unit import check_interval_measures_the_line, check_levels
 from .state_groups import STATES
 
 #: What a unit's own record must hold (``run_record``).
@@ -107,10 +110,71 @@ def _incomplete(unit):
     if 0 in shifts:
         charts = {k: v for k, v in upload.CHARTS.items() if k != "source"}
         found += upload.missing(unit.get("income_charts"), charts, "income_charts")
+    elif "income_charts" in unit:
+        found.append("it holds the baseline's income charts and not the baseline")
     if "interval" in unit:
         found += upload.missing(unit["interval"], upload.INTERVAL, "interval")
-        if (unit["interval"] or {}).get("shift_pct") not in shifts:
-            found.append("its interval is for a level it doesn't hold")
+        if len(shifts) != 2 or min(shifts) != 0:
+            found.append("an interval needs the baseline and one shift in its unit")
+        elif (unit["interval"] or {}).get("shift_pct") != max(shifts):
+            found.append("its interval isn't for its shift")
+    # With a part missing there is nothing to add up.
+    return found or _inconsistent(unit)
+
+
+#: Amounts that a level holds for the nation and for each state.
+IN_STATES = (
+    "household_tax_before_refundable_credits",
+    "household_refundable_tax_credits",
+    "household_benefits",
+    "eitc",
+    "snap",
+    "tanf",
+)
+
+
+def _inconsistent(unit):
+    """Where a unit's parts don't add up to its own totals, as messages."""
+    levels = {level["shift_pct"]: level for level in unit["levels"]}
+    found = []
+    for shift, level in sorted(levels.items()):
+        results, components = level["results"], level["components"]
+        states, deciles = level["states"].values(), level["deciles"]
+        households, income = results["households"], results["net_income_total"]
+        sums = [
+            ("the states' households", sum(s["household_weight"] for s in states), households),
+            ("the deciles' households", sum(row["weight"] for row in deciles), households),
+            (
+                "the deciles' income",
+                sum(row["weight"] * row["mean_net"] for row in deciles),
+                income,
+            ),
+            *(
+                (f"the states' {name}", sum(state[name] for state in states), components[name])
+                for name in IN_STATES
+            ),
+        ]
+        found += [
+            f"level {shift}: {name} don't add up to the nation's"
+            for name, parts, whole in sums
+            # One part in a million, or $1,000 where the total is near zero.
+            if abs(parts - whole) > max(1e3, 1e-6 * abs(whole))
+        ]
+    if 0 in levels:
+        baseline = levels[0]
+        found += [
+            f"income_charts: {problem}"
+            for problem in payload_problems(
+                unit["income_charts"], baseline["components"], baseline["results"]["households"]
+            )
+        ]
+    if "interval" in unit:
+        try:
+            check_interval_measures_the_line(
+                unit["interval"], levels[0], levels[unit["interval"]["shift_pct"]]
+            )
+        except ValueError as error:
+            found.append(f"interval: {error}")
     return found
 
 

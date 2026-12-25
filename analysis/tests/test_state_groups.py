@@ -17,6 +17,7 @@ from analysis import (
     check_state_groups,
     fiscal,
     health_tanf,
+    income_distribution_breakdown as breakdown,
     join_units,
     metrics,
     national_constants,
@@ -580,7 +581,7 @@ def test_household_records_go_to_the_folder_that_was_checked(tmp_path, monkeypat
         raise Used
 
     monkeypatch.setattr(state_groups, "cut", lambda path, folder, *a, **k: stop(folder))
-    monkeypatch.setattr(check_state_groups, "whole_run", lambda dataset, levels, work, *a: stop(work))
+    monkeypatch.setattr(check_state_groups, "whole_run", lambda path, levels, work, *a: stop(work))
     shared = ["--dataset", "x.h5", "--work-dir", f"{out}/current/.."]
     constants = ["--constants", str(tmp_path / "constants.json")]
     for main, options in (
@@ -932,23 +933,72 @@ def _complete(fields):
     return {upload.NUMBER: 1.0, upload.TEXT: "text", upload.FLAG: True}[fields]
 
 
+#: Ten households in each state, or 51 in each decile.
+HOUSEHOLDS = 510.0
+
+
+def _chart_frame():
+    """The columns the charts read, for as many households, with incomes that differ."""
+    income = np.arange(HOUSEHOLDS) * 1e7
+    frame = pd.DataFrame(
+        {
+            **dict.fromkeys(breakdown.REQUIRED_BASELINE_COLUMNS, 0.0),
+            "household_weight": np.ones(len(income)),
+            "household_market_income": income,
+            "household_net_income": 0.9 * income,
+            "employment_income": 0.7 * income,
+            "long_term_capital_gains": 0.2 * income,
+            "market": income,
+            "benefits": 0.1 * income,
+            "refundableCredits": 0.05 * income,
+            "taxes": -0.25 * income,
+        }
+    )
+    breakdown._add_income_groups(frame)
+    return frame
+
+
 def _level(shift):
+    """A level with every part, whose states and deciles add up to the nation."""
+    frame = _chart_frame()
     level = {**_complete(upload.LEVEL), "shift_pct": shift}
+    net = float(frame["household_net_income"].sum())
+    level["results"].update(households=HOUSEHOLDS, net_income_total=net)
+    level["components"].update(
+        dict.fromkeys(join_units.IN_STATES, 51e6),
+        household_market_income=float(frame["household_market_income"].sum()),
+        household_net_income=net,
+    )
+    for state in level["states"].values():
+        state.update(dict.fromkeys(join_units.IN_STATES, 1e6), household_weight=10.0)
     for i, row in enumerate(level["deciles"]):
-        row["decile"] = i + 1
+        row.update(decile=i + 1, weight=51.0, mean_net=net / HOUSEHOLDS)
     return level
+
+
+def _with_an_interval(unit):
+    """``unit``, of the baseline and one shift, with an interval around its change."""
+    before, after = unit["levels"]
+    interval = {**_complete(upload.INTERVAL), "shift_pct": after["shift_pct"]}
+    line = fiscal.net_fiscal_impact(after["components"], before["components"])
+    interval["revenue"]["total_rev_change_b"] = line["total_change_with_health_tanf"] / 1e9
+    interval["poverty"].update(baseline_poverty_percent=100.0, change_points=0.0)
+    for state in interval["states"].values():
+        state["state_net_change_b"] = 0.0
+    return {**unit, "interval": interval}
 
 
 def _unit(shifts, **changes):
     metadata = _metadata()
-    charts = {name: each for name, each in upload.CHARTS.items() if name != "source"}
+    frame = _chart_frame()
+    charts = breakdown.payload_from_frames(frame, frame, {"year": 2026})
     return {
         "groups": [
             {"states": [state], "households": 1, "people": 2}
             for state in sorted(state_groups.STATES)
         ],
         "baseline_fact_sums": _complete(upload.UNIT["baseline_fact_sums"]),
-        **({"income_charts": _complete(charts)} if 0 in shifts else {}),
+        **({"income_charts": charts} if 0 in shifts else {}),
         "study": "income_shift",
         "year": 2026,
         "dataset_end_year": 2026,
@@ -1099,11 +1149,51 @@ def _with(value, *path):
         (_with(2030, "metadata", "year"), "metadata.year is 2030, not 2026"),
         (_with("scenarios", "study"), "study is 'scenarios', and its constants say"),
         (_with({"shift_pct": 10}, "interval"), "interval: revenue is missing"),
-        (_with({"shift_pct": 30}, "interval"), "its interval is for a level it doesn't hold"),
+        (_with({"shift_pct": 30}, "interval"), "its interval isn't for its shift"),
+        (_with(0, "interval", "shift_pct"), "its interval isn't for its shift"),
+        (
+            _with(3.0, "interval", "revenue", "total_rev_change_b"),
+            "interval: revenue change: the households add up to another amount",
+        ),
+        (_with(3.0, "interval", "states", "CA", "state_net_change_b"), "interval: CA change"),
+        (_without("income_charts", "net", "components", 3), "net.components (rows) isn't"),
+        (_with("Wages", "income_charts", "market", "components", 0, "label"), "[0].label isn't"),
+        (
+            lambda unit: _with(
+                unit["income_charts"]["market"]["groups"][4], "income_charts", "market", "groups", 5
+            )(unit),
+            "market.groups[5].lower_percentile isn't",
+        ),
+        (_with([], "income_charts", "capitalBenchmarks", "local"), "local (rows) isn't"),
+        (_without("income_charts", "capitalBenchmarks", "external", 2), "external (rows) isn't"),
+        (_with(2030, "income_charts", "year"), "income_charts: year isn't"),
+        (_with(1.0, "income_charts", "net", "total_b"), "net.total_b doesn't add up"),
+        (
+            _with(1.0, "income_charts", "market", "groups", 5, "components_b", "capital"),
+            "market.groups[5].components_b doesn't add up",
+        ),
+        (
+            _with(1.0, "income_charts", "net", "groups", 5, "household_weight"),
+            "net.groups[5].household_weight doesn't add up",
+        ),
+        (
+            _with(1.0, "income_charts", "net", "groups", 5, "mean_per_household"),
+            "net.groups[5].mean doesn't add up",
+        ),
+        (
+            _with(
+                0.9, "income_charts", "capitalBenchmarks", "local", 1, "shares", "top1", "share"
+            ),
+            "local[1].shares.top1.share doesn't add up",
+        ),
+        (_with(5e6, "levels", 1, "states", "CA", "snap"), "level 10: the states' snap don't"),
+        (_with(1e6, "levels", 1, "states", "CA", "household_weight"), "the states' households"),
+        (_with(1.0, "levels", 1, "deciles", 4, "mean_net"), "level 10: the deciles' income"),
+        (_with(1e6, "levels", 1, "deciles", 4, "weight"), "the deciles' households"),
     ],
 )
 def test_a_unit_that_lacks_a_part_does_not_join(change, message, tmp_path, capsys):
-    unit = copy.deepcopy(_unit([0, 10]))
+    unit = copy.deepcopy(_with_an_interval(_unit([0, 10])))
     unit["constants"] = _constants()
     assert join_units.problems_in({"a": unit}, [0, 10]) == []
     change(unit)
@@ -1114,6 +1204,24 @@ def test_a_unit_that_lacks_a_part_does_not_join(change, message, tmp_path, capsy
     assert join_units.main([str(out), str(tmp_path / "a.json"), "--levels", "0,10"]) == 1
     assert message in capsys.readouterr().out
     assert not out.exists()
+
+
+def test_charts_and_intervals_need_the_baseline_in_their_unit():
+    charts = _unit([0])["income_charts"]
+    units = {"a": _unit([0, 10]), "b": _unit([20], income_charts=charts)}
+    (found,) = join_units.problems_in(units, [0, 10, 20])
+    assert found == "b: it holds the baseline's income charts and not the baseline"
+    interval = _with_an_interval(_unit([0, 10]))["interval"]
+    units = {"a": _unit([0, 10, 20], interval=interval)}
+    (found,) = join_units.problems_in(units, [0, 10, 20])
+    assert found == "a: an interval needs the baseline and one shift in its unit"
+
+
+def test_a_refused_interval_names_no_poverty_rate():
+    unit = _with_an_interval(_unit([0, 10]))
+    unit["interval"]["poverty"]["baseline_poverty_percent"] = 86.75309
+    (found,) = join_units.problems_in({"a": unit}, [0, 10])
+    assert "poverty rate" in found and "86.7" not in found and "100" not in found
 
 
 def test_a_federal_match_the_engine_does_not_test_can_be_none():

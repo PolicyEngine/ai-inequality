@@ -20,8 +20,9 @@ household is missing or repeated, if a formula ranked households or chose its
 method by which states are present, or if the file would hold a field that
 ``upload`` doesn't list.
 
-The 2030 scenarios can share all of this but ``_simulate_level`` and
-``_level_from_groups``, which know the income shift and its year.
+Cutting, pooling and adding up know nothing of the income shift.
+``_run_group``, ``_simulate_level`` and ``_level_from_groups`` do, so the 2030
+scenarios need their own.
 """
 
 from __future__ import annotations
@@ -429,10 +430,8 @@ def check_interval_measures_the_line(interval, before, after):
         )
     for name, value in expected.items():
         if abs(measured[name] - value) > max(1e-6, 1e-9 * abs(value)):
-            raise ValueError(
-                f"{name}: the households add up to {measured[name]:,.6f} and the "
-                f"sweep says {value:,.6f}"
-            )
+            # Not the amounts: logs are public before a poverty rate is.
+            raise ValueError(f"{name}: the households add up to another amount than the sweep")
 
 
 def _level_from_groups(level, sums, columns, deciles):

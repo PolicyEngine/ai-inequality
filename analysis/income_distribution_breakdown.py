@@ -369,6 +369,9 @@ def _add_group_totals(groups):
     return groups
 
 
+_NET_AMOUNTS = ("market", "benefits", "refundableCredits", "taxes")
+
+
 def _net_component_frame(sim, baseline_frame):
     frame = baseline_frame.copy()
     frame["market"] = frame["household_market_income"]
@@ -569,6 +572,79 @@ def payload_from_frames(baseline, net_frame, source):
         },
         "capitalBenchmarks": _capital_benchmark_payload(baseline),
     }
+
+
+def _fixed_parts(value, path=""):
+    """Every text, list length and percentile edge of a payload, by where it sits."""
+    if isinstance(value, dict):
+        for key, part in value.items():
+            yield from _fixed_parts(part, f"{path}.{key}" if path else key)
+    elif isinstance(value, (list, tuple)):
+        yield f"{path} (rows)", len(value)
+        for i, part in enumerate(value):
+            yield from _fixed_parts(part, f"{path}[{i}]")
+    elif isinstance(value, str) or path.endswith(("_percentile", "year")):
+        yield path, value
+    else:
+        yield path, "a number"
+
+
+def payload_problems(payload, components, households):
+    """What is wrong with a saved payload, as messages.
+
+    Its texts, lists and percentile groups must be the ones this module writes.
+    Its groups must add up to the baseline's own totals: ``components``, in
+    dollars, and the number of ``households``.
+    """
+    # One household gives a payload with every fixed part.
+    frame = pd.DataFrame(
+        1.0, index=[0], columns=[*REQUIRED_BASELINE_COLUMNS, *_NET_AMOUNTS]
+    )
+    _add_income_groups(frame)
+    expected = dict(_fixed_parts(payload_from_frames(frame, frame, None)))
+    found = dict(_fixed_parts({**payload, "source": None}))
+    differ = sorted(
+        path
+        for path in expected.keys() | found.keys()
+        if path not in expected or path not in found or expected[path] != found[path]
+    )
+    if differ:
+        return [f"{path} isn't what the charts hold" for path in differ[:5]]
+
+    market, net = payload["market"], payload["net"]
+    capital = sum(group["components_b"]["capital"] for group in market["groups"])
+    # In billions. An income after taxes adds up in float32, so a millionth of the
+    # larger total is rounding.
+    scale = max(1.0, abs(market["total_b"]), abs(net["total_b"]))
+    sums = [
+        ("market.total_b", market["total_b"], components["household_market_income"] / 1e9),
+        ("net.total_b", net["total_b"], components["household_net_income"] / 1e9),
+    ]
+    for name, chart in (("market", market), ("net", net)):
+        groups = chart["groups"]
+        sums.append((f"{name}'s groups", sum(g["total_b"] for g in groups), chart["total_b"]))
+        for i, group in enumerate(groups):
+            share = group["upper_percentile"] - group["lower_percentile"]
+            place = f"{name}.groups[{i}]"
+            weight, total = group["household_weight"], group["total_b"]
+            sums += [
+                (f"{place}.household_weight", scale * weight / households, scale * share),
+                (f"{place}.components_b", sum(group["components_b"].values()), total),
+                (f"{place}.mean", group["mean_per_household"] * weight / 1e9, total),
+            ]
+    for i, row in enumerate(payload["capitalBenchmarks"]["local"]):
+        # The first row counts losses, as the chart does. The others don't.
+        totals = {key: share["total_b"] for key, share in row["shares"].items()}
+        first = capital if i == 0 else totals["top10"]
+        for key, share in row["shares"].items():
+            place = f"capitalBenchmarks.local[{i}].shares.{key}"
+            sums.append((f"{place}.total_b", totals[key], first))
+            sums.append((f"{place}.share", share["share"] * totals[key], share["amount_b"]))
+    return [
+        f"{path} doesn't add up"
+        for path, value, whole in sums
+        if abs(value - whole) > 1e-6 * scale
+    ]
 
 
 def build_income_distribution_payload(
