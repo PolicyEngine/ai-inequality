@@ -421,6 +421,11 @@ def check_full_sweep(published: dict, full_run: dict, ten_pct_run: dict) -> list
             if may_move(path) is None
         ]
         if not (gaps or extra or bad or one_side):
+            if pct and abs(row["health_change_b"] - reference["health_change_b"]) <= TOLERANCE:
+                problems.append(
+                    f"{pct}%: health spending matches the published sweep's, so the "
+                    "override may not have taken effect"
+                )
             # Accounting requires a complete numeric row, including every state.
             problems += accounting_problems(row)
             problems += [

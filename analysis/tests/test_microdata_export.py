@@ -59,6 +59,7 @@ def test_write_microdata_manifest_preserves_release_bundle_metadata(tmp_path):
         {
             "dataset_name": "enhanced_cps_2024",
             "dataset_uri": "hf://policyengine/policyengine-us-data/enhanced_cps_2024.h5@1.73.0",
+            "dataset_sha256": "a" * 64,
             "policyengine_package": "policyengine",
             "policyengine_version": "3.4.4",
             "country_model_package": "policyengine-us",
@@ -78,6 +79,7 @@ def test_write_microdata_manifest_preserves_release_bundle_metadata(tmp_path):
     )
 
     assert manifest["dataset_uri"].endswith("@1.73.0")
+    assert manifest["dataset_sha256"] == "a" * 64
     assert manifest["country_model_version"] == "1.636.2"
     assert manifest["data_version"] == "1.73.0"
     assert manifest["policyengine_bundle"]["runtime_dataset"] == "enhanced_cps_2024"

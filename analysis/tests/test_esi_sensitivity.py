@@ -860,6 +860,18 @@ def test_full_sweep_needs_an_independent_run_and_a_published_reference(full_run)
     assert "the published sweep records a parameter override" in found
 
 
+@pytest.mark.parametrize("pct", [20, 90])
+def test_full_sweep_refuses_a_row_from_the_published_sweep(full_run, pct):
+    # The published row keeps every identity and moves nothing it shouldn't.
+    index = [row["shift_pct"] for row in full_run["scenarios"]].index(pct)
+    full_run["scenarios"][index] = copy.deepcopy(esi.row_at(PUBLISHED, pct))
+    found = esi.check_full_sweep(PUBLISHED, full_run, independent_run())
+    assert found == [
+        f"{pct}%: health spending matches the published sweep's, so the override may not "
+        "have taken effect"
+    ]
+
+
 @pytest.mark.parametrize("payer", ["federal", "state"])
 def test_full_sweep_ties_each_payers_split_to_its_health_total(full_run, payer):
     published, split = copy.deepcopy(PUBLISHED), f"{payer}_health_split_change_b"

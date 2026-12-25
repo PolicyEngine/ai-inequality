@@ -113,6 +113,7 @@ def write_microdata_manifest(output_dir, metadata, scenario_files):
         "year": YEAR,
         "dataset_name": metadata.get("dataset_name"),
         "dataset_uri": metadata.get("dataset_uri"),
+        "dataset_sha256": metadata.get("dataset_sha256"),
         "policyengine_package": metadata.get("policyengine_package"),
         "policyengine_version": metadata.get("policyengine_version"),
         "country_model_package": metadata.get("country_model_package"),
