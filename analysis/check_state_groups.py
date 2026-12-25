@@ -71,7 +71,8 @@ def differences(whole, grouped, tolerance=TOLERANCE):
         if all(numbers):
             allowed = TRILLIONS_TOLERANCE if path.endswith("_t") else tolerance
             if not (math.isfinite(x) and math.isfinite(y)) or abs(x - y) > allowed:
-                found.append(f"{path}: {x!r} whole and {y!r} in groups")
+                # Not the amounts: logs are public before a poverty rate is.
+                found.append(f"{path}: the two files differ by {abs(x - y):.3g}")
             else:
                 largest = max(largest, abs(x - y))
         elif type(x) is not type(y) or x != y:

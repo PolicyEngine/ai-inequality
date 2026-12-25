@@ -122,15 +122,25 @@ def _incomplete(unit):
     return found or _inconsistent(unit)
 
 
-#: Amounts that a level holds for the nation and for each state.
-IN_STATES = (
-    "household_tax_before_refundable_credits",
-    "household_refundable_tax_credits",
-    "household_benefits",
-    "eitc",
-    "snap",
-    "tanf",
-)
+#: Amounts that a level holds for the nation and for each state: the nation's
+#: name, and the state's.
+IN_STATES = {
+    **{
+        name: name
+        for name in (
+            "household_tax_before_refundable_credits",
+            "household_refundable_tax_credits",
+            "household_benefits",
+            "eitc",
+            "snap",
+            "tanf",
+            *upload.HEALTH,
+        )
+    },
+    "state_tax_before_refundable_credits": "household_state_tax_before_refundable_credits",
+    "state_refundable_credits": "household_refundable_state_tax_credits",
+    "state_benefits": "household_state_benefits",
+}
 
 
 def _inconsistent(unit):
@@ -141,24 +151,27 @@ def _inconsistent(unit):
         results, components = level["results"], level["components"]
         states, deciles = level["states"].values(), level["deciles"]
         households, income = results["households"], results["net_income_total"]
-        sums = [
+        counts = [
             ("the states' households", sum(s["household_weight"] for s in states), households),
             ("the deciles' households", sum(row["weight"] for row in deciles), households),
+        ]
+        dollars = [
             (
                 "the deciles' income",
                 sum(row["weight"] * row["mean_net"] for row in deciles),
                 income,
             ),
             *(
-                (f"the states' {name}", sum(state[name] for state in states), components[name])
-                for name in IN_STATES
+                (f"the states' {theirs}", sum(state[theirs] for state in states), components[name])
+                for name, theirs in IN_STATES.items()
             ),
         ]
+        # One part in a million, or $1,000 where a total is near zero.
         found += [
             f"level {shift}: {name} don't add up to the nation's"
+            for sums, least in ((counts, 0), (dollars, 1e3))
             for name, parts, whole in sums
-            # One part in a million, or $1,000 where the total is near zero.
-            if abs(parts - whole) > max(1e3, 1e-6 * abs(whole))
+            if abs(parts - whole) > max(least, 1e-6 * abs(whole))
         ]
     if 0 in levels:
         baseline = levels[0]

@@ -970,7 +970,7 @@ def _level(shift):
         household_net_income=net,
     )
     for state in level["states"].values():
-        state.update(dict.fromkeys(join_units.IN_STATES, 1e6), household_weight=10.0)
+        state.update(dict.fromkeys(join_units.IN_STATES.values(), 1e6), household_weight=10.0)
     for i, row in enumerate(level["deciles"]):
         row.update(decile=i + 1, weight=51.0, mean_net=net / HOUSEHOLDS)
     return level
@@ -1187,9 +1187,16 @@ def _with(value, *path):
             "local[1].shares.top1.share doesn't add up",
         ),
         (_with(5e6, "levels", 1, "states", "CA", "snap"), "level 10: the states' snap don't"),
-        (_with(1e6, "levels", 1, "states", "CA", "household_weight"), "the states' households"),
+        (_with(11.0, "levels", 1, "states", "CA", "household_weight"), "the states' households"),
+        (_with(5e6, "levels", 1, "states", "CA", "state_health"), "the states' state_health"),
+        (
+            _with(
+                5e6, "levels", 1, "states", "CA", "household_state_tax_before_refundable_credits"
+            ),
+            "the states' household_state_tax_before_refundable_credits",
+        ),
         (_with(1.0, "levels", 1, "deciles", 4, "mean_net"), "level 10: the deciles' income"),
-        (_with(1e6, "levels", 1, "deciles", 4, "weight"), "the deciles' households"),
+        (_with(52.0, "levels", 1, "deciles", 4, "weight"), "the deciles' households"),
     ],
 )
 def test_a_unit_that_lacks_a_part_does_not_join(change, message, tmp_path, capsys):
@@ -1281,6 +1288,9 @@ def test_the_comparison_walks_every_number():
     # A text that differs is named by its place and not repeated.
     (told,) = gaps(lambda o: row(o).update(label="household 8675309"))
     assert "label" in told and "8675309" not in told
+    # So is a number: a poverty rate mustn't reach a public log.
+    (told,) = gaps(lambda o: row(o).update(net_gini=0.8675309))
+    assert "net_gini: the two files differ by 0.368" in told and "86753" not in told
     assert gaps(lambda o: row(o).update(net_gini=0.5 + 0.9e-6)) == []
     assert gaps(lambda o: row(o).update(total_rev_change_b=-150 + 0.9e-6)) == []
     assert len(gaps(lambda o: row(o).update(net_gini=0.5 + 1.1e-6))) == 1

@@ -21,8 +21,8 @@ method by which states are present, or if the file would hold a field that
 ``upload`` doesn't list.
 
 Cutting, pooling and adding up know nothing of the income shift.
-``_run_group``, ``_simulate_level`` and ``_level_from_groups`` do, so the 2030
-scenarios need their own.
+``_run_group``, ``_simulate_level``, ``_level_from_groups`` and
+``check_one_factor`` do, so the 2030 scenarios need their own.
 """
 
 from __future__ import annotations
