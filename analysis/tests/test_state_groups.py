@@ -1213,6 +1213,20 @@ def test_a_unit_that_lacks_a_part_does_not_join(change, message, tmp_path, capsy
     assert not out.exists()
 
 
+def test_charts_of_gains_and_losses_that_cancel_join():
+    frame = _chart_frame()
+    frame["long_term_capital_gains"] = np.where(np.arange(len(frame)) % 2, 1e9, -1e9)
+    breakdown._add_income_groups(frame)
+    unit = _unit([0, 10], income_charts=breakdown.payload_from_frames(frame, frame, {}))
+    local = unit["income_charts"]["capitalBenchmarks"]["local"][0]["shares"]
+    assert {share["total_b"] for share in local.values()} == {0}
+    assert join_units.problems_in({"a": unit}, [0, 10]) == []
+    # The share is still checked: without a total it must be zero.
+    local["top1"]["share"] = 0.5
+    (found,) = join_units.problems_in({"a": unit}, [0, 10])
+    assert "local[0].shares.top1.share doesn't add up" in found
+
+
 def test_charts_and_intervals_need_the_baseline_in_their_unit():
     charts = _unit([0])["income_charts"]
     units = {"a": _unit([0, 10]), "b": _unit([20], income_charts=charts)}

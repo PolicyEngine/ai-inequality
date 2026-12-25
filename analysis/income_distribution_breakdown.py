@@ -639,7 +639,9 @@ def payload_problems(payload, components, households):
         for key, share in row["shares"].items():
             place = f"capitalBenchmarks.local[{i}].shares.{key}"
             sums.append((f"{place}.total_b", totals[key], first))
-            sums.append((f"{place}.share", share["share"] * totals[key], share["amount_b"]))
+            # _weighted_top_share writes a share of zero where gains and losses cancel.
+            amount = share["amount_b"] if totals[key] else share["share"] * scale
+            sums.append((f"{place}.share", share["share"] * totals[key], amount))
     return [
         f"{path} doesn't add up"
         for path, value, whole in sums
