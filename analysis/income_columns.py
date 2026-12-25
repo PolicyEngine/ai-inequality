@@ -90,9 +90,11 @@ DERIVED = frozenset(
 #: Some of these mark part of the income that moves, for one tax rule: gains on
 #: collectibles, interest on federal bonds. The scenarios have always held them, so
 #: the tax rules that read only the marked part still see its baseline value.
-#: Partners' net earnings from self-employment stay for a reason of their own: the
-#: partnership income a scenario adds is a return to capital, not pay for a
-#: partner's work, so it owes no self-employment tax.
+#: Holding partners' net earnings from self-employment is a simplification. A
+#: scenario moves a quarter of partnership and S corporation profits with capital
+#: income and the rest with labor income (``ai_scenarios.PASSTHROUGH_CAPITAL_SHARE``).
+#: The part that moves with labor could change partners' self-employment tax, and
+#: the scenarios, the published ones included, leave that change out.
 HELD = frozenset(
     """
     alimony_income boarder_income roomer_income debt_relief gambling_winnings
@@ -194,7 +196,8 @@ NOT_INCOME = frozenset(
     heating_expense_last_year non_public_school_tuition cost_of_attending_college
     household_vehicles_value
     ct_section_179_expense_add_back in_section_179_expense_add_back
-    in_nol_add_back in_tax_add_back
+    in_nol_add_back in_tax_add_back in_other_add_backs
+    oh_section_179_expense_add_back oh_other_add_backs
     in_bonus_depreciation_add_back oh_bonus_depreciation_add_back
     az_charitable_contributions_to_qualifying_charitable_organizations
     az_charitable_contributions_to_qualifying_foster_care_organizations
@@ -214,7 +217,7 @@ NOT_MONEY = frozenset(
     person_weight household_weight family_weight marital_unit_weight
     tax_unit_weight spm_unit_weight projected_year_reweighted
     person_count household_count tax_unit_count spm_unit_count
-    pell_grant_months_in_school
+    pell_grant_months_in_school average_home_energy_use_in_state
     ky_service_credit_months_pre_1998 ky_service_credit_months_post_1997
     head_start_age_at_public_school_cutoff head_start_compulsory_school_age
     """.split()

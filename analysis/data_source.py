@@ -82,6 +82,14 @@ def data_build_id(metadata):
     return folder.group(1)
 
 
+def data_label(metadata):
+    """The data's name to print: its build, or a file's sha256 where it names none."""
+    try:
+        return data_build_id(metadata)
+    except ValueError:
+        return f"a data file with sha256 {data_sha256(metadata)}"
+
+
 def build_parts(build_id):
     """``(commit, date)`` as a build id names them, each None where it doesn't.
 

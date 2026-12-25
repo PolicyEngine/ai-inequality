@@ -62,7 +62,8 @@ import pandas as pd
 if __package__:
     from . import data_source
 else:  # python analysis/reconcile_budget_lab.py
-    import data_source
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from analysis import data_source
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "outputs")
 OURS_PATH = os.path.join(OUT, "ai_scenarios.json")
@@ -399,7 +400,7 @@ def main():
 
     print("=" * 100)
     print("OURS vs THE BUDGET LAB, CELL BY CELL (their committed result grid)")
-    print(f"  ours:   {data_source.data_build_id(ours['metadata'])}")
+    print(f"  ours:   {data_source.data_label(ours['metadata'])}")
     print(f"  theirs: {theirs_path}")
     print("  basis:  $B for the full year 2030. Federal IIT net of refundable credits")
     print("          + payroll ('ms'); 'total' adds their corporate estimate,")

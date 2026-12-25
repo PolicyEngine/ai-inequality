@@ -141,6 +141,13 @@ def test_the_list_of_a_column(name, expected):
     assert columns.list_of(name) == expected
 
 
+def test_inputs_only_an_older_engine_leaves_without_a_unit_are_listed():
+    # policyengine-us 1.764.6, which the engine tests on GitHub don't install.
+    assert "average_home_energy_use_in_state" in columns.NOT_MONEY
+    for name in ("oh_section_179_expense_add_back", "oh_other_add_backs", "in_other_add_backs"):
+        assert columns.list_of(name) == "not income"
+
+
 def test_an_unlisted_money_column_stops_the_run():
     columns.check_columns(Sim(STORED, ADDS))
     unlisted = Sim({**STORED, "new_partner_income": [1, 0]}, ADDS)

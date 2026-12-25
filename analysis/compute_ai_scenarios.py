@@ -1117,19 +1117,22 @@ def run_ai_scenarios(
 def _checked(microsim_factory, dataset_sha256, factory_settings):
     """``microsim_factory``, refusing a simulation whose record says otherwise.
 
-    A simulation without a policyengine record has nothing to compare.
+    A record that identifies no data file, such as one whose file is gone, can't
+    show that it is the one given, so it is refused. A simulation without a
+    policyengine record at all has nothing to compare.
     """
     declared = factory_settings if isinstance(factory_settings, dict) else {}
 
     def factory():
         sim = microsim_factory()
         bundle = policyengine_bundle(sim) or {}
-        loaded = run_record.dataset_sha256(bundle)
-        if loaded and loaded != dataset_sha256:
-            raise ValueError(
-                f"the simulation loaded a data file with sha256 {loaded}, not the "
-                f"dataset_sha256 given, {dataset_sha256}"
-            )
+        if bundle:
+            loaded = run_record.dataset_sha256(bundle)
+            if loaded != dataset_sha256:
+                raise ValueError(
+                    f"the simulation loaded a data file with sha256 {loaded}, not the "
+                    f"dataset_sha256 given, {dataset_sha256}"
+                )
         overrides = bundle.get("parameter_overrides") or {}
         if overrides != (declared.get("parameter_overrides") or {}):
             raise ValueError(

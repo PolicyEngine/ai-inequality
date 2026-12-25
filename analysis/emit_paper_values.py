@@ -34,6 +34,7 @@ Usage:
 
 import json
 import os
+import sys
 
 import pandas as pd
 
@@ -41,8 +42,9 @@ if __package__:
     from . import data_source
     from . import reconcile_budget_lab as bridge
 else:  # python analysis/emit_paper_values.py
-    import data_source
-    import reconcile_budget_lab as bridge
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from analysis import data_source
+    from analysis import reconcile_budget_lab as bridge
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "analysis", "outputs")

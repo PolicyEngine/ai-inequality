@@ -17,7 +17,8 @@ import sys
 if __package__:
     from . import data_source
 else:  # python analysis/compare_data_builds.py
-    import data_source
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from analysis import data_source
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "outputs")
 OLD = (

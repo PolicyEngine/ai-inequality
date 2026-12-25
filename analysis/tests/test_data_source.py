@@ -173,16 +173,40 @@ def test_every_simulation_of_ones_own_must_match_what_the_run_says():
     factory(runtime_dataset_sha256=SHA)()
     with pytest.raises(ValueError, match="the simulation loaded a data file with sha256 bbb"):
         factory(runtime_dataset_sha256="b" * 64)()
+    # A record that identifies no file doesn't show it is the one given.
+    for bundle in ({"model_version": "1.764.6"}, {"certified_data_artifact_sha256": SHA}):
+        with pytest.raises(ValueError, match="a data file with sha256 None"):
+            factory(**bundle)()
+    same = {"runtime_dataset_sha256": SHA}
     half = {"gov.x": 0.5}
-    factory({"parameter_overrides": half}, parameter_overrides=half)()
+    factory({"parameter_overrides": half}, parameter_overrides=half, **same)()
     for settings in (None, {}, {"parameter_overrides": {"gov.x": 1.0}}):
         with pytest.raises(ValueError, match="which factory_settings doesn't name"):
-            factory(settings, parameter_overrides=half)()
+            factory(settings, parameter_overrides=half, **same)()
     # A run that says so and a simulation that doesn't is as wrong.
     with pytest.raises(ValueError, match="which factory_settings doesn't name"):
-        factory({"parameter_overrides": half})()
+        factory({"parameter_overrides": half}, **same)()
     # A stand-in without a record has nothing to compare.
     scenarios._checked(object, SHA, None)()
+
+
+def test_a_simulation_whose_file_is_gone_is_refused(tmp_path):
+    # policyengine 5.0.1 keeps the file's path and no sha256 of it.
+    path = tmp_path / "people.h5"
+    path.write_bytes(b"households")
+    sha256 = hashlib.sha256(b"households").hexdigest()
+    sim = SimpleNamespace(
+        policyengine_bundle={
+            "runtime_dataset_source": str(path),
+            "certified_data_artifact_sha256": SHA,
+            "certified_data_build_id": CERTIFIED,
+        }
+    )
+    scenarios._checked(lambda: sim, sha256, None)()
+    path.unlink()
+    for declared in (SHA, sha256):
+        with pytest.raises(ValueError, match="a data file with sha256 None"):
+            scenarios._checked(lambda: sim, declared, None)()
 
 
 def test_the_run_checks_its_own_factorys_simulations():
@@ -373,6 +397,15 @@ def test_the_name_and_sha256_of_a_saved_result():
             data_source.data_build_id(metadata)
         with pytest.raises(ValueError, match="no sha256"):
             data_source.data_sha256(metadata)
+
+
+def test_a_local_file_has_a_label_to_print():
+    assert data_source.data_label(certified()) == CERTIFIED
+    assert data_source.data_label(uncertified()) == FOLDER
+    record = scenarios.data_record(
+        {"runtime_dataset_uri": "/tmp/sample.h5"}, {"dataset_sha256": OTHER_SHA}
+    )
+    assert data_source.data_label(record) == f"a data file with sha256 {OTHER_SHA}"
 
 
 def test_same_data():
