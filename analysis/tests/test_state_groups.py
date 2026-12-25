@@ -237,25 +237,33 @@ def test_the_cut_refuses_weights_in_a_table_of_their_own(made, tmp_path):
 # --- The first pass ------------------------------------------------------------
 
 
-TOTALS = {"labor_income": {"wages": 9e12, "self": 1e12}, "capital_income": {"gains": 2e12}}
+TOTALS = {
+    "labor_income": {"employment_income": 9e12, "self_employment_income": 1e12},
+    "capital_income": {"long_term_capital_gains": 2e12},
+}
 
 
 def test_totals_add_up_across_groups_and_must_match_the_first_pass():
-    halves = [{"labor_income": {"wages": w, "self": 5e11}, "capital_income": {"gains": 1e12}}
-              for w in (4e12, 5e12)]
+    halves = [
+        {
+            "labor_income": {"employment_income": wages, "self_employment_income": 5e11},
+            "capital_income": {"long_term_capital_gains": 1e12},
+        }
+        for wages in (4e12, 5e12)
+    ]
     totals = national_constants.add_up(halves)
     assert totals == TOTALS
     assert national_constants.national_totals(totals) == (1e13, 2e12)
     assert national_constants.total_problems(totals, TOTALS) == []
     # One part in a billion passes and a missing state doesn't.
     near = copy.deepcopy(TOTALS)
-    near["labor_income"]["wages"] *= 1 + 0.9e-9
+    near["labor_income"]["employment_income"] *= 1 + 0.9e-9
     assert national_constants.total_problems(near, TOTALS) == []
-    near["labor_income"]["wages"] *= 1 - 5e-9
-    assert "labor_income.wages: the groups hold" in national_constants.total_problems(
+    near["labor_income"]["employment_income"] *= 1 - 5e-9
+    assert "labor_income.employment_income: the groups hold" in national_constants.total_problems(
         near, TOTALS
     )[0]
-    fewer = {**TOTALS, "labor_income": {"wages": 1e13}}
+    fewer = {**TOTALS, "labor_income": {"employment_income": 1e13}}
     assert "other variables" in national_constants.total_problems(fewer, TOTALS)[0]
     with pytest.raises(ValueError, match="different numbers"):
         national_constants.add_up([TOTALS, fewer])
@@ -422,9 +430,93 @@ def test_an_upload_holds_the_listed_totals_and_nothing_else(tmp_path):
         with pytest.raises(ValueError):
             upload.write(unit, path, upload.UNIT)
         assert not path.exists(), name
+    # The engine's record: overrides sit in one place, count as entries, and hold numbers.
+    many = {f"gov.x{i}": 1.0 for i in range(20)}
+    for name, record in {
+        "tables of overrides": {f"t{i}": {"parameter_overrides": many} for i in range(100)},
+        "an override inside a table": {"spm": {"parameter_overrides": {"gov.x": 1.0}}},
+        "too many overrides": {"parameter_overrides": {f"gov.x{i}": 1.0 for i in range(201)}},
+        "a table as an override": {"parameter_overrides": {"gov.x": {"gov.y": 1.0}}},
+        "a text as an override": {"parameter_overrides": {"gov.x": "1"}},
+        "a number": {"spm": 1.0},
+        "ids as names": {"spm": {"17": "x"}},
+        "a number as a name": {17: "x"},
+        "a long name": {"x" * 3000: "x"},
+        "a list": ["x"],
+    }.items():
+        with pytest.raises(ValueError):
+            upload.check({"metadata": {"policyengine_bundle": record}}, upload.UNIT)
+            pytest.fail(name)
+    with pytest.raises(ValueError):
+        upload.check(
+            {"metadata": {"branch_arrays": {"parameter_overrides": {"gov.x": 1.0}}}}, upload.UNIT
+        )
     # What a sensitivity run and the engine say of themselves passes.
     record = {"parameter_overrides": {"gov.hhs.medicaid.x": 0.5}, "renames": {"a": "b"}, "ok": True}
     upload.check({"metadata": {"policyengine_bundle": record}}, upload.UNIT)
+
+
+MARKER = "household_8675309"
+
+
+@pytest.mark.parametrize(
+    "unit",
+    [
+        {MARKER: 1.0},
+        {"levels": [{"states": {MARKER: {}}}]},
+        {"metadata": {"policyengine_bundle": {MARKER: 1.0}}},
+        {"metadata": {"policyengine_bundle": {"spm": {MARKER + " x": "y"}}}},
+        {"metadata": {"policyengine_bundle": {"parameter_overrides": {MARKER: 1.0}}}},
+        {"metadata": {"policyengine_bundle": {"parameter_overrides": {"gov." + MARKER: "y"}}}},
+        {"study": MARKER * 1000},
+        {"year": MARKER},
+    ],
+)
+def test_a_refusal_repeats_no_name_or_value_it_refused(unit):
+    with pytest.raises(ValueError) as refused:
+        upload.check(unit, upload.UNIT)
+    assert "8675309" not in str(refused.value)
+
+
+def test_a_saved_file_is_checked_before_a_comparison_prints_it(tmp_path, capsys):
+    # A unit and a saved whole run come from another step, and problems print parts of them.
+    (tmp_path / "unit.json").write_text(json.dumps({**_unit([0]), MARKER: 8675309}))
+    with pytest.raises(ValueError, match="doesn't list"):
+        join_units.main([str(tmp_path / "sweep.json"), str(tmp_path / "unit.json")])
+    (tmp_path / check_state_groups.WHOLE).write_text(json.dumps({"sweep": {MARKER: 8675309}}))
+    with pytest.raises(ValueError, match="doesn't list"):
+        check_state_groups._load_whole(tmp_path, tmp_path, [0])
+    (tmp_path / "constants.json").write_text(json.dumps({**_constants(), MARKER: 8675309}))
+    options = ["--dataset", "x.h5", "--work-dir", str(tmp_path / "work"), "--levels", "0"]
+    options += ["--constants", str(tmp_path / "constants.json"), "--output", str(tmp_path / "u")]
+    with pytest.raises(ValueError, match="doesn't list"):
+        run_unit.main(options)
+    assert "8675309" not in capsys.readouterr().out
+
+
+def test_household_records_stay_out_of_the_folder_that_is_uploaded(tmp_path, monkeypatch):
+    out = tmp_path / "out"
+    out.mkdir()
+    (tmp_path / "link").symlink_to(out)
+    totals = {"labor_income": {"employment_income": 1.0}, "capital_income": {"rental_income": 1.0}}
+    (tmp_path / "constants.json").write_text(json.dumps(_constants(totals=totals)))
+    monkeypatch.setattr(state_groups, "cut", lambda *a, **k: pytest.fail("it cut the file"))
+    monkeypatch.setattr(check_state_groups, "whole_run", lambda *a: pytest.fail("it ran"))
+    unit = ["--constants", str(tmp_path / "constants.json"), "--levels", "0"]
+    for work in (out, out / "work", out / "a" / ".." / "work", tmp_path / "link" / "work"):
+        shared = ["--dataset", "x.h5", "--work-dir", str(work)]
+        for main, options in (
+            (check_state_groups.main, ["--output-dir", str(out), "--whole-only"]),
+            (check_state_groups.main, ["--output-dir", str(out)]),
+            (national_constants.main, ["--output", str(out / "c.json"), "--keep-groups"]),
+            (run_unit.main, [*unit, "--output", str(out / "u.json")]),
+        ):
+            with pytest.raises(ValueError, match="--work-dir takes household records"):
+                main([*shared, *options])
+    assert list(out.iterdir()) == []
+    # Beside it, above it, or under a name that only starts the same.
+    for work in (tmp_path / "work", tmp_path, tmp_path / "out-work"):
+        state_groups.check_work_dir(work, out)
 
 
 def test_a_unit_takes_only_the_listed_parts_of_the_constants():
@@ -433,7 +525,7 @@ def test_a_unit_takes_only_the_listed_parts_of_the_constants():
     kept = upload.only(constants, upload.CONSTANTS)
     assert kept == _constants(totals=totals)
     constants["metadata"] = {**constants["metadata"], "household_id": 1}
-    with pytest.raises(ValueError, match="household_id"):
+    with pytest.raises(ValueError, match="doesn't list"):
         upload.only(constants, upload.CONSTANTS)
 
 
@@ -448,11 +540,14 @@ def test_a_relative_index_takes_the_largest_group_and_not_the_sum():
 
 def test_every_group_must_scale_capital_by_the_country_s_factor():
     national = national_constants.NationalTotals(labor=1e13, capital=2e12)
-    before = [{"gains": 5e11, "rent": 5e11}, {"gains": 1e12, "rent": 0.0}]
+    before = [
+        {"long_term_capital_gains": 5e11, "rental_income": 5e11},
+        {"long_term_capital_gains": 1e12, "rental_income": 0.0},
+    ]
     after = [{k: v * 1.5 for k, v in group.items()} for group in before]
     run_unit.check_one_factor(10, national, before, after)
     run_unit.check_one_factor(0, national, before, before)
-    after[1]["gains"] = 1.6e12
+    after[1]["long_term_capital_gains"] = 1.6e12
     with pytest.raises(ValueError, match="group 2 scaled capital income by 1.600000"):
         run_unit.check_one_factor(10, national, before, after)
 
@@ -792,12 +887,16 @@ def _constants(**changes):
         ({"metadata": _metadata(code_commit=COMMIT + "-dirty")}, "uncommitted changes"),
         ({"metadata": _metadata(code_commit=None)}, "metadata.code_commit is missing"),
         (
-            {"metadata": _metadata(policyengine_bundle={"parameter_overrides": {"m": 1.0}})},
+            {"metadata": _metadata(policyengine_bundle={"parameter_overrides": {"gov.m": 1.0}})},
             "parameter_overrides",
         ),
         (
-            {"constants": _constants(totals={**TOTALS, "capital_income": {"gains": 2.1e12}})},
-            "differ in constants.totals.capital_income.gains",
+            {
+                "constants": _constants(
+                    totals={**TOTALS, "capital_income": {"long_term_capital_gains": 2.1e12}}
+                )
+            },
+            "differ in constants.totals.capital_income.long_term_capital_gains",
         ),
         (
             {"constants": _constants(metadata=_metadata(policyengine_core_version="3.30.3"))},
@@ -829,11 +928,17 @@ def test_jobs_may_keep_one_data_file_at_different_paths():
         record = _metadata(
             dataset_uri=path,
             dataset_sha256=digest,
-            policyengine_bundle={"runtime_dataset_uri": path, "runtime_dataset_source": path},
+            # policyengine names a local file's dataset after the file.
+            dataset_name=Path(path).stem,
+            policyengine_bundle={
+                "runtime_dataset": Path(path).stem,
+                "runtime_dataset_uri": path,
+                "runtime_dataset_source": path,
+            },
         )
         return {"metadata": record, "constants": _constants(metadata=record)}
 
-    units = {"a": _unit([0, 10], **at("/a/people.h5")), "b": _unit([20], **at("/b/people.h5"))}
+    units = {"a": _unit([0, 10], **at("/a/people.h5")), "b": _unit([20], **at("/b/renamed.h5"))}
     assert join_units.problems_in(units, [0, 10, 20]) == []
     for other in (at("/a/people.h5", "b" * 64), at("hf://policyengine/people.h5")):
         found = join_units.problems_in({**units, "b": _unit([20], **other)}, [0, 10, 20])

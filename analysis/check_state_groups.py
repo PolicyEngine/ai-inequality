@@ -12,7 +12,8 @@ largest gap in any household's income as one number, which must stay under a cen
 
 Two numbers match within 0.000001 in the field's own unit: a share, a rate, a
 Gini, or $1,000 in a field in billions. Text and keys must match, apart from
-the record of how each file was run. Exits 1 on a gap. OUT holds totals only.
+the record of how each file was run. Exits 1 on a gap. OUT holds totals only, so
+DIR can't be OUT or a folder in it.
 
 ``--whole-only`` and ``--skip-whole`` split the two sides into separate steps.
 ``--whole-only`` leaves each household's incomes in DIR for the other step. No
@@ -229,6 +230,8 @@ def _save_whole(files, columns, out, folder):
 def _load_whole(out, folder, levels):
     with open(os.path.join(out, WHOLE)) as source:
         files = json.load(source)
+    # Before the comparison prints a part of it.
+    upload.check(files, upload.COMPARED, WHOLE)
     with np.load(os.path.join(folder, HOUSEHOLDS), allow_pickle=False) as saved:
         columns = {
             level: {name: saved[f"{name}_{level}"] for name in ("household_id", *INCOMES)}
@@ -251,6 +254,7 @@ def main(argv=None):
     levels = [int(level) for level in args.levels.split(",")]
     run_unit.check_levels(levels, args.intervals)
     dataset = os.path.abspath(args.dataset)
+    state_groups.check_work_dir(args.work_dir, args.output_dir)
     os.makedirs(args.work_dir, exist_ok=True)
 
     if args.whole_only:

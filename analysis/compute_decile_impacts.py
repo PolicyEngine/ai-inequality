@@ -110,6 +110,9 @@ def decile_impacts(microdata_dir):
     entries = sorted(manifest["scenarios"], key=lambda entry: entry["shift_pct"])
     if not entries or entries[0]["shift_pct"] != 0:
         raise ValueError(f"{microdata_dir}'s manifest lists no baseline (shift_pct 0)")
+    listed = [entry["shift_pct"] for entry in entries]
+    if len(set(listed)) != len(listed):
+        raise ValueError(f"{microdata_dir}'s manifest lists a shift twice: {listed}")
 
     def load(entry):
         return pd.read_csv(os.path.join(microdata_dir, entry["filename"]))

@@ -27,7 +27,8 @@ from analysis.constants import YEAR  # noqa: E402
 from analysis.labor_capital_shift import _apply_shift  # noqa: E402
 from analysis.tests import made_up_states  # noqa: E402
 
-LEVELS = [0, 10]
+#: int(0.29 * 100) is 28, so 29% also checks that both sides name a level alike.
+LEVELS = [0, 29]
 GROUPS = 6
 
 
@@ -159,7 +160,7 @@ def test_a_relative_index_that_is_summed_fails(runs, monkeypatch):
     whole["sweep"]["scenarios"][1][field] = 0.25
     groups = copy.deepcopy(runs["groups"])
     for sums, _ in groups:
-        sums["levels"]["10"][field] = 0.25
+        sums["levels"]["29"][field] = 0.25
     assert _differences(whole, _assemble(runs, groups))[0] == []
     monkeypatch.setattr(run_unit, "_largest_drift", sum)
     found, _ = _differences(whole, _assemble(runs, groups))

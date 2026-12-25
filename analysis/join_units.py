@@ -237,6 +237,8 @@ def main(argv=None):
     for path in args.units:
         with open(path) as source:
             units[path] = json.load(source)
+        # Before anything prints a part of it.
+        upload.check(units[path], upload.UNIT, path)
     levels = [int(level) for level in args.levels.split(",")] if args.levels else SHIFT_GRID
     problems = problems_in(units, levels)
     if problems:

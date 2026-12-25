@@ -31,7 +31,7 @@ from importlib.metadata import PackageNotFoundError, version
 import numpy as np
 
 from . import branch_arrays, health_tanf
-from .constants import CAPITAL_INCOME_VARS, YEAR
+from .constants import CAPITAL_INCOME_VARS, YEAR, whole_percent
 from .fiscal import (
     LOCAL_BENEFITS,
     LOCAL_REFUNDABLE_CREDITS,
@@ -715,20 +715,21 @@ def _shift_sweep(
     for pct in shift_levels:
         if pct == 0.0:
             continue
-        label = f"{int(pct * 100)}% shift"
+        shift_pct = whole_percent(pct)
+        label = f"{shift_pct}% shift"
         if verbose:
             print(f"\nComputing {label} metrics...")
 
         sim = microsim_factory()
         require_same_source(source, policyengine_bundle(sim))
-        branch, _ = _apply_shift(sim, f"sweep_{int(pct * 100)}", pct)
+        branch, _ = _apply_shift(sim, f"sweep_{shift_pct}", pct)
         # Before anything reads Medicaid costs, so new enrollees add cost. A
         # no-op where the model prices the branch at the baseline itself.
         health_tanf.price_medicaid_at_baseline(branch, medicaid_denominator, YEAR)
         # Compute MTRs on a freshly-shifted branch before any downstream
         # metrics populate PE's memoization cache.
         scenario_mtrs = (
-            _federal_mtrs(branch, branch_prefix=f"mtr_{int(pct * 100)}")
+            _federal_mtrs(branch, branch_prefix=f"mtr_{shift_pct}")
             if include_mtrs
             else []
         )
@@ -750,13 +751,13 @@ def _shift_sweep(
                     branch,
                     microdata_output_dir,
                     label,
-                    int(pct * 100),
+                    shift_pct,
                 )
             )
 
         scenarios.append(
             _scenario_row(
-                int(pct * 100),
+                shift_pct,
                 metrics,
                 _fiscal_row(delta),
                 state_deltas,

@@ -30,14 +30,18 @@ STATES = frozenset(
 MAX_TEXT = 2_000
 #: The most entries in the record an engine writes about itself.
 MAX_RECORD = 200
-#: The most parameters a sensitivity run sets.
-MAX_OVERRIDES = 20
+#: The longest name of an entry in such a record, and what one looks like. An id
+#: is a number, which no field's name is.
+MAX_NAME = 150
+FIELD = re.compile(r"[A-Za-z_][\w.-]*")
+PARAMETER = re.compile(r"[a-z]\w*(\.\w+)+")
 
 NUMBER, TEXT = "a number", "a text"
 #: What the engine and ``health_tanf`` say about themselves: texts and flags under
-#: any name, since a new engine may add one, and numbers only as the values of
-#: ``parameter_overrides``.
+#: any name, since a new engine may add one.
 RECORD = "a record of a run"
+#: The same, with the numbers a sensitivity run set as ``parameter_overrides``.
+BUNDLE = "a policyengine record"
 
 
 class Rows(NamedTuple):
@@ -105,7 +109,7 @@ METADATA = {
         country_model_version data_package data_version
         """
     ),
-    "policyengine_bundle": RECORD,
+    "policyengine_bundle": BUNDLE,
     "health_tanf_programs": RECORD,
     "branch_arrays": RECORD,
 }
@@ -382,7 +386,7 @@ PAYROLL = {
     "year": NUMBER,
     "variables": Rows(TEXT, 5),
     "baseline_b": By(STATES, _numbers(PAYROLL_TAXES)),
-    "metadata": {**RUN, "policyengine_bundle": RECORD},
+    "metadata": {**RUN, "policyengine_bundle": BUNDLE},
     "scenarios": Rows(
         {
             "shift_pct": NUMBER,
@@ -403,38 +407,48 @@ INTERVALS = {
 COMPARED = {"sweep": SWEEP, "payroll": PAYROLL, "charts": CHARTS, "intervals": INTERVALS}
 
 
-def _check_record(value, path):
-    """Texts and flags, and the numbers a sensitivity run set."""
+def _check_record(value, path, overrides=False):
+    """Refuse a record that holds more than texts, flags and tables of them.
+
+    ``overrides`` allows the numbers a sensitivity run set, as
+    ``parameter_overrides`` at the top. Messages leave out the record's own names.
+    """
+    if not isinstance(value, dict):
+        raise ValueError(f"{path} isn't a table but a {type(value).__name__}")
     entries = 0
-    queue = [(value, path)]
+    queue = []
+
+    def add_table(table, pattern, inside):
+        for name in table:
+            if not isinstance(name, str) or len(name) > MAX_NAME or not pattern.fullmatch(name):
+                raise ValueError(f"{path} holds an entry whose name isn't a field's")
+        queue.extend((name, part, inside) for name, part in table.items())
+
+    add_table(value, FIELD, "top")
     while queue:
-        part, at = queue.pop()
+        name, part, inside = queue.pop()
         entries += 1
         if entries > MAX_RECORD:
             raise ValueError(f"{path} has more than {MAX_RECORD} entries")
-        if isinstance(part, dict):
-            for name, inner in part.items():
-                if name == "parameter_overrides" and isinstance(inner, dict):
-                    if len(inner) > MAX_OVERRIDES:
-                        raise ValueError(f"{at}: {name} has {len(inner)} entries")
-                    if not all(re.fullmatch(r"[a-z]\w*(\.\w+)+", str(key)) for key in inner):
-                        raise ValueError(f"{at}: {name} names something other than parameters")
-                    for key, number in inner.items():
-                        check(number, NUMBER, f"{at}: {name}: {key}")
-                    continue
-                queue.append((inner, f"{at}: {name}"))
+        if inside == "overrides":
+            check(part, NUMBER, f"{path}: a parameter override")
+        elif isinstance(part, dict):
+            if overrides and inside == "top" and name == "parameter_overrides":
+                add_table(part, PARAMETER, "overrides")
+            else:
+                add_table(part, FIELD, "record")
         elif isinstance(part, (list, tuple)):
-            queue += [(inner, f"{at}[{i}]") for i, inner in enumerate(part)]
+            queue.extend((None, inner, "record") for inner in part)
         elif not isinstance(part, bool):
-            check(part, TEXT, at)
+            check(part, TEXT, f"{path}: an entry")
 
 
 def check(value, fields, path="the file"):
     """Refuse a value that isn't exactly what ``fields`` allows."""
     if value is None:
         return
-    if fields == RECORD:
-        _check_record(value, path)
+    if fields in (RECORD, BUNDLE):
+        _check_record(value, path, overrides=fields == BUNDLE)
     elif fields == TEXT:
         if not isinstance(value, str) or len(value) > MAX_TEXT:
             raise ValueError(f"{path} isn't a text of up to {MAX_TEXT:,} characters")
@@ -457,9 +471,9 @@ def check(value, fields, path="the file"):
         named = isinstance(fields, By)
         unknown = [name for name in value if name not in (fields.names if named else fields)]
         if unknown:
+            # Not their names: an unlisted name can be a household's id.
             raise ValueError(
-                f"{path} holds {len(unknown)} fields that analysis/upload.py doesn't list, "
-                f"such as {str(unknown[0])[:60]!r}"
+                f"{path} holds {len(unknown)} fields that analysis/upload.py doesn't list"
             )
         for name, part in value.items():
             check(part, fields.each if named else fields[name], f"{path}: {name}")

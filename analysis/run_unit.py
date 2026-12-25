@@ -9,7 +9,7 @@ applies the functions a whole run applies. It then deletes them and writes one
 JSON file of totals. ``join_units`` turns the units into the sweep's files.
 
     python -m analysis.run_unit --dataset PATH.h5 --constants constants.json \\
-        --levels 0,10 --intervals --work-dir DIR --output unit.json
+        --levels 0,10 --intervals --work-dir DIR --output OUT/unit.json
 
 ``--constants`` is ``national_constants``'s output for the same file, engine,
 code and horizon. ``--intervals`` needs level 0 and one shift in the unit,
@@ -653,9 +653,11 @@ def main(argv=None):
     levels = [int(level) for level in args.levels.split(",")]
     with open(args.constants) as source:
         constants = json.load(source)
+    upload.check(constants, upload.CONSTANTS, "the constants file")
     if constants["dataset_end_year"] != national_constants.end_year(args, constants["study"]):
         parser.error(f"the first pass aged the data to {constants['dataset_end_year']}")
     check_levels(levels, args.intervals)
+    state_groups.check_work_dir(args.work_dir, os.path.dirname(args.output))
     plan = state_groups.cut(args.dataset, args.work_dir, args.groups)
     try:
         unit = run_unit(plan, constants, levels, args.work_dir, args.intervals, overrides)

@@ -8,6 +8,7 @@ from importlib.metadata import PackageNotFoundError, version
 
 import numpy as np
 
+from .constants import whole_percent
 from .metrics import compute_top_shares
 from .policyengine_runtime import managed_uk_microsimulation, policyengine_bundle
 
@@ -629,7 +630,7 @@ def _uk_decile_impacts(baseline_sim, scenario_sims):
                 if baseline_mean[s["decile"]] > 0
                 else None
             )
-        scenarios.append({"shift_pct": int(pct * 100), "deciles": stats})
+        scenarios.append({"shift_pct": whole_percent(pct), "deciles": stats})
 
     return {
         "baseline_mean_net_by_decile": baseline_stats,
@@ -682,12 +683,13 @@ def run_shift_sweep(
         if pct == 0:
             continue
 
-        label = f"{int(pct * 100)}% shift"
+        shift_pct = whole_percent(pct)
+        label = f"{shift_pct}% shift"
         if verbose:
             print(f"Computing UK {label}...")
 
         sim = microsim_factory()
-        branch, _ = _apply_shift(sim, f"uk_sweep_{int(pct * 100)}", pct)
+        branch, _ = _apply_shift(sim, f"uk_sweep_{shift_pct}", pct)
         # MTRs disabled for UK; see comment on baseline_mtrs above.
         scenario_mtrs = []
         metrics = _extract_results(branch, label)
@@ -695,7 +697,7 @@ def run_shift_sweep(
         fiscal_delta = net_fiscal_impact(fiscal, baseline_fiscal)
         scenarios.append(
             _scenario_row(
-                int(pct * 100),
+                shift_pct,
                 label,
                 metrics,
                 fiscal_delta=fiscal_delta,

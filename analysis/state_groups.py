@@ -56,6 +56,16 @@ def sha256(path):
         return hashlib.file_digest(source, "sha256").hexdigest()
 
 
+def check_work_dir(work_dir, output_dir):
+    """Refuse to keep household records in a folder whose files are uploaded."""
+    work, output = (os.path.realpath(folder or ".") for folder in (work_dir, output_dir))
+    if os.path.commonpath([work, output]) == output:
+        raise ValueError(
+            f"--work-dir takes household records, so it can't be in {output}, "
+            "where the output goes. Give a folder outside it"
+        )
+
+
 def plan_groups(people_by_state, groups=GROUPS, max_people=MAX_PEOPLE):
     """States in ``groups`` lists: largest state first, each into the smallest group so far."""
     if not 1 <= groups <= len(people_by_state):

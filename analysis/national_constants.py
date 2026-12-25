@@ -6,7 +6,8 @@ of states can't see the country's totals, so this first pass adds them up over
 the groups, and ``run_unit`` passes them to every group. It calculates inputs
 only, so it takes minutes.
 
-    python -m analysis.national_constants --dataset PATH.h5 --output constants.json
+    python -m analysis.national_constants --dataset PATH.h5 --work-dir DIR \\
+        --output OUT/constants.json
 
 The output holds each total by income variable, the data file's sha256, the
 engine, the code commit and the last year the data are aged to. ``run_unit``
@@ -22,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import gc
+import os
 import sys
 from importlib.metadata import version
 from typing import Callable, NamedTuple
@@ -203,7 +205,9 @@ def add_group_options(parser):
         "engine's own last year",
     )
     parser.add_argument(
-        "--work-dir", required=True, help="where the group files go; they hold household records"
+        "--work-dir",
+        required=True,
+        help="where the group files go: household records, so not in the output's folder",
     )
     parser.add_argument(
         "--keep-groups", action="store_true", help="leave the group data files for another step"
@@ -222,6 +226,7 @@ def main(argv=None):
     parser.add_argument("--study", choices=sorted(STUDIES), default="income_shift")
     parser.add_argument("--output", required=True)
     args = parser.parse_args(argv)
+    state_groups.check_work_dir(args.work_dir, os.path.dirname(args.output))
     plan = state_groups.cut(args.dataset, args.work_dir, args.groups)
     try:
         constants = first_pass(plan, args.study, end_year(args, args.study))
