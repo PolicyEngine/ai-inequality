@@ -230,6 +230,7 @@ def cut(source, folder, groups=GROUPS, max_people=MAX_PEOPLE):
         plan["groups"].append(
             {
                 "file": f"{stem}.h5",
+                "sha256": sha256(f"{stem}.h5"),
                 "rows": f"{stem}.npz",
                 "states": group,
                 "households": counts["household"],

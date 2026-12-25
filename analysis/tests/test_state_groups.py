@@ -71,6 +71,7 @@ def test_the_cut_keeps_every_record_once_and_in_order(made, tmp_path):
     assert plan["source"]["sha256"] == state_groups.sha256(path)
     rows, survey = [], {}
     for group in plan["groups"]:
+        assert group["sha256"] == state_groups.sha256(group["file"])
         with np.load(group["rows"]) as saved:
             row, ids, numbers = (saved[k] for k in ("row", "household_id", "survey_household"))
         household = pd.read_hdf(group["file"], "household")
@@ -506,9 +507,46 @@ def test_a_failed_group_runs_once_more_and_then_stops_the_unit(tmp_path, monkeyp
     assert list(tmp_path.iterdir()) == []
 
 
+def test_a_group_file_that_changed_since_the_cut_is_refused(tmp_path, monkeypatch):
+    # The results name the source file, so nothing later would show the change.
+    from analysis import policyengine_runtime
+
+    path = tmp_path / "group_00.h5"
+    path.write_bytes(b"as cut")
+    cut = state_groups.sha256(path)
+    monkeypatch.setattr(
+        policyengine_runtime,
+        "managed_us_microsimulation",
+        lambda dataset, **options: SimpleNamespace(
+            policyengine_bundle={"runtime_dataset_source": str(dataset)}
+        ),
+    )
+    national_constants.simulate(str(path), sha256=cut)
+    path.write_bytes(b"something else")
+    with pytest.raises(RuntimeError, match="changed since it was cut"):
+        national_constants.simulate(str(path), sha256=cut)
+
+    # The first pass and every group of a unit ask for the check.
+    asked = []
+
+    def simulate(path, *args, sha256=None, **options):
+        asked.append(sha256)
+        raise RuntimeError("stop")
+
+    monkeypatch.setattr(national_constants, "simulate", simulate)
+    plan = {"groups": [{"file": str(path), "sha256": cut}]}
+    with pytest.raises(RuntimeError, match="stop"):
+        national_constants.first_pass(plan)
+    constants = {"totals": TOTALS, "dataset_end_year": 2026}
+    (task,) = run_unit._group_tasks(plan, constants, [0], str(tmp_path), False, {})
+    with pytest.raises(RuntimeError, match="stop"):
+        run_unit._run_group(task)
+    assert asked == [cut, cut]
+
+
 @pytest.mark.parametrize("fails", ["the second group", "adding up"])
 def test_household_columns_do_not_outlive_a_unit_that_fails(fails, tmp_path, monkeypatch):
-    plan = {"groups": [{"file": "group_00.h5"}, {"file": "group_01.h5"}]}
+    plan = {"groups": [{"file": f"group_0{i}.h5", "sha256": str(i) * 64} for i in (0, 1)]}
     constants = {"totals": TOTALS, "dataset_end_year": 2026}
 
     def run(task):

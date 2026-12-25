@@ -31,7 +31,7 @@ import numpy as np
 from . import state_groups
 from .constants import CAPITAL_INCOME_VARS, YEAR
 from .labor_inputs import LABOR_VARS
-from .run_record import run_record
+from .run_record import run_record, run_source
 
 #: How closely the groups' totals must match the first pass's.
 RELATIVE_TOLERANCE = 1e-9
@@ -133,20 +133,26 @@ def record_problems(constants, metadata, dataset_end_year):
     ]
 
 
-def simulate(path, dataset_end_year=None, parameter_overrides=None):
+def simulate(path, dataset_end_year=None, parameter_overrides=None, sha256=None):
     """A simulation of one explicit local data file, aged to ``dataset_end_year``.
 
     None ages the data to the engine's last year. policyengine-us 1.764.6 has
-    no other choice.
+    no other choice. With ``sha256``, refuses a file that isn't the one cut:
+    the results name the source file, not the group's.
     """
-    from .policyengine_runtime import managed_us_microsimulation
+    from .policyengine_runtime import managed_us_microsimulation, policyengine_bundle
 
     options = {}
     if dataset_end_year is not None:
         options["dataset_end_year"] = dataset_end_year
     if parameter_overrides:
         options["parameter_overrides"] = parameter_overrides
-    return managed_us_microsimulation(dataset=path, allow_unmanaged=True, **options)
+    sim = managed_us_microsimulation(dataset=path, allow_unmanaged=True, **options)
+    if sha256 is not None:
+        loaded = run_source(policyengine_bundle(sim))["dataset_sha256"]
+        if loaded != sha256:
+            raise RuntimeError(f"{path} changed since it was cut: sha256 {loaded}, not {sha256}")
+    return sim
 
 
 def first_pass(plan, study="income_shift", dataset_end_year=None):
@@ -154,7 +160,7 @@ def first_pass(plan, study="income_shift", dataset_end_year=None):
     chosen = STUDIES[study]
     parts = []
     for group in plan["groups"]:
-        parts.append(chosen.totals(simulate(group["file"], dataset_end_year)))
+        parts.append(chosen.totals(simulate(group["file"], dataset_end_year, sha256=group["sha256"])))
         # A simulation refers to itself, so its memory waits for the collector.
         gc.collect()
         print(f"added up states {group['states']}", flush=True)

@@ -252,7 +252,10 @@ def _run_group(task):
     def simulate():
         return refuse_cross_state_formulas(
             national_constants.simulate(
-                task["file"], task["dataset_end_year"], task["parameter_overrides"]
+                task["file"],
+                task["dataset_end_year"],
+                task["parameter_overrides"],
+                sha256=task["sha256"],
             )
         )
 
@@ -296,6 +299,7 @@ def _group_tasks(plan, constants, levels, folder, intervals, parameter_overrides
         stem = os.path.join(folder, f"result_{i:02d}")
         yield {
             "file": group["file"],
+            "sha256": group["sha256"],
             "levels": list(levels),
             "national": list(national),
             "dataset_end_year": constants["dataset_end_year"],
