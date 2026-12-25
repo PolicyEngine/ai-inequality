@@ -87,6 +87,10 @@ DEPENDENT_INCOME_TAX = "dependent_income_tax"
 #: subtracts state amounts from those aggregates, so it leaves these out too.
 LOCAL_REFUNDABLE_CREDITS = "household_refundable_local_tax_credits"
 LOCAL_BENEFITS = "household_local_benefits"
+#: Advance premium tax credits that a household repays with its federal income
+#: tax. policyengine-us 2.273.0 counts the repayment in the tax and the same
+#: amount as a refundable credit, so the two cancel in net income.
+REPAID_ADVANCE_PTC = "repaid_advance_ptc_in_force"
 
 
 def _hh_sum(sim, var, year=YEAR):
@@ -226,6 +230,25 @@ def _refundable_credits(sim, year, local_lines=True):
     return total, _hh_sum(sim, health_tanf.PTC_IN_FORCE, year)
 
 
+def repays_advance_ptc(sim, year):
+    """Whether the credit lines add the repaid advance premium tax credit.
+
+    Refuses a model that adds it more than once, because ``revenue_components``
+    nets it out of the tax and credit lines once.
+    """
+    if REPAID_ADVANCE_PTC not in health_tanf.credit_line_names(sim, year):
+        return False
+    counts = health_tanf.leaf_counts(
+        sim, "household_refundable_tax_credits", year, stop=(REPAID_ADVANCE_PTC,)
+    )
+    if counts.get(REPAID_ADVANCE_PTC, 0) != 1:
+        raise ValueError(
+            f"household_refundable_tax_credits adds {REPAID_ADVANCE_PTC} "
+            f"{counts.get(REPAID_ADVANCE_PTC, 0)} times, and the lines net it out once"
+        )
+    return True
+
+
 def _tu_sum(sim, var, year=YEAR):
     return float(sim.calculate(var, period=year).sum())
 
@@ -273,6 +296,12 @@ def revenue_components(
     credit (``premium_tax_credit_in_force``), because the federal health line
     counts it; ``household_refundable_tax_credits_model`` keeps the model's
     total for the net-income identity.
+
+    Where the model adds a repaid advance premium tax credit to its refundable
+    credits (``REPAID_ADVANCE_PTC``), the tax and credit lines here both leave
+    it out, because the repayment sits inside federal income tax. The totals
+    don't change, and ``household_tax_before_refundable_credits_model`` keeps
+    the model's tax for the net-income identity.
 
     ``local_lines=False`` is for a run that reports no local line and no line
     that subtracts one. It leaves out the local credits and benefits, and with
@@ -366,6 +395,17 @@ def revenue_components(
     }
     for variable in OUTSIDE_CHART_TAXES:
         components[variable] = _hh_sum(sim, variable, year)
+    if repays_advance_ptc(sim, year):
+        repaid = _hh_sum(sim, REPAID_ADVANCE_PTC, year)
+        tax = "household_tax_before_refundable_credits"
+        components[REPAID_ADVANCE_PTC] = repaid
+        components[f"{tax}_model"] = components[tax]
+        for line in (
+            tax,
+            "fed_income_tax_before_refundable_credits",
+            "household_refundable_tax_credits",
+        ):
+            components[line] -= repaid
     if health_frame is not None:
         totals = health_tanf.national_totals(health_frame)
         components.update({key: totals[key] for key in HEALTH_TANF_KEYS})
@@ -401,7 +441,8 @@ def net_fiscal_impact(components, baseline_components, chart_lines=True):
 
     # Identity: change in (market - net) should equal the household side of the
     # model's net-income identity, from the model's own aggregates (its
-    # refundable credits include the premium tax credit the totals net out).
+    # refundable credits include the premium tax credit the totals net out, and
+    # its tax and credits any repaid advance credit).
     market_minus_net_change = (
         delta["household_market_income_change"] - delta["household_net_income_change"]
     )
@@ -409,8 +450,12 @@ def net_fiscal_impact(components, baseline_components, chart_lines=True):
         "household_refundable_tax_credits_model_change",
         delta["household_refundable_tax_credits_change"],
     )
+    tax_model_change = delta.get(
+        "household_tax_before_refundable_credits_model_change",
+        delta["household_tax_before_refundable_credits_change"],
+    )
     household_side_change = (
-        delta["household_tax_before_refundable_credits_change"]
+        tax_model_change
         - refundable_model_change
         - delta["household_benefits_change"]
     )
@@ -535,8 +580,11 @@ def state_revenue_components(sim, year=YEAR, health_frame=None):
         per_state[str(code)]["household_weight"] = float(hh_weight[mask].sum())
 
     ptc_in_credits = health_tanf.ptc_in_credit_lines(sim, year)
-    variables = STATE_BREAKDOWN_VARIABLES + (
-        (health_tanf.PTC_IN_FORCE,) if ptc_in_credits else ()
+    repays = repays_advance_ptc(sim, year)
+    variables = (
+        STATE_BREAKDOWN_VARIABLES
+        + ((health_tanf.PTC_IN_FORCE,) if ptc_in_credits else ())
+        + ((REPAID_ADVANCE_PTC,) if repays else ())
     )
     for var in variables:
         values = np.asarray(
@@ -550,6 +598,13 @@ def state_revenue_components(sim, year=YEAR, health_frame=None):
         # As revenue_components: the federal health line counts the credit.
         for totals in per_state.values():
             totals["household_refundable_tax_credits"] -= totals[health_tanf.PTC_IN_FORCE]
+    if repays:
+        for totals in per_state.values():
+            for line in (
+                "household_tax_before_refundable_credits",
+                "household_refundable_tax_credits",
+            ):
+                totals[line] -= totals[REPAID_ADVANCE_PTC]
 
     if health_frame is not None:
         if not np.array_equal(np.asarray(health_frame["state"]).astype(str), state_code.astype(str)):

@@ -14,7 +14,9 @@ policyengine-us 1.764.6: `state_income_tax_before_refundable_credits` and
 programs in `household_state_benefits`. New York's and Maryland's figures
 include New York City's income tax and refundable credits, Maryland's county
 income taxes and Montgomery County's earned income credit. California's
-include San Francisco's Working Families Tax Credit.
+include San Francisco's Working Families Tax Credit. policyengine-us 2.x moves
+the city and county taxes and credits into local totals, which the state totals
+leave out (``scope_note``).
 
 `household_state_benefits` also lists three programs that policyengine-us
 1.764.6 computes only in Los Angeles County. One is the Los Angeles Department
@@ -50,9 +52,14 @@ import json
 import os
 import warnings
 
-from . import branch_arrays
+from . import branch_arrays, health_tanf
 from .ai_scenarios import TARGET_YEAR
-from .compute_ai_scenarios import SHOCK_REVISION, add_dataset_args, count_tanf_once
+from .compute_ai_scenarios import (
+    SHOCK_REVISION,
+    add_dataset_args,
+    count_tanf_once,
+    reports_local_lines,
+)
 from .fiscal import state_revenue_components
 from .policyengine_runtime import managed_us_run
 
@@ -94,6 +101,52 @@ SCOPE_NOTE = (
     "We count no sales, property, corporate or "
     "severance taxes, so we measure no exposure through them."
 )
+
+#: The sentences of ``SCOPE_NOTE`` that a model with local lines makes untrue.
+_LOCAL_IN_STATE = (
+    "New York's and Maryland's figures include New York City's income tax and "
+    "refundable credits, Maryland's county income taxes and Montgomery "
+    "County's earned income credit. California's include San Francisco's "
+    "Working Families Tax Credit. We leave out Medicaid, CHIP and TANF. "
+)
+_LOCAL_LEFT_OUT = (
+    "We leave out city and county income taxes and credits, such as New York "
+    "City's and those of Maryland's counties. We also leave out Medicaid, CHIP "
+    "and TANF. "
+)
+
+#: Local taxes and credits that decide which note holds, and the state total
+#: that holds each at policyengine-us 1.764.6.
+LOCAL_IN_STATE_TOTALS = {
+    "nyc_income_tax_before_refundable_credits": "household_state_tax_before_refundable_credits",
+    "md_local_income_tax_before_refundable_credits": "household_state_tax_before_refundable_credits",
+    "nyc_refundable_credits": "household_refundable_state_tax_credits",
+    "md_montgomery_eitc": "household_refundable_state_tax_credits",
+    "ca_sf_wftc": "household_refundable_state_tax_credits",
+}
+
+
+def scope_note(local_lines):
+    """What the state figures count, on a model with or without local lines.
+
+    ``local_lines`` is ``compute_ai_scenarios.reports_local_lines``.
+    ``SCOPE_NOTE`` describes policyengine-us 1.764.6, which has none.
+    """
+    if not local_lines:
+        return SCOPE_NOTE
+    return SCOPE_NOTE.replace(_LOCAL_IN_STATE, _LOCAL_LEFT_OUT)
+
+
+def _verify_scope_note(sim, year, local_lines):
+    """Check on the running engine what the note says of cities and counties."""
+    variables = sim.tax_benefit_system.variables
+    for name, total in LOCAL_IN_STATE_TOTALS.items():
+        held = name in variables and name in health_tanf.added_names(sim, total, year)
+        if held == bool(local_lines):
+            raise ValueError(
+                f"{total} {'adds' if held else 'does not add'} {name} on this "
+                "engine, so the scope note is wrong; revise scope_note."
+            )
 
 
 def _verify_narrow_tax_states(sim):
@@ -149,6 +202,7 @@ def baseline_state_levels(
     sim = microsim_factory()
     count_tanf_once(sim, year)
     _verify_narrow_tax_states(sim)
+    _verify_scope_note(sim, year, reports_local_lines())
     per_state = state_revenue_components(sim, year=year)
 
     if cache_path:
@@ -295,7 +349,7 @@ def build(
 
     payload = {
         "year": year,
-        "scope_note": SCOPE_NOTE,
+        "scope_note": scope_note(reports_local_lines()),
         "metadata": {
             k: scenarios["metadata"].get(k)
             for k in (

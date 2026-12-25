@@ -19,8 +19,9 @@ for both releases:
   refundable credits is the change in pre-tax income less the change in
   after-tax income in their other result workbook, which
   extract_budget_lab_income.py copies into budget_lab_income_2030_v*.json. It
-  leaves out dependents' own returns, which policyengine-us 1.764.6 doesn't
-  compute either. The corporate estimate applies full-year growth to CBO's
+  leaves out dependents' own returns, so our matched line does too.
+  policyengine-us 1.764.6 doesn't compute them. From 2.x it does, and ``main``
+  prints our change in that tax below the comparison. The corporate estimate applies full-year growth to CBO's
   level, so it needs no conversion. ``their_side`` returns both periods, and
   ``gap`` and ``ratio`` refuse to mix them.
 
@@ -165,10 +166,15 @@ def our_side(row, cit=None, additional_medicare=0.0):
 
     ``cit`` adds the Budget Lab's corporate estimate for the matching cell.
     ``additional_medicare`` adds our change in that tax to the payroll line,
-    where their payroll line counts it.
+    where their payroll line counts it. The income tax line leaves out the tax
+    on dependents' own returns, as theirs does, and every state and local credit.
+    A run on policyengine-us 1.764.6 has no local line: its state line holds the
+    local credits.
     """
-    fed_refundable = row.get("refundable_credits_change_b", 0.0) - row.get(
-        "state_refundable_credits_change_b", 0.0
+    fed_refundable = (
+        row.get("refundable_credits_change_b", 0.0)
+        - row.get("state_refundable_credits_change_b", 0.0)
+        - row.get("local_refundable_credits_change_b", 0.0)
     )
     iit_net = row.get("fed_income_tax_change_b", 0.0) - fed_refundable
     payroll = row.get("payroll_change_b", 0.0) + additional_medicare
@@ -446,6 +452,16 @@ def main():
                 f"total {ratio(without, them, 'total'):.2f}x, "
                 f"with {ratio(with_, them, 'total'):.2f}x"
             )
+
+    dependents = {
+        row["scenario"]["label"]: row.get("dependent_income_tax_change_b", 0.0)
+        for row in ours["scenarios"]
+    }
+    if any(dependents.values()):
+        print("\nOUR FEDERAL INCOME TAX ON DEPENDENTS' OWN RETURNS")
+        print("  The Budget Lab's figures leave this tax out, so the lines above do too.")
+        for label, amount in dependents.items():
+            print(f"  {label:24s} {amount:+.1f}B")
 
     if version != "v1.0.0":
         added = tax_on_added_capital(ours, theirs)

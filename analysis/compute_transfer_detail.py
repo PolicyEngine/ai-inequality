@@ -17,10 +17,11 @@ leaves two gaps this script closes:
      zero unless `gov.simulation.include_health_benefits_in_net_income` is
      enabled, and it is off by default. The unconditional value of the same
      coverage lives in `healthcare_benefit_value` (Medicaid, MSP, CHIP, the
-     assigned ACA premium tax credit, the Basic Health Program and two state
+     assigned ACA premium tax credit, the Basic Health Program and state
      programs), which is what `household_net_income_including_health_benefits`
-     adds. Nothing here double-counts the tax side: the federal refundable
-     credit registry explicitly excludes the premium tax credit.
+     adds. At policyengine-us 1.764.6 the refundable credits leave out the
+     premium tax credit. From 2.x they add it, so this script takes it out of
+     them (`program_totals`) and counts it once, as health coverage.
 
 Health coverage cannot move the SPM poverty results: `spm_unit_net_income`
 counts cash benefits and subtracts out-of-pocket medical expenses, and never
@@ -45,7 +46,7 @@ import json
 import os
 from datetime import datetime, timezone
 
-from . import branch_arrays
+from . import branch_arrays, fiscal, health_tanf
 from .ai_scenarios import (
     CAPITAL_INCOME_VARS,
     TARGET_YEAR,
@@ -126,8 +127,9 @@ def benefit_programs(sim, year):
     )
 
 
-#: Components of `healthcare_benefit_value`, which is unconditional.
-HEALTH_PROGRAMS = [
+#: Components of `healthcare_benefit_value`, which is unconditional, at
+#: policyengine-us 1.764.6. Runs read the live list (`health_programs`).
+HEALTH_PROGRAMS_1_764_6 = [
     "medicaid_cost",
     "msp_cost",
     "chip",
@@ -136,6 +138,12 @@ HEALTH_PROGRAMS = [
     "co_omnisalud",
     "or_healthier_oregon_cost",
 ]
+
+
+def health_programs(sim, year):
+    """Every program the running engine's `healthcare_benefit_value` adds."""
+    return list(health_tanf.adds(sim, "healthcare_benefit_value", year))
+
 
 AGGREGATES = [
     "household_benefits",
@@ -153,15 +161,33 @@ def _sum(sim, variable, year):
     return float(sim.calculate(variable, year).sum())
 
 
-def program_totals(sim, year, programs):
-    """Every benefit program, the health components, and the aggregates."""
+def program_totals(sim, year, programs, health):
+    """Every benefit program, the health components, and the aggregates.
+
+    ``health`` is ``health_programs``. Where the model's refundable credits add
+    the premium tax credit, `household_refundable_tax_credits` here leaves it
+    out, because a health program counts it. It also leaves out any repaid
+    advance credit, which cancels a repayment inside income tax.
+    `household_refundable_tax_credits_model` is the model's total.
+    `fiscal.revenue_components` uses the same names.
+    """
     totals = {}
-    for variable in list(programs) + HEALTH_PROGRAMS + AGGREGATES:
+    for variable in list(programs) + list(health) + AGGREGATES:
         try:
             totals[variable] = _sum(sim, variable, year)
         except Exception as error:  # noqa: BLE001 - report, do not abort the run
             totals[variable] = None
             print(f"    ! {variable}: {type(error).__name__}: {error}", flush=True)
+    credits = "household_refundable_tax_credits"
+    if totals[credits] is not None and health_tanf.ptc_in_credit_lines(sim, year):
+        premium = _sum(sim, health_tanf.PTC_IN_FORCE, year)
+        totals[health_tanf.PTC_IN_FORCE] = premium
+        totals[f"{credits}_model"] = totals[credits]
+        totals[credits] -= premium
+        if fiscal.repays_advance_ptc(sim, year):
+            repaid = _sum(sim, fiscal.REPAID_ADVANCE_PTC, year)
+            totals[fiscal.REPAID_ADVANCE_PTC] = repaid
+            totals[credits] -= repaid
     return totals
 
 
@@ -197,13 +223,14 @@ def run(
     stamp = fingerprint["digest"] if checkpoint_path else None
     checkpoint = load_checkpoint(checkpoint_path, stamp)
 
-    baseline_key, programs_key, bundle_key = (
+    baseline_key, programs_key, health_key, bundle_key = keys = [
         f"{name}@{year}@shock{SHOCK_REVISION}"
-        for name in ("baseline", "programs", "bundle")
-    )
-    if all(key in checkpoint for key in (baseline_key, programs_key, bundle_key)):
+        for name in ("baseline", "programs", "health_programs", "bundle")
+    ]
+    if all(key in checkpoint for key in keys):
         baseline_totals = checkpoint[baseline_key]
         programs = checkpoint[programs_key]
+        health = checkpoint[health_key]
         bundle = checkpoint[bundle_key]
         if verbose:
             print("baseline ... (from checkpoint)", flush=True)
@@ -214,10 +241,12 @@ def run(
         sim = microsim_factory()
         count_tanf_once(sim, year)
         programs = benefit_programs(sim, year)
-        baseline_totals = program_totals(sim, year, programs)
+        health = health_programs(sim, year)
+        baseline_totals = program_totals(sim, year, programs, health)
         bundle = policyengine_bundle(sim)
         append_checkpoint(checkpoint_path, baseline_key, baseline_totals, stamp)
         append_checkpoint(checkpoint_path, programs_key, programs, stamp)
+        append_checkpoint(checkpoint_path, health_key, health, stamp)
         append_checkpoint(checkpoint_path, bundle_key, bundle or {}, stamp)
         del sim
         gc.collect()
@@ -246,7 +275,7 @@ def run(
             year=year,
             capital_income_vars=CAPITAL_INCOME_VARS,
         )
-        totals = program_totals(branch, year, programs)
+        totals = program_totals(branch, year, programs, health)
         rows[variant] = totals
         append_checkpoint(checkpoint_path, key, totals, stamp)
 
@@ -281,6 +310,7 @@ def run(
             "branch_arrays": branch_arrays.metadata(),
             "runtime_fingerprint": fingerprint,
             "benefit_programs": programs,
+            "health_programs": health,
             "benefit_programs_sum_residual_b": _sum_residual_b(
                 baseline_totals, programs
             ),
@@ -327,8 +357,12 @@ def _report(payload):
     header = f"{'program':44s} {'compress':>9s} {'prop':>8s} {'expand':>9s} {'swing':>8s}"
     print(header)
     print("-" * len(header))
-    ordered = payload["metadata"]["benefit_programs"] + ["household_benefits"] + HEALTH_PROGRAMS + [
-        "healthcare_benefit_value"
+    metadata = payload["metadata"]
+    ordered = [
+        *metadata["benefit_programs"],
+        "household_benefits",
+        *metadata["health_programs"],
+        "healthcare_benefit_value",
     ]
     for name in ordered:
         vals = [scenarios[v]["deltas_b"].get(name) for v in VARIANTS]

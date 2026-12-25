@@ -6,6 +6,7 @@ import functools
 import hashlib
 import importlib.metadata
 import json
+import math
 import sys
 import threading
 
@@ -223,6 +224,27 @@ def parameter_override_reform(overrides: dict[str, float]):
     )
 
 
+def parse_parameter_overrides(parser, pairs):
+    """``{path: value}`` from ``PATH=VALUE`` strings; each path at most once."""
+
+    overrides = {}
+    for pair in pairs:
+        path, sep, value = pair.partition("=")
+        path = path.strip()
+        if not sep or not path:
+            parser.error(f"--parameter takes PATH=VALUE, not {pair!r}")
+        if path in overrides:
+            parser.error(f"--parameter sets {path} twice")
+        try:
+            number = float(value)
+        except ValueError:
+            number = math.nan
+        if not math.isfinite(number):
+            parser.error(f"--parameter {path} needs a finite number, not {value!r}")
+        overrides[path] = number
+    return overrides
+
+
 def parameter_value(system, path: str, instant: str):
     """The value a tax-benefit system's parameter ``path`` takes at ``instant``.
 
@@ -349,18 +371,24 @@ def _fingerprint(revision: int, **data) -> dict:
     return fingerprint
 
 
-def runtime_fingerprint(dataset_sha256: str) -> dict:
+def runtime_fingerprint(
+    dataset_sha256: str, parameter_overrides: dict[str, float] | None = None
+) -> dict:
     """Identify the runtime and data file whose results a resume store may reuse.
 
     The package versions, ``RUNTIME_REVISION`` and the sha256 of the data file
     pin what a run computes. The digest is what resume stores compare. Refuses
     a missing or malformed sha256: two runs that both lack one would otherwise
-    share a digest whatever files they loaded.
+    share a digest whatever files they loaded. A sensitivity run's
+    ``parameter_overrides`` change the digest too.
     """
 
-    return _fingerprint(
-        RUNTIME_REVISION, dataset_sha256=checked_sha256(dataset_sha256)
-    )
+    data = {"dataset_sha256": checked_sha256(dataset_sha256)}
+    if parameter_overrides:
+        data["parameter_overrides"] = {
+            path: float(value) for path, value in sorted(parameter_overrides.items())
+        }
+    return _fingerprint(RUNTIME_REVISION, **data)
 
 
 def fingerprint_without_data() -> dict:
@@ -401,7 +429,12 @@ def us_dataset_file(dataset: str | None = None, allow_unmanaged: bool = False) -
     return str(materialize_dataset("us", dataset, allow_unmanaged=allow_unmanaged).path)
 
 
-def managed_us_run(*, dataset: str | None = None, allow_unmanaged: bool = False):
+def managed_us_run(
+    *,
+    dataset: str | None = None,
+    allow_unmanaged: bool = False,
+    parameter_overrides: dict[str, float] | None = None,
+):
     """``(microsim_factory, fingerprint)`` for a run on one data file.
 
     Hashes the file first, so a resume store can be read before any simulation
@@ -413,9 +446,10 @@ def managed_us_run(*, dataset: str | None = None, allow_unmanaged: bool = False)
         managed_us_microsimulation,
         dataset=dataset,
         allow_unmanaged=allow_unmanaged,
+        parameter_overrides=parameter_overrides,
         expected_dataset_sha256=sha256,
     )
-    return factory, runtime_fingerprint(sha256)
+    return factory, runtime_fingerprint(sha256, parameter_overrides)
 
 
 def managed_us_microsimulation(

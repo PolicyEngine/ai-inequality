@@ -625,6 +625,48 @@ def test_a_run_without_local_lines_keeps_the_premium_tax_credit_checks():
         fiscal.revenue_components(twice, 2026, local_lines=False)
 
 
+def test_a_repaid_advance_credit_leaves_the_tax_and_credit_lines(monkeypatch):
+    """policyengine-us 2.273.0 counts it in federal income tax and as a credit."""
+    from analysis import fiscal
+
+    credits = MODEL_2X_CREDITS["household_refundable_tax_credits"]
+    tax = "household_tax_before_refundable_credits"
+    federal = "fed_income_tax_before_refundable_credits"
+
+    def components(repaid, listed):
+        amounts = {
+            tax: 200.0 + repaid,
+            "household_refundable_tax_credits": 30.0 + repaid,
+            "premium_tax_credit_in_force": 5.0,
+            "household_net_income": 1_000.0,
+            "household_market_income": 1_170.0,
+            fiscal.REPAID_ADVANCE_PTC: repaid,
+        }
+        monkeypatch.setattr(fiscal, "_hh_sum", lambda sim, var, year: amounts.get(var, 0.0))
+        monkeypatch.setattr(
+            fiscal,
+            "_tu_sum",
+            lambda sim, var, year: 150.0 + repaid
+            if var == "income_tax_before_refundable_credits"
+            else 0.0,
+        )
+        sim = _benefits_sim(
+            ["snap", "household_local_benefits"],
+            credits=credits + [fiscal.REPAID_ADVANCE_PTC] * listed,
+        )
+        return fiscal.revenue_components(sim, 2026)
+
+    without, repaid = components(0.0, 1), components(8.0, 1)
+    lines = (tax, federal, "household_refundable_tax_credits")
+    assert [repaid[line] for line in lines] == [200, 150, 25]
+    assert repaid[f"{tax}_model"] == 208
+    delta = fiscal.net_fiscal_impact(repaid, without)
+    assert delta["total_change"] == delta["_identity_residual"] == 0
+    assert f"{tax}_model" not in components(0.0, 0)
+    with pytest.raises(ValueError, match="2 times, and the lines net it out once"):
+        components(8.0, 2)
+
+
 def test_the_charts_lines_need_the_local_lines():
     from analysis import fiscal
 

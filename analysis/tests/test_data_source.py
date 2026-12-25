@@ -164,6 +164,7 @@ def test_a_checkpoint_from_one_file_is_refused_for_the_other(
 ):
     monkeypatch.setattr(detail, "count_tanf_once", lambda sim, year: None)
     monkeypatch.setattr(detail, "benefit_programs", lambda sim, year: ["snap"])
+    monkeypatch.setattr(detail, "health_programs", lambda sim, year: [])
     totals = {"household_benefits": 1.0, "snap": 1.0, "healthcare_benefit_value": 2.0}
     monkeypatch.setattr(detail, "program_totals", lambda *args: totals)
     monkeypatch.setattr(detail, "apply_ai_scenario", lambda sim, *a, **k: (sim, {}))
@@ -181,7 +182,7 @@ def test_a_checkpoint_from_one_file_is_refused_for_the_other(
 
     assert run(files[0]) == 0 and engine.loads == [files[0]] * 4
     assert run(files[0]) == 0 and engine.loads == []
-    with pytest.warns(UserWarning, match="skipped 6 checkpoint unit"):
+    with pytest.warns(UserWarning, match="skipped 7 checkpoint unit"):
         assert run(files[1]) == 0
     assert engine.loads == [files[1]] * 4
     metadata = json.loads(output.read_text())["metadata"]
@@ -228,6 +229,7 @@ def test_state_exposure_refuses_the_other_files_scenarios(
     engine, files, tmp_path, monkeypatch
 ):
     monkeypatch.setattr(exposure, "_verify_narrow_tax_states", lambda sim: None)
+    monkeypatch.setattr(exposure, "_verify_scope_note", lambda *args: None)
     monkeypatch.setattr(exposure, "count_tanf_once", lambda sim, year: None)
     monkeypatch.setattr(exposure, "state_revenue_components", lambda sim, year: {})
     fingerprint = runtime.managed_us_run(**options(files[0]))[1]

@@ -568,6 +568,7 @@ def test_transfer_detail_resumes_one_simulation_at_a_time(monkeypatch, tmp_path)
     monkeypatch.setattr(detail, "apply_ai_scenario", fake_shock)
     monkeypatch.setattr(detail, "policyengine_bundle", lambda sim: {})
     monkeypatch.setattr(detail, "benefit_programs", lambda sim, year: ["snap"])
+    monkeypatch.setattr(detail, "health_programs", lambda sim, year: ["chip"])
     monkeypatch.setattr(detail, "program_totals", lambda *args: totals)
     output = tmp_path / "detail.json"
     args = [

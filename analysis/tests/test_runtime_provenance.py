@@ -230,6 +230,7 @@ class TestStateExposureProvenance:
 
         run = (fake_sim, {"digest": digest})
         monkeypatch.setattr(exposure, "managed_us_run", lambda **kwargs: run)
+        monkeypatch.setattr(exposure, "_verify_scope_note", lambda *args: None)
         monkeypatch.setattr(
             exposure, "state_revenue_components", lambda sim, year: {"CA": {"x": 1.0}}
         )
@@ -439,9 +440,14 @@ class TestScenarioScriptsShareBranchArrays:
         metadata = scenarios._metadata(SimpleNamespace(), 2030, ["interest"], {})
         assert metadata["branch_arrays"] == {"shared_until_first_read": True}
 
-    def test_the_runner_reports_no_local_lines_for_its_baseline_or_a_scenario(self, monkeypatch):
+    @pytest.mark.parametrize("engine, local", [("1.764.6", False), ("2.247.2", True)])
+    def test_the_runner_reports_local_lines_where_the_model_allows(
+        self, monkeypatch, engine, local
+    ):
         """policyengine-us 1.764.6 can't run with them (fiscal.check_local_lines)."""
         from analysis import compute_ai_scenarios as scenarios
+
+        monkeypatch.setattr(scenarios, "_package_version", lambda name: engine)
 
         asked = []
 
@@ -454,8 +460,9 @@ class TestScenarioScriptsShareBranchArrays:
         monkeypatch.setattr(scenarios, "state_revenue_components", lambda *args, **kwargs: {})
 
         def fake_impact(new, old, chart_lines=True):
-            assert not chart_lines
-            return dict.fromkeys((key for _, key in scenarios.HEALTH_FIELDS), 0.0)
+            assert chart_lines == local
+            fields = scenarios.HEALTH_FIELDS + scenarios.LINE_FIELDS
+            return dict.fromkeys((key for _, key in fields), 0.0)
 
         monkeypatch.setattr(scenarios, "net_fiscal_impact", fake_impact)
         # What the health lines read is test_ai_scenarios_accounting's to check.
@@ -483,7 +490,7 @@ class TestScenarioScriptsShareBranchArrays:
         )
         assert len(result["scenarios"]) == 1
         assert asked == [
-            {"health_frame": frame, "local_lines": False, "chart_lines": False}
+            {"health_frame": frame, "local_lines": local, "chart_lines": local}
             for frame in ("baseline", "scenario")
         ]
 
@@ -498,7 +505,8 @@ class TestScenarioScriptsShareBranchArrays:
         monkeypatch.setattr(detail, "managed_us_run", lambda **kwargs: run)
         totals = {"household_benefits": 1e9, "snap": 1e9}
         monkeypatch.setattr(detail, "benefit_programs", lambda sim, year: ["snap"])
-        monkeypatch.setattr(detail, "program_totals", lambda sim, year, programs: dict(totals))
+        monkeypatch.setattr(detail, "health_programs", lambda sim, year: [])
+        monkeypatch.setattr(detail, "program_totals", lambda *args: dict(totals))
         monkeypatch.setattr(detail, "apply_ai_scenario", lambda sim, *args, **kwargs: (sim, {}))
         payload = detail.run(
             checkpoint_path="none", verbose=False, output_path=str(tmp_path / "detail.json")
@@ -508,6 +516,7 @@ class TestScenarioScriptsShareBranchArrays:
         # A baseline cached under another setting is recomputed, not relabelled.
         runs = []
         monkeypatch.setattr(exposure, "_verify_narrow_tax_states", lambda sim: None)
+        monkeypatch.setattr(exposure, "_verify_scope_note", lambda *args: None)
         monkeypatch.setattr(
             exposure, "state_revenue_components", lambda sim, year: runs.append(1) or {"CA": {"x": 1.0}}
         )
