@@ -396,7 +396,7 @@ def test_rounding_on_another_processor_is_no_difference():
             "household_net_income": [900.0, 40e3],
         }
     )
-    now = baseline + [[1e-4, 4.0, 4.0], [0.0, 0.004, 0.004]]
+    now = baseline + np.array([[1e-4, 4.0, 4.0], [0.0, 0.004, 0.004]])
     breakdown._validate_same_households(baseline, _FakeSim(now))
     now["household_net_income"] = [900.0, 40e3 + 2]
     with pytest.raises(ValueError, match="household_net_income differs"):
