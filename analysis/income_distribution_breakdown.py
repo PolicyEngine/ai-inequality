@@ -152,7 +152,9 @@ def _validate_baseline_microdata(baseline, baseline_microdata_path, manifest, ba
             f"{actual_name} != {expected_name}."
         )
 
-    missing_columns = sorted(set(REQUIRED_BASELINE_COLUMNS) - set(baseline.columns))
+    # Exports before the service-business column don't list it. One that does must hold it.
+    listed = set(LABOR_VARS) & set(manifest.get("analysis_fields", []))
+    missing_columns = sorted((set(REQUIRED_BASELINE_COLUMNS) | listed) - set(baseline.columns))
     if missing_columns:
         raise ValueError(
             "Baseline microdata is missing required columns: "

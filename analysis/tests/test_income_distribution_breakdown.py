@@ -248,3 +248,18 @@ def test_income_distribution_payload_on_an_explicit_dataset(tmp_path, monkeypatc
     monkeypatch.setattr(breakdown, "OUTPUT_PATH", str(tmp_path / "out.json"))
     breakdown.main(["--dataset", "data.h5", "--allow-unmanaged"])
     assert seen == {"dataset": "data.h5", "allow_unmanaged": True}
+
+
+def test_a_listed_service_income_column_must_be_in_the_file():
+    column = "sstb_self_employment_income"
+    baseline = pd.DataFrame({name: [1.0] for name in breakdown.REQUIRED_BASELINE_COLUMNS})
+    entry = {"filename": "baseline.csv.gz"}
+    listed = {"analysis_fields": [*breakdown.REQUIRED_BASELINE_COLUMNS, column]}
+    with pytest.raises(ValueError, match=f"missing required columns: {column}"):
+        breakdown._validate_baseline_microdata(baseline, "baseline.csv.gz", listed, entry)
+    breakdown._validate_baseline_microdata(
+        baseline.assign(**{column: 0.0}), "baseline.csv.gz", listed, entry
+    )
+    # An export from before the column doesn't list it.
+    older = {"analysis_fields": breakdown.REQUIRED_BASELINE_COLUMNS}
+    breakdown._validate_baseline_microdata(baseline, "baseline.csv.gz", older, entry)

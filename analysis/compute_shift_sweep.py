@@ -40,7 +40,7 @@ from .fiscal import (
     state_revenue_components,
 )
 from .labor_capital_shift import _apply_shift
-from .labor_inputs import LABOR_VARS
+from .labor_inputs import LABOR_VARS, require_labor_vars
 from .metrics import extract_results as _extract_results
 from .microdata_export import (
     write_microdata_manifest,
@@ -52,7 +52,7 @@ from .policyengine_runtime import (
     policyengine_bundle,
     run_with_deep_stack,
 )
-from .run_record import run_record
+from .run_record import require_same_source, run_record, run_source
 
 SHIFT_LEVELS = [pct / 100 for pct in range(0, 101, 10)]
 
@@ -603,6 +603,8 @@ def _shift_sweep(
         shift_levels = SHIFT_LEVELS
 
     baseline = microsim_factory()
+    require_labor_vars(baseline)
+    source = run_source(policyengine_bundle(baseline))
     if verbose:
         print("\nComputing baseline metrics...")
     # Compute MTRs FIRST on fresh sim — PE memoizes downstream variables
@@ -627,6 +629,8 @@ def _shift_sweep(
     # Zero, or None where the model has no Medicaid relative cost index.
     base_drift = health_tanf.relative_index_drift(baseline, baseline, YEAR)
     metadata = _metadata(baseline)
+    # The metadata reads the data file's sha256 again where policyengine keeps none.
+    require_same_source(source, policyengine_bundle(baseline))
     microdata_files = []
     if microdata_output_dir:
         if verbose:
@@ -677,6 +681,7 @@ def _shift_sweep(
             print(f"\nComputing {label} metrics...")
 
         sim = microsim_factory()
+        require_same_source(source, policyengine_bundle(sim))
         branch, _ = _apply_shift(sim, f"sweep_{int(pct * 100)}", pct)
         # Before anything reads Medicaid costs, so new enrollees add cost. A
         # no-op where the model prices the branch at the baseline itself.

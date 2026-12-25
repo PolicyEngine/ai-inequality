@@ -83,6 +83,20 @@ def test_two_machines_rounding_passes_and_a_gap_does_not(shards):
     assert _zero(joined)["fed_revenue_b"] == revenue
 
 
+def _raise_a_baseline_decile(shard):
+    """Another baseline mean for decile 5, with every shift measured against it."""
+    impacts = shard["metadata"]["baseline_facts"]["decile_impacts"]
+    before = impacts["baseline_mean_net_by_decile"][4]["mean_net"] * (1 + 2e-6)
+    impacts["baseline_mean_net_by_decile"][4]["mean_net"] = before
+    for row in impacts["scenarios"]:
+        entry = row["deciles"][4]
+        if row["shift_pct"] == 0:
+            entry["mean_net"] = before
+        entry["baseline_mean_net"] = before
+        entry["delta_mean_net"] = entry["mean_net"] - before
+        entry["pct_change"] = (entry["mean_net"] / before - 1) * 100
+
+
 def _zero_row(**changes):
     return lambda shard: _zero(shard).update(
         {key: change(_zero(shard)[key]) for key, change in changes.items()}
@@ -127,10 +141,8 @@ def _bundle(**changes):
             "baseline facts: labor_income_t",
         ),
         (
-            lambda s: s["metadata"]["baseline_facts"]["decile_impacts"]["scenarios"][0]["deciles"][
-                4
-            ].update(mean_net=1.0),
-            "baseline facts: decile_impacts.scenarios[0].deciles[4].mean_net",
+            _raise_a_baseline_decile,
+            "baseline facts: decile_impacts.baseline_mean_net_by_decile[4].mean_net",
         ),
         (lambda s: s["metadata"]["baseline_facts"].pop("decile_impacts"), "is in one file only"),
         # The engine, data, code and definitions.
@@ -226,3 +238,48 @@ def test_the_command_writes_only_a_sound_join(shards, tmp_path, capsys):
     assert join_sweep.main([str(out), *paths[:2], "--levels", "0,10,20,30,40"]) == 0
     with pytest.raises(SystemExit):
         join_sweep.main([str(out), paths[0], paths[0]])
+
+
+@pytest.mark.parametrize("field, gaps", [("identity_residual_b", (0.0, -0.9e-6, 0.9e-6))])
+def test_every_two_files_must_match_in_any_order(shards, field, gaps):
+    # The last two sit $1,800 apart, though each lies within $1,000 of the first.
+    for shard, gap in zip(shards.values(), (*gaps, 0.0, 0.0)):
+        _zero(shard)[field] = gap
+    for names in (list(shards), list(shards)[::-1]):
+        joined, problems = join_sweep.join({name: shards[name] for name in names})
+        assert joined is None
+        assert len(problems) == 1 and f"0% row: {field}" in problems[0]
+        assert {"30.json", "50.json"} == {n for n in shards if n in problems[0]}
+
+
+def _decile(shard, shift, number):
+    impacts = shard["metadata"]["baseline_facts"]["decile_impacts"]
+    row = next(row for row in impacts["scenarios"] if row["shift_pct"] == shift)
+    return row["deciles"][number - 1]
+
+
+@pytest.mark.parametrize(
+    "shift, changes, expected",
+    [
+        (40, {"baseline_mean_net": 5_000}, "decile 3: baseline_mean_net"),
+        (40, {"weight": 100}, "decile 3: weight"),
+        (40, {"delta_mean_net": 1}, "decile 3: delta_mean_net"),
+        (40, {"pct_change": 0.01}, "decile 3: pct_change"),
+        (40, {"mean_net": math.nan}, "decile 3 lacks a finite mean or weight"),
+        (40, {"decile": 1}, "not deciles 1 to 10"),
+        (0, {"mean_net": 1, "delta_mean_net": 1}, "decile 3: mean_net"),
+    ],
+)
+def test_a_decile_that_leaves_its_baseline_is_refused(shards, shift, changes, expected):
+    entry = _decile(shards["30.json"], shift, 3)
+    for key, change in changes.items():
+        entry[key] += change
+    joined, problems = join_sweep.join(shards)
+    assert joined is None
+    assert any(p.startswith("30.json") and expected in p for p in problems), problems
+
+
+def test_a_decile_missing_from_a_shift_is_refused(shards):
+    impacts = shards["30.json"]["metadata"]["baseline_facts"]["decile_impacts"]
+    impacts["scenarios"][-1]["deciles"].pop()
+    assert any("not deciles 1 to 10" in p for p in join_sweep.join(shards)[1])

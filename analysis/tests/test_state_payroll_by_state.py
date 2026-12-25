@@ -1,6 +1,8 @@
 """Payroll taxes by state across the shift: weighted totals, changes and the run's record."""
 
+import collections
 import json
+import types
 
 import numpy as np
 import pytest
@@ -78,6 +80,66 @@ def test_a_run_reports_changes_and_its_record(monkeypatch, tmp_path):
     assert {"run_date", "code_commit"} <= metadata.keys()
 
 
+def test_a_run_refuses_a_data_file_replaced_midway(monkeypatch):
+    monkeypatch.setattr(payroll, "_apply_shift", lambda sim, name, pct: (_Sim(1 - pct), 0.0))
+    sims = [_Sim(), _Sim(), _Sim()]
+    sims[2].policyengine_bundle = {**_Sim.policyengine_bundle, "runtime_dataset_sha256": "b" * 64}
+    with pytest.raises(RuntimeError, match="runtime_dataset_sha256"):
+        payroll.run(iter(sims).__next__, levels=(0.1, 0.3), verbose=False)
+
+
 def test_changes_refuse_different_states():
     with pytest.raises(ValueError, match="states differ"):
         payroll.changes({"CA": {}}, {"NY": {}})
+
+
+def _swapped(count):
+    """Simulations whose last one loaded another data file."""
+    sims = [_Sim() for _ in range(count)]
+    sims[-1].policyengine_bundle = {**_Sim.policyengine_bundle, "runtime_dataset_sha256": "b" * 64}
+    return iter(sims).__next__
+
+
+def _stub(monkeypatch, module, names, health):
+    """Skip the module's calculations, so a run only loads and compares simulations."""
+    for name in names:
+        monkeypatch.setattr(module, name, lambda *args, **kwargs: collections.defaultdict(float))
+    for name in health:
+        monkeypatch.setattr(module.health_tanf, name, lambda *args, **kwargs: None)
+
+
+def test_the_sweep_refuses_a_data_file_replaced_midway(monkeypatch):
+    sweep = _import_sweep()
+    _stub(
+        monkeypatch,
+        sweep,
+        ("_extract_results", "revenue_components", "state_revenue_components", "_zero_fiscal_row"),
+        ("household_frame", "medicaid_denominator", "model_applies_federal_test", "relative_index_drift"),
+    )
+    monkeypatch.setattr(sweep, "_metadata", lambda sim: {})
+    with pytest.raises(RuntimeError, match="runtime_dataset_sha256"):
+        sweep._shift_sweep([0.0, 0.1], _swapped(2), False, None, False)
+
+
+@pytest.mark.parametrize("levels, within", [([0.1], []), ([], [0.1])])
+def test_the_california_run_refuses_a_data_file_replaced_midway(monkeypatch, levels, within):
+    from analysis import california_shift
+
+    _stub(
+        monkeypatch,
+        california_shift,
+        ("revenue_components", "state_revenue_components", "_household_frame", "_baseline_concentration"),
+        ("medicaid_denominator", "programs_metadata"),
+    )
+    with pytest.raises(RuntimeError, match="runtime_dataset_sha256"):
+        california_shift.run(levels, _swapped(2), False, within)
+
+
+def test_a_baseline_only_sweep_refuses_a_model_without_service_income():
+    sweep = _import_sweep()
+    sim = _Sim()
+    sim.tax_benefit_system = types.SimpleNamespace(
+        variables={"employment_income": 1, "self_employment_income": 1}
+    )
+    with pytest.raises(ValueError, match="defines no sstb_self_employment_income"):
+        sweep._shift_sweep([0.0], lambda: sim, False, None, False)

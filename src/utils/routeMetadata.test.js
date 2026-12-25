@@ -13,6 +13,7 @@ import * as catchAllPage from "../../app/[[...slug]]/page.jsx";
 import sweepData from "../data/shiftSweepData.json";
 import { countsHealthTanf } from "./sweepRevenue";
 import {
+  INCOME_SHIFT_CARD,
   POLICY_ANALYSIS_CARD,
   SITE_URL,
   policyAnalysisCardAlt,
@@ -115,7 +116,7 @@ describe("routeMetadata", () => {
     for (const route of [
       "",
       "research",
-      "income-shift",
+      "references",
       "budget-lab",
       "changelog",
     ]) {
@@ -168,6 +169,43 @@ describe("routeMetadata", () => {
     });
     // The UK rewrite serves this HTML too, so no tag claims the page's URL.
     expect(metadata.openGraph.url).toBeUndefined();
+  });
+
+  it("gives income-shift its own tags, which hold for the US and UK pages alike", () => {
+    const metadata = routeMetadata("income-shift");
+    expect(metadata.openGraph.title).not.toBe(
+      routeMetadata("policy-analysis").openGraph.title,
+    );
+    expect(metadata.title).toBe(`${metadata.openGraph.title} | PolicyEngine`);
+    expect(metadata.twitter).toStrictEqual({
+      card: "summary_large_image",
+      title: metadata.openGraph.title,
+      description: metadata.description,
+      images: metadata.openGraph.images,
+    });
+    // The UK page serves the same HTML, so the words quote no figures, name
+    // neither country and avoid the words the two countries spell differently.
+    const [{ url, alt }] = metadata.openGraph.images;
+    for (const text of [metadata.title, metadata.description, alt]) {
+      expect(text).not.toMatch(/[\d$£%]/);
+      expect(text).not.toMatch(/\b(?:US|UK|United States|United Kingdom)\b/);
+      expect(text).not.toMatch(/labou?r|behaviou?r/i);
+    }
+    expect(url).toBe(
+      "https://www.policyengine.org/us/ai-inequality/images/og/income-shift.png",
+    );
+    expect(metadata.openGraph.url).toBeUndefined();
+  });
+
+  it("ships a 1200 x 630 income-shift card", () => {
+    const file = join(process.cwd(), "public", INCOME_SHIFT_CARD.path);
+    const { width, height } = pngText(file);
+    expect([width, height]).toEqual([1200, 630]);
+    expect([INCOME_SHIFT_CARD.width, INCOME_SHIFT_CARD.height]).toEqual([
+      width,
+      height,
+    ]);
+    expect(readFileSync(file).length).toBeLessThan(1_000_000);
   });
 
   it("describes the card's amounts in its alt text", () => {
@@ -269,7 +307,34 @@ describe("routeMetadata", () => {
       height: 630,
       alt: `Line chart of the change in US federal, state and local net revenue in ${year} by share of wages and most self-employment income shifted to capital income, counting health coverage and excluding corporate taxes. We estimate it falls ${billions(ten)} at a 10% shift, ${billions(fifty)} at 50% and ${billions(ninety)} at 90%, its low point. At 100%, the fall narrows to ${billions(hundred)}.`,
     };
+    const shiftTitle =
+      "How taxes and benefits respond if income shifts from work to capital";
+    const shiftDescription =
+      "For our study of AI and inequality, we shift income from work to capital in steps. We estimate how taxes, benefits, household incomes and inequality change under current law, leaving out how people might respond.";
+    const shiftImage = {
+      url: "https://www.policyengine.org/us/ai-inequality/images/og/income-shift.png",
+      width: 1200,
+      height: 630,
+      alt: "What if income shifts from work to capital? A staircase splits a band in two. With each step, income from capital takes up more of the band and income from work takes up less.",
+    };
     const expected = {
+      "income-shift": {
+        title: `${shiftTitle} | PolicyEngine`,
+        description: shiftDescription,
+        openGraph: {
+          type: "website",
+          siteName: "PolicyEngine",
+          title: shiftTitle,
+          description: shiftDescription,
+          images: [shiftImage],
+        },
+        twitter: {
+          card: "summary_large_image",
+          title: shiftTitle,
+          description: shiftDescription,
+          images: [shiftImage],
+        },
+      },
       "policy-analysis": {
         title: `${title} | PolicyEngine`,
         description,

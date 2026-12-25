@@ -1,6 +1,7 @@
 // The one formatter for amounts in billions on the page's charts: the
-// health-coverage figures' titles, captions, footnotes, tooltips and axes, and
-// the shift sweep's axes and tooltips.
+// health-coverage figures' titles, captions, footnotes, tooltips and axes, the
+// shift sweep's and the income distribution chart's axes and tooltips, and the
+// AI scenarios' revenue axes.
 //
 // By default it prints whole billions from $10 billion up and tenths below, as
 // the revenue prose in ShiftSweep does, and rounds before it picks, so 9.96

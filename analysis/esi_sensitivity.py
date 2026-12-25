@@ -116,6 +116,11 @@ IDENTITY = (
     "health_tanf_programs",
 )
 
+#: Metadata that newer sweeps record: the run must repeat it where the
+#: published sweep holds it. Older files name their data file's
+#: sha256 only in ``policyengine_bundle``, which ``provenance`` compares too.
+RECORDED = ("dataset_sha256", "labor_income_vars")
+
 NATIONAL_LINES = (
     ("total_rev_change_b", "All governments, counting health"),
     ("total_rev_change_excluding_health_b", "All governments, before health"),
@@ -252,6 +257,11 @@ def provenance(published: dict, run: dict) -> list[str]:
         for key in IDENTITY
         if theirs.get(key) != ours.get(key)
     ]
+    found += [
+        f"metadata.{key} differs from the published sweep's"
+        for key in RECORDED
+        if key in ours and theirs.get(key) != ours[key]
+    ]
     if _bundle(run) != _bundle(published):
         found.append("metadata.policyengine_bundle differs from the published sweep's, overrides aside")
     try:
@@ -340,15 +350,22 @@ def check_full_sweep(published: dict, full_run: dict, ten_pct_run: dict) -> list
         rows = _lookup(run, "scenarios")
         if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
             return [f"{name} run: expected a list of scenario rows"]
-    for name, run in (("published", published), ("full", full_run)):
+    for name, run in (("published", published), ("full", full_run), ("10%", ten_pct_run)):
         if not isinstance(_lookup(run, "metadata.policyengine_bundle"), dict):
             return [f"{name} run: missing or malformed metadata.policyengine_bundle"]
     if len(full_run["scenarios"]) != len(SHIFT_GRID):
         problems.append(f"expected {len(SHIFT_GRID)} shifts, found {len(full_run['scenarios'])}")
-    overrides = _lookup(full_run, "metadata.policyengine_bundle.parameter_overrides")
-    if overrides != {PARAMETER: 1.0} or not _is_number(overrides[PARAMETER]):
-        problems.append(f"the full sweep must override only {PARAMETER}=1.0")
+    for name, run in (("full sweep", full_run), ("independent 10% run", ten_pct_run)):
+        overrides = _lookup(run, "metadata.policyengine_bundle.parameter_overrides")
+        if overrides != {PARAMETER: 1.0} or not _is_number(overrides[PARAMETER]):
+            problems.append(f"the {name} must override only {PARAMETER}=1.0")
     problems += provenance(published, full_run)
+    problems += [f"independent run: {p}" for p in provenance(published, ten_pct_run)]
+    problems += [
+        f"metadata.{key} differs between the full sweep and the independent run"
+        for key in RECORDED
+        if full_run["metadata"].get(key) != ten_pct_run["metadata"].get(key)
+    ]
 
     for pct in SHIFT_GRID:
         try:

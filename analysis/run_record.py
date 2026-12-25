@@ -43,7 +43,10 @@ def code_commit(root=ROOT):
     commit = _git(root, "rev-parse", "HEAD")
     if not commit:
         return None
-    changed = _git(root, "status", "--porcelain", "--", "analysis/*.py")
+    # Names new files whatever the user's status.showUntrackedFiles says.
+    changed = _git(
+        root, "status", "--porcelain", "--untracked-files=all", "--", "analysis/*.py"
+    )
     return commit if changed == "" else commit + DIRTY
 
 
@@ -69,6 +72,30 @@ def dataset_sha256(bundle):
         if path and os.path.isfile(path):
             return file_sha256(path)
     return None
+
+
+def run_source(bundle):
+    """What a simulation ran on: its policyengine record and its data file's sha256."""
+    return {**(bundle or {}), "dataset_sha256": dataset_sha256(bundle or {})}
+
+
+def require_same_source(baseline, bundle):
+    """Raise unless a later simulation ran on what the baseline ran on.
+
+    ``baseline`` is the baseline's ``run_source``. A run loads its data once per
+    shift and records only the baseline's, so a file replaced during a long run
+    would otherwise give shifts measured against another file.
+    """
+    source = run_source(bundle)
+    changed = [
+        f"{key} was {baseline.get(key)!r} and is now {source.get(key)!r}"
+        for key in sorted(baseline.keys() | source.keys())
+        if baseline.get(key) != source.get(key)
+    ]
+    if changed:
+        raise RuntimeError(
+            "the data or model changed since the baseline ran: " + "; ".join(changed)
+        )
 
 
 def run_record(bundle):

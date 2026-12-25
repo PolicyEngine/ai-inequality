@@ -134,6 +134,19 @@ def move_with_labor(baseline, branch, year, wage_factor, wage_bill_factor):
     ) + _scale(baseline, branch, year, BUSINESS_WAGE_BILLS, wage_bill_factor)
 
 
+def require_labor_vars(sim):
+    """Raise if the model lacks any of the labor income the shift cuts.
+
+    Leaving some out would change what the shift means without a word in the
+    output. Does nothing for a test stand-in without a model.
+    """
+    if getattr(sim, "tax_benefit_system", None) is None:
+        return
+    missing = [variable for variable in LABOR_VARS if not _has(sim, variable)]
+    if missing:
+        raise ValueError(f"the model defines no {', '.join(missing)}, which the shift cuts")
+
+
 def cut_labor(baseline, branch, year, shift_pct):
     """Cut positive labor income by ``shift_pct`` on ``branch``, and what moves with it.
 
@@ -146,15 +159,13 @@ def cut_labor(baseline, branch, year, shift_pct):
     ``{variable: (cut, weights)}`` for each labor variable cut, with the cut
     per record, so callers can total the freed income however they need.
 
-    Refuses a model that defines no service-business variable: leaving that
-    income out would change what the shift means without a word in the output.
+    Refuses a model that lacks a labor variable (``require_labor_vars``).
     """
+    require_labor_vars(baseline)
     cuts = {}
     keep_wages = None
     for variable in LABOR_VARS:
         if variable == "sstb_self_employment_income" and not _has(baseline, variable):
-            if getattr(baseline, "tax_benefit_system", None) is not None:
-                raise ValueError(f"the model defines no {variable}, which the shift cuts")
             continue  # a test stand-in without a model
         result = baseline.calculate(variable, period=year)
         raw = np.asarray(result, dtype=float)
