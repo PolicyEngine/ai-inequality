@@ -119,6 +119,24 @@ def _bundle(**changes):
     return lambda shard: shard["metadata"]["policyengine_bundle"].update(changes)
 
 
+def test_jobs_may_keep_one_data_file_at_different_paths(shards):
+    # A release's file sits in each machine's cache; an explicit file is its own address.
+    for name, shard in shards.items():
+        _bundle(runtime_dataset_source=f"/{name}/people.h5")(shard)
+    assert join_sweep.join(shards)[1] == []
+    for name, shard in shards.items():
+        _metadata(dataset_uri=f"/{name}/people.h5")(shard)
+        _bundle(runtime_dataset_uri=f"/{name}/people.h5")(shard)
+    joined, problems = join_sweep.join(shards)
+    assert problems == []
+    assert joined["metadata"]["dataset_uri"].endswith("/people.h5")
+    # Another release's address is another run, and another sha256 another file.
+    _metadata(dataset_uri="hf://policyengine/people.h5")(shards["30.json"])
+    assert any("dataset_uri differs" in problem for problem in join_sweep.join(shards)[1])
+    _metadata(dataset_uri="/x/people.h5", dataset_sha256="b" * 64)(shards["30.json"])
+    assert any("dataset_sha256 differs" in problem for problem in join_sweep.join(shards)[1])
+
+
 @pytest.mark.parametrize(
     "change, expected",
     [

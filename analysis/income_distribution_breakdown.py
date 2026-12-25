@@ -14,7 +14,7 @@ from .constants import CAPITAL_INCOME_VARS, YEAR
 from .labor_inputs import LABOR_VARS
 from .microdata_export import _package_version
 from .policyengine_runtime import managed_us_microsimulation, policyengine_bundle
-from .run_record import dataset_sha256
+from .run_record import dataset_sha256, without_location
 
 BASELINE_MICRODATA_PATH = os.path.join(
     os.path.dirname(__file__),
@@ -46,8 +46,6 @@ REQUIRED_BASELINE_COLUMNS = [
 ]
 
 RUNTIME_PACKAGES = ("policyengine", "policyengine-us", "policyengine-core")
-#: How a policyengine record points at the data file. The sha256 is compared by itself.
-DATA_FILE_FIELDS = {"runtime_dataset_sha256", "runtime_dataset_source"}
 
 GROUP_EDGES = (
     (0.0, 0.1, "Bottom 10%"),
@@ -234,24 +232,29 @@ def _validate_runtime_bundle(manifest, sim):
     """Raise unless ``sim`` runs on the model, settings and data the manifest records.
 
     Compares each field the manifest holds and the whole policyengine record,
-    settings and package versions included. The data file's sha256 stands for
-    its location on disk. Older manifests record less, and what they hold is
-    checked. ``_validate_same_households`` then compares the incomes.
+    settings and package versions included. The data file may sit at another
+    path if its sha256 is the same. Older manifests record less, and what they
+    hold is checked. ``_validate_same_households`` then compares the incomes.
     """
     runtime = _runtime_record(sim)
-    recorded = {key: manifest[key] for key in runtime if manifest.get(key) is not None}
-    actual = {key: runtime[key] for key in recorded}
-
     old_bundle = manifest.get("policyengine_bundle") or {}
     # Through JSON, as the manifest's went.
     new_bundle = json.loads(json.dumps(policyengine_bundle(sim) or {}))
     digest = manifest.get("dataset_sha256") or old_bundle.get("runtime_dataset_sha256")
+    # An older policyengine keeps no sha256, so this reads the file it names.
+    loaded = dataset_sha256(new_bundle) if digest else None
+    same_file = digest if digest == loaded else None
+    old, new, old_bundle, new_bundle = (
+        without_location(record, same_file)
+        for record in (manifest, runtime, old_bundle, new_bundle)
+    )
+    recorded = {key: old[key] for key in runtime if old.get(key) is not None}
+    actual = {key: new[key] for key in recorded}
     if digest:
-        recorded["dataset_sha256"] = digest
-        # An older policyengine keeps no sha256, so this reads the file it names.
-        actual["dataset_sha256"] = dataset_sha256(new_bundle)
+        recorded["dataset_sha256"], actual["dataset_sha256"] = digest, loaded
     if old_bundle:
-        for key in (old_bundle.keys() | new_bundle.keys()) - DATA_FILE_FIELDS:
+        # The digest above also covers a record that lacks its own.
+        for key in (old_bundle.keys() | new_bundle.keys()) - {"runtime_dataset_sha256"}:
             recorded[f"policyengine_bundle.{key}"] = old_bundle.get(key)
             actual[f"policyengine_bundle.{key}"] = new_bundle.get(key)
 

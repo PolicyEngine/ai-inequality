@@ -67,6 +67,7 @@ import sys
 
 from analysis.compare_shift_sweeps import SHIFT_GRID, _check_index_drift
 from analysis.compare_shift_sweeps import _check_row as _accounting_check
+from analysis.run_record import without_location
 
 PARAMETER = "calibration.gov.hhs.medicaid.secondary_payer.esi_cost_multiplier"
 DEFAULT_MULTIPLIER = 0.22
@@ -240,10 +241,21 @@ def unexpected(reference: dict, row, prefix: str = "") -> list[str]:
     return found
 
 
-def _bundle(result: dict) -> dict:
-    bundle = dict((result.get("metadata") or {}).get("policyengine_bundle") or {})
-    bundle.pop("parameter_overrides", None)
-    return bundle
+def _records(*results: dict) -> list[tuple[dict, dict]]:
+    """Each result's metadata and its policyengine record, less any override.
+
+    Results on one data file may name it at another path, so the path goes where
+    all of them hold the same sha256.
+    """
+    records, digests = [], set()
+    for result in results:
+        metadata = result.get("metadata") or {}
+        bundle = dict(metadata.get("policyengine_bundle") or {})
+        bundle.pop("parameter_overrides", None)
+        records.append((metadata, bundle))
+        digests.add(bundle.get("runtime_dataset_sha256") or metadata.get("dataset_sha256"))
+    digest = digests.pop() if len(digests) == 1 else None
+    return [tuple(without_location(part, digest) for part in record) for record in records]
 
 
 def provenance(published: dict, run: dict) -> list[str]:
@@ -252,7 +264,7 @@ def provenance(published: dict, run: dict) -> list[str]:
     found = []
     if run.get("year") != published.get("year"):
         found.append(f"year {run.get('year')!r}, not the published {published.get('year')!r}")
-    ours, theirs = published.get("metadata") or {}, run.get("metadata") or {}
+    (ours, our_bundle), (theirs, their_bundle) = _records(published, run)
     found += [
         f"metadata.{key} differs from the published sweep's"
         for key in IDENTITY
@@ -263,7 +275,7 @@ def provenance(published: dict, run: dict) -> list[str]:
         for key in RECORDED
         if key in ours and theirs.get(key) != ours[key]
     ]
-    if _bundle(run) != _bundle(published):
+    if their_bundle != our_bundle:
         found.append("metadata.policyengine_bundle differs from the published sweep's, overrides aside")
     try:
         reference, base = row_at(published, 0), row_at(run, 0)

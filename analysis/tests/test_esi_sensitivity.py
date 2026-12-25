@@ -225,6 +225,31 @@ def test_a_nonfinite_control_fails():
     assert "health_change_b is not finite" in esi.check_control(published(), control)
 
 
+@pytest.mark.parametrize("kept_in", ["policyengine_bundle", "metadata"])
+def test_a_run_may_keep_the_data_at_another_path(kept_in):
+    def at(run, path, digest):
+        run = copy.deepcopy(run)
+        bundle = run["metadata"]["policyengine_bundle"]
+        bundle.pop("runtime_dataset_sha256", None)
+        run["metadata"].pop("dataset_sha256", None)
+        run["metadata"]["dataset_uri"] = bundle["runtime_dataset_uri"] = path
+        bundle["runtime_dataset_source"] = path
+        if kept_in == "metadata":
+            run["metadata"]["dataset_sha256"] = digest
+        else:
+            bundle["runtime_dataset_sha256"] = digest
+        return run
+
+    ours = at(published(), "/a/people.h5", "a" * 64)
+    assert esi.check_control(ours, at(result(0.22), "/b/people.h5", "a" * 64)) == []
+    assert esi.check_control(ours, at(result(0.22), "/a/people.h5", "b" * 64))
+    # Without a sha256 on both sides, the path has to match.
+    unhashed = at(published(), "/a/people.h5", None)
+    assert esi.check_control(unhashed, at(result(0.22), "/a/people.h5", None)) == []
+    assert esi.check_control(unhashed, at(result(0.22), "/b/people.h5", None))
+    assert esi.check_control(unhashed, at(result(0.22), "/b/people.h5", "a" * 64))
+
+
 # Runs at other values
 
 
