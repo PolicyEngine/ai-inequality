@@ -39,7 +39,7 @@ import math
 import sys
 
 from .compare_shift_sweeps import SHIFT_GRID
-from .run_record import DIRTY, is_sha256
+from .run_record import DIRTY, is_sha256, without_location
 
 RELATIVE_TOLERANCE = 1e-6
 #: $1,000, in the units of a field's suffix: $ billion and $ trillion.
@@ -77,9 +77,19 @@ def leaves(value, path=""):
 
 
 def record_differences(ours, theirs):
-    """Entries that differ at all between two files' metadata, apart from ``OWN``."""
+    """Entries that differ at all between two files' metadata, apart from ``OWN``.
+
+    One data file may sit at another path on each machine: its sha256 is compared.
+    """
     left, right = (
-        dict(leaves({k: v for k, v in metadata.items() if k not in OWN}))
+        dict(
+            leaves(
+                without_location(
+                    {k: v for k, v in metadata.items() if k not in OWN},
+                    metadata.get("dataset_sha256"),
+                )
+            )
+        )
         for metadata in (ours, theirs)
     )
     return [

@@ -824,6 +824,25 @@ def test_units_of_different_runs_do_not_join(changes, message, tmp_path, capsys)
     assert not out.exists()
 
 
+def test_jobs_may_keep_one_data_file_at_different_paths():
+    def at(path, digest="a" * 64):
+        record = _metadata(
+            dataset_uri=path,
+            dataset_sha256=digest,
+            policyengine_bundle={"runtime_dataset_uri": path, "runtime_dataset_source": path},
+        )
+        return {"metadata": record, "constants": _constants(metadata=record)}
+
+    units = {"a": _unit([0, 10], **at("/a/people.h5")), "b": _unit([20], **at("/b/people.h5"))}
+    assert join_units.problems_in(units, [0, 10, 20]) == []
+    for other in (at("/a/people.h5", "b" * 64), at("hf://policyengine/people.h5")):
+        found = join_units.problems_in({**units, "b": _unit([20], **other)}, [0, 10, 20])
+        assert any("a and b differ in" in problem for problem in found)
+    # Two placeholders don't make one file.
+    units = {"a": _unit([0, 10], **at("/a", "unknown")), "b": _unit([20], **at("/a", "unknown"))}
+    assert any("not a sha256" in p for p in join_units.problems_in(units, [0, 10, 20]))
+
+
 def test_a_level_asked_for_or_held_twice_does_not_join():
     # Asking for it twice must not make holding it twice right.
     units = {"a": _unit([0, 10]), "b": _unit([10])}

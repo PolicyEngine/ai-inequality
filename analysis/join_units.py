@@ -35,7 +35,7 @@ from .fiscal import net_fiscal_impact
 from .join_sweep import leaves
 from .metrics import results
 from .national_constants import record_problems
-from .run_record import DIRTY
+from .run_record import DIRTY, is_sha256, without_location
 from .run_unit import check_levels
 
 #: What a unit's own record must hold (``run_record``).
@@ -62,9 +62,20 @@ def _differences(ours, theirs):
 
 
 def _shared(unit):
-    """The parts of a unit that every unit of one run holds alike."""
-    metadata = {k: v for k, v in unit["metadata"].items() if k != "run_date"}
-    return {"metadata": metadata, **{key: unit.get(key) for key in SHARED}}
+    """The parts of a unit that every unit of one run holds alike.
+
+    One data file may sit at another path on each machine: its sha256 is compared.
+    """
+    shared = {
+        "metadata": {k: v for k, v in unit["metadata"].items() if k != "run_date"},
+        **{key: unit.get(key) for key in SHARED},
+    }
+    constants = dict(shared["constants"])
+    for part in (shared, constants):
+        part["metadata"] = without_location(
+            part["metadata"], part["metadata"].get("dataset_sha256")
+        )
+    return {**shared, "constants": constants}
 
 
 def problems_in(units, levels, committed=True):
@@ -78,6 +89,9 @@ def problems_in(units, levels, committed=True):
     for name, unit in units.items():
         metadata = unit["metadata"]
         found += [f"{name}: metadata.{key} is missing" for key in REQUIRED if not metadata.get(key)]
+        digest = metadata.get("dataset_sha256")
+        if digest and not is_sha256(digest):
+            found.append(f"{name}: metadata.dataset_sha256 is {digest!r}, not a sha256")
         if committed and str(metadata.get("code_commit") or "").endswith(DIRTY):
             found.append(f"{name}: the code had uncommitted changes")
         found += [
