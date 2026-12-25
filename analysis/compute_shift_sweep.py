@@ -431,58 +431,71 @@ def _federal_mtrs(sim, branch_prefix="mtr"):
         return []
 
 
+def _baseline_fact_sums(sim):
+    """The totals behind ``_baseline_facts``. Each adds up across groups of households."""
+    # The labor income the shift cuts (labor_inputs.LABOR_VARS).
+    positive_labor_income = 0.0
+    for var in LABOR_VARS:
+        values = sim.calculate(var, period=YEAR)
+        raw = np.asarray(values, dtype=float)
+        positive_labor_income += float(
+            (np.where(raw > 0, raw, 0) * np.asarray(values.weights, dtype=float)).sum()
+        )
+
+    positive_capital_income = 0.0
+    for var in CAPITAL_INCOME_VARS:
+        values = sim.calculate(var, period=YEAR)
+        raw = np.asarray(values, dtype=float)
+        weights = np.asarray(values.weights, dtype=float)
+        positive_capital_income += float(
+            (np.where(raw > 0, raw, 0) * weights).sum()
+        )
+
+    household_weight = np.asarray(
+        sim.calculate("household_weight", period=YEAR), dtype=float
+    )
+    household_positive_capital = np.zeros_like(household_weight, dtype=float)
+    for var in CAPITAL_INCOME_VARS:
+        household_values = np.asarray(
+            sim.calculate(var, period=YEAR, map_to="household"),
+            dtype=float,
+        )
+        household_positive_capital += np.where(
+            household_values > 0, household_values, 0
+        )
+
+    return {
+        "positive_labor_income": positive_labor_income,
+        "positive_capital_income": positive_capital_income,
+        "households_with_positive_capital_income": float(
+            household_weight[household_positive_capital > 0].sum()
+        ),
+        "households": float(household_weight.sum()),
+    }
+
+
+def _facts_from_sums(sums):
+    """The baseline facts the website explainer shows, from ``_baseline_fact_sums``."""
+    return {
+        "labor_income_t": sums["positive_labor_income"] / 1e12,
+        "positive_labor_income_t": sums["positive_labor_income"] / 1e12,
+        "positive_capital_income_t": sums["positive_capital_income"] / 1e12,
+        "households_with_positive_capital_income_share": (
+            sums["households_with_positive_capital_income"] / sums["households"]
+        ),
+    }
+
+
 def _baseline_facts(sim):
     """Return high-level baseline totals used in the website explainer."""
     try:
-        # The labor income the shift cuts (labor_inputs.LABOR_VARS).
-        positive_labor_income = 0.0
-        for var in LABOR_VARS:
-            values = sim.calculate(var, period=YEAR)
-            raw = np.asarray(values, dtype=float)
-            positive_labor_income += float(
-                (np.where(raw > 0, raw, 0) * np.asarray(values.weights, dtype=float)).sum()
-            )
-
-        positive_capital_income = 0.0
-        for var in CAPITAL_INCOME_VARS:
-            values = sim.calculate(var, period=YEAR)
-            raw = np.asarray(values, dtype=float)
-            weights = np.asarray(values.weights, dtype=float)
-            positive_capital_income += float(
-                (np.where(raw > 0, raw, 0) * weights).sum()
-            )
-
-        household_weight = np.asarray(
-            sim.calculate("household_weight", period=YEAR), dtype=float
-        )
-        household_positive_capital = np.zeros_like(household_weight, dtype=float)
-        for var in CAPITAL_INCOME_VARS:
-            household_values = np.asarray(
-                sim.calculate(var, period=YEAR, map_to="household"),
-                dtype=float,
-            )
-            household_positive_capital += np.where(
-                household_values > 0, household_values, 0
-            )
-
-        households_with_positive_capital_income_share = float(
-            household_weight[household_positive_capital > 0].sum()
-            / household_weight.sum()
-        )
-
-        return {
-            "labor_income_t": positive_labor_income / 1e12,
-            "positive_labor_income_t": positive_labor_income / 1e12,
-            "positive_capital_income_t": positive_capital_income / 1e12,
-            "households_with_positive_capital_income_share": (
-                households_with_positive_capital_income_share
-            ),
-        }
+        return _facts_from_sums(_baseline_fact_sums(sim))
     except Exception:
         return {}
 
 
-def _metadata(baseline):
+def _metadata(baseline, facts=None):
+    """The run's record. ``facts`` replaces the baseline facts of ``baseline``'s own households."""
     bundle = policyengine_bundle(baseline)
     recorded = (bundle or {}).get("model_version")
     if recorded and POLICYENGINE_US_VERSION != "unknown" and recorded != POLICYENGINE_US_VERSION:
@@ -520,11 +533,56 @@ def _metadata(baseline):
         ),
         "dataset_uri": bundle.get("runtime_dataset_uri"),
         "policyengine_bundle": bundle or None,
-        "baseline_facts": _baseline_facts(baseline),
+        "baseline_facts": _baseline_facts(baseline) if facts is None else facts,
         # total_rev_change_b and each state's state_net_change_b net these.
         "health_tanf_programs": health_tanf.programs_metadata(baseline, YEAR),
         "branch_arrays": branch_arrays.metadata(),
     }
+
+
+def _metrics_fields(metrics):
+    """The distribution, poverty and income tax fields every scenario row holds."""
+    return {
+        "net_gini": metrics["net_gini"],
+        "net_gini_including_health_benefits": (
+            metrics["net_gini_including_health_benefits"]
+        ),
+        "market_gini": metrics["market_gini"],
+        "net_top_10_share": metrics["top_10_share"],
+        "net_top_1_share": metrics["top_1_share"],
+        "net_top_0_1_share": metrics["top_0_1_share"],
+        "market_top_10_share": metrics["market_top_10_share"],
+        "market_top_1_share": metrics["market_top_1_share"],
+        "market_top_0_1_share": metrics["market_top_0_1_share"],
+        "spm_poverty_rate": metrics["spm_poverty_rate"],
+        "fed_revenue_b": metrics["fed_revenue"] / 1e9,
+    }
+
+
+def _shift_label(shift_pct):
+    return f"{shift_pct}% shift" if shift_pct else "Baseline"
+
+
+def _scenario_row(
+    shift_pct, metrics, fiscal_fields, state_deltas, federal_mtrs, match_flags, index_drift
+):
+    """One row of ``scenarios``. ``shift_pct`` is a whole percent, 0 for the baseline.
+
+    ``match_flags`` and ``index_drift`` are None where the model reports neither.
+    """
+    row = {
+        "shift_pct": shift_pct,
+        "label": _shift_label(shift_pct),
+        **_metrics_fields(metrics),
+        "state_deltas": state_deltas,
+        "federal_mtrs": federal_mtrs,
+        **fiscal_fields,
+    }
+    if match_flags is not None:
+        row["federal_match_flags"] = match_flags
+    if index_drift is not None:
+        row["medicaid_relative_index_max_abs_diff"] = index_drift
+    return row
 
 
 def run_shift_sweep(
@@ -643,31 +701,11 @@ def _shift_sweep(
 
     scenarios = []
 
-    baseline_scenario = {
-        "shift_pct": 0,
-        "label": "Baseline",
-        "net_gini": base_metrics["net_gini"],
-        "net_gini_including_health_benefits": (
-            base_metrics["net_gini_including_health_benefits"]
-        ),
-        "market_gini": base_metrics["market_gini"],
-        "net_top_10_share": base_metrics["top_10_share"],
-        "net_top_1_share": base_metrics["top_1_share"],
-        "net_top_0_1_share": base_metrics["top_0_1_share"],
-        "market_top_10_share": base_metrics["market_top_10_share"],
-        "market_top_1_share": base_metrics["market_top_1_share"],
-        "market_top_0_1_share": base_metrics["market_top_0_1_share"],
-        "spm_poverty_rate": base_metrics["spm_poverty_rate"],
-        "fed_revenue_b": base_metrics["fed_revenue"] / 1e9,
-        "state_deltas": {},
-        "federal_mtrs": baseline_mtrs,
-    }
-    baseline_scenario.update(_zero_fiscal_row())
-    if base_match_flags is not None:
-        baseline_scenario["federal_match_flags"] = base_match_flags
-    if base_drift is not None:
-        baseline_scenario["medicaid_relative_index_max_abs_diff"] = base_drift
-    scenarios.append(baseline_scenario)
+    scenarios.append(
+        _scenario_row(
+            0, base_metrics, _zero_fiscal_row(), {}, baseline_mtrs, base_match_flags, base_drift
+        )
+    )
 
     for pct in shift_levels:
         if pct == 0.0:
@@ -710,31 +748,17 @@ def _shift_sweep(
                 )
             )
 
-        row = {
-            "shift_pct": int(pct * 100),
-            "label": label,
-            "net_gini": metrics["net_gini"],
-            "net_gini_including_health_benefits": (
-                metrics["net_gini_including_health_benefits"]
-            ),
-            "market_gini": metrics["market_gini"],
-            "net_top_10_share": metrics["top_10_share"],
-            "net_top_1_share": metrics["top_1_share"],
-            "net_top_0_1_share": metrics["top_0_1_share"],
-            "market_top_10_share": metrics["market_top_10_share"],
-            "market_top_1_share": metrics["market_top_1_share"],
-            "market_top_0_1_share": metrics["market_top_0_1_share"],
-            "spm_poverty_rate": metrics["spm_poverty_rate"],
-            "fed_revenue_b": metrics["fed_revenue"] / 1e9,
-            "state_deltas": state_deltas,
-            "federal_mtrs": scenario_mtrs,
-        }
-        row.update(_fiscal_row(delta))
-        if match_flags is not None:
-            row["federal_match_flags"] = match_flags
-        if index_drift is not None:
-            row["medicaid_relative_index_max_abs_diff"] = index_drift
-        scenarios.append(row)
+        scenarios.append(
+            _scenario_row(
+                int(pct * 100),
+                metrics,
+                _fiscal_row(delta),
+                state_deltas,
+                scenario_mtrs,
+                match_flags,
+                index_drift,
+            )
+        )
 
         if verbose:
             print(f"  Net Gini: {metrics['net_gini']:.4f}  Market Gini: {metrics['market_gini']:.4f}")

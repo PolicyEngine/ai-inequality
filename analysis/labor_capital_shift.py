@@ -14,8 +14,6 @@ those three variables too.
 """
 
 import numpy as np
-from policyengine_us import Microsimulation
-from policyengine_core.reforms import Reform
 
 from .constants import YEAR, CAPITAL_INCOME_VARS
 from .fiscal import compute_ubi_amount, net_fiscal_impact, revenue_components
@@ -25,7 +23,22 @@ from .metrics import extract_results as _extract_results
 SHIFT_LEVELS = [0.10, 0.25, 0.50]
 
 
-def _apply_shift(baseline, branch_name, shift_pct):
+def _add_capital_at_national_factor(baseline, branch, shift_pct, national):
+    """Scale ``branch``'s positive capital income by the whole country's one factor.
+
+    Returns the labor income the shift frees in the whole country.
+    """
+    if not (national.labor > 0 and national.capital > 0):
+        raise ValueError(f"the national totals must be positive, not {national}")
+    total_freed = shift_pct * national.labor
+    scale = 1 + total_freed / national.capital
+    for var in CAPITAL_INCOME_VARS:
+        vals = np.array(baseline.calculate(var, period=YEAR))
+        branch.set_input(var, YEAR, np.where(vals > 0, vals * scale, vals))
+    return total_freed
+
+
+def _apply_shift(baseline, branch_name, shift_pct, national=None):
     """Create a branch with labor income shifted to capital income.
 
     Reduces positive labor income (``labor_inputs.LABOR_VARS``: wages and both
@@ -48,11 +61,18 @@ def _apply_shift(baseline, branch_name, shift_pct):
 
     Create the branch before calculating anything on ``baseline``: a branch
     copies the values its parent has already calculated.
+
+    ``national`` is for a ``baseline`` that holds only some of the country's
+    states: the whole file's positive labor and capital income
+    (``national_constants.NationalTotals``). The factor and the freed total
+    then come from those, so every group of states applies the same shift.
     """
     branch = baseline.get_branch(branch_name)
 
     # Cut only positive labor income. Losses are not "freed" income.
     cuts = cut_labor(baseline, branch, YEAR, shift_pct)
+    if national is not None:
+        return branch, _add_capital_at_national_factor(baseline, branch, shift_pct, national)
     total_freed = float(sum((cut * weights).sum() for cut, weights in cuts.values()))
 
     # Compute POSITIVE-ONLY weighted totals for redistribution.
@@ -96,6 +116,9 @@ def run_scenarios(shift_levels=None):
         Dict with keys "baseline", "shifts" (list of per-level results),
         and "meta" with population/household counts.
     """
+    from policyengine_core.reforms import Reform
+    from policyengine_us import Microsimulation
+
     if shift_levels is None:
         shift_levels = SHIFT_LEVELS
 

@@ -56,6 +56,17 @@ jobs:
           set -euo pipefail
           # The two branch_arrays files test a port onto policyengine-core
           # 3.30.3, which these versions don't use: they share arrays themselves.
+          # The two state_groups files run in the next step.
           files=$(grep -lE "policyengine_us|policyengine_core" analysis/tests/test_*.py \
-            | grep -vE "/test_(check_)?branch_arrays\.py$")
+            | grep -vE "/test_((check_)?branch_arrays|state_groups(_engine)?)\.py$")
           python -m pytest $files -q -rs
+
+      # A sweep too big for one runner runs in groups of whole states. Made-up
+      # households in every state must give the same numbers either way, and
+      # each way of getting it wrong must fail. A test may not skip here.
+      - name: Compare a run in groups of states with one run
+        run: |
+          set -euo pipefail
+          python -m pytest analysis/tests/test_state_groups.py \
+            analysis/tests/test_state_groups_engine.py -q -s -rs | tee "$RUNNER_TEMP/groups.txt"
+          if grep -E "[0-9]+ skipped" "$RUNNER_TEMP/groups.txt"; then exit 1; fi

@@ -68,6 +68,36 @@ def _decile_stats(net_values, weights, decile_labels):
     return rows
 
 
+def decile_changes(stats, baseline_stats):
+    """Each decile's row in ``stats``, with its change from ``baseline_stats``."""
+    baseline_mean = {r["decile"]: r["mean_net"] for r in baseline_stats}
+    rows = []
+    for s in stats:
+        before = baseline_mean[s["decile"]]
+        rows.append(
+            {
+                **s,
+                "baseline_mean_net": before,
+                "delta_mean_net": s["mean_net"] - before,
+                "pct_change": (s["mean_net"] / before - 1) * 100 if before > 0 else None,
+            }
+        )
+    return rows
+
+
+def impacts_table(stats_by_shift):
+    """The decile impacts from each shift's ``_decile_stats``, keyed by percent, 0 included."""
+    baseline_stats = stats_by_shift[0]
+    return {
+        "baseline_mean_net_by_decile": baseline_stats,
+        "scenarios": [
+            {"shift_pct": pct, "deciles": decile_changes(stats, baseline_stats)}
+            for pct, stats in sorted(stats_by_shift.items())
+        ],
+        "methodology": METHODOLOGY,
+    }
+
+
 def decile_impacts(microdata_dir):
     """Decile impacts for every scenario that ``microdata_dir``'s manifest lists.
 
@@ -92,12 +122,8 @@ def decile_impacts(microdata_dir):
     decile_labels = baseline_deciles(
         baseline["household_market_income"].to_numpy(dtype=float), weights
     )
-    baseline_stats = _decile_stats(
-        baseline["household_net_income"].to_numpy(dtype=float), weights, decile_labels
-    )
-    baseline_mean = {r["decile"]: r["mean_net"] for r in baseline_stats}
 
-    scenarios = []
+    stats_by_shift = {}
     for entry in entries:
         frame = baseline if entry["shift_pct"] == 0 else load(entry)
         if len(frame) != len(baseline):
@@ -105,24 +131,10 @@ def decile_impacts(microdata_dir):
                 f"Row count mismatch at shift {entry['shift_pct']}% "
                 f"({len(frame)} vs {len(baseline)})"
             )
-        stats = _decile_stats(
+        stats_by_shift[int(entry["shift_pct"])] = _decile_stats(
             frame["household_net_income"].to_numpy(dtype=float), weights, decile_labels
         )
-        for s in stats:
-            s["baseline_mean_net"] = baseline_mean[s["decile"]]
-            s["delta_mean_net"] = s["mean_net"] - baseline_mean[s["decile"]]
-            s["pct_change"] = (
-                (s["mean_net"] / baseline_mean[s["decile"]] - 1) * 100
-                if baseline_mean[s["decile"]] > 0
-                else None
-            )
-        scenarios.append({"shift_pct": int(entry["shift_pct"]), "deciles": stats})
-
-    return {
-        "baseline_mean_net_by_decile": baseline_stats,
-        "scenarios": scenarios,
-        "methodology": METHODOLOGY,
-    }
+    return impacts_table(stats_by_shift)
 
 
 def main():

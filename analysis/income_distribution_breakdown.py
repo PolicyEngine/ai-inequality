@@ -12,7 +12,11 @@ import pandas as pd
 
 from .constants import CAPITAL_INCOME_VARS, YEAR
 from .labor_inputs import LABOR_VARS
-from .policyengine_runtime import managed_us_microsimulation, policyengine_bundle
+from .policyengine_runtime import (
+    managed_us_microsimulation,
+    policyengine_bundle,
+    run_with_deep_stack,
+)
 
 BASELINE_MICRODATA_PATH = os.path.join(
     os.path.dirname(__file__),
@@ -424,32 +428,8 @@ def _capital_benchmark_payload(baseline):
     }
 
 
-def build_income_distribution_payload(
-    baseline_microdata_path=BASELINE_MICRODATA_PATH,
-    microdata_manifest_path=MICRODATA_MANIFEST_PATH,
-    microsim_factory=managed_us_microsimulation,
-    dataset=None,
-    allow_unmanaged=False,
-):
-    """Build the website payload for baseline income distribution context.
-
-    ``dataset`` names the explicit local file the sweep ran on, with
-    ``allow_unmanaged``. Without either, the simulation loads the dataset the
-    microdata manifest names. Either way the runtime must match the manifest's.
-    """
-    manifest, baseline_entry = _read_microdata_manifest(microdata_manifest_path)
-    baseline = pd.read_csv(baseline_microdata_path)
-    _validate_baseline_microdata(
-        baseline,
-        baseline_microdata_path,
-        manifest,
-        baseline_entry,
-    )
-    sim = _instantiate_runtime_microsim(
-        microsim_factory, manifest, dataset, allow_unmanaged
-    )
-    _validate_runtime_bundle(manifest, sim)
-
+def _add_income_groups(baseline):
+    """Add the income groups the charts draw to a frame of the export's columns."""
     # Exports before the service-business column count it in other market income.
     baseline["labor"] = baseline[
         [var for var in LABOR_VARS if var in baseline.columns]
@@ -464,6 +444,13 @@ def build_income_distribution_payload(
         - baseline["capital"]
     )
 
+
+def payload_from_frames(baseline, net_frame, source):
+    """The payload, from every household's row in the data file's order.
+
+    ``baseline`` holds the income groups (``_add_income_groups``) and
+    ``net_frame`` the parts of net income (``_net_component_frame``).
+    """
     market_groups = _add_group_totals(
         _weighted_group_totals(
             baseline,
@@ -476,7 +463,6 @@ def build_income_distribution_payload(
         )
     )
 
-    net_frame = _net_component_frame(sim, baseline)
     net_groups = _add_group_totals(
         _weighted_group_totals(
             net_frame,
@@ -492,7 +478,7 @@ def build_income_distribution_payload(
 
     return {
         "year": YEAR,
-        "source": _source_metadata(manifest, baseline_entry, baseline_microdata_path),
+        "source": source,
         "grouping": (
             "Households are ranked by the income concept shown. Records are "
             "split across percentile cutoffs when their survey weight spans a "
@@ -522,6 +508,41 @@ def build_income_distribution_payload(
         },
         "capitalBenchmarks": _capital_benchmark_payload(baseline),
     }
+
+
+def build_income_distribution_payload(
+    baseline_microdata_path=BASELINE_MICRODATA_PATH,
+    microdata_manifest_path=MICRODATA_MANIFEST_PATH,
+    microsim_factory=managed_us_microsimulation,
+    dataset=None,
+    allow_unmanaged=False,
+):
+    """Build the website payload for baseline income distribution context.
+
+    ``dataset`` names the explicit local file the sweep ran on, with
+    ``allow_unmanaged``. Without either, the simulation loads the dataset the
+    microdata manifest names. Either way the runtime must match the manifest's.
+    """
+    manifest, baseline_entry = _read_microdata_manifest(microdata_manifest_path)
+    baseline = pd.read_csv(baseline_microdata_path)
+    _validate_baseline_microdata(
+        baseline,
+        baseline_microdata_path,
+        manifest,
+        baseline_entry,
+    )
+    sim = _instantiate_runtime_microsim(
+        microsim_factory, manifest, dataset, allow_unmanaged
+    )
+    _validate_runtime_bundle(manifest, sim)
+
+    _add_income_groups(baseline)
+    return payload_from_frames(
+        baseline,
+        # policyengine-us nests these formulas deeper than Python's default limit.
+        run_with_deep_stack(_net_component_frame, sim, baseline),
+        _source_metadata(manifest, baseline_entry, baseline_microdata_path),
+    )
 
 
 def main(argv=None):

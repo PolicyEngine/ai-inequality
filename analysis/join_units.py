@@ -1,0 +1,240 @@
+"""Turn the units that separate jobs ran in groups of states into the sweep's files.
+
+Each unit is ``run_unit``'s output: one or more shift levels as national and
+state totals. This subtracts the baseline, builds the rows, and writes what a
+whole run writes, with ``compute_shift_sweep``'s own functions. It needs no
+engine and no data file.
+
+    python -m analysis.join_units SWEEP.json UNIT.json UNIT.json ... \\
+        [--levels 0,10,20] [--payroll-output P.json] [--charts-output C.json] \\
+        [--intervals-output I.json]
+
+- ``SWEEP.json`` has ``compute_shift_sweep``'s format, with the decile impacts
+  that ``compute_decile_impacts`` adds. Its metadata also says how the units ran.
+- ``--payroll-output`` has ``state_payroll_by_state``'s format.
+- ``--charts-output`` has ``income_distribution_breakdown``'s, less the record
+  of a household export, which a run in groups doesn't keep.
+- ``--intervals-output`` holds the sampling intervals of the unit that has them.
+
+It writes nothing unless the units hold one run: the same data file, engine,
+settings, code commit, horizon and national constants, from committed code,
+with one baseline and each level once. Units may use different numbers of groups.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+
+from . import compute_shift_sweep as sweep
+from . import state_payroll_by_state
+from .compare_shift_sweeps import SHIFT_GRID
+from .compute_decile_impacts import impacts_table
+from .fiscal import net_fiscal_impact
+from .join_sweep import leaves
+from .metrics import results
+from .national_constants import record_problems
+from .run_record import DIRTY
+from .run_unit import write_upload
+
+#: What a unit's own record must hold (``run_record``).
+REQUIRED = (
+    "run_date",
+    "policyengine_us_version",
+    "policyengine_version",
+    "dataset_sha256",
+    "code_commit",
+    "labor_income_vars",
+)
+#: What must be the same in every unit, beside the metadata.
+SHARED = ("study", "year", "dataset_end_year", "constants")
+
+
+def _differences(ours, theirs):
+    left, right = dict(leaves(ours)), dict(leaves(theirs))
+    return sorted(
+        path
+        for path in left.keys() | right.keys()
+        if path not in left or path not in right or left[path] != right[path]
+    )
+
+
+def _shared(unit):
+    """The parts of a unit that every unit of one run holds alike."""
+    metadata = {k: v for k, v in unit["metadata"].items() if k != "run_date"}
+    return {"metadata": metadata, **{key: unit.get(key) for key in SHARED}}
+
+
+def problems_in(units, levels, committed=True):
+    """Why the units don't make one run, as messages. ``units`` maps names to contents.
+
+    ``committed=False`` lets code with uncommitted changes pass, for a test.
+    """
+    if not units:
+        return ["no units to join"]
+    found = []
+    for name, unit in units.items():
+        metadata = unit["metadata"]
+        found += [f"{name}: metadata.{key} is missing" for key in REQUIRED if not metadata.get(key)]
+        if committed and str(metadata.get("code_commit") or "").endswith(DIRTY):
+            found.append(f"{name}: the code had uncommitted changes")
+        found += [
+            f"{name}: {problem}"
+            for problem in record_problems(
+                unit["constants"], metadata, unit["dataset_end_year"]
+            )
+        ]
+    (first_name, first), *others = units.items()
+    for name, unit in others:
+        differs = _differences(_shared(first), _shared(unit))
+        if differs:
+            found.append(f"{first_name} and {name} differ in {', '.join(differs[:5])}")
+    held = sorted(level["shift_pct"] for unit in units.values() for level in unit["levels"])
+    if held != sorted(levels):
+        found.append(f"the units hold levels {held}, not {sorted(levels)}")
+    if held.count(0) != 1:
+        found.append(f"expected one baseline, found {held.count(0)}")
+    return found
+
+
+def _match_flags(level):
+    check = level["federal_match_check"]
+    return None if check is None else {name: value / 1e9 for name, value in check.items()}
+
+
+def sweep_file(units):
+    """The sweep's file from units ``problems_in`` found nothing wrong with."""
+    levels = sorted(
+        (level for unit in units.values() for level in unit["levels"]),
+        key=lambda level: level["shift_pct"],
+    )
+    baseline = levels[0]
+    baseline_unit = next(
+        unit for unit in units.values() if any(v["shift_pct"] == 0 for v in unit["levels"])
+    )
+    rows = []
+    for level in levels:
+        pct = level["shift_pct"]
+        fiscal_fields, state_deltas = sweep._zero_fiscal_row(), {}
+        if pct:
+            fiscal_fields = sweep._fiscal_row(
+                net_fiscal_impact(level["components"], baseline["components"])
+            )
+            state_deltas = sweep._state_delta_rows(level["states"], baseline["states"])
+        rows.append(
+            sweep._scenario_row(
+                pct,
+                results("", level["results"], level["distribution"]),
+                fiscal_fields,
+                state_deltas,
+                [],
+                _match_flags(level),
+                level["medicaid_relative_index_max_abs_diff"],
+            )
+        )
+    first = next(iter(units.values()))
+    return {
+        "year": first["year"],
+        "metadata": {
+            **first["metadata"],
+            "run_date": min(unit["metadata"]["run_date"] for unit in units.values()),
+            "baseline_facts": {
+                **sweep._facts_from_sums(baseline_unit["baseline_fact_sums"]),
+                "decile_impacts": impacts_table(
+                    {level["shift_pct"]: level["deciles"] for level in levels}
+                ),
+            },
+            "state_groups": {
+                "dataset_end_year": first["dataset_end_year"],
+                "national_totals": first["constants"]["totals"],
+                "units": [
+                    {
+                        "shift_pcts": sorted(level["shift_pct"] for level in unit["levels"]),
+                        "run_date": unit["metadata"]["run_date"],
+                        "groups": len(unit["groups"]),
+                    }
+                    for unit in units.values()
+                ],
+            },
+        },
+        "scenarios": rows,
+    }
+
+
+def payroll_file(units):
+    """``state_payroll_by_state``'s file from the same units."""
+    levels = {
+        level["shift_pct"]: level["payroll_states"]
+        for unit in units.values()
+        for level in unit["levels"]
+    }
+    metadata = next(iter(units.values()))["metadata"]
+    record = ("run_date", "labor_income_vars", "code_commit", "dataset_sha256")
+    return state_payroll_by_state.run_output(
+        levels[0],
+        {pct: totals for pct, totals in sorted(levels.items()) if pct},
+        {
+            **{key: metadata[key] for key in record},
+            "policyengine_bundle": metadata["policyengine_bundle"],
+        },
+    )
+
+
+def interval_file(units):
+    """Every unit's sampling intervals, with the run's record."""
+    found = [unit for unit in units.values() if "interval" in unit]
+    if not found:
+        raise ValueError("no unit holds an interval")
+    return {
+        "year": found[0]["year"],
+        "metadata": found[0]["metadata"],
+        "intervals": [unit["interval"] for unit in found],
+    }
+
+
+def charts_file(units):
+    """The baseline income charts' file, which the baseline's unit holds."""
+    return next(unit["income_charts"] for unit in units.values() if "income_charts" in unit)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("output")
+    parser.add_argument("units", nargs="+")
+    parser.add_argument(
+        "--levels", help="comma-separated levels the units must hold (default 0 to 100 by 10)"
+    )
+    parser.add_argument("--payroll-output")
+    parser.add_argument("--charts-output")
+    parser.add_argument("--intervals-output")
+    args = parser.parse_args(argv)
+    if len(set(args.units)) != len(args.units):
+        parser.error("a unit is listed twice")
+    units = {}
+    for path in args.units:
+        with open(path) as source:
+            units[path] = json.load(source)
+    levels = [int(level) for level in args.levels.split(",")] if args.levels else SHIFT_GRID
+    problems = problems_in(units, levels)
+    if problems:
+        print(f"NOT JOINED ({len(problems)} problems):")
+        for problem in problems[:40]:
+            print(f"  {problem}")
+        return 1
+    files = {args.output: sweep_file(units)}
+    for path, build in (
+        (args.payroll_output, payroll_file),
+        (args.charts_output, charts_file),
+        (args.intervals_output, interval_file),
+    ):
+        if path:
+            files[path] = build(units)
+    for path, contents in files.items():
+        write_upload(contents, path)
+        print(f"Saved to {path}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

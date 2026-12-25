@@ -74,7 +74,7 @@ def run(factory, levels=SHIFT_LEVELS, verbose=True) -> dict:
     bundle = policyengine_bundle(baseline_sim)
     baseline = totals_by_state(baseline_sim)
     del baseline_sim
-    rows = [{"shift_pct": 0, "states": changes(baseline, baseline)}]
+    shifted = {}
     for pct in levels:
         if pct == 0:
             continue
@@ -82,11 +82,17 @@ def run(factory, levels=SHIFT_LEVELS, verbose=True) -> dict:
             print(f"{int(round(pct * 100))}% shift...", flush=True)
         sim = factory()
         branch, _ = _apply_shift(sim, f"payroll_{int(round(pct * 100))}", pct)
-        rows.append({
-            "shift_pct": int(round(pct * 100)),
-            "states": changes(totals_by_state(branch), baseline),
-        })
+        shifted[int(round(pct * 100))] = totals_by_state(branch)
         del branch, sim
+    return run_output(baseline, shifted, {**run_record(bundle), "policyengine_bundle": bundle})
+
+
+def run_output(baseline: dict, shifted: dict, metadata: dict) -> dict:
+    """The output file, from ``totals_by_state`` of the baseline and of each shift, by percent."""
+    rows = [{"shift_pct": 0, "states": changes(baseline, baseline)}]
+    rows += [
+        {"shift_pct": pct, "states": changes(totals, baseline)} for pct, totals in shifted.items()
+    ]
     for row in rows:
         row["national"] = {
             key: sum(state[key] for state in row["states"].values())
@@ -99,7 +105,7 @@ def run(factory, levels=SHIFT_LEVELS, verbose=True) -> dict:
             code: {var: value / 1e9 for var, value in values.items()}
             for code, values in baseline.items()
         },
-        "metadata": {**run_record(bundle), "policyengine_bundle": bundle},
+        "metadata": metadata,
         "scenarios": rows,
     }
 

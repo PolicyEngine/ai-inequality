@@ -1,0 +1,703 @@
+"""Runs in groups of whole states: the parts that need no engine.
+
+``test_state_groups_engine.py`` compares groups with one run on policyengine-us.
+"""
+
+import copy
+import json
+import re
+from types import SimpleNamespace
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from analysis import (
+    check_state_groups,
+    fiscal,
+    health_tanf,
+    join_units,
+    metrics,
+    national_constants,
+    run_unit,
+    sampling_interval,
+    state_groups,
+)
+from analysis.compute_decile_impacts import _decile_stats, baseline_deciles
+from analysis.labor_capital_shift import _apply_shift
+from analysis.labor_inputs import LABOR_VARS
+from analysis.tests import made_up_states
+from analysis.tests.test_extract_results import FakeSeries as ResultSeries
+from analysis.tests.test_extract_results import FakeSimulation as ResultSimulation
+from analysis.tests.test_modeling_regressions import FakeSeries, FakeSimulation
+
+COMMIT = "c" * 40
+
+
+# --- Planning and cutting ------------------------------------------------------
+
+
+def test_the_largest_states_go_first_into_the_smallest_group():
+    people = {6: 50, 48: 40, 12: 30, 36: 20, 1: 10}
+    assert state_groups.plan_groups(people, groups=2) == [[1, 6, 36], [12, 48]]
+    with pytest.raises(ValueError, match="80 people, over the limit of 79"):
+        state_groups.plan_groups(people, groups=2, max_people=79)
+    with pytest.raises(ValueError, match="can't make 6 groups of 5 states"):
+        state_groups.plan_groups(people, groups=6)
+
+
+def test_the_states_are_the_fifty_and_dc():
+    assert len(state_groups.STATES) == 51
+    assert {1, 11, 56} <= state_groups.STATES
+    assert not {3, 60, 72} & state_groups.STATES
+
+
+@pytest.fixture
+def made():
+    return made_up_states.tables(120)
+
+
+def _file(made, tmp_path):
+    pytest.importorskip("tables")
+    return made_up_states.write(tmp_path / "made_up.h5", made)
+
+
+def test_the_cut_keeps_every_record_once_and_in_order(made, tmp_path):
+    path = _file(made, tmp_path)
+    plan = state_groups.cut(path, tmp_path / "groups", groups=6)
+    assert sorted(s for group in plan["groups"] for s in group["states"]) == sorted(
+        state_groups.STATES
+    )
+    assert plan["source"]["sha256"] == state_groups.sha256(path)
+    rows, survey = [], {}
+    for group in plan["groups"]:
+        with np.load(group["rows"]) as saved:
+            row, ids, numbers = (saved[k] for k in ("row", "household_id", "survey_household"))
+        household = pd.read_hdf(group["file"], "household")
+        expected = made["household"].iloc[row].reset_index(drop=True)
+        pd.testing.assert_frame_equal(household, expected)
+        assert household["household_id"].tolist() == ids.tolist()
+        assert set(household["state_fips"]) == set(group["states"])
+        person = pd.read_hdf(group["file"], "person")
+        of_group = made["person"]["person_household_id"].isin(ids)
+        pd.testing.assert_frame_equal(person, made["person"][of_group].reset_index(drop=True))
+        assert len(person) == group["people"]
+        rows += row.tolist()
+        survey |= dict(zip(row.tolist(), numbers.tolist()))
+    assert sorted(rows) == list(range(120))
+    # One number for each pair of survey year and survey household, over the
+    # whole file, whichever groups its copies fall in.
+    first = made["person"].groupby("person_household_id")["source_year"].first()
+    keys = list(zip(first, made["household"]["household_source_id"]))
+    assert len(set(zip(keys, (survey[i] for i in range(120))))) == len(set(keys))
+    assert len(set(survey.values())) == len(set(keys)) == plan["survey_households"]
+    # The same folder serves a second step, and refuses another cut.
+    assert state_groups.cut(path, tmp_path / "groups", groups=6) == plan
+    with pytest.raises(ValueError, match="holds another cut"):
+        state_groups.cut(path, tmp_path / "groups", groups=5)
+    state_groups.delete(plan)
+    assert list((tmp_path / "groups").iterdir()) == []
+
+
+def test_survey_households_are_numbered_in_the_order_of_the_people():
+    """The published interval's order, which the seed's draws depend on."""
+    person = pd.DataFrame({"source_year": [2023, 2022, 2022, 2023]})
+    household = pd.DataFrame({"household_source_id": [7, 7, 9]})
+    # The file's first person lives in its third household.
+    home = np.array([2, 0, 0, 1])
+    found = state_groups.survey_households(person, household, home)
+    assert found.tolist() == [1, 2, 0]
+    assert state_groups.survey_households(person[[]], household, home) is None
+
+
+def _drop_a_state(made):
+    gone = made["household"].loc[made["household"]["state_fips"] == 56, "household_id"]
+    person = made["person"][~made["person"]["person_household_id"].isin(gone)]
+    out = {"person": person}
+    for unit in state_groups.UNITS:
+        kept = person[f"person_{unit}_id"]
+        out[unit] = made[unit][made[unit][f"{unit}_id"].isin(kept)]
+    return {name: table.reset_index(drop=True) for name, table in out.items()}
+
+
+def _join_two_units(unit):
+    def change(made):
+        person = made["person"]
+        column = f"person_{unit}_id"
+        home = person["person_household_id"]
+        first, second = (person.loc[home == h, column].iloc[0] for h in (1, 2))
+        person.loc[person[column] == second, column] = first
+        made[unit] = made[unit][made[unit][f"{unit}_id"] != second].reset_index(drop=True)
+        return made
+
+    return change
+
+
+def _claim_from_next_door(made):
+    made["person"]["medicaid_claiming_tax_unit_id"] = 0
+    made["person"].loc[0, "medicaid_claiming_tax_unit_id"] = 2
+    return made
+
+
+def _repeat_a_household(made):
+    made["household"] = pd.concat(
+        [made["household"], made["household"].iloc[[0]].assign(state_fips=6)], ignore_index=True
+    )
+    return made
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (_drop_a_state, r"missing \[56\]"),
+        *((_join_two_units(u), f"a {u} crosses households") for u in state_groups.UNITS[1:]),
+        (_claim_from_next_door, "medicaid_claiming_tax_unit_id crosses households"),
+        (_repeat_a_household, "household_id must be unique"),
+    ],
+)
+def test_the_cut_refuses_a_file_it_would_split(made, tmp_path, change, message):
+    path = _file(change(made), tmp_path)
+    with pytest.raises(ValueError, match=message):
+        state_groups.cut(path, tmp_path / "groups", groups=6)
+
+
+def test_the_cut_refuses_weights_in_a_table_of_their_own(made, tmp_path):
+    path = _file({**made, "state_weights": made["household"]}, tmp_path)
+    with pytest.raises(ValueError, match="weights in a table of their own"):
+        state_groups.cut(path, tmp_path / "groups", groups=6)
+
+
+# --- The first pass ------------------------------------------------------------
+
+
+TOTALS = {"labor_income": {"wages": 9e12, "self": 1e12}, "capital_income": {"gains": 2e12}}
+
+
+def test_totals_add_up_across_groups_and_must_match_the_first_pass():
+    halves = [{"labor_income": {"wages": w, "self": 5e11}, "capital_income": {"gains": 1e12}}
+              for w in (4e12, 5e12)]
+    totals = national_constants.add_up(halves)
+    assert totals == TOTALS
+    assert national_constants.national_totals(totals) == (1e13, 2e12)
+    assert national_constants.total_problems(totals, TOTALS) == []
+    # One part in a billion passes and a missing state doesn't.
+    near = copy.deepcopy(TOTALS)
+    near["labor_income"]["wages"] *= 1 + 0.9e-9
+    assert national_constants.total_problems(near, TOTALS) == []
+    near["labor_income"]["wages"] *= 1 - 5e-9
+    assert "labor_income.wages: the groups hold" in national_constants.total_problems(
+        near, TOTALS
+    )[0]
+    fewer = {**TOTALS, "labor_income": {"wages": 1e13}}
+    assert "other variables" in national_constants.total_problems(fewer, TOTALS)[0]
+    with pytest.raises(ValueError, match="different numbers"):
+        national_constants.add_up([TOTALS, fewer])
+    with pytest.raises(ValueError, match="isn't a finite number"):
+        national_constants.add_up([{"a": 1.0}, {"a": float("nan")}])
+
+
+CAPITAL = {
+    "long_term_capital_gains": [10.0, -5.0, 5.0, 40.0],
+    "short_term_capital_gains": [0.0, 3.0, 0.0, 1.0],
+    "taxable_interest_income": [2.0, 0.0, 0.0, 6.0],
+    "qualified_dividend_income": [3.0, 1.0, 0.0, 0.0],
+    "non_qualified_dividend_income": [0.0, 0.0, 2.0, 0.0],
+    "rental_income": [-8.0, 0.0, 0.0, 9.0],
+}
+LABOR = {
+    "employment_income": [100.0, 50.0, 0.0, 70.0],
+    "self_employment_income": [20.0, -10.0, 10.0, 0.0],
+    "sstb_self_employment_income": [0.0, 0.0, 30.0, 0.0],
+}
+WEIGHTS = np.array([1.0, 2.0, 1.0, 3.0])
+
+
+def _simulation(rows):
+    series = {
+        name: FakeSeries(np.array(values)[rows], WEIGHTS[rows])
+        for name, values in {**CAPITAL, **LABOR}.items()
+    }
+    sim = FakeSimulation(series)
+    sim.tax_benefit_system = SimpleNamespace(variables=dict.fromkeys(series))
+    return sim
+
+
+def test_groups_shift_as_the_whole_country_does():
+    whole = _simulation(slice(None))
+    expected, freed = _apply_shift(whole, "shift", 0.5)
+    halves = [_simulation(slice(0, 2)), _simulation(slice(2, 4))]
+    totals = national_constants.add_up([national_constants.shift_totals(sim) for sim in halves])
+    national = national_constants.national_totals(totals)
+    branches = []
+    for sim in halves:
+        branch, national_freed = _apply_shift(sim, "shift", 0.5, national)
+        assert national_freed == pytest.approx(freed)
+        branches.append(branch)
+    for name in expected.inputs:
+        together = np.concatenate([branch.inputs[name] for branch in branches])
+        assert together.tolist() == pytest.approx(expected.inputs[name].tolist()), name
+    # Alone, a group would use its own factor.
+    alone, _ = _apply_shift(_simulation(slice(0, 2)), "shift", 0.5)
+    gains = "long_term_capital_gains"
+    assert abs(alone.inputs[gains][0] - expected.inputs[gains][0]) > 1
+    with pytest.raises(ValueError, match="must be positive"):
+        _apply_shift(halves[0], "shift", 0.5, national._replace(capital=0.0))
+
+
+def test_sums_over_groups_give_the_whole_run_s_results():
+    r = np.random.default_rng(0)
+    weights = r.uniform(1, 9, 40)
+    whole = {
+        name: r.uniform(0, 1e5, 40)
+        for name in (
+            "household_net_income",
+            "household_net_income_including_health_benefits",
+            "household_market_income",
+            "income_tax",
+            "state_income_tax",
+            "healthcare_benefit_value",
+            "medicaid_cost",
+            "per_capita_chip",
+            "assigned_aca_ptc",
+        )
+    }
+    poverty = "spm_unit_is_in_spm_poverty"
+    whole[poverty] = (r.random(40) < 0.3) * 1.0
+    # Poverty counts people, who have weights of their own.
+    weight_of = {name: r.uniform(1, 9, 40) if name == poverty else weights for name in whole}
+
+    def simulation(rows):
+        return ResultSimulation(
+            {
+                name: ResultSeries(values[rows], weight_of[name][rows])
+                for name, values in whole.items()
+            }
+        )
+
+    expected = metrics.extract_results(simulation(slice(None)), "10% shift")
+    for field, name in (
+        ("spm_poverty_rate", poverty),
+        ("mean_net_income", "household_net_income"),
+        ("mean_market_income", "household_market_income"),
+    ):
+        average = np.average(whole[name], weights=weight_of[name])
+        assert expected[field] == pytest.approx(average), field
+    sums = national_constants.add_up(
+        [
+            metrics.result_sums(metrics.result_series(simulation(rows)))
+            for rows in (slice(0, 13), slice(13, 40))
+        ]
+    )
+    series = metrics.result_series(simulation(slice(None)))
+    distribution = metrics.distribution_measures(
+        *(
+            series[name]
+            for name in ("net_income", "net_income_including_health_benefits", "market_income")
+        )
+    )
+    found = metrics.results("10% shift", sums, distribution)
+    assert found.keys() == {name for name in expected if not name.startswith("_")}
+    for name, value in found.items():
+        assert value == (pytest.approx(expected[name]) if name != "label" else "10% shift"), name
+
+
+def test_small_health_gaps_in_every_group_fail_together():
+    """Each group may miss by under $1 million; twenty of them together may not."""
+    name = "the shares differ"
+    group = {name: {"residual": 0.9e6, "scale": 1e10}}
+    health_tanf.check_national_gaps(group)
+    with pytest.raises(AssertionError, match=r"the shares differ \(\$18,000,000 weighted\)"):
+        health_tanf.check_national_gaps(national_constants.add_up([group] * 20))
+    # A millionth of the spending is still rounding.
+    large = {name: {"residual": 0.9e6, "scale": 1e12}}
+    health_tanf.check_national_gaps(national_constants.add_up([large] * 20))
+
+
+# --- What may leave the machine ------------------------------------------------
+
+
+def test_an_upload_may_hold_totals_only(tmp_path):
+    row = {f"field_{chr(97 + i % 26)}{chr(97 + i // 26)}": 1.0 for i in range(90)}
+    states = {f"S{i}": {"tax": 1.0} for i in range(51)}
+    run_unit.check_upload({"rows": [row] * 60, "states": states, "none": None})
+    for name, records in {
+        "4,000 draws": [0.1] * 4000,
+        "61 rows": [{"income": 1.0}] * 61,
+        "a table by household id": {str(i): 1.0 for i in range(61)},
+        "a table by household name": {f"household_{i}": {"x": 1} for i in range(61)},
+        "a table by household letters": {name: {"x": 1.0} for name in list(row)[:61]},
+        "4,000 named draws": {
+            f"draw_{chr(97 + i % 26)}{chr(97 + i // 26 % 26)}{chr(97 + i // 676)}": 0.1
+            for i in range(4000)
+        },
+        "a long row that holds a list": {**row, "draws": [1.0]},
+        "draws in blocks": [[0.1] * 60] * 60,
+        "an array": np.zeros(3),
+        "a missing number": float("nan"),
+    }.items():
+        path = tmp_path / "upload.json"
+        with pytest.raises(ValueError):
+            run_unit.write_upload({"unit": {name: records}}, path)
+        assert not path.exists(), name
+
+
+# --- Adding up the groups ------------------------------------------------------
+
+
+def test_a_relative_index_takes_the_largest_group_and_not_the_sum():
+    assert run_unit._largest_drift([0.1, 0.3, 0.2]) == 0.3
+    assert run_unit._largest_drift([0.0, 0.0]) == 0.0
+    assert run_unit._largest_drift([None, None]) is None
+
+
+def test_every_group_must_scale_capital_by_the_country_s_factor():
+    national = national_constants.NationalTotals(labor=1e13, capital=2e12)
+    before = [{"gains": 5e11, "rent": 5e11}, {"gains": 1e12, "rent": 0.0}]
+    after = [{k: v * 1.5 for k, v in group.items()} for group in before]
+    run_unit.check_one_factor(10, national, before, after)
+    run_unit.check_one_factor(0, national, before, before)
+    after[1]["gains"] = 1.6e12
+    with pytest.raises(ValueError, match="group 2 scaled capital income by 1.600000"):
+        run_unit.check_one_factor(10, national, before, after)
+
+
+def _interval_and_levels():
+    """An interval, and the two levels whose reported changes it should hold."""
+    components = {
+        name: 0.0
+        for name in (
+            "household_tax_before_refundable_credits",
+            "employer_payroll_tax",
+            "household_refundable_tax_credits",
+            "household_benefits",
+            "household_market_income",
+            "household_net_income",
+            # The charts' lines, which net_fiscal_impact also adds up.
+            "fed_income_tax_before_refundable_credits",
+            "employee_social_security_tax",
+            "employee_medicare_tax",
+            "self_employment_tax",
+            "state_tax_before_refundable_credits",
+            "state_refundable_credits",
+            "state_benefits",
+            "tanf",
+            *fiscal.HEALTH_TANF_KEYS,
+        )
+    }
+    state = dict.fromkeys(
+        (
+            "household_state_tax_before_refundable_credits",
+            "household_refundable_state_tax_credits",
+            "household_state_benefits",
+            *fiscal.HEALTH_TANF_KEYS,
+        ),
+        0.0,
+    )
+    before = {
+        "results": {"people_in_poverty": 10.0, "people": 100.0},
+        "components": components,
+        "states": {"CA": state, "NY": state},
+    }
+    after = {
+        "results": {"people_in_poverty": 12.0, "people": 100.0},
+        "components": {**components, "employer_payroll_tax": 5e9},
+        "states": {
+            "CA": {**state, "household_state_tax_before_refundable_credits": 2e9},
+            "NY": state,
+        },
+    }
+    interval = {
+        "revenue": {"total_rev_change_b": 5.0},
+        "poverty": {"baseline_poverty_percent": 10.0, "change_points": 2.0},
+        "states": {"CA": {"state_net_change_b": 2.0}, "NY": {"state_net_change_b": 0.0}},
+    }
+    return interval, before, after
+
+
+@pytest.mark.parametrize("credit_in_lines", [False, True])
+def test_a_household_s_net_revenue_counts_each_program_once(credit_in_lines, monkeypatch):
+    values = {
+        "household_tax_before_refundable_credits": 10_000.0,
+        "employer_payroll_tax": 2_000.0,
+        "household_refundable_tax_credits": 900.0,
+        health_tanf.PTC_IN_FORCE: 400.0,
+        "household_benefits": 700.0,
+        "household_state_tax_before_refundable_credits": 3_000.0,
+        "household_refundable_state_tax_credits": 50.0,
+        "household_state_benefits": 60.0,
+    }
+    frame = {
+        "tanf_in_state_benefits": 7.0,
+        "health_total": 1_100.0,
+        "tanf_charge": 5.0,
+        "state_health": 300.0,
+    }
+    monkeypatch.setattr(health_tanf, "ptc_in_credit_lines", lambda sim, year: credit_in_lines)
+    sim = SimpleNamespace(calculate=lambda variable, map_to, period: [values[variable]])
+    everyone, state = fiscal.household_net_revenue(sim, 2026, frame)
+    # Taxes less credits, benefits and health. State benefits can repeat part of
+    # TANF, which counts once, and the health line can hold the premium credit.
+    credits = 500 if credit_in_lines else 900
+    assert everyone.tolist() == [10_000 + 2_000 - credits - 700 + 7 - 1_100]
+    assert state.tolist() == [3_000 - 50 - 60 - 5 - 300]
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (lambda i: i["revenue"].update(total_rev_change_b=5.00001), "revenue change: the house"),
+        (lambda i: i["states"]["CA"].update(state_net_change_b=1.9), "CA change: the house"),
+        (lambda i: i["states"].pop("NY"), "covers other states"),
+        (lambda i: i["poverty"].update(baseline_poverty_percent=10.1), "poverty rate"),
+        (lambda i: i["poverty"].update(change_points=-2.0), "poverty change"),
+    ],
+)
+def test_an_interval_around_another_change_is_refused(change, message):
+    interval, before, after = _interval_and_levels()
+    run_unit.check_interval_measures_the_line(interval, before, after)
+    change(interval)
+    with pytest.raises(ValueError, match=message):
+        run_unit.check_interval_measures_the_line(interval, before, after)
+
+
+def test_pooling_restores_the_file_s_order_and_finds_each_household_once():
+    parts = [
+        {"row": np.array([1, 3]), "income": np.array([10.0, 30.0])},
+        {"row": np.array([0, 2]), "income": np.array([0.0, 20.0])},
+    ]
+    assert run_unit.pool(parts, 4)["income"].tolist() == [0.0, 10.0, 20.0, 30.0]
+    with pytest.raises(ValueError, match="each of the file's 5 households once"):
+        run_unit.pool(parts, 5)
+    parts[1]["row"] = np.array([0, 1])
+    with pytest.raises(ValueError, match="each of the file's 4 households once"):
+        run_unit.pool(parts, 4)
+
+
+def test_group_order_would_change_the_deciles():
+    """Many households tie at zero income, and ties fall in row order."""
+    income = np.array([0.0] * 12 + [5.0] * 8)
+    net = np.arange(20.0)
+    weight = np.ones(20)
+    in_order = _decile_stats(net, weight, baseline_deciles(income, weight))
+    group_order = np.concatenate([np.arange(0, 20, 2), np.arange(1, 20, 2)])
+    shuffled = _decile_stats(
+        net[group_order], weight, baseline_deciles(income[group_order], weight)
+    )
+    found, _ = check_state_groups.differences(in_order, shuffled)
+    assert any("mean_net" in problem for problem in found)
+
+
+def test_a_failed_group_runs_once_more_and_then_stops_the_unit(tmp_path, monkeypatch):
+    codes = []
+
+    def run(command, cwd):
+        assert command[-2] == "--one-group"
+        return SimpleNamespace(returncode=codes.pop(0))
+
+    monkeypatch.setattr(run_unit.subprocess, "run", run)
+    task = {"file": "group_00.h5", "sums": str(tmp_path / "result_00.json")}
+    codes = [1, 0]
+    run_unit._run_in_process_of_its_own(task)
+    assert codes == []
+    codes = [1, 1, 0]
+    with pytest.raises(RuntimeError, match="group_00.h5 failed twice"):
+        run_unit._run_in_process_of_its_own(task)
+    assert codes == [0]
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("fails", ["the second group", "adding up"])
+def test_household_columns_do_not_outlive_a_unit_that_fails(fails, tmp_path, monkeypatch):
+    plan = {"groups": [{"file": "group_00.h5"}, {"file": "group_01.h5"}]}
+    constants = {"totals": TOTALS, "dataset_end_year": 2026}
+
+    def run(task):
+        for name in ("sums", "columns"):
+            with open(task[name], "w") as out:
+                out.write("records")
+        if fails == "the second group" and task["file"] == "group_01.h5":
+            raise RuntimeError(fails)
+
+    def load_groups(plan, tasks):
+        assert len(list(tmp_path.iterdir())) == 4
+        raise RuntimeError(fails)
+
+    monkeypatch.setattr(run_unit, "load_groups", load_groups)
+    with pytest.raises(RuntimeError, match=fails):
+        run_unit.run_unit(plan, constants, [0], str(tmp_path), run=run)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_two_groups_may_not_hold_one_state():
+    with pytest.raises(ValueError, match="two groups hold"):
+        run_unit._join_states([{"CA": {}}, {"CA": {}}])
+
+
+def test_an_engine_that_adds_up_across_households_somewhere_new_is_refused():
+    known = run_unit.STATE_AGGREGATES | {"household_income_decile"}
+    run_unit.check_engine_list(known)
+    with pytest.raises(RuntimeError, match="new_national_rank"):
+        run_unit.check_engine_list(known | {"new_national_rank"})
+
+
+# --- The sampling interval -----------------------------------------------------
+
+
+def _interval_columns(n=400, seed=1):
+    r = np.random.default_rng(seed)
+    people = r.uniform(500, 5000, n)
+    poor = r.random(n) < 0.2
+    leave = poor & (r.random(n) < 0.1)
+    enter = ~poor & (r.random(n) < 0.02)
+    return {
+        "survey_household": np.arange(n) % 300,
+        "state": r.choice(["CA", "NY", "WY"], n),
+        "people": people,
+        "poor_before": people * poor,
+        "leave_poverty": people * leave,
+        "enter_poverty": people * enter,
+        "revenue_change": r.normal(-1e6, 5e6, n),
+        "state_net_change": r.normal(-1e5, 1e6, n),
+    }
+
+
+def test_the_interval_repeats_a_plain_resampling():
+    columns = _interval_columns()
+    found = sampling_interval.summary(columns, draws=200, seed=7)
+    frame = pd.DataFrame(columns)
+    by_survey = frame.drop(columns="state").groupby("survey_household").sum()
+    change = by_survey["enter_poverty"] - by_survey["leave_poverty"]
+    population = by_survey["people"].sum()
+    rng = np.random.default_rng(7)
+    rates, revenues, wyoming = [], [], []
+    in_wyoming = (
+        frame["state_net_change"].where(frame["state"] == "WY", 0).groupby(
+            frame["survey_household"]
+        ).sum()
+    )
+    for _ in range(200):
+        drawn = rng.integers(0, 300, 300)
+        people = by_survey["people"].iloc[drawn].sum()
+        rates.append(100 * change.iloc[drawn].sum() / people)
+        revenues.append(by_survey["revenue_change"].iloc[drawn].sum() / people * population / 1e9)
+        wyoming.append(in_wyoming.iloc[drawn].sum() / people * population / 1e9)
+    assert found["clusters"] == 300
+    poverty, revenue = found["poverty"], found["revenue"]
+    assert poverty["change_points"] == pytest.approx(100 * change.sum() / population)
+    assert poverty["change_points"] == pytest.approx(
+        poverty["enter_poverty_points"] - poverty["leave_poverty_points"]
+    )
+    assert poverty["interval_95_points"] == pytest.approx(np.percentile(rates, [2.5, 97.5]))
+    assert poverty["clusters_that_move"] == int(
+        ((by_survey["enter_poverty"] + by_survey["leave_poverty"]) > 0).sum()
+    )
+    assert revenue["interval_95_b"] == pytest.approx(np.percentile(revenues, [2.5, 97.5]))
+    assert revenue["standard_error_b"] == pytest.approx(np.std(revenues, ddof=1))
+    assert found["states"]["WY"]["interval_95_b"] == pytest.approx(
+        np.percentile(wyoming, [2.5, 97.5])
+    )
+    # The summary may leave the machine. The draws behind it may not.
+    run_unit.check_upload(found)
+
+
+# --- Joining units -------------------------------------------------------------
+
+
+def _metadata(**changes):
+    return {
+        "run_date": "2027-01-22",
+        "dataset_sha256": "a" * 64,
+        "code_commit": COMMIT,
+        "policyengine_version": "6.31.4",
+        "policyengine_us_version": "2.247.2",
+        "labor_income_vars": list(LABOR_VARS),
+        **changes,
+    }
+
+
+def _unit(shifts, **changes):
+    metadata = _metadata()
+    return {
+        "study": "income_shift",
+        "year": 2026,
+        "dataset_end_year": 2026,
+        "metadata": metadata,
+        "constants": {"dataset_end_year": 2026, "totals": TOTALS, "metadata": metadata},
+        "levels": [{"shift_pct": shift} for shift in shifts],
+        **changes,
+    }
+
+
+def test_units_of_one_run_join():
+    units = {"a": _unit([0, 10]), "b": _unit([20], metadata=_metadata(run_date="2027-01-23"))}
+    assert join_units.problems_in(units, [0, 10, 20]) == []
+
+
+def _constants(**changes):
+    return {"dataset_end_year": 2026, "totals": TOTALS, "metadata": _metadata(), **changes}
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        (
+            {"dataset_end_year": 2036, "constants": _constants(dataset_end_year=2036)},
+            "differ in constants.dataset_end_year, dataset_end_year",
+        ),
+        ({"dataset_end_year": 2036}, "dataset_end_year: 2036 here and 2026 in the first pass"),
+        ({"metadata": _metadata(dataset_sha256="b" * 64)}, "differ in metadata.dataset_sha256"),
+        ({"metadata": _metadata(policyengine_us_version="2.247.3")}, "policyengine_us_version"),
+        ({"metadata": _metadata(code_commit="d" * 40)}, "differ in metadata.code_commit"),
+        ({"metadata": _metadata(code_commit=COMMIT + "-dirty")}, "uncommitted changes"),
+        ({"metadata": _metadata(code_commit=None)}, "metadata.code_commit is missing"),
+        (
+            {"metadata": _metadata(policyengine_bundle={"parameter_overrides": {"m": 1.0}})},
+            "parameter_overrides",
+        ),
+        (
+            {"constants": _constants(totals={**TOTALS, "capital_income": {"gains": 2.1e12}})},
+            "differ in constants.totals.capital_income.gains",
+        ),
+        ({"levels": [{"shift_pct": 10}]}, r"hold levels \[0, 10, 10\]"),
+        ({"levels": [{"shift_pct": 0}, {"shift_pct": 20}]}, "expected one baseline, found 2"),
+    ],
+)
+def test_units_of_different_runs_do_not_join(changes, message, tmp_path, capsys):
+    units = {"a": _unit([0, 10]), "b": _unit([20], **changes)}
+    found = "\n".join(join_units.problems_in(units, [0, 10, 20]))
+    assert re.search(message, found), found
+    paths = []
+    for name, unit in units.items():
+        paths.append(str(tmp_path / f"{name}.json"))
+        (tmp_path / f"{name}.json").write_text(json.dumps(unit))
+    out = tmp_path / "sweep.json"
+    assert join_units.main([str(out), *paths, "--levels", "0,10,20"]) == 1
+    assert "NOT JOINED" in capsys.readouterr().out
+    assert not out.exists()
+
+
+# --- The comparison ------------------------------------------------------------
+
+
+def test_the_comparison_walks_every_number():
+    whole = {
+        "scenarios": [{"net_gini": 0.5, "total_rev_change_b": -150.0, "label": "10% shift"}],
+        "facts": {"labor_income_t": 11.0},
+    }
+    assert check_state_groups.differences(whole, copy.deepcopy(whole)) == ([], 0.0)
+
+    def gaps(change):
+        other = copy.deepcopy(whole)
+        change(other)
+        return check_state_groups.differences(whole, other)[0]
+
+    row = lambda o: o["scenarios"][0]  # noqa: E731
+    assert gaps(lambda o: row(o).update(net_gini=0.5 + 0.9e-6)) == []
+    assert gaps(lambda o: row(o).update(total_rev_change_b=-150 + 0.9e-6)) == []
+    assert len(gaps(lambda o: row(o).update(net_gini=0.5 + 1.1e-6))) == 1
+    assert len(gaps(lambda o: row(o).update(total_rev_change_b=-150 + 1.1e-6))) == 1
+    # $1,000 in a field in trillions.
+    assert len(gaps(lambda o: o["facts"].update(labor_income_t=11 + 1.1e-9))) == 1
+    assert len(gaps(lambda o: row(o).update(label="20% shift"))) == 1
+    assert len(gaps(lambda o: row(o).update(new_field=0.0))) == 1
+    assert len(gaps(lambda o: row(o).pop("net_gini"))) == 1
