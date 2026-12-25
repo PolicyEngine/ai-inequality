@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import subprocess
 from datetime import datetime, timezone
 
@@ -56,6 +57,11 @@ def file_sha256(path):
         return hashlib.file_digest(source, "sha256").hexdigest()
 
 
+def is_sha256(value):
+    """Whether ``value`` is a sha256 in hex, not a placeholder for one."""
+    return isinstance(value, str) and re.fullmatch("[0-9a-f]{64}", value) is not None
+
+
 def dataset_sha256(bundle):
     """The sha256 of the data file behind a run, from its policyengine record.
 
@@ -65,7 +71,7 @@ def dataset_sha256(bundle):
     5.0.1 writes the release's there whatever file it loads.
     """
     recorded = bundle.get("runtime_dataset_sha256")
-    if recorded:
+    if is_sha256(recorded):
         return recorded
     for field in ("runtime_dataset_source", "runtime_dataset_uri"):
         path = bundle.get(field)

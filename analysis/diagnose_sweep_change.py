@@ -1,8 +1,9 @@
 """Split the sweep rerun's change from the published sweep into its sources.
 
-The published sweep (``src/data/shiftSweepData.json`` on main) ran on the
-runtime and microdata the rerun pins: policyengine 5.0.1, policyengine-us
-1.764.6 and build p. Its code differed from the rerun's in three ways that move
+The published sweep here is the one ``PUBLISHED_REF`` holds
+(``src/data/shiftSweepData.json`` at that commit), not the one on main now. It
+ran on the runtime and microdata the rerun pins: policyengine 5.0.1,
+policyengine-us 1.764.6 and build p. Its code differed from the rerun's in three ways that move
 results, before this branch counted TANF once and counted health coverage:
 
 - each shifted branch spread its state's fixed Medicaid spending over that
@@ -101,6 +102,18 @@ DISTRIBUTION = (
 
 #: The labor income the published shift cut.
 PUBLISHED_LABOR_VARS = ("employment_income", "self_employment_income")
+#: What it did, for the record of a run that puts it back.
+PUBLISHED_DESCRIPTION = (
+    "Positive employment and self-employment income fall by the selected share, "
+    "and the same weighted total goes to positive capital income: long- and "
+    "short-term capital gains, taxable interest, qualified and non-qualified "
+    "dividends, and rental income. We scale every positive amount by one common "
+    "factor, so each person gains in proportion to the capital income they "
+    "already receive, and losses stay as they are. Income from specified service "
+    "businesses, tips, overtime premiums, retirement deferrals and business wage "
+    "bills stay at their baseline values. We simulate current law with no "
+    "behavioral responses."
+)
 
 
 def _price_medicaid_over_own_enrollees(branch, denominator, year):
@@ -174,6 +187,7 @@ def configuration(name):
         policyengine_runtime.NET_INCOME_EXCLUDED_BENEFITS,
         labor_capital_shift.cut_labor,
         compute_shift_sweep.LABOR_VARS,
+        compute_shift_sweep.SHIFT_SWEEP_DESCRIPTION,
         run_record.LABOR_VARS,
     )
     calls = {"baseline": 0, "own_enrollees": 0, "other": 0}
@@ -194,6 +208,7 @@ def configuration(name):
             labor_capital_shift.cut_labor = _published_cut_labor
             # The run records the labor income it cut, and totals it.
             compute_shift_sweep.LABOR_VARS = PUBLISHED_LABOR_VARS
+            compute_shift_sweep.SHIFT_SWEEP_DESCRIPTION = PUBLISHED_DESCRIPTION
             run_record.LABOR_VARS = PUBLISHED_LABOR_VARS
         yield {**settings, "medicaid_pricing_calls": calls}
     finally:
@@ -202,6 +217,7 @@ def configuration(name):
             policyengine_runtime.NET_INCOME_EXCLUDED_BENEFITS,
             labor_capital_shift.cut_labor,
             compute_shift_sweep.LABOR_VARS,
+            compute_shift_sweep.SHIFT_SWEEP_DESCRIPTION,
             run_record.LABOR_VARS,
         ) = saved
 

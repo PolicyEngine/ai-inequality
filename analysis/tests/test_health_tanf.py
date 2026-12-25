@@ -1290,14 +1290,21 @@ def test_the_shift_reaches_service_business_income_on_policyengine():
         assert tax(branch) == pytest.approx(tax(base) * keep, rel=1e-3, abs=1e-6)
 
 
-def test_two_level_sweep_rows_add_up():
+def test_two_level_sweep_rows_add_up(tmp_path):
     pytest.importorskip("policyengine_us")
 
     result = sweep.run_shift_sweep(
         shift_levels=[0.0, 0.5],
         microsim_factory=_microsimulation,
-        microdata_output_dir=None,
+        microdata_output_dir=tmp_path,
     )
+    # The export passes its own checks against another simulation of the same households.
+    from analysis.income_distribution_breakdown import build_income_distribution_payload
+
+    payload = build_income_distribution_payload(
+        tmp_path / "baseline.csv.gz", tmp_path / "manifest.json", lambda: _microsimulation()
+    )
+    assert payload["source"]["policyengine_us_version"]
     baseline, half = result["scenarios"]
     assert baseline["total_rev_change_b"] == 0.0
     branch_metadata = result["metadata"]["branch_arrays"]

@@ -591,7 +591,12 @@ def test_the_configurations_route_and_count_medicaid_pricing(monkeypatch):
     from analysis import health_tanf, labor_inputs, policyengine_runtime, run_record
 
     shift = _stand_in(monkeypatch, "labor_capital_shift", cut_labor=object())
-    sweep = _stand_in(monkeypatch, "compute_shift_sweep", LABOR_VARS=labor_inputs.LABOR_VARS)
+    sweep = _stand_in(
+        monkeypatch,
+        "compute_shift_sweep",
+        LABOR_VARS=labor_inputs.LABOR_VARS,
+        SHIFT_SWEEP_DESCRIPTION="today's",
+    )
     setter, excluded = shift.cut_labor, policyengine_runtime.NET_INCOME_EXCLUDED_BENEFITS
     priced = []
     baseline_pricing = _baseline_pricing(priced)
@@ -606,6 +611,8 @@ def test_the_configurations_route_and_count_medicaid_pricing(monkeypatch):
         # The run totals and records the two inputs that the published shift cut.
         published = ("employment_income", "self_employment_income")
         assert sweep.LABOR_VARS == published
+        assert "specified service businesses, tips" in sweep.SHIFT_SWEEP_DESCRIPTION
+        assert "stay at their baseline values" in sweep.SHIFT_SWEEP_DESCRIPTION
         assert run_record.run_record({})["labor_income_vars"] == list(published)
     assert priced == []
     for name in ("medicaid_at_baseline", "head_start_excluded"):
@@ -622,6 +629,7 @@ def test_the_configurations_route_and_count_medicaid_pricing(monkeypatch):
     assert policyengine_runtime.NET_INCOME_EXCLUDED_BENEFITS == excluded
     assert shift.cut_labor is setter
     assert sweep.LABOR_VARS == run_record.LABOR_VARS == labor_inputs.LABOR_VARS
+    assert sweep.SHIFT_SWEEP_DESCRIPTION == "today's"
 
 
 def test_a_baseline_pricing_that_sets_nothing_counts_as_own_enrollees(monkeypatch):
@@ -685,7 +693,8 @@ def test_run_records_how_the_sweep_priced_medicaid(monkeypatch, tmp_path):
         return {"metadata": {}, "scenarios": [{"shift_pct": 0}, {"shift_pct": 10}]}
 
     _stand_in(
-        monkeypatch, "compute_shift_sweep", run_shift_sweep=run_shift_sweep, LABOR_VARS=("wages",)
+        monkeypatch, "compute_shift_sweep", run_shift_sweep=run_shift_sweep, LABOR_VARS=("wages",),
+        SHIFT_SWEEP_DESCRIPTION="today's",
     )
     _stand_in(monkeypatch, "compute_decile_impacts", decile_impacts=lambda folder: {"scenarios": []})
     for name in diagnose.RUNS:

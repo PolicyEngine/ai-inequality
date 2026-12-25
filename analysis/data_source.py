@@ -13,7 +13,8 @@ from __future__ import annotations
 import re
 from datetime import datetime
 
-SHA256 = re.compile(r"[0-9a-f]{64}")
+from .run_record import is_sha256
+
 #: The folder of a Microcosm national build in a data file's location.
 RELEASE_FOLDER = re.compile(r"/releases/microcosm-us-\d{4}-national/([^/@]+)/")
 #: A build id's last part: a UTC date, with or without the time.
@@ -24,7 +25,7 @@ COMMIT = re.compile(r"[0-9a-f]{7,40}")
 
 def checked_sha256(value):
     """``value`` if it is a sha256 in hex, and otherwise an error."""
-    if not isinstance(value, str) or not SHA256.fullmatch(value):
+    if not is_sha256(value):
         raise ValueError(f"no sha256 for the data file (found {value!r})")
     return value
 
