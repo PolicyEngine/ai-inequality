@@ -37,6 +37,7 @@ from .metrics import results
 from .national_constants import record_problems
 from .run_record import DIRTY, is_sha256, without_location
 from .run_unit import check_levels
+from .state_groups import STATES
 
 #: What a unit's own record must hold (``run_record``).
 REQUIRED = (
@@ -78,6 +79,41 @@ def _shared(unit):
     return {**shared, "constants": constants}
 
 
+def _incomplete(unit):
+    """What a unit lacks, or says two ways, as messages.
+
+    A state or an amount left out of one level would count as zero in its change.
+    """
+    constants, metadata = unit["constants"], unit["metadata"]
+    found = [
+        f"{key} is {value!r}, and its constants say {constants.get(key)!r}"
+        for key, value in (("study", unit.get("study")), ("year", unit.get("year")))
+        if value != constants.get(key)
+    ]
+    if metadata.get("year") != unit.get("year"):
+        found.append(f"metadata.year is {metadata.get('year')!r}, not {unit.get('year')!r}")
+    found += upload.missing(constants.get("totals"), upload.TOTALS, "constants.totals")
+    for key in ("baseline_fact_sums", "groups"):
+        found += upload.missing(unit.get(key), upload.UNIT[key], key)
+    states = sorted(s for group in unit.get("groups") or () for s in group.get("states") or ())
+    if states != sorted(STATES):
+        found.append("the groups don't hold each state once")
+    shifts = [level["shift_pct"] for level in unit["levels"]]
+    for shift, level in zip(shifts, unit["levels"]):
+        found += upload.missing(level, upload.LEVEL, f"level {shift}")
+        deciles = [row.get("decile") for row in level.get("deciles") or ()]
+        if deciles != list(range(1, 11)):
+            found.append(f"level {shift}: its deciles aren't 1 to 10")
+    if 0 in shifts:
+        charts = {k: v for k, v in upload.CHARTS.items() if k != "source"}
+        found += upload.missing(unit.get("income_charts"), charts, "income_charts")
+    if "interval" in unit:
+        found += upload.missing(unit["interval"], upload.INTERVAL, "interval")
+        if (unit["interval"] or {}).get("shift_pct") not in shifts:
+            found.append("its interval is for a level it doesn't hold")
+    return found
+
+
 def problems_in(units, levels, committed=True):
     """Why the units don't make one run, as messages. ``units`` maps names to contents.
 
@@ -100,6 +136,7 @@ def problems_in(units, levels, committed=True):
                 unit["constants"], metadata, unit["dataset_end_year"]
             )
         ]
+        found += [f"{name}: {problem}" for problem in _incomplete(unit)]
     (first_name, first), *others = units.items()
     for name, unit in others:
         differs = _differences(_shared(first), _shared(unit))

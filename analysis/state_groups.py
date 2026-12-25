@@ -57,13 +57,19 @@ def sha256(path):
 
 
 def check_work_dir(work_dir, output_dir):
-    """Refuse to keep household records in a folder whose files are uploaded."""
+    """``work_dir`` as one path without links, for the caller to use from here on.
+
+    Refuses to keep household records in a folder whose files are uploaded. The
+    path given won't do: ``out/link/..`` is one folder to the system and another
+    once a program shortens it.
+    """
     work, output = (os.path.realpath(folder or ".") for folder in (work_dir, output_dir))
     if os.path.commonpath([work, output]) == output:
         raise ValueError(
             f"--work-dir takes household records, so it can't be in {output}, "
             "where the output goes. Give a folder outside it"
         )
+    return work
 
 
 def plan_groups(people_by_state, groups=GROUPS, max_people=MAX_PEOPLE):
@@ -154,17 +160,16 @@ def survey_households(person, household, home):
 
 
 def _states_of(household):
-    states = household["state_fips"].to_numpy()
-    whole = states.astype(int)
-    if (whole != states).any():
-        raise ValueError("state_fips holds a value that isn't a whole number")
-    found = set(whole.tolist())
-    if found != STATES:
+    states = pd.to_numeric(household["state_fips"], errors="coerce").to_numpy(dtype=float)
+    known = np.isin(states, sorted(STATES))
+    lacking = sorted(STATES - {int(state) for state in np.unique(states[known])})
+    if lacking or not known.all():
+        # Not the values: a wrong column here could hold ids.
         raise ValueError(
-            f"the file must hold the 50 states and DC: missing {sorted(STATES - found)}, "
-            f"unknown {sorted(found - STATES)}"
+            f"the file must hold the 50 states and DC: it lacks {lacking}, and "
+            f"{int((~known).sum())} households name no state"
         )
-    return whole
+    return states.astype(int)
 
 
 def cut(source, folder, groups=GROUPS, max_people=MAX_PEOPLE):

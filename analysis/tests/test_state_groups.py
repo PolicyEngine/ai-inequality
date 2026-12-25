@@ -216,7 +216,7 @@ def _repeat_a_household(made):
 @pytest.mark.parametrize(
     ("change", "message"),
     [
-        (_drop_a_state, r"missing \[56\]"),
+        (_drop_a_state, r"lacks \[56\], and 0 households name no state"),
         *((_join_two_units(u), f"a {u} crosses households") for u in state_groups.UNITS[1:]),
         (_claim_from_next_door, "medicaid_claiming_tax_unit_id crosses households"),
         (_repeat_a_household, "household_id must be unique"),
@@ -226,6 +226,17 @@ def test_the_cut_refuses_a_file_it_would_split(made, tmp_path, change, message):
     path = _file(change(made), tmp_path)
     with pytest.raises(ValueError, match=message):
         state_groups.cut(path, tmp_path / "groups", groups=6)
+
+
+def test_a_wrong_state_column_is_counted_and_not_repeated(made, tmp_path):
+    for value in ("household_8675309", 8675309.0, 6.5, np.nan):
+        text = isinstance(value, str)
+        states = made["household"]["state_fips"].astype(str if text else float)
+        states.iloc[-3:] = value
+        path = _file({**made, "household": made["household"].assign(state_fips=states)}, tmp_path)
+        with pytest.raises(ValueError, match="3 households name no state") as refused:
+            state_groups.cut(path, tmp_path / "groups", groups=6)
+        assert "8675309" not in str(refused.value)
 
 
 def test_the_cut_refuses_weights_in_a_table_of_their_own(made, tmp_path):
@@ -452,8 +463,41 @@ def test_an_upload_holds_the_listed_totals_and_nothing_else(tmp_path):
             {"metadata": {"branch_arrays": {"parameter_overrides": {"gov.x": 1.0}}}}, upload.UNIT
         )
     # What a sensitivity run and the engine say of themselves passes.
-    record = {"parameter_overrides": {"gov.hhs.medicaid.x": 0.5}, "renames": {"a": "b"}, "ok": True}
+    record = {
+        "parameter_overrides": {"gov.hhs.medicaid.x": 0.5},
+        "legacy_input_renames": {"old_name": "new_name"},
+        "runtime_packages": {"policyengine-core": "3.49.44"},
+        "certified_by": None,
+    }
     upload.check({"metadata": {"policyengine_bundle": record}}, upload.UNIT)
+
+
+HOUSEHOLD = {"household_id": "8675309", "income": "51234.56"}
+
+
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        {"policyengine_bundle": {"preview": HOUSEHOLD}},
+        {"policyengine_bundle": {"spm": HOUSEHOLD}},
+        {"policyengine_bundle": {"runtime_packages": HOUSEHOLD}},
+        {"policyengine_bundle": {"legacy_input_renames": HOUSEHOLD}},
+        {"policyengine_bundle": {"legacy_input_renames": {"household_8675309": "income"}}},
+        {"policyengine_bundle": {"net_income_excluded_benefits": ["8675309", "51234.56"]}},
+        {"policyengine_bundle": {"model_version": "household 8675309"}},
+        {"health_tanf_programs": {"preview": [HOUSEHOLD]}},
+        {"health_tanf_programs": {"state": ["8675309"]}},
+        {"branch_arrays": HOUSEHOLD},
+        {"labor_income_vars": ["8675309"]},
+        {"run_date": "8675309"},
+        {"code_commit": "8675309"},
+        {"dataset_sha256": "8675309"},
+    ],
+)
+def test_a_household_written_as_text_is_no_part_of_a_run_s_record(metadata):
+    with pytest.raises(ValueError) as refused:
+        upload.check({"metadata": metadata}, upload.UNIT)
+    assert "8675309" not in str(refused.value) and "51234" not in str(refused.value)
 
 
 MARKER = "household_8675309"
@@ -516,7 +560,40 @@ def test_household_records_stay_out_of_the_folder_that_is_uploaded(tmp_path, mon
     assert list(out.iterdir()) == []
     # Beside it, above it, or under a name that only starts the same.
     for work in (tmp_path / "work", tmp_path, tmp_path / "out-work"):
-        state_groups.check_work_dir(work, out)
+        assert state_groups.check_work_dir(work, out) == str(work.resolve())
+
+
+def test_household_records_go_to_the_folder_that_was_checked(tmp_path, monkeypatch):
+    """``out/current/..`` is ``scratch`` to the system and ``out`` once shortened."""
+    out, scratch = tmp_path / "out", tmp_path / "scratch"
+    out.mkdir()
+    (scratch / "job").mkdir(parents=True)
+    (out / "current").symlink_to(scratch / "job")
+    (tmp_path / "constants.json").write_text(json.dumps(_constants()))
+    used = []
+
+    class Used(Exception):
+        pass
+
+    def stop(folder):
+        used.append(folder)
+        raise Used
+
+    monkeypatch.setattr(state_groups, "cut", lambda path, folder, *a, **k: stop(folder))
+    monkeypatch.setattr(check_state_groups, "whole_run", lambda dataset, levels, work, *a: stop(work))
+    shared = ["--dataset", "x.h5", "--work-dir", f"{out}/current/.."]
+    constants = ["--constants", str(tmp_path / "constants.json")]
+    for main, options in (
+        (check_state_groups.main, ["--output-dir", str(out), "--whole-only"]),
+        (national_constants.main, ["--output", str(out / "c.json"), "--keep-groups"]),
+        (run_unit.main, [*constants, "--levels", "0", "--output", str(out / "u.json")]),
+    ):
+        with pytest.raises(Used):
+            main([*shared, *options])
+    for folder in used:
+        assert Path(folder).is_relative_to(scratch.resolve()), folder
+        assert ".." not in Path(folder).parts
+    assert len(used) == 3
 
 
 def test_a_unit_takes_only_the_listed_parts_of_the_constants():
@@ -844,16 +921,42 @@ def _metadata(**changes):
     }
 
 
+def _complete(fields):
+    """The smallest value with everything ``fields`` lists."""
+    if isinstance(fields, upload.Rows):
+        return [_complete(fields.each) for _ in range(fields.least)]
+    if isinstance(fields, upload.By):
+        return {name: _complete(fields.each) for name in fields.names}
+    if isinstance(fields, dict):
+        return {name: _complete(each) for name, each in fields.items()}
+    return {upload.NUMBER: 1.0, upload.TEXT: "text", upload.FLAG: True}[fields]
+
+
+def _level(shift):
+    level = {**_complete(upload.LEVEL), "shift_pct": shift}
+    for i, row in enumerate(level["deciles"]):
+        row["decile"] = i + 1
+    return level
+
+
 def _unit(shifts, **changes):
     metadata = _metadata()
+    charts = {name: each for name, each in upload.CHARTS.items() if name != "source"}
     return {
+        "groups": [
+            {"states": [state], "households": 1, "people": 2}
+            for state in sorted(state_groups.STATES)
+        ],
+        "baseline_fact_sums": _complete(upload.UNIT["baseline_fact_sums"]),
+        **({"income_charts": _complete(charts)} if 0 in shifts else {}),
         "study": "income_shift",
         "year": 2026,
         "dataset_end_year": 2026,
-        "metadata": metadata,
         "constants": _constants(metadata=metadata),
-        "levels": [{"shift_pct": shift} for shift in shifts],
+        "levels": [_level(shift) for shift in shifts],
         **changes,
+        # The first pass's record names no year.
+        "metadata": {"year": 2026, **changes.get("metadata", metadata)},
     }
 
 
@@ -862,12 +965,19 @@ def test_units_of_one_run_join():
     assert join_units.problems_in(units, [0, 10, 20]) == []
 
 
+def _all_totals(**changes):
+    return {
+        kind: {**_complete(incomes), **TOTALS[kind], **changes.get(kind, {})}
+        for kind, incomes in upload.TOTALS.items()
+    }
+
+
 def _constants(**changes):
     return {
         "study": "income_shift",
         "year": 2026,
         "dataset_end_year": 2026,
-        "totals": TOTALS,
+        "totals": _all_totals(),
         "metadata": _metadata(),
         **changes,
     }
@@ -893,7 +1003,7 @@ def _constants(**changes):
         (
             {
                 "constants": _constants(
-                    totals={**TOTALS, "capital_income": {"long_term_capital_gains": 2.1e12}}
+                    totals=_all_totals(capital_income={"long_term_capital_gains": 2.1e12})
                 )
             },
             "differ in constants.totals.capital_income.long_term_capital_gains",
@@ -905,8 +1015,8 @@ def _constants(**changes):
         ({"metadata": _metadata(policyengine_core_version=None)}, "core_version is missing"),
         ({"constants": _constants(study="scenarios")}, "study: the first pass ran 'scenarios'"),
         ({"constants": _constants(year=2030)}, "year: 2026 here and 2030 in the first pass"),
-        ({"levels": [{"shift_pct": 10}]}, r"hold levels \[0, 10, 10\]"),
-        ({"levels": [{"shift_pct": 0}, {"shift_pct": 20}]}, "expected one baseline, found 2"),
+        ({"levels": [_level(10)]}, r"hold levels \[0, 10, 10\]"),
+        ({"levels": [_level(0), _level(20)]}, "expected one baseline, found 2"),
     ],
 )
 def test_units_of_different_runs_do_not_join(changes, message, tmp_path, capsys):
@@ -948,6 +1058,93 @@ def test_jobs_may_keep_one_data_file_at_different_paths():
     assert any("not a sha256" in p for p in join_units.problems_in(units, [0, 10, 20]))
 
 
+def _without(*path):
+    def change(unit):
+        *parents, last = path
+        for key in parents:
+            unit = unit[key]
+        del unit[last]
+
+    return change
+
+
+def _with(value, *path):
+    def change(unit):
+        *parents, last = path
+        for key in parents:
+            unit = unit[key]
+        unit[last] = value
+
+    return change
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (_without("levels", 1, "states", "CA"), "level 10: states: CA is missing"),
+        (_without("levels", 0, "states", "CA"), "level 0: states: CA is missing"),
+        (_without("levels", 1, "states", "CA", "snap"), "level 10: states: CA: snap is missing"),
+        (_with(None, "levels", 1, "states", "CA", "snap"), "states: CA: snap is missing"),
+        (_without("levels", 1, "payroll_states", "NY"), "payroll_states: NY is missing"),
+        (_without("levels", 1, "components", "eitc"), "components: eitc is missing"),
+        (_without("levels", 1, "results", "people"), "results: people is missing"),
+        (_without("levels", 1, "federal_match_check"), "federal_match_check is missing"),
+        (_without("levels", 1, "deciles", 4), "deciles has 9 rows, not 10"),
+        (_with(9, "levels", 1, "deciles", 4, "decile"), "its deciles aren't 1 to 10"),
+        (_without("groups", 3), "the groups don't hold each state once"),
+        (_with([], "groups", 3, "states"), "states has 0 rows, not 1"),
+        (_without("baseline_fact_sums", "households"), "households is missing"),
+        (_without("income_charts", "market"), "income_charts: market is missing"),
+        (_with(2030, "year"), "year is 2030, and its constants say 2026"),
+        (_with(2030, "metadata", "year"), "metadata.year is 2030, not 2026"),
+        (_with("scenarios", "study"), "study is 'scenarios', and its constants say"),
+        (_with({"shift_pct": 10}, "interval"), "interval: revenue is missing"),
+        (_with({"shift_pct": 30}, "interval"), "its interval is for a level it doesn't hold"),
+    ],
+)
+def test_a_unit_that_lacks_a_part_does_not_join(change, message, tmp_path, capsys):
+    unit = copy.deepcopy(_unit([0, 10]))
+    unit["constants"] = _constants()
+    assert join_units.problems_in({"a": unit}, [0, 10]) == []
+    change(unit)
+    found = "\n".join(join_units.problems_in({"a": unit}, [0, 10]))
+    assert message in found, found
+    (tmp_path / "a.json").write_text(json.dumps(unit))
+    out = tmp_path / "sweep.json"
+    assert join_units.main([str(out), str(tmp_path / "a.json"), "--levels", "0,10"]) == 1
+    assert message in capsys.readouterr().out
+    assert not out.exists()
+
+
+def test_a_federal_match_the_engine_does_not_test_can_be_none():
+    unit = _unit([0, 10])
+    for level in unit["levels"]:
+        level["federal_match_check"] = level["medicaid_relative_index_max_abs_diff"] = None
+    assert join_units.problems_in({"a": unit}, [0, 10]) == []
+
+
+def test_the_comparison_runs_both_sides_from_the_lowest_level_up(tmp_path, monkeypatch):
+    class Used(Exception):
+        pass
+
+    def whole_run(dataset, levels, *rest):
+        raise Used(levels)
+
+    monkeypatch.setattr(check_state_groups, "whole_run", whole_run)
+    options = ["--dataset", "x.h5", "--work-dir", str(tmp_path / "work"), "--whole-only"]
+    options += ["--output-dir", str(tmp_path / "out"), "--levels", "0,29,10"]
+    with pytest.raises(Used) as used:
+        check_state_groups.main(options)
+    assert used.value.args == ([0, 10, 29],)
+
+
+def test_levels_run_from_the_lowest_up_however_they_are_listed():
+    assert run_unit.check_levels([0, 29, 10], False) == [0, 10, 29]
+    assert run_unit.check_levels([10, 0], True) == [0, 10]
+    with pytest.raises(ValueError, match="compares level 0 with one shift"):
+        run_unit.check_levels([10, 20], True)
+
+
 def test_a_level_asked_for_or_held_twice_does_not_join():
     # Asking for it twice must not make holding it twice right.
     units = {"a": _unit([0, 10]), "b": _unit([10])}
@@ -973,6 +1170,9 @@ def test_the_comparison_walks_every_number():
         return check_state_groups.differences(whole, other)[0]
 
     row = lambda o: o["scenarios"][0]  # noqa: E731
+    # A text that differs is named by its place and not repeated.
+    (told,) = gaps(lambda o: row(o).update(label="household 8675309"))
+    assert "label" in told and "8675309" not in told
     assert gaps(lambda o: row(o).update(net_gini=0.5 + 0.9e-6)) == []
     assert gaps(lambda o: row(o).update(total_rev_change_b=-150 + 0.9e-6)) == []
     assert len(gaps(lambda o: row(o).update(net_gini=0.5 + 1.1e-6))) == 1

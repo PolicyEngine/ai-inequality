@@ -263,6 +263,8 @@ def _run_group(task):
             saved["levels"][str(level)] = sums
             if "metadata" not in saved:
                 saved["metadata"] = compute_shift_sweep._metadata(sim, facts={})
+                # Now, and not when the last group is done.
+                upload.check(saved["metadata"], upload.UNIT["metadata"], "the run's record")
                 saved["totals"] = national_constants.STUDIES["income_shift"].totals(sim)
                 saved["facts"] = compute_shift_sweep._baseline_fact_sums(sim)
                 columns["baseline_market_income"] = np.asarray(
@@ -592,10 +594,12 @@ def assemble(plan, constants, levels, groups, intervals=False, keep_pooled=None)
 
 
 def check_levels(levels, intervals):
+    """``levels`` from the lowest up, or a refusal."""
     if not levels or len(set(levels)) != len(levels) or not set(levels) <= set(range(101)):
         raise ValueError(f"levels are different whole percentages from 0 to 100, not {levels}")
-    if intervals and (len(levels) != 2 or levels[0] != 0):
+    if intervals and (len(levels) != 2 or 0 not in levels):
         raise ValueError("--intervals compares level 0 with one shift: --levels 0,10")
+    return sorted(levels)
 
 
 def run_unit(
@@ -609,7 +613,7 @@ def run_unit(
     keep_pooled=None,
 ):
     """The unit's results. ``folder`` takes the household columns, which don't outlive the call."""
-    check_levels(levels, intervals)
+    levels = check_levels(levels, intervals)
     folder = os.path.abspath(folder)
     os.makedirs(folder, exist_ok=True)
     tasks = list(
@@ -656,8 +660,8 @@ def main(argv=None):
     upload.check(constants, upload.CONSTANTS, "the constants file")
     if constants["dataset_end_year"] != national_constants.end_year(args, constants["study"]):
         parser.error(f"the first pass aged the data to {constants['dataset_end_year']}")
-    check_levels(levels, args.intervals)
-    state_groups.check_work_dir(args.work_dir, os.path.dirname(args.output))
+    levels = check_levels(levels, args.intervals)
+    args.work_dir = state_groups.check_work_dir(args.work_dir, os.path.dirname(args.output))
     plan = state_groups.cut(args.dataset, args.work_dir, args.groups)
     try:
         unit = run_unit(plan, constants, levels, args.work_dir, args.intervals, overrides)

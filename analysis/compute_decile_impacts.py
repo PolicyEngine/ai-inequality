@@ -111,6 +111,8 @@ def decile_impacts(microdata_dir):
     if not entries or entries[0]["shift_pct"] != 0:
         raise ValueError(f"{microdata_dir}'s manifest lists no baseline (shift_pct 0)")
     listed = [entry["shift_pct"] for entry in entries]
+    if any(level != int(level) for level in listed):
+        raise ValueError(f"{microdata_dir}'s manifest lists a shift that isn't a whole percentage")
     if len(set(listed)) != len(listed):
         raise ValueError(f"{microdata_dir}'s manifest lists a shift twice: {listed}")
 

@@ -3,13 +3,17 @@
 The groups' data files and per-household columns are survey records. They stay
 on the machine that ran them, but the files ``run_unit``, ``national_constants``,
 ``join_units`` and ``check_state_groups`` write are uploaded and published. Each
-has its fields listed here. ``write`` refuses a file with any other field, more
-rows than its list may have, or a value that isn't a single finite number, a
-short text or a yes or no. A field that is missing passes: the join looks for
-what it needs.
+has its fields listed here, down to the engine's record of itself. ``write``
+refuses a file with any other field, more rows than its list may have, or a value
+of another kind, and its message repeats nothing that isn't listed. ``run_unit``
+checks its first group's record this way, so a new engine's new field stops a run
+at its start. ``missing`` names what a file lacks.
 
-A new field in a file must be added here, by someone who has checked that it is
-a total.
+This catches records that code writes by mistake. It can't judge what a listed
+text says, so it is no defense against someone who edits a file by hand.
+
+A new field must be added here, by someone who has checked that it holds no
+household's data.
 """
 
 from __future__ import annotations
@@ -27,26 +31,42 @@ STATES = frozenset(
     """.split()
 )
 #: The longest text, which is the sweep's description at about 700 characters.
-MAX_TEXT = 2_000
-#: The most entries in the record an engine writes about itself.
-MAX_RECORD = 200
-#: The longest name of an entry in such a record, and what one looks like. An id
-#: is a number, which no field's name is.
-MAX_NAME = 150
-FIELD = re.compile(r"[A-Za-z_][\w.-]*")
-PARAMETER = re.compile(r"[a-z]\w*(\.\w+)+")
+MAX_TEXT = 1_000
 
-NUMBER, TEXT = "a number", "a text"
-#: What the engine and ``health_tanf`` say about themselves: texts and flags under
-#: any name, since a new engine may add one.
-RECORD = "a record of a run"
-#: The same, with the numbers a sensitivity run set as ``parameter_overrides``.
-BUNDLE = "a policyengine record"
+NUMBER, TEXT, FLAG = "a number", "a text", "yes or no"
+
+
+class Match(NamedTuple):
+    """A text that ``pattern`` describes whole."""
+
+    pattern: str
+    what: str
+
+
+SHA256 = Match("[0-9a-f]{64}", "a sha256")
+COMMIT = Match("[0-9a-f]{40}(-dirty)?", "a commit")
+DATE = Match(r"\d{4}-\d\d-\d\d", "a date")
+VERSION = Match(r"\d[\w.+!-]{0,40}|unknown", "a version")
+#: A variable's name. An id can look like one, but only with a long number in it.
+NAME = Match(r"(?!.*\d{5})[A-Za-z_]\w{0,150}", "a variable's name")
+PARAMETER = Match(r"(?!.*\d{5})[a-z]\w*(\.\w+){1,20}", "a parameter's name")
 
 
 class Rows(NamedTuple):
-    """A list of at most ``most`` entries, each with the fields of ``each``."""
+    """A list of at most ``most`` entries, each with the fields of ``each``.
 
+    A complete one has at least ``least`` (``missing``).
+    """
+
+    each: object
+    most: int
+    least: int = 0
+
+
+class Map(NamedTuple):
+    """A table of at most ``most`` entries whose names ``names`` describes."""
+
+    names: Match
     each: object
     most: int
 
@@ -66,17 +86,19 @@ def _texts(names):
     return dict.fromkeys(names.split(), TEXT)
 
 
-INCOME_VARIABLES = Rows(TEXT, 30)
+INCOME_VARIABLES = Rows(NAME, 30)
+PROGRAMS = Rows(NAME, 60)
 #: Shift levels, scenarios or units in one file.
 LEVELS = 101
 
 RUN = {
-    **_texts(
-        """
-        run_date code_commit dataset_sha256 dataset_name dataset_uri
-        policyengine_version policyengine_us_version policyengine_core_version
-        """
-    ),
+    "run_date": DATE,
+    "code_commit": COMMIT,
+    "dataset_sha256": SHA256,
+    **_texts("dataset_name dataset_uri"),
+    "policyengine_version": VERSION,
+    "policyengine_us_version": VERSION,
+    "policyengine_core_version": VERSION,
     "labor_income_vars": INCOME_VARIABLES,
 }
 
@@ -99,6 +121,61 @@ CONSTANTS = {
     "metadata": RUN,
 }
 
+#: The policyengine record of a run on a local file, or on a release's.
+BUNDLE = {
+    **_texts(
+        """
+        managed_by bundle_id country_id model_package data_package data_version
+        runtime_dataset runtime_dataset_uri runtime_dataset_source data_selection
+        runtime_dataset_data_package runtime_dataset_repo_type runtime_dataset_revision
+        default_dataset default_dataset_uri compatibility_basis certified_by
+        certified_data_build_id data_build_fingerprint data_build_model_git_sha
+        """
+    ),
+    "policyengine_version": VERSION,
+    "model_version": VERSION,
+    "data_build_model_version": VERSION,
+    "runtime_dataset_sha256": SHA256,
+    "certified_data_artifact_sha256": SHA256,
+    "runtime_packages": dict.fromkeys(
+        ("policyengine", "policyengine-us", "policyengine-core", "spm-calculator"), VERSION
+    ),
+    "spm": {
+        "forecast_content_sha256": SHA256,
+        **_texts("scenario geography_kind geography_id county_vintage as_of"),
+    },
+    "legacy_input_renames": Map(NAME, NAME, 200),
+    "net_income_excluded_benefits": PROGRAMS,
+    # What a sensitivity run set.
+    "parameter_overrides": Map(PARAMETER, NUMBER, 20),
+}
+
+#: ``health_tanf.programs_metadata``.
+HEALTH_PROGRAMS = {
+    **dict.fromkeys(
+        (
+            "split_by_federal_matching",
+            "federal",
+            "state",
+            "excluded",
+            "tanf_programs_in_state_benefits",
+            "tanf_states_in_state_benefits",
+        ),
+        PROGRAMS,
+    ),
+    **_texts("premium_tax_credit federal_immigration_test medicaid_pricing unfunded"),
+    "medicaid_priced_from_root_index": FLAG,
+}
+
+#: ``branch_arrays.metadata``.
+BRANCH_ARRAYS = {
+    "shared_until_first_read": FLAG,
+    "parent_copies_on_first_read": FLAG,
+    "sources_frozen": FLAG,
+    **_texts("by port_of"),
+    "policyengine_core_version": VERSION,
+}
+
 #: ``compute_shift_sweep._metadata``, less the baseline facts.
 METADATA = {
     **RUN,
@@ -110,12 +187,12 @@ METADATA = {
         """
     ),
     "policyengine_bundle": BUNDLE,
-    "health_tanf_programs": RECORD,
-    "branch_arrays": RECORD,
+    "health_tanf_programs": HEALTH_PROGRAMS,
+    "branch_arrays": BRANCH_ARRAYS,
 }
 
-DECILES = Rows(_numbers("decile weight mean_net"), 10)
-DECILE_SHARES = Rows(NUMBER, 10)
+DECILES = Rows(_numbers("decile weight mean_net"), 10, 10)
+DECILE_SHARES = Rows(NUMBER, 10, 10)
 
 #: ``health_tanf``'s sums, which the national and the state totals both hold.
 HEALTH = _numbers(
@@ -215,6 +292,7 @@ def _income_chart(components):
                 "components_b": _numbers(components),
             },
             12,
+            12,
         ),
     }
 
@@ -243,7 +321,7 @@ CHARTS = {
     },
 }
 
-RANGE = Rows(NUMBER, 2)
+RANGE = Rows(NUMBER, 2, 2)
 INTERVAL = {
     "covers": TEXT,
     **_numbers("shift_pct draws seed clusters"),
@@ -276,7 +354,7 @@ UNIT = {
         households_with_positive_capital_income households
         """
     ),
-    "groups": Rows({"states": Rows(NUMBER, 51), **_numbers("households people")}, 51),
+    "groups": Rows({"states": Rows(NUMBER, 51, 1), **_numbers("households people")}, 51, 1),
     "levels": Rows(LEVEL, LEVELS),
     "income_charts": CHARTS,
     "interval": INTERVAL,
@@ -384,7 +462,7 @@ _PAYROLL_CHANGES = {f"{name}_change_b": NUMBER for name in PAYROLL_TAXES.split()
 #: ``state_payroll_by_state``'s file.
 PAYROLL = {
     "year": NUMBER,
-    "variables": Rows(TEXT, 5),
+    "variables": Rows(NAME, 5),
     "baseline_b": By(STATES, _numbers(PAYROLL_TAXES)),
     "metadata": {**RUN, "policyengine_bundle": BUNDLE},
     "scenarios": Rows(
@@ -407,76 +485,81 @@ INTERVALS = {
 COMPARED = {"sweep": SWEEP, "payroll": PAYROLL, "charts": CHARTS, "intervals": INTERVALS}
 
 
-def _check_record(value, path, overrides=False):
-    """Refuse a record that holds more than texts, flags and tables of them.
-
-    ``overrides`` allows the numbers a sensitivity run set, as
-    ``parameter_overrides`` at the top. Messages leave out the record's own names.
-    """
-    if not isinstance(value, dict):
-        raise ValueError(f"{path} isn't a table but a {type(value).__name__}")
-    entries = 0
-    queue = []
-
-    def add_table(table, pattern, inside):
-        for name in table:
-            if not isinstance(name, str) or len(name) > MAX_NAME or not pattern.fullmatch(name):
-                raise ValueError(f"{path} holds an entry whose name isn't a field's")
-        queue.extend((name, part, inside) for name, part in table.items())
-
-    add_table(value, FIELD, "top")
-    while queue:
-        name, part, inside = queue.pop()
-        entries += 1
-        if entries > MAX_RECORD:
-            raise ValueError(f"{path} has more than {MAX_RECORD} entries")
-        if inside == "overrides":
-            check(part, NUMBER, f"{path}: a parameter override")
-        elif isinstance(part, dict):
-            if overrides and inside == "top" and name == "parameter_overrides":
-                add_table(part, PARAMETER, "overrides")
-            else:
-                add_table(part, FIELD, "record")
-        elif isinstance(part, (list, tuple)):
-            queue.extend((None, inner, "record") for inner in part)
-        elif not isinstance(part, bool):
-            check(part, TEXT, f"{path}: an entry")
-
-
 def check(value, fields, path="the file"):
-    """Refuse a value that isn't exactly what ``fields`` allows."""
+    """Refuse a value that isn't exactly what ``fields`` allows. None passes."""
     if value is None:
         return
-    if fields in (RECORD, BUNDLE):
-        _check_record(value, path, overrides=fields == BUNDLE)
+    kind = type(value).__name__
+    if isinstance(fields, Match):
+        if not isinstance(value, str) or not re.fullmatch(fields.pattern, value):
+            raise ValueError(f"{path} isn't {fields.what}")
     elif fields == TEXT:
         if not isinstance(value, str) or len(value) > MAX_TEXT:
             raise ValueError(f"{path} isn't a text of up to {MAX_TEXT:,} characters")
+    elif fields == FLAG:
+        if not isinstance(value, bool):
+            raise ValueError(f"{path} isn't a yes or no but a {kind}")
     elif fields == NUMBER:
         # numpy's float64 is a float, and JSON has no other numbers.
         if isinstance(value, bool) or not isinstance(value, (int, float)):
-            raise ValueError(f"{path} isn't a single number but a {type(value).__name__}")
+            raise ValueError(f"{path} isn't a single number but a {kind}")
         if not math.isfinite(value):
             raise ValueError(f"{path} isn't a finite number")
     elif isinstance(fields, Rows):
         if not isinstance(value, (list, tuple)):
-            raise ValueError(f"{path} isn't a list but a {type(value).__name__}")
+            raise ValueError(f"{path} isn't a list but a {kind}")
         if len(value) > fields.most:
             raise ValueError(f"{path} has {len(value)} rows, over the limit of {fields.most}")
         for i, part in enumerate(value):
             check(part, fields.each, f"{path}[{i}]")
+    elif not isinstance(value, dict):
+        raise ValueError(f"{path} isn't a table but a {kind}")
+    elif isinstance(fields, Map):
+        if len(value) > fields.most:
+            raise ValueError(f"{path} has {len(value)} entries, over the limit of {fields.most}")
+        for name, part in value.items():
+            check(name, fields.names, f"{path}: an entry's name")
+            check(part, fields.each, f"{path}: an entry")
     else:
-        if not isinstance(value, dict):
-            raise ValueError(f"{path} isn't a table but a {type(value).__name__}")
-        named = isinstance(fields, By)
-        unknown = [name for name in value if name not in (fields.names if named else fields)]
-        if unknown:
+        listed = _fields(fields)
+        unlisted = sum(name not in listed for name in value)
+        if unlisted:
             # Not their names: an unlisted name can be a household's id.
             raise ValueError(
-                f"{path} holds {len(unknown)} fields that analysis/upload.py doesn't list"
+                f"{path} holds {unlisted} fields that analysis/upload.py doesn't list"
             )
         for name, part in value.items():
-            check(part, fields.each if named else fields[name], f"{path}: {name}")
+            check(part, listed[name], f"{path}: {name}")
+
+
+def _fields(fields):
+    return dict.fromkeys(fields.names, fields.each) if isinstance(fields, By) else fields
+
+
+#: Fields that hold None on an engine without that test.
+MAY_BE_NONE = frozenset({"federal_match_check", "medicaid_relative_index_max_abs_diff"})
+
+
+def missing(value, fields, path):
+    """What a value that ``check`` allows lacks of ``fields``, as messages."""
+    if value is None:
+        return [f"{path} is missing"]
+    if isinstance(fields, Rows):
+        if len(value) < fields.least:
+            return [f"{path} has {len(value)} rows, not {fields.least}"]
+        return [
+            problem
+            for i, part in enumerate(value)
+            for problem in missing(part, fields.each, f"{path}[{i}]")
+        ]
+    if not isinstance(fields, (dict, By)):
+        return []
+    return [
+        problem
+        for name, each in sorted(_fields(fields).items())
+        if not (name in MAY_BE_NONE and name in value and value[name] is None)
+        for problem in missing(value.get(name), each, f"{path}: {name}")
+    ]
 
 
 def only(value, fields):

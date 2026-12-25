@@ -75,7 +75,8 @@ def differences(whole, grouped, tolerance=TOLERANCE):
             else:
                 largest = max(largest, abs(x - y))
         elif type(x) is not type(y) or x != y:
-            found.append(f"{path}: {x!r} whole and {y!r} in groups")
+            # A text or a missing number: the path is enough to look it up.
+            found.append(f"{path}: not the same in the two files")
     return found, largest
 
 
@@ -252,9 +253,9 @@ def main(argv=None):
     part.add_argument("--skip-whole", action="store_true", help="read the whole run's files")
     args = parser.parse_args(argv)
     levels = [int(level) for level in args.levels.split(",")]
-    run_unit.check_levels(levels, args.intervals)
+    levels = run_unit.check_levels(levels, args.intervals)
     dataset = os.path.abspath(args.dataset)
-    state_groups.check_work_dir(args.work_dir, args.output_dir)
+    args.work_dir = state_groups.check_work_dir(args.work_dir, args.output_dir)
     os.makedirs(args.work_dir, exist_ok=True)
 
     if args.whole_only:

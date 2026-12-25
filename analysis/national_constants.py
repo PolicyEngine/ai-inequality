@@ -226,7 +226,7 @@ def main(argv=None):
     parser.add_argument("--study", choices=sorted(STUDIES), default="income_shift")
     parser.add_argument("--output", required=True)
     args = parser.parse_args(argv)
-    state_groups.check_work_dir(args.work_dir, os.path.dirname(args.output))
+    args.work_dir = state_groups.check_work_dir(args.work_dir, os.path.dirname(args.output))
     plan = state_groups.cut(args.dataset, args.work_dir, args.groups)
     try:
         constants = first_pass(plan, args.study, end_year(args, args.study))

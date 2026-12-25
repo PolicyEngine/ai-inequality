@@ -230,12 +230,14 @@ def _state_delta_rows(scenario_states, baseline_states):
                     f"{code}: the state components carry no health spending; pass "
                     "a health_frame to state_revenue_components"
                 )
-    # Sorted so the output's key order does not depend on the hash seed.
-    codes = sorted(set(scenario_states) | set(baseline_states))
+    if scenario_states.keys() != baseline_states.keys():
+        # A state on one side only would count as zero on the other.
+        differ = sorted(scenario_states.keys() ^ baseline_states.keys())
+        raise ValueError(f"the scenario and the baseline hold different states: {differ}")
     rows = {}
-    for code in codes:
-        scen = scenario_states.get(code, {})
-        base = baseline_states.get(code, {})
+    # Sorted so the output's key order does not depend on the hash seed.
+    for code in sorted(scenario_states):
+        scen, base = scenario_states[code], baseline_states[code]
 
         def change(component, scen=scen, base=base):
             return scen.get(component, 0.0) - base.get(component, 0.0)
