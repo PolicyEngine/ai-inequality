@@ -273,13 +273,17 @@ def _validate_same_households(baseline, sim):
     The payload adds the export's incomes to amounts calculated here, row by
     row, so the two must hold the same households in the same order.
     """
-    for column in ("household_weight", "household_market_income", "household_net_income"):
+    incomes = ["household_market_income", "household_net_income"]
+    # policyengine-us stores float32, so rounding on another processor can move a
+    # large income by a dollar or more, and what is left of it after taxes by as much.
+    size = baseline[incomes].abs().max(axis=1).to_numpy(dtype=float)
+    for column in ("household_weight", *incomes):
         now = np.asarray(sim.calculate(column, period=YEAR), dtype=float)
         then = baseline[column].to_numpy(dtype=float)
         if len(now) != len(then):
             raise ValueError(f"the export holds {len(then)} households, the simulation {len(now)}")
-        # A cent, or one part in a million of a larger amount.
-        differ = ~(np.abs(now - then) <= np.maximum(0.01, 1e-6 * np.abs(then)))
+        allowed = np.maximum(1.0, 1e-6 * size) if column in incomes else 1e-6 * np.abs(then)
+        differ = ~(np.abs(now - then) <= allowed)
         if differ.any():
             raise ValueError(
                 f"{column} differs from the export's for {int(differ.sum())} of {len(then)} "

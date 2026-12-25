@@ -378,7 +378,7 @@ def test_an_older_manifests_own_fields_are_compared(exported, monkeypatch):
 def test_the_simulation_must_give_each_household_the_exports_amounts(exported, column):
     # Whatever the records say, the payload adds the two row by row.
     other = exported.frame.copy()
-    other[column] += [0.0, 0.0, 1.0, 0.0]
+    other[column] += [0.0, 0.0, 2.0, 0.0]
     with pytest.raises(ValueError, match=f"{column} differs from the export's for 1 of 4"):
         exported.build(frame=other)
     other[column] = np.nan
@@ -386,3 +386,18 @@ def test_the_simulation_must_give_each_household_the_exports_amounts(exported, c
         exported.build(frame=other)
     with pytest.raises(ValueError, match="holds 4 households, the simulation 3"):
         exported.build(frame=exported.frame[:3])
+
+
+def test_rounding_on_another_processor_is_no_difference():
+    baseline = pd.DataFrame(
+        {
+            "household_weight": [1000.0, 1000.0],
+            "household_market_income": [40e6, 50e3],
+            "household_net_income": [900.0, 40e3],
+        }
+    )
+    now = baseline + [[1e-4, 4.0, 4.0], [0.0, 0.004, 0.004]]
+    breakdown._validate_same_households(baseline, _FakeSim(now))
+    now["household_net_income"] = [900.0, 40e3 + 2]
+    with pytest.raises(ValueError, match="household_net_income differs"):
+        breakdown._validate_same_households(baseline, _FakeSim(now))
