@@ -88,6 +88,15 @@ def test_a_run_refuses_a_data_file_replaced_midway(monkeypatch):
         payroll.run(iter(sims).__next__, levels=(0.1, 0.3), verbose=False)
 
 
+def test_a_run_refuses_data_that_nothing_identifies(monkeypatch):
+    monkeypatch.setattr(payroll, "_apply_shift", lambda sim, name, pct: (_Sim(1 - pct), 0.0))
+    monkeypatch.setattr(payroll, "totals_by_state", lambda sim: pytest.fail("calculated first"))
+    sim = _Sim()
+    sim.policyengine_bundle = {"model_version": "2.247.2"}
+    with pytest.raises(RuntimeError, match="nothing identifies the data file"):
+        payroll.run(lambda: sim, levels=(0.1,), verbose=False)
+
+
 def test_changes_refuse_different_states():
     with pytest.raises(ValueError, match="states differ"):
         payroll.changes({"CA": {}}, {"NY": {}})

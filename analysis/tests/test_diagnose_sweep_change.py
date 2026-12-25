@@ -365,7 +365,7 @@ def test_the_report_names_each_step():
     assert "reproduces every published value" in text
     assert (
         "| Published | Reproduction gap | Medicaid priced at baseline | Head Start left out "
-        "| Stored labor inputs | TANF counted once | Health coverage | Rerun |\n"
+        "| All labor inputs moved | TANF counted once | Health coverage | Rerun |\n"
         "|---:|---:|---:|---:|---:|---:|---:|---:|"
     ) in text
     assert "| -135.30 | +0.00 | +0.00 | +5.30 | +0.80 | +0.20 | -66.20 | -195.20 |" in text
@@ -373,15 +373,15 @@ def test_the_report_names_each_step():
     assert "| Net Gini with health benefits | 0.4520 | +0.0000 | -0.0018 | +0.0036 | -0.0001 | 0.4537 |" in text
     assert (
         "| Field | Published configuration | Medicaid priced at baseline | Head Start left out "
-        "| Stored labor inputs | Rerun |\n|---|---:|---:|---:|---:|---:|"
+        "| All labor inputs moved | Rerun |\n|---|---:|---:|---:|---:|---:|"
     ) in text
     assert text.count(
         "| Measure | Published | Reproduction gap | Medicaid priced at baseline | Head Start left out "
-        "| Stored labor inputs | Rerun |\n|---|---:|---:|---:|---:|---:|---:|"
+        "| All labor inputs moved | Rerun |\n|---|---:|---:|---:|---:|---:|---:|"
     ) == 2
     assert (
         "| Decile | Published | Reproduction gap | Medicaid priced at baseline | Head Start left out "
-        "| Stored labor inputs | Rerun |\n|---:|---:|---:|---:|---:|---:|---:|"
+        "| All labor inputs moved | Rerun |\n|---:|---:|---:|---:|---:|---:|---:|"
     ) in text
     assert "It doesn't compare the deciles" in text
     published, runs, rerun = _runs()
@@ -588,9 +588,10 @@ def test_each_configuration_prices_medicaid_as_its_code_did():
 
 
 def test_the_configurations_route_and_count_medicaid_pricing(monkeypatch):
-    from analysis import health_tanf, policyengine_runtime
+    from analysis import health_tanf, labor_inputs, policyengine_runtime, run_record
 
     shift = _stand_in(monkeypatch, "labor_capital_shift", cut_labor=object())
+    sweep = _stand_in(monkeypatch, "compute_shift_sweep", LABOR_VARS=labor_inputs.LABOR_VARS)
     setter, excluded = shift.cut_labor, policyengine_runtime.NET_INCOME_EXCLUDED_BENEFITS
     priced = []
     baseline_pricing = _baseline_pricing(priced)
@@ -602,6 +603,10 @@ def test_the_configurations_route_and_count_medicaid_pricing(monkeypatch):
         assert record["medicaid_pricing_calls"] == _pricing_calls("own_enrollees")
         assert policyengine_runtime.NET_INCOME_EXCLUDED_BENEFITS == ()
         assert shift.cut_labor is diagnose._published_cut_labor
+        # The run totals and records the two inputs that the published shift cut.
+        published = ("employment_income", "self_employment_income")
+        assert sweep.LABOR_VARS == published
+        assert run_record.run_record({})["labor_income_vars"] == list(published)
     assert priced == []
     for name in ("medicaid_at_baseline", "head_start_excluded"):
         with diagnose.configuration(name) as record:
@@ -616,6 +621,7 @@ def test_the_configurations_route_and_count_medicaid_pricing(monkeypatch):
     assert health_tanf.price_medicaid_at_baseline is baseline_pricing
     assert policyengine_runtime.NET_INCOME_EXCLUDED_BENEFITS == excluded
     assert shift.cut_labor is setter
+    assert sweep.LABOR_VARS == run_record.LABOR_VARS == labor_inputs.LABOR_VARS
 
 
 def test_a_baseline_pricing_that_sets_nothing_counts_as_own_enrollees(monkeypatch):
@@ -678,7 +684,9 @@ def test_run_records_how_the_sweep_priced_medicaid(monkeypatch, tmp_path):
                 health_tanf.price_medicaid_at_baseline(FakeBranch(), [1.0], 2026)
         return {"metadata": {}, "scenarios": [{"shift_pct": 0}, {"shift_pct": 10}]}
 
-    _stand_in(monkeypatch, "compute_shift_sweep", run_shift_sweep=run_shift_sweep)
+    _stand_in(
+        monkeypatch, "compute_shift_sweep", run_shift_sweep=run_shift_sweep, LABOR_VARS=("wages",)
+    )
     _stand_in(monkeypatch, "compute_decile_impacts", decile_impacts=lambda folder: {"scenarios": []})
     for name in diagnose.RUNS:
         out = tmp_path / f"{name}.json"

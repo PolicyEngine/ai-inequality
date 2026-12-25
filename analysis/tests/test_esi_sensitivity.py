@@ -853,6 +853,35 @@ def test_full_sweep_checks_the_independent_runs_setup(full_run, change, expected
         )
 
 
+def test_full_sweep_needs_an_independent_run_and_a_published_reference(full_run):
+    found = esi.check_full_sweep(PUBLISHED, full_run, full_run)
+    assert any("the independent run must hold only the 0% and 10% rows" in p for p in found), found
+    found = esi.check_full_sweep(full_run, full_run, independent_run())
+    assert "the published sweep records a parameter override" in found
+
+
+@pytest.mark.parametrize("payer", ["federal", "state"])
+def test_full_sweep_ties_each_payers_split_to_its_health_total(full_run, payer):
+    published, split = copy.deepcopy(PUBLISHED), f"{payer}_health_split_change_b"
+    for run in (published, full_run):
+        texas = esi.row_at(run, 90)["state_deltas"]["TX"]
+        texas[split] = texas[f"{payer}_health_change_b"] + 3.0
+    reference, row = esi.row_at(published, 90), esi.row_at(full_run, 90)
+    assert esi.split_problems(reference, row) == []
+    row["state_deltas"]["TX"][split] += 100.0
+    found = esi.check_full_sweep(published, full_run, independent_run())
+    assert any(p.startswith(f"90%: state_deltas.TX.{split} moved") for p in found), found
+
+
+def test_full_sweep_cli_refuses_the_same_file_twice(tmp_path, capsys, full_run):
+    for name, data in (("published", PUBLISHED), ("full", full_run)):
+        (tmp_path / f"{name}.json").write_text(json.dumps(data))
+    (tmp_path / "ten.json").symlink_to(tmp_path / "full.json")
+    paths = [str(tmp_path / f"{name}.json") for name in ("published", "full", "ten")]
+    assert esi.main(["--check-full-sweep", *paths]) == 1
+    assert "must be three files" in capsys.readouterr().out
+
+
 def test_full_sweep_cli(tmp_path, capsys, full_run):
     args = ["--check-full-sweep"]
     for name, data in (("published", PUBLISHED), ("full", full_run), ("ten", independent_run())):

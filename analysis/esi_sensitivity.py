@@ -62,6 +62,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import sys
 
 from analysis.compare_shift_sweeps import SHIFT_GRID, _check_index_drift
@@ -342,6 +343,29 @@ def _lookup(row: dict, path: str):
     return node
 
 
+def split_problems(before: dict, after: dict) -> list[str]:
+    """Each payer's health split must move by what its health total moves.
+
+    The split and the total differ by the matching flags and lines priced apart
+    from the multiplier, so a change in the multiplier moves both alike. Rows
+    from before the split was reported have nothing to check.
+    """
+
+    old, new = dict(numeric_leaves(before)), dict(numeric_leaves(after))
+    problems = []
+    for path in sorted(old.keys() & new.keys()):
+        total = path.replace("_health_split_change_b", "_health_change_b")
+        if total == path:
+            continue
+        if total not in old or total not in new:
+            problems.append(f"{path} has no {total} beside it")
+            continue
+        split, whole = new[path] - old[path], new[total] - old[total]
+        if not abs(split - whole) <= TOLERANCE:
+            problems.append(f"{path} moved {split:.9g} but {total} moved {whole:.9g}")
+    return problems
+
+
 def check_full_sweep(published: dict, full_run: dict, ten_pct_run: dict) -> list[str]:
     """Check all shifts against the published sweep and 10% against the separate 1.0 run."""
 
@@ -353,6 +377,14 @@ def check_full_sweep(published: dict, full_run: dict, ten_pct_run: dict) -> list
     for name, run in (("published", published), ("full", full_run), ("10%", ten_pct_run)):
         if not isinstance(_lookup(run, "metadata.policyengine_bundle"), dict):
             return [f"{name} run: missing or malformed metadata.policyengine_bundle"]
+    if overrides_of(published):
+        problems.append("the published sweep records a parameter override")
+    ten_pct_levels = [row.get("shift_pct") for row in ten_pct_run["scenarios"]]
+    if ten_pct_levels != [0, SHIFT_PCT]:
+        # The full sweep itself, or a copy of it, is no independent check.
+        problems.append(
+            f"the independent run must hold only the 0% and {SHIFT_PCT}% rows, not {ten_pct_levels}"
+        )
     if len(full_run["scenarios"]) != len(SHIFT_GRID):
         problems.append(f"expected {len(SHIFT_GRID)} shifts, found {len(full_run['scenarios'])}")
     for name, run in (("full sweep", full_run), ("independent 10% run", ten_pct_run)):
@@ -391,7 +423,10 @@ def check_full_sweep(published: dict, full_run: dict, ten_pct_run: dict) -> list
         if not (gaps or extra or bad or one_side):
             # Accounting requires a complete numeric row, including every state.
             problems += accounting_problems(row)
-            problems += [f"{pct}%: {problem}" for problem in residuals(row) + bounds(row)]
+            problems += [
+                f"{pct}%: {problem}"
+                for problem in residuals(row) + bounds(row) + split_problems(reference, row)
+            ]
 
         if pct == SHIFT_PCT:
             try:
@@ -496,6 +531,7 @@ def summarize(published: dict, runs: list[dict]) -> dict:
     for m, row, there in zip(multipliers, rows, flat):
         if m not in sound or DEFAULT_MULTIPLIER not in sound:
             continue  # already failed; the arithmetic below would mislead
+        problems += [f"at {m}: {problem}" for problem in split_problems(control, row)]
         pairs = [("total_rev_change_b", "health_change_b", "all governments")]
         pairs += [
             (f"state_deltas.{state}.state_net_change_b",
@@ -562,6 +598,9 @@ def main(argv=None) -> int:
         if len(args) != 3:
             print(__doc__)
             return 2
+        if len({os.path.realpath(path) for path in args}) != 3:
+            print("FULL SWEEP FAIL: the published, full and independent runs must be three files")
+            return 1
         inputs = []
         for path in args:
             with open(path) as source:

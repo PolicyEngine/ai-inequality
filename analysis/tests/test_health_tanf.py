@@ -1051,7 +1051,10 @@ def _microsimulation():
     pytest.importorskip("policyengine_us")
     from policyengine_us import Microsimulation
 
-    return Microsimulation(dataset=_people_dataset(PEOPLE))
+    simulation = Microsimulation(dataset=_people_dataset(PEOPLE))
+    # The sweep refuses a simulation that nothing ties to its data.
+    simulation.policyengine_bundle = {"runtime_dataset_sha256": "a" * 64}
+    return simulation
 
 
 #: Aggregates whose float32 rounding bounds what the identities leave over.

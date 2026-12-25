@@ -43,8 +43,9 @@ decile changes at those shifts into steps that add up to them, in this order:
 the reproduction gap (what the ``published`` run misses of the published
 values, which for the deciles includes the published deciles' older
 tie-breaking), pricing Medicaid at the baseline's cost per enrollee, excluding
-Head Start, setting the stored labor inputs, counting TANF once and counting
-health coverage. Its field table starts from the ``published`` run instead.
+Head Start, moving all the labor inputs (the stored values, service-business
+income and what moves with wages), counting TANF once and counting health
+coverage. Its field table starts from the ``published`` run instead.
 """
 
 from __future__ import annotations
@@ -70,7 +71,7 @@ RUNS = ("published", "medicaid_at_baseline", "head_start_excluded")
 CODE_STEPS = (
     ("medicaid_at_baseline", "Medicaid priced at baseline"),
     ("head_start", "Head Start left out"),
-    ("labor_inputs", "Stored labor inputs"),
+    ("labor_inputs", "All labor inputs moved"),
 )
 #: The first step in each table: what the ``published`` run misses of the
 #: published values. For the deciles it includes their older tie-breaking.
@@ -98,6 +99,10 @@ DISTRIBUTION = (
 )
 
 
+#: The labor income the published shift cut.
+PUBLISHED_LABOR_VARS = ("employment_income", "self_employment_income")
+
+
 def _price_medicaid_over_own_enrollees(branch, denominator, year):
     """The published sweep's pricing: a branch spreads its state's spending over its own enrollees."""
     return None
@@ -121,7 +126,7 @@ def _published_cut_labor(baseline, branch, year, shift_pct):
     import numpy as np
 
     cuts = {}
-    for variable in ("employment_income", "self_employment_income"):
+    for variable in PUBLISHED_LABOR_VARS:
         result = baseline.calculate(variable, period=year)
         raw = np.asarray(result, dtype=float)
         cut = np.where(raw > 0, raw * shift_pct, 0.0)
@@ -155,13 +160,21 @@ def configuration(name):
     ``own_enrollees`` if the branch holds none, and under ``other`` if the
     branch held one before the pricing or holds a different one after it.
     """
-    from . import health_tanf, labor_capital_shift, policyengine_runtime
+    from . import (
+        compute_shift_sweep,
+        health_tanf,
+        labor_capital_shift,
+        policyengine_runtime,
+        run_record,
+    )
 
     settings = CONFIGURATIONS[name]
     saved = (
         health_tanf.price_medicaid_at_baseline,
         policyengine_runtime.NET_INCOME_EXCLUDED_BENEFITS,
         labor_capital_shift.cut_labor,
+        compute_shift_sweep.LABOR_VARS,
+        run_record.LABOR_VARS,
     )
     calls = {"baseline": 0, "own_enrollees": 0, "other": 0}
     pricing = saved[0] if settings["medicaid_at_baseline"] else _price_medicaid_over_own_enrollees
@@ -179,12 +192,17 @@ def configuration(name):
             policyengine_runtime.NET_INCOME_EXCLUDED_BENEFITS = ()
         if not settings["stored_labor_inputs"]:
             labor_capital_shift.cut_labor = _published_cut_labor
+            # The run records the labor income it cut, and totals it.
+            compute_shift_sweep.LABOR_VARS = PUBLISHED_LABOR_VARS
+            run_record.LABOR_VARS = PUBLISHED_LABOR_VARS
         yield {**settings, "medicaid_pricing_calls": calls}
     finally:
         (
             health_tanf.price_medicaid_at_baseline,
             policyengine_runtime.NET_INCOME_EXCLUDED_BENEFITS,
             labor_capital_shift.cut_labor,
+            compute_shift_sweep.LABOR_VARS,
+            run_record.LABOR_VARS,
         ) = saved
 
 
