@@ -28,7 +28,7 @@ import json
 import sys
 
 from . import compute_shift_sweep as sweep
-from . import state_payroll_by_state
+from . import state_payroll_by_state, upload
 from .compare_shift_sweeps import SHIFT_GRID
 from .compute_decile_impacts import impacts_table
 from .fiscal import net_fiscal_impact
@@ -36,13 +36,14 @@ from .join_sweep import leaves
 from .metrics import results
 from .national_constants import record_problems
 from .run_record import DIRTY
-from .run_unit import write_upload
+from .run_unit import check_levels
 
 #: What a unit's own record must hold (``run_record``).
 REQUIRED = (
     "run_date",
     "policyengine_us_version",
     "policyengine_version",
+    "policyengine_core_version",
     "dataset_sha256",
     "code_commit",
     "labor_income_vars",
@@ -90,9 +91,16 @@ def problems_in(units, levels, committed=True):
         differs = _differences(_shared(first), _shared(unit))
         if differs:
             found.append(f"{first_name} and {name} differ in {', '.join(differs[:5])}")
+    try:
+        check_levels(levels, intervals=False)
+    except ValueError as error:
+        found.append(f"the levels asked for: {error}")
     held = sorted(level["shift_pct"] for unit in units.values() for level in unit["levels"])
     if held != sorted(levels):
         found.append(f"the units hold levels {held}, not {sorted(levels)}")
+    repeated = sorted({level for level in held if held.count(level) > 1} - {0})
+    if repeated:
+        found.append(f"more than one unit holds {repeated}")
     if held.count(0) != 1:
         found.append(f"expected one baseline, found {held.count(0)}")
     return found
@@ -222,16 +230,16 @@ def main(argv=None):
         for problem in problems[:40]:
             print(f"  {problem}")
         return 1
-    files = {args.output: sweep_file(units)}
-    for path, build in (
-        (args.payroll_output, payroll_file),
-        (args.charts_output, charts_file),
-        (args.intervals_output, interval_file),
+    files = [(args.output, sweep_file(units), upload.SWEEP)]
+    for path, build, fields in (
+        (args.payroll_output, payroll_file, upload.PAYROLL),
+        (args.charts_output, charts_file, upload.CHARTS),
+        (args.intervals_output, interval_file, upload.INTERVALS),
     ):
         if path:
-            files[path] = build(units)
-    for path, contents in files.items():
-        write_upload(contents, path)
+            files.append((path, build(units), fields))
+    for path, contents, fields in files:
+        upload.write(contents, path, fields)
         print(f"Saved to {path}")
     return 0
 

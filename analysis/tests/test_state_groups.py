@@ -6,6 +6,7 @@
 import copy
 import json
 import re
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -22,6 +23,7 @@ from analysis import (
     run_unit,
     sampling_interval,
     state_groups,
+    upload,
 )
 from analysis.compute_decile_impacts import _decile_stats, baseline_deciles
 from analysis.labor_capital_shift import _apply_shift
@@ -109,6 +111,70 @@ def test_survey_households_are_numbered_in_the_order_of_the_people():
     found = state_groups.survey_households(person, household, home)
     assert found.tolist() == [1, 2, 0]
     assert state_groups.survey_households(person[[]], household, home) is None
+
+
+@pytest.mark.parametrize("missing", [None, np.nan])
+def test_a_household_without_a_survey_name_is_refused(missing):
+    # Two of them would otherwise count as one survey household.
+    person = pd.DataFrame({"source_year": [2022, 2022, 2022]})
+    household = pd.DataFrame({"household_source_id": [missing, missing, 9]})
+    home = np.array([0, 1, 2])
+    with pytest.raises(ValueError, match="names no survey household"):
+        state_groups.survey_households(person, household, home)
+    household = pd.DataFrame({"household_source_id": [7, 8, 9]})
+    with pytest.raises(ValueError, match="names no survey household"):
+        state_groups.survey_households(
+            pd.DataFrame({"source_year": [2022, missing, 2022]}), household, home
+        )
+    # A household's first person can't speak for people of another year.
+    with pytest.raises(ValueError, match="different source_years"):
+        state_groups.survey_households(
+            pd.DataFrame({"source_year": [2022, 2023, 2022]}), household, np.array([0, 0, 1])
+        )
+
+
+@pytest.mark.parametrize("fails", ["to_hdf", "savez", "plan"])
+def test_a_cut_that_fails_leaves_no_file(fails, made, tmp_path, monkeypatch):
+    calls = []
+
+    def second_time(original):
+        def wrapped(*args, **kwargs):
+            calls.append(True)
+            if len(calls) > 1:
+                raise OSError("no space left")
+            return original(*args, **kwargs)
+
+        return wrapped
+
+    path = _file(made, tmp_path)
+    if fails == "to_hdf":
+        monkeypatch.setattr(pd.HDFStore, "put", second_time(pd.HDFStore.put))
+    if fails == "savez":
+        monkeypatch.setattr(np, "savez", second_time(np.savez))
+    if fails == "plan":
+        calls.append(True)
+        monkeypatch.setattr(state_groups.json, "dump", second_time(json.dump))
+    with pytest.raises(OSError, match="no space left"):
+        state_groups.cut(path, tmp_path / "groups", 6)
+    assert list((tmp_path / "groups").iterdir()) == []
+
+
+@pytest.mark.parametrize("name", ["row", "survey_household"])
+def test_a_row_file_that_changed_since_the_cut_is_refused(name, tmp_path):
+    ids = np.arange(4)
+    own = {"row": np.arange(4), "household_id": ids, "survey_household": np.arange(4)}
+    np.savez(tmp_path / "group.npz", **own)
+    np.savez(tmp_path / "result.npz", household_id=ids)
+    (tmp_path / "result.json").write_text("{}")
+    path = str(tmp_path / "group.npz")
+    plan = {"groups": [{"rows": path, "rows_sha256": state_groups.sha256(path)}]}
+    tasks = [{"sums": tmp_path / "result.json", "columns": tmp_path / "result.npz"}]
+    ((_, columns),) = run_unit.load_groups(plan, tasks)
+    assert columns["row"].tolist() == [0, 1, 2, 3]
+    # The households are the same ones, so only the sha256 shows it.
+    np.savez(tmp_path / "group.npz", **{**own, name: own[name][::-1]})
+    with pytest.raises(ValueError, match="changed since it was cut"):
+        run_unit.load_groups(plan, tasks)
 
 
 def _drop_a_state(made):
@@ -317,29 +383,58 @@ def test_small_health_gaps_in_every_group_fail_together():
 # --- What may leave the machine ------------------------------------------------
 
 
-def test_an_upload_may_hold_totals_only(tmp_path):
-    row = {f"field_{chr(97 + i % 26)}{chr(97 + i // 26)}": 1.0 for i in range(90)}
-    states = {f"S{i}": {"tax": 1.0} for i in range(51)}
-    run_unit.check_upload({"rows": [row] * 60, "states": states, "none": None})
-    for name, records in {
-        "4,000 draws": [0.1] * 4000,
-        "61 rows": [{"income": 1.0}] * 61,
-        "a table by household id": {str(i): 1.0 for i in range(61)},
-        "a table by household name": {f"household_{i}": {"x": 1} for i in range(61)},
-        "a table by household letters": {name: {"x": 1.0} for name in list(row)[:61]},
-        "4,000 named draws": {
-            f"draw_{chr(97 + i % 26)}{chr(97 + i // 26 % 26)}{chr(97 + i // 676)}": 0.1
-            for i in range(4000)
+def test_an_upload_holds_the_listed_totals_and_nothing_else(tmp_path):
+    level = {
+        "shift_pct": 0,
+        "results": {"people": 3.0},
+        "states": {"CA": {"snap": 1.0}},
+        "deciles": [{"decile": i, "weight": 1.0, "mean_net": 2.0} for i in range(1, 11)],
+        "federal_match_check": None,
+    }
+    path = tmp_path / "unit.json"
+    upload.write({"levels": [level]}, path, upload.UNIT)
+    assert json.loads(path.read_text()) == {"levels": [level]}
+    path.unlink()
+
+    people = [{"household_id": i, "income": 1.0} for i in range(3)]
+    for name, unit in {
+        "a short list of households": {"households": people},
+        "a few draws by name": {"interval": {"draw_1": 0.1}},
+        "blocks of draws": {"rows": [{"draws": [0.1] * 60}] * 60},
+        "households in a known list": {"levels": people},
+        "a household beside a total": {"levels": [{**level, "household_id": 7}]},
+        "households as a total": {"levels": [{**level, "results": {"people": [1.0, 2.0]}}]},
+        "households as deciles": {"levels": [{**level, "deciles": level["deciles"] * 2}]},
+        "households as states": {"levels": [{**level, "states": {"7": {"snap": 1.0}}}]},
+        "a field one state has": {"levels": [{**level, "states": {"CA": {"id": 1.0}}}]},
+        "draws as an interval": {"interval": {"revenue": {"interval_95_b": [0.1, 0.2, 0.3]}}},
+        "records in the constants": {"constants": {"households": people}},
+        "an unknown income": {"constants": {"totals": {"labor_income": {"id_1": 1.0}}}},
+        "numbers in the engine's record": {"metadata": {"policyengine_bundle": {"ids": [1, 2]}}},
+        "a long engine's record": {"metadata": {"policyengine_bundle": {"ids": ["1"] * 500}}},
+        "households as parameters": {
+            "metadata": {"policyengine_bundle": {"parameter_overrides": {"17": 1.0}}}
         },
-        "a long row that holds a list": {**row, "draws": [1.0]},
-        "draws in blocks": [[0.1] * 60] * 60,
-        "an array": np.zeros(3),
-        "a missing number": float("nan"),
+        "a long text": {"study": "1,2,3," * 1000},
+        "an array": {"year": np.zeros(3)},
+        "a missing number": {"year": float("nan")},
     }.items():
-        path = tmp_path / "upload.json"
         with pytest.raises(ValueError):
-            run_unit.write_upload({"unit": {name: records}}, path)
+            upload.write(unit, path, upload.UNIT)
         assert not path.exists(), name
+    # What a sensitivity run and the engine say of themselves passes.
+    record = {"parameter_overrides": {"gov.hhs.medicaid.x": 0.5}, "renames": {"a": "b"}, "ok": True}
+    upload.check({"metadata": {"policyengine_bundle": record}}, upload.UNIT)
+
+
+def test_a_unit_takes_only_the_listed_parts_of_the_constants():
+    totals = {"labor_income": {"employment_income": 1.0}, "capital_income": {"rental_income": 1.0}}
+    constants = {**_constants(totals=totals), "households": [{"household_id": 1}]}
+    kept = upload.only(constants, upload.CONSTANTS)
+    assert kept == _constants(totals=totals)
+    constants["metadata"] = {**constants["metadata"], "household_id": 1}
+    with pytest.raises(ValueError, match="household_id"):
+        upload.only(constants, upload.CONSTANTS)
 
 
 # --- Adding up the groups ------------------------------------------------------
@@ -635,7 +730,7 @@ def test_the_interval_repeats_a_plain_resampling():
         np.percentile(wyoming, [2.5, 97.5])
     )
     # The summary may leave the machine. The draws behind it may not.
-    run_unit.check_upload(found)
+    upload.check(found, upload.INTERVAL)
 
 
 # --- Joining units -------------------------------------------------------------
@@ -648,6 +743,7 @@ def _metadata(**changes):
         "code_commit": COMMIT,
         "policyengine_version": "6.31.4",
         "policyengine_us_version": "2.247.2",
+        "policyengine_core_version": "3.49.44",
         "labor_income_vars": list(LABOR_VARS),
         **changes,
     }
@@ -660,7 +756,7 @@ def _unit(shifts, **changes):
         "year": 2026,
         "dataset_end_year": 2026,
         "metadata": metadata,
-        "constants": {"dataset_end_year": 2026, "totals": TOTALS, "metadata": metadata},
+        "constants": _constants(metadata=metadata),
         "levels": [{"shift_pct": shift} for shift in shifts],
         **changes,
     }
@@ -672,7 +768,14 @@ def test_units_of_one_run_join():
 
 
 def _constants(**changes):
-    return {"dataset_end_year": 2026, "totals": TOTALS, "metadata": _metadata(), **changes}
+    return {
+        "study": "income_shift",
+        "year": 2026,
+        "dataset_end_year": 2026,
+        "totals": TOTALS,
+        "metadata": _metadata(),
+        **changes,
+    }
 
 
 @pytest.mark.parametrize(
@@ -696,6 +799,13 @@ def _constants(**changes):
             {"constants": _constants(totals={**TOTALS, "capital_income": {"gains": 2.1e12}})},
             "differ in constants.totals.capital_income.gains",
         ),
+        (
+            {"constants": _constants(metadata=_metadata(policyengine_core_version="3.30.3"))},
+            "b: policyengine_core_version: '3.49.44' here and '3.30.3' in the first pass",
+        ),
+        ({"metadata": _metadata(policyengine_core_version=None)}, "core_version is missing"),
+        ({"constants": _constants(study="scenarios")}, "study: the first pass ran 'scenarios'"),
+        ({"constants": _constants(year=2030)}, "year: 2026 here and 2030 in the first pass"),
         ({"levels": [{"shift_pct": 10}]}, r"hold levels \[0, 10, 10\]"),
         ({"levels": [{"shift_pct": 0}, {"shift_pct": 20}]}, "expected one baseline, found 2"),
     ],
@@ -712,6 +822,15 @@ def test_units_of_different_runs_do_not_join(changes, message, tmp_path, capsys)
     assert join_units.main([str(out), *paths, "--levels", "0,10,20"]) == 1
     assert "NOT JOINED" in capsys.readouterr().out
     assert not out.exists()
+
+
+def test_a_level_asked_for_or_held_twice_does_not_join():
+    # Asking for it twice must not make holding it twice right.
+    units = {"a": _unit([0, 10]), "b": _unit([10])}
+    found = join_units.problems_in(units, [0, 10, 10])
+    assert any("the levels asked for" in problem for problem in found)
+    assert "more than one unit holds [10]" in found
+    assert "more than one unit holds [10]" in join_units.problems_in(units, [0, 10])
 
 
 # --- The comparison ------------------------------------------------------------
@@ -739,3 +858,67 @@ def test_the_comparison_walks_every_number():
     assert len(gaps(lambda o: row(o).update(label="20% shift"))) == 1
     assert len(gaps(lambda o: row(o).update(new_field=0.0))) == 1
     assert len(gaps(lambda o: row(o).pop("net_gini"))) == 1
+
+
+@pytest.mark.parametrize("gap", [100.0, 0.01, float("nan"), float("inf")])
+def test_the_comparison_fails_on_a_household_s_income(gap, capsys):
+    # One household's gap can cancel another's in every total.
+    assert check_state_groups.report({}, {}, 0.009) == 0
+    assert check_state_groups.report({}, {}, gap) == 1
+    assert "DIFFERS a household's income" in capsys.readouterr().out
+
+
+def test_a_missing_income_is_a_gap():
+    def incomes(last):
+        return {name: np.array([1.0, last]) for name in check_state_groups.INCOMES}
+
+    ids = {"household_id": np.array([1, 2])}
+    whole = {0: {**ids, **incomes(2.0)}, 10: {**ids, **incomes(2.0)}}
+    for level in (0, 10):
+        pooled = {**ids}
+        for each in (0, 10):
+            last = np.nan if each == level else 2.0
+            pooled |= {f"{name}_{each}": values for name, values in incomes(last).items()}
+        assert np.isnan(check_state_groups.household_gap(whole, pooled, [0, 10]))
+
+
+@pytest.mark.parametrize("fails", ["the whole run", "the groups"])
+def test_the_comparison_leaves_no_household_record(fails, tmp_path, monkeypatch):
+    work = tmp_path / "work"
+
+    def whole(command, check):
+        folder = command[len(command) - 1 - command[::-1].index("--work-dir") + 1]
+        assert folder != str(work)
+        (Path(folder) / check_state_groups.HOUSEHOLDS).write_text("records")
+        if fails == "the whole run":
+            raise RuntimeError(fails)
+
+    def cut(*args, **kwargs):
+        raise RuntimeError(fails)
+
+    monkeypatch.setattr(check_state_groups.subprocess, "run", whole)
+    monkeypatch.setattr(check_state_groups, "_load_whole", lambda *args: ({}, {}))
+    monkeypatch.setattr(state_groups, "cut", cut)
+    options = ["--dataset", "x.h5", "--work-dir", str(work), "--output-dir", str(tmp_path / "out")]
+    with pytest.raises(RuntimeError, match=fails):
+        check_state_groups.main(options)
+    assert list(work.iterdir()) == []
+
+
+def test_the_whole_side_alone_keeps_the_incomes_and_not_the_export(tmp_path, monkeypatch):
+    def whole_run(dataset, levels, folder, intervals):
+        (Path(folder) / "baseline.csv.gz").write_text("records")
+        own = {name: np.ones(2) for name in ("household_id", *check_state_groups.INCOMES)}
+        return {}, {level: own for level in levels}
+
+    monkeypatch.setattr(check_state_groups, "whole_run", whole_run)
+    options = ["--dataset", "x.h5", "--work-dir", str(tmp_path / "work")]
+    options += ["--output-dir", str(tmp_path / "out"), "--whole-only"]
+    assert check_state_groups.main(options) == 0
+    assert [p.name for p in (tmp_path / "work").iterdir()] == [check_state_groups.HOUSEHOLDS]
+
+
+def test_a_missing_income_stops_a_mean():
+    series = ResultSeries([1.0, np.nan], [1.0, 1.0])
+    with pytest.raises(ValueError, match="is missing"):
+        metrics._weighted_total(series)

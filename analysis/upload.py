@@ -1,0 +1,481 @@
+"""What a run in groups may write to a file that leaves the machine: totals only.
+
+The groups' data files and per-household columns are survey records. They stay
+on the machine that ran them, but the files ``run_unit``, ``national_constants``,
+``join_units`` and ``check_state_groups`` write are uploaded and published. Each
+has its fields listed here. ``write`` refuses a file with any other field, more
+rows than its list may have, or a value that isn't a single finite number, a
+short text or a yes or no. A field that is missing passes: the join looks for
+what it needs.
+
+A new field in a file must be added here, by someone who has checked that it is
+a total.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import re
+from typing import NamedTuple
+
+STATES = frozenset(
+    """
+    AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT
+    NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY
+    """.split()
+)
+#: The longest text, which is the sweep's description at about 700 characters.
+MAX_TEXT = 2_000
+#: The most entries in the record an engine writes about itself.
+MAX_RECORD = 200
+#: The most parameters a sensitivity run sets.
+MAX_OVERRIDES = 20
+
+NUMBER, TEXT = "a number", "a text"
+#: What the engine and ``health_tanf`` say about themselves: texts and flags under
+#: any name, since a new engine may add one, and numbers only as the values of
+#: ``parameter_overrides``.
+RECORD = "a record of a run"
+
+
+class Rows(NamedTuple):
+    """A list of at most ``most`` entries, each with the fields of ``each``."""
+
+    each: object
+    most: int
+
+
+class By(NamedTuple):
+    """A table with one entry for each of ``names``, such as the states."""
+
+    names: frozenset
+    each: object
+
+
+def _numbers(names):
+    return dict.fromkeys(names.split(), NUMBER)
+
+
+def _texts(names):
+    return dict.fromkeys(names.split(), TEXT)
+
+
+INCOME_VARIABLES = Rows(TEXT, 30)
+#: Shift levels, scenarios or units in one file.
+LEVELS = 101
+
+RUN = {
+    **_texts(
+        """
+        run_date code_commit dataset_sha256 dataset_name dataset_uri
+        policyengine_version policyengine_us_version policyengine_core_version
+        """
+    ),
+    "labor_income_vars": INCOME_VARIABLES,
+}
+
+TOTALS = {
+    "labor_income": _numbers(
+        "employment_income self_employment_income sstb_self_employment_income"
+    ),
+    "capital_income": _numbers(
+        """
+        long_term_capital_gains short_term_capital_gains taxable_interest_income
+        qualified_dividend_income non_qualified_dividend_income rental_income
+        """
+    ),
+}
+
+CONSTANTS = {
+    "study": TEXT,
+    **_numbers("year dataset_end_year groups"),
+    "totals": TOTALS,
+    "metadata": RUN,
+}
+
+#: ``compute_shift_sweep._metadata``, less the baseline facts.
+METADATA = {
+    **RUN,
+    "year": NUMBER,
+    **_texts(
+        """
+        description model_url policyengine_package country_model_package
+        country_model_version data_package data_version
+        """
+    ),
+    "policyengine_bundle": RECORD,
+    "health_tanf_programs": RECORD,
+    "branch_arrays": RECORD,
+}
+
+DECILES = Rows(_numbers("decile weight mean_net"), 10)
+DECILE_SHARES = Rows(NUMBER, 10)
+
+#: ``health_tanf``'s sums, which the national and the state totals both hold.
+HEALTH = _numbers(
+    """
+    federal_health state_health health_total health_value federal_health_split
+    state_health_split federal_health_other state_health_programs state_only_coverage
+    healthier_oregon_overlap unfunded_federal unfunded_state excluded_health_programs
+    tanf_in_state_benefits tanf_charge premium_tax_credit ptc_value_not_in_force
+    """
+)
+COMPONENTS = {
+    **HEALTH,
+    **_numbers(
+        """
+        household_tax_before_refundable_credits household_refundable_tax_credits
+        household_refundable_tax_credits_model premium_tax_credit_in_force
+        dependent_income_tax household_refundable_local_tax_credits
+        household_local_benefits household_benefits employer_payroll_tax
+        fed_income_tax_main_rates fed_capital_gains_tax fed_alternative_minimum_tax
+        fed_net_investment_income_tax fed_nonrefundable_credits
+        fed_other_income_tax_items fed_income_tax_before_refundable_credits
+        employee_social_security_tax employee_medicare_tax
+        employer_social_security_tax employer_medicare_tax self_employment_tax
+        state_tax_before_refundable_credits state_refundable_credits state_benefits
+        income_tax_refundable_credits eitc refundable_ctc snap ssi tanf wic
+        health_benefits household_market_income household_net_income
+        additional_medicare_tax employee_state_payroll_tax flat_tax
+        local_income_tax_before_refundable_credits local_occupational_tax
+        """
+    ),
+}
+STATE_COMPONENTS = {
+    **HEALTH,
+    **_numbers(
+        """
+        household_weight household_state_tax_before_refundable_credits
+        household_refundable_state_tax_credits household_state_benefits
+        household_tax_before_refundable_credits household_refundable_tax_credits
+        household_benefits eitc snap tanf capital_gains_tax alternative_minimum_tax
+        net_investment_income_tax premium_tax_credit_in_force
+        """
+    ),
+}
+PAYROLL_TAXES = """
+    employee_state_payroll_tax employer_state_payroll_tax employer_local_payroll_tax
+    employer_federal_unemployment_tax additional_medicare_tax
+"""
+MATCH_GROUPS = _numbers("medicaid chip_child chip_pregnant_standard msp")
+GAP = _numbers("residual scale")
+
+LEVEL = {
+    "shift_pct": NUMBER,
+    "results": _numbers(
+        """
+        fed_revenue state_revenue healthcare_benefit_value_total medicaid_cost_total
+        chip_benefit_total aca_ptc_total net_income_total
+        net_income_including_health_benefits_total market_income_total households
+        people_in_poverty people
+        """
+    ),
+    "distribution": {
+        **_numbers(
+            """
+            market_gini net_gini net_gini_including_health_benefits top_1_share
+            top_0_1_share market_top_10_share market_top_1_share market_top_0_1_share
+            """
+        ),
+        "decile_shares": DECILE_SHARES,
+        "decile_shares_including_health_benefits": DECILE_SHARES,
+    },
+    "components": COMPONENTS,
+    "states": By(STATES, STATE_COMPONENTS),
+    "payroll_states": By(STATES, _numbers(PAYROLL_TAXES)),
+    "health_gaps": {
+        "federal_benefit_cost + state_benefit_cost differ from Medicaid, CHIP and MSP cost": GAP,
+        "the federal and state health parts differ from healthcare_benefit_value": GAP,
+    },
+    "federal_match_check": MATCH_GROUPS,
+    "medicaid_relative_index_max_abs_diff": NUMBER,
+    "deciles": DECILES,
+}
+
+SHARE = {"label": TEXT, **_numbers("share amount_b total_b")}
+
+
+def _income_chart(components):
+    return {
+        **_texts("title rank_variable"),
+        "total_b": NUMBER,
+        "components": Rows(_texts("key label description color"), 4),
+        "groups": Rows(
+            {
+                "label": TEXT,
+                **_numbers(
+                    "lower_percentile upper_percentile household_weight total_b mean_per_household"
+                ),
+                "components_b": _numbers(components),
+            },
+            12,
+        ),
+    }
+
+
+CHARTS = {
+    "year": NUMBER,
+    "source": {
+        name: fields
+        for name, fields in METADATA.items()
+        if name not in ("health_tanf_programs", "branch_arrays")
+    },
+    "grouping": TEXT,
+    "views": _texts("composition absolute shareOfTotal"),
+    "market": _income_chart("labor capital otherMarket"),
+    "net": _income_chart("market benefits refundableCredits taxes"),
+    "capitalBenchmarks": {
+        "summary": TEXT,
+        "local": Rows(
+            {
+                **_texts("label description"),
+                "shares": {"top10": SHARE, "top1": SHARE, "top01": SHARE},
+            },
+            3,
+        ),
+        "external": Rows(_texts("source url benchmark comparison"), 10),
+    },
+}
+
+RANGE = Rows(NUMBER, 2)
+INTERVAL = {
+    "covers": TEXT,
+    **_numbers("shift_pct draws seed clusters"),
+    "poverty": {
+        **_numbers(
+            """
+            baseline_poverty_percent change_points leave_poverty_points
+            enter_poverty_points clusters_that_move largest_cluster_points
+            ten_largest_clusters_points standard_error_points
+            """
+        ),
+        "interval_95_points": RANGE,
+    },
+    "revenue": {**_numbers("total_rev_change_b standard_error_b"), "interval_95_b": RANGE},
+    "states": By(
+        STATES, {**_numbers("state_net_change_b standard_error_b"), "interval_95_b": RANGE}
+    ),
+}
+
+#: ``run_unit``'s file.
+UNIT = {
+    "study": TEXT,
+    **_numbers("year dataset_end_year"),
+    # The unit's own metadata holds no facts: the join works them out.
+    "metadata": {**METADATA, "baseline_facts": {}},
+    "constants": CONSTANTS,
+    "baseline_fact_sums": _numbers(
+        """
+        positive_labor_income positive_capital_income
+        households_with_positive_capital_income households
+        """
+    ),
+    "groups": Rows({"states": Rows(NUMBER, 51), **_numbers("households people")}, 51),
+    "levels": Rows(LEVEL, LEVELS),
+    "income_charts": CHARTS,
+    "interval": INTERVAL,
+}
+
+HEALTH_CHANGES = """
+    health_change_b federal_health_change_b state_health_change_b
+    premium_tax_credit_change_b ptc_value_not_in_force_change_b
+    healthier_oregon_overlap_change_b state_only_coverage_change_b
+    unfunded_federal_coverage_change_b unfunded_state_coverage_change_b
+    excluded_health_programs_change_b tanf_change_b tanf_state_charge_change_b
+    tanf_in_state_benefits_change_b eitc_change_b snap_change_b
+    state_tax_before_refundable_credits_change_b state_refundable_credits_change_b
+    state_benefits_change_b
+"""
+#: ``compute_shift_sweep._scenario_row``.
+ROW = {
+    "label": TEXT,
+    "state_deltas": By(
+        STATES,
+        _numbers(
+            HEALTH_CHANGES
+            + """
+            state_net_change_b state_net_excluding_health_tanf_change_b
+            federal_health_split_change_b state_health_split_change_b
+            household_tax_before_refundable_credits_change_b
+            household_refundable_tax_credits_change_b household_benefits_change_b
+            capital_gains_tax_change_b amt_change_b niit_change_b household_weight
+            """
+        ),
+    ),
+    # Always empty here: marginal rates are per household.
+    "federal_mtrs": Rows(NUMBER, 0),
+    "federal_match_flags": MATCH_GROUPS,
+    **_numbers(
+        HEALTH_CHANGES
+        + """
+        shift_pct net_gini net_gini_including_health_benefits market_gini
+        net_top_10_share net_top_1_share net_top_0_1_share
+        market_top_10_share market_top_1_share market_top_0_1_share
+        spm_poverty_rate fed_revenue_b
+        total_rev_change_b total_rev_change_excluding_health_b
+        total_rev_change_published_definition_b household_tax_change_b
+        refundable_credits_change_b refundable_credits_model_change_b
+        premium_tax_credit_in_force_change_b benefits_change_b employer_payroll_change_b
+        fed_income_tax_before_refundable_credits_change_b fed_main_rates_change_b
+        fed_capital_gains_tax_change_b fed_amt_change_b fed_niit_change_b
+        fed_nonrefundable_credits_change_b fed_other_income_tax_items_change_b
+        dependent_income_tax_change_b employee_ss_tax_change_b
+        employee_medicare_tax_change_b employer_ss_tax_change_b
+        employer_medicare_tax_change_b self_employment_tax_change_b
+        refundable_ctc_change_b ssi_change_b wic_change_b health_value_change_b
+        taxes_outside_charts_change_b additional_medicare_tax_change_b
+        employee_state_payroll_tax_change_b flat_tax_change_b
+        local_income_tax_before_refundable_credits_change_b
+        local_occupational_tax_change_b local_refundable_credits_change_b
+        local_benefits_change_b local_transfers_change_b market_income_change_b
+        net_income_change_b identity_residual_b chart_identity_residual_b
+        revenue_change_b income_tax_change_b medicaid_relative_index_max_abs_diff
+        """
+    ),
+}
+
+#: ``compute_shift_sweep``'s file, with the decile impacts and how the units ran.
+SWEEP = {
+    "year": NUMBER,
+    "metadata": {
+        **METADATA,
+        "baseline_facts": {
+            **_numbers(
+                """
+                labor_income_t positive_labor_income_t positive_capital_income_t
+                households_with_positive_capital_income_share
+                """
+            ),
+            "decile_impacts": {
+                "methodology": TEXT,
+                "baseline_mean_net_by_decile": DECILES,
+                "scenarios": Rows(
+                    {
+                        "shift_pct": NUMBER,
+                        "deciles": Rows(
+                            _numbers(
+                                "decile weight mean_net baseline_mean_net delta_mean_net pct_change"
+                            ),
+                            10,
+                        ),
+                    },
+                    LEVELS,
+                ),
+            },
+        },
+        "state_groups": {
+            "dataset_end_year": NUMBER,
+            "national_totals": TOTALS,
+            "units": Rows(
+                {"shift_pcts": Rows(NUMBER, LEVELS), "run_date": TEXT, "groups": NUMBER}, LEVELS
+            ),
+        },
+    },
+    "scenarios": Rows(ROW, LEVELS),
+}
+
+_PAYROLL_CHANGES = {f"{name}_change_b": NUMBER for name in PAYROLL_TAXES.split()}
+#: ``state_payroll_by_state``'s file.
+PAYROLL = {
+    "year": NUMBER,
+    "variables": Rows(TEXT, 5),
+    "baseline_b": By(STATES, _numbers(PAYROLL_TAXES)),
+    "metadata": {**RUN, "policyengine_bundle": RECORD},
+    "scenarios": Rows(
+        {
+            "shift_pct": NUMBER,
+            "states": By(STATES, _PAYROLL_CHANGES),
+            "national": _PAYROLL_CHANGES,
+        },
+        LEVELS,
+    ),
+}
+
+INTERVALS = {
+    "year": NUMBER,
+    "metadata": {**METADATA, "baseline_facts": {}},
+    "intervals": Rows(INTERVAL, LEVELS),
+}
+
+#: The files the comparison writes for one side.
+COMPARED = {"sweep": SWEEP, "payroll": PAYROLL, "charts": CHARTS, "intervals": INTERVALS}
+
+
+def _check_record(value, path):
+    """Texts and flags, and the numbers a sensitivity run set."""
+    entries = 0
+    queue = [(value, path)]
+    while queue:
+        part, at = queue.pop()
+        entries += 1
+        if entries > MAX_RECORD:
+            raise ValueError(f"{path} has more than {MAX_RECORD} entries")
+        if isinstance(part, dict):
+            for name, inner in part.items():
+                if name == "parameter_overrides" and isinstance(inner, dict):
+                    if len(inner) > MAX_OVERRIDES:
+                        raise ValueError(f"{at}: {name} has {len(inner)} entries")
+                    if not all(re.fullmatch(r"[a-z]\w*(\.\w+)+", str(key)) for key in inner):
+                        raise ValueError(f"{at}: {name} names something other than parameters")
+                    for key, number in inner.items():
+                        check(number, NUMBER, f"{at}: {name}: {key}")
+                    continue
+                queue.append((inner, f"{at}: {name}"))
+        elif isinstance(part, (list, tuple)):
+            queue += [(inner, f"{at}[{i}]") for i, inner in enumerate(part)]
+        elif not isinstance(part, bool):
+            check(part, TEXT, at)
+
+
+def check(value, fields, path="the file"):
+    """Refuse a value that isn't exactly what ``fields`` allows."""
+    if value is None:
+        return
+    if fields == RECORD:
+        _check_record(value, path)
+    elif fields == TEXT:
+        if not isinstance(value, str) or len(value) > MAX_TEXT:
+            raise ValueError(f"{path} isn't a text of up to {MAX_TEXT:,} characters")
+    elif fields == NUMBER:
+        # numpy's float64 is a float, and JSON has no other numbers.
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError(f"{path} isn't a single number but a {type(value).__name__}")
+        if not math.isfinite(value):
+            raise ValueError(f"{path} isn't a finite number")
+    elif isinstance(fields, Rows):
+        if not isinstance(value, (list, tuple)):
+            raise ValueError(f"{path} isn't a list but a {type(value).__name__}")
+        if len(value) > fields.most:
+            raise ValueError(f"{path} has {len(value)} rows, over the limit of {fields.most}")
+        for i, part in enumerate(value):
+            check(part, fields.each, f"{path}[{i}]")
+    else:
+        if not isinstance(value, dict):
+            raise ValueError(f"{path} isn't a table but a {type(value).__name__}")
+        named = isinstance(fields, By)
+        unknown = [name for name in value if name not in (fields.names if named else fields)]
+        if unknown:
+            raise ValueError(
+                f"{path} holds {len(unknown)} fields that analysis/upload.py doesn't list, "
+                f"such as {str(unknown[0])[:60]!r}"
+            )
+        for name, part in value.items():
+            check(part, fields.each if named else fields[name], f"{path}: {name}")
+
+
+def only(value, fields):
+    """The parts of a table that ``fields`` lists, checked."""
+    kept = {name: value[name] for name in fields if name in value}
+    check(kept, fields)
+    return kept
+
+
+def write(value, path, fields):
+    """Write ``value`` as JSON if it holds what ``fields`` lists and nothing else."""
+    check(value, fields)
+    text = json.dumps(value, indent=2)
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, "w") as out:
+        out.write(text)

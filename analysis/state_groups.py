@@ -1,9 +1,11 @@
 """Cut a data file into groups of whole states that each fit in a runner's memory.
 
-policyengine-us's formulas add up across households only within a state (the
-Medicaid cost indices), so a simulation of whole states gives every household
-what the whole country's simulation gives it. ``run_unit`` runs the groups one
-after another and adds them up. The few numbers the income shift needs from the
+The policyengine-us formulas a run in groups uses add up across households only
+within a state (the Medicaid cost indices), so a simulation of whole states gives
+every household what the whole country's simulation gives it. Three formulas
+don't: two rank households over the country, and Medicaid's long-term-care income
+test depends on which states are present. ``run_unit`` refuses them, runs the
+groups one after another and adds them up. The few numbers the income shift needs from the
 whole country come from ``national_constants``.
 
 ``cut`` writes, for each group, a data file policyengine-us loads and the row
@@ -19,6 +21,7 @@ Needs pandas and PyTables, not policyengine-us.
 
 from __future__ import annotations
 
+import contextlib
 import gc
 import hashlib
 import json
@@ -120,10 +123,15 @@ def survey_households(person, household, home):
 
     Numbered from 0 in the order the file's people first name them. A resampling
     with a fixed seed depends on the numbers, and the published poverty interval
-    numbers them this way.
+    numbers them this way. Refuses a missing name, which would draw unrelated
+    households as one, and a household whose people name different years.
     """
     if SURVEY_YEAR not in person or SURVEY_HOUSEHOLD not in household:
         return None
+    if person[SURVEY_YEAR].isna().any() or household[SURVEY_HOUSEHOLD].isna().any():
+        raise ValueError("a household names no survey household")
+    if (person[SURVEY_YEAR].groupby(home).nunique() > 1).any():
+        raise ValueError(f"the people of one household have different {SURVEY_YEAR}s")
     first_person = np.full(len(household), len(person))
     np.minimum.at(first_person, home, np.arange(len(person)))
     keys = pd.MultiIndex.from_arrays(
@@ -132,8 +140,6 @@ def survey_households(person, household, home):
     in_order = np.argsort(first_person, kind="stable")
     numbers = np.empty(len(household), dtype=np.int64)
     numbers[in_order], _ = keys[in_order].factorize()
-    if (numbers < 0).any():
-        raise ValueError("a household names no survey household")
     return numbers
 
 
@@ -156,7 +162,8 @@ def cut(source, folder, groups=GROUPS, max_people=MAX_PEOPLE):
 
     Each group gets ``group_NN.h5``, the data file, and ``group_NN.npz``, with
     each household's id, row in the source and survey household number. Records
-    keep their order. A folder that already holds this cut is used as it is.
+    keep their order. A folder that already holds this cut is used as it is. If
+    writing fails, no file of this cut stays.
     """
     source = os.path.abspath(source)
     digest = sha256(source)
@@ -203,8 +210,26 @@ def cut(source, folder, groups=GROUPS, max_people=MAX_PEOPLE):
         "tables_left_out": left_out,
         "groups": [],
     }
-    for i, group in enumerate(members):
-        stem = os.path.join(os.path.abspath(folder), f"group_{i:02d}")
+    stems = [os.path.join(os.path.abspath(folder), f"group_{i:02d}") for i in range(groups)]
+    try:
+        _write_groups(
+            plan, members, stems, person, tables, time_period, rows, survey, group_of_household
+        )
+        with open(plan_path, "w") as out:
+            json.dump(plan, out, indent=2)
+    except BaseException:
+        for path in [plan_path, *(stem + end for stem in stems for end in (".h5", ".npz"))]:
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(path)
+        raise
+    return plan
+
+
+def _write_groups(
+    plan, members, stems, person, tables, time_period, rows, survey, group_of_household
+):
+    """Write each group's two files and add it to ``plan``."""
+    for i, (group, stem) in enumerate(zip(members, stems)):
         kept = np.flatnonzero(group_of_household == i)
         counts = {}
         with pd.HDFStore(f"{stem}.h5", mode="w") as out:
@@ -232,15 +257,13 @@ def cut(source, folder, groups=GROUPS, max_people=MAX_PEOPLE):
                 "file": f"{stem}.h5",
                 "sha256": sha256(f"{stem}.h5"),
                 "rows": f"{stem}.npz",
+                "rows_sha256": sha256(f"{stem}.npz"),
                 "states": group,
                 "households": counts["household"],
                 "people": counts["person"],
             }
         )
         gc.collect()
-    with open(plan_path, "w") as out:
-        json.dump(plan, out, indent=2)
-    return plan
 
 
 def delete(plan):

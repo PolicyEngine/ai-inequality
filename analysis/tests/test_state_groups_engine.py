@@ -21,6 +21,7 @@ from analysis import (  # noqa: E402
     national_constants,
     run_unit,
     state_groups,
+    upload,
 )
 from analysis.constants import YEAR  # noqa: E402
 from analysis.labor_capital_shift import _apply_shift  # noqa: E402
@@ -68,8 +69,10 @@ def _assemble(runs, groups=None, keep_pooled=None):
         True,
         keep_pooled,
     )
-    run_unit.check_upload(unit)
-    return json.loads(json.dumps(check_state_groups.joined_files({"unit": unit}, True)))
+    upload.check(unit, upload.UNIT)
+    joined = check_state_groups.joined_files({"unit": unit}, True)
+    upload.check(joined, upload.COMPARED)
+    return json.loads(json.dumps(joined))
 
 
 def _differences(whole, grouped):
@@ -97,6 +100,9 @@ def test_groups_give_what_one_run_gives(runs):
     assert grouped["sweep"]["scenarios"][0]["spm_poverty_rate"] != row["spm_poverty_rate"]
     assert grouped["intervals"]["intervals"][0]["poverty"]["clusters_that_move"] > 0
     assert set(grouped) == {"sweep", "payroll", "charts", "intervals"}
+    # Every field the engine makes is on the upload's list.
+    upload.check(runs["whole"], upload.COMPARED)
+    upload.check(runs["constants"], upload.CONSTANTS)
 
 
 def test_the_charts_are_what_their_own_script_builds(runs):
@@ -203,4 +209,4 @@ def test_the_command_runs_each_group_in_its_own_process(tmp_path, capfd):
     assert "group 2 of 2" in printed
     assert {file.name for file in out.iterdir()} == {"whole.json", "unit.json", "grouped.json"}
     # No group's household columns outlive the run.
-    assert not list(work.glob("group_*")) and not list(work.glob("result_*"))
+    assert list(work.iterdir()) == []

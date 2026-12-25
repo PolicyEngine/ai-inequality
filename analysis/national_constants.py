@@ -28,7 +28,7 @@ from typing import Callable, NamedTuple
 
 import numpy as np
 
-from . import state_groups
+from . import state_groups, upload
 from .constants import CAPITAL_INCOME_VARS, YEAR
 from .labor_inputs import LABOR_VARS
 from .run_record import run_record, run_source
@@ -42,6 +42,7 @@ SHARED_RECORD = (
     "code_commit",
     "policyengine_version",
     "policyengine_us_version",
+    "policyengine_core_version",
     "labor_income_vars",
 )
 
@@ -123,10 +124,19 @@ def total_problems(totals, expected, path=""):
 
 
 def record_problems(constants, metadata, dataset_end_year):
-    """Where a run's file, code, engine or horizon differs from the first pass's."""
+    """Where a run's file, code, engine or horizon differs from the first pass's.
+
+    Also names a study this code doesn't know, or one with another year.
+    """
+    study = STUDIES.get(constants.get("study"))
+    found = []
+    if study is None:
+        found.append(f"study: the first pass ran {constants.get('study')!r}")
+    elif constants.get("year") != study.year:
+        found.append(f"year: {study.year} here and {constants.get('year')!r} in the first pass")
     ours = {**metadata, "dataset_end_year": dataset_end_year}
     theirs = {**constants["metadata"], "dataset_end_year": constants["dataset_end_year"]}
-    return [
+    return found + [
         f"{key}: {ours.get(key)!r} here and {theirs.get(key)!r} in the first pass"
         for key in (*SHARED_RECORD, "dataset_end_year")
         if ours.get(key) != theirs.get(key)
@@ -218,10 +228,7 @@ def main(argv=None):
     finally:
         if not args.keep_groups:
             state_groups.delete(plan)
-    # Imported here because run_unit imports this module.
-    from .run_unit import write_upload
-
-    write_upload(constants, args.output)
+    upload.write(constants, args.output, upload.CONSTANTS)
     print(f"Saved to {args.output}")
     return 0
 

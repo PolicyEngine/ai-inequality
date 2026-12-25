@@ -17,7 +17,8 @@ because it compares each person in the two.
 
 It refuses to write a file if the groups' income misses the first pass's, if a
 household is missing or repeated, if a formula ranked households or chose its
-method by which states are present, or if a list or table has more than 60 rows.
+method by which states are present, or if the file would hold a field that
+``upload`` doesn't list.
 
 The 2030 scenarios can share all of this but ``_simulate_level`` and
 ``_level_from_groups``, which know the income shift and its year.
@@ -29,7 +30,6 @@ import argparse
 import contextlib
 import gc
 import json
-import math
 import os
 import subprocess
 import sys
@@ -43,6 +43,7 @@ from . import (
     national_constants,
     sampling_interval,
     state_groups,
+    upload,
 )
 from .compute_decile_impacts import _decile_stats, baseline_deciles
 from .constants import CAPITAL_INCOME_VARS, YEAR
@@ -57,12 +58,6 @@ from .metrics import distribution_measures, result_series, result_sums, weighted
 from .policyengine_runtime import run_with_deep_stack
 from .run_record import ROOT
 from .state_payroll_by_state import totals_by_state
-
-#: The most rows a list or table may have in a file that leaves the machine: no
-#: total by state, decile or income group has more.
-MAX_ROWS = 60
-#: The most named fields one row may have there. The sweep's widest row has 76.
-MAX_FIELDS = 120
 
 #: Formulas in policyengine-us that add up or rank across households, as its own
 #: ``POPULATION_AGGREGATE_VARIABLES`` lists them. The Medicaid ones add up
@@ -335,6 +330,8 @@ def load_groups(plan, tasks):
             sums = json.load(saved)
         with np.load(task["columns"], allow_pickle=False) as saved:
             columns = {name: saved[name] for name in saved.files}
+        if state_groups.sha256(group["rows"]) != group["rows_sha256"]:
+            raise ValueError(f"{group['rows']} changed since it was cut")
         with np.load(group["rows"], allow_pickle=False) as rows:
             if not np.array_equal(rows["household_id"], columns["household_id"]):
                 raise ValueError(f"{task['columns']}: other households than its data file's")
@@ -563,7 +560,7 @@ def assemble(plan, constants, levels, groups, intervals=False, keep_pooled=None)
         "year": constants["year"],
         "dataset_end_year": constants["dataset_end_year"],
         "metadata": metadata,
-        "constants": constants,
+        "constants": upload.only(constants, upload.CONSTANTS),
         "baseline_fact_sums": national_constants.add_up([part["facts"] for part in sums]),
         "groups": [
             {key: group[key] for key in ("states", "households", "people")}
@@ -592,46 +589,6 @@ def assemble(plan, constants, levels, groups, intervals=False, keep_pooled=None)
         }
         check_interval_measures_the_line(unit["interval"], *unit["levels"])
     return unit
-
-
-def check_upload(value, path="the file"):
-    """Refuse a file that could hold records: totals only leave the machine.
-
-    A list may have ``MAX_ROWS`` entries and may not hold another list. A
-    dictionary may have more only if it is one row of named fields: at most
-    ``MAX_FIELDS`` of them, none a list, and no more than ``MAX_ROWS`` that hold
-    a table or have a name with a digit, as ids do.
-    """
-    if isinstance(value, dict):
-        if len(value) > MAX_ROWS:
-            numbered = sum(any(c.isdigit() for c in str(key)) for key in value)
-            tables = sum(isinstance(part, dict) for part in value.values())
-            if max(numbered, tables) > MAX_ROWS or len(value) > MAX_FIELDS or any(
-                part and isinstance(part, (list, tuple)) for part in value.values()
-            ):
-                raise ValueError(f"{path} has {len(value)} entries, over the limit of {MAX_ROWS}")
-        for key, part in value.items():
-            check_upload(part, f"{path}: {key}")
-    elif isinstance(value, (list, tuple)):
-        if len(value) > MAX_ROWS:
-            raise ValueError(f"{path} has {len(value)} rows, over the limit of {MAX_ROWS}")
-        for i, part in enumerate(value):
-            if isinstance(part, (list, tuple)):
-                raise ValueError(f"{path} holds a list inside a list")
-            check_upload(part, f"{path}[{i}]")
-    elif isinstance(value, float) and not math.isfinite(value):
-        raise ValueError(f"{path} isn't a finite number")
-    elif not (value is None or isinstance(value, (bool, int, float, str))):
-        raise ValueError(f"{path} holds a {type(value).__name__}")
-
-
-def write_upload(value, path):
-    """Write ``value`` as JSON if ``check_upload`` allows it."""
-    check_upload(value)
-    text = json.dumps(value, indent=2)
-    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    with open(path, "w") as out:
-        out.write(text)
 
 
 def check_levels(levels, intervals):
@@ -705,7 +662,7 @@ def main(argv=None):
     finally:
         if not args.keep_groups:
             state_groups.delete(plan)
-    write_upload(unit, args.output)
+    upload.write(unit, args.output, upload.UNIT)
     print(f"Saved to {args.output}")
     return 0
 

@@ -177,6 +177,9 @@ def result_series(sim, year=YEAR):
 
 def _weighted_total(series):
     values, weights = np.asarray(series), np.asarray(series.weights, dtype=float)
+    if np.isnan(np.asarray(values, dtype=float)).any():
+        # A MicroSeries mean would leave these out without saying so.
+        raise ValueError("a household's income or poverty status is missing")
     return float((values * weights).sum())
 
 

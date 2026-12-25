@@ -525,6 +525,7 @@ def _metadata(baseline, facts=None):
         "policyengine_us_version": (
             bundle.get("model_version") or POLICYENGINE_US_VERSION
         ),
+        "policyengine_core_version": _package_version("policyengine-core"),
         "data_package": bundle.get("data_package"),
         "data_version": bundle.get("data_version"),
         "dataset_name": (

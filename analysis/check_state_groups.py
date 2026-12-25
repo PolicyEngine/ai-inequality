@@ -8,13 +8,15 @@ and the join in groups, all on this machine, so both sides use one processor.
 It compares every number the two write: the sweep with its decile impacts,
 payroll taxes by state, the baseline income charts and the sampling intervals.
 It finds the numbers by walking the files, not from a list, and prints the
-largest gap in any household's income as one number.
+largest gap in any household's income as one number, which must stay under a cent.
 
 Two numbers match within 0.000001 in the field's own unit: a share, a rate, a
 Gini, or $1,000 in a field in billions. Text and keys must match, apart from
 the record of how each file was run. Exits 1 on a gap. OUT holds totals only.
 
 ``--whole-only`` and ``--skip-whole`` split the two sides into separate steps.
+``--whole-only`` leaves each household's incomes in DIR for the other step. No
+other household record outlives the command, whether it passes or fails.
 """
 
 from __future__ import annotations
@@ -26,6 +28,7 @@ import math
 import os
 import subprocess
 import sys
+import tempfile
 
 import numpy as np
 
@@ -36,6 +39,7 @@ from . import (
     sampling_interval,
     state_groups,
     state_payroll_by_state,
+    upload,
 )
 from . import compute_shift_sweep as sweep
 from .compute_decile_impacts import decile_impacts
@@ -45,6 +49,8 @@ from .join_sweep import leaves
 #: gets the same $1,000 as a field in billions.
 TOLERANCE = 1e-6
 TRILLIONS_TOLERANCE = 1e-9
+#: The gap in a household's income that fails, in dollars.
+HOUSEHOLD_TOLERANCE = 0.01
 #: Entries that say how a file was run: a whole run ages the data further and
 #: keeps a household export, and a run in groups names its groups.
 OWN_RECORD = ("state_groups", "run_date", "source")
@@ -87,6 +93,7 @@ def whole_run(dataset, levels, folder, intervals=False, parameter_overrides=None
     simulations also supply what the other files need: a wrapper around its
     last calculation on each one keeps the household columns and the payroll
     taxes. ``folder`` takes the household export the decile impacts read.
+    A caller that keeps ``folder`` keeps household records.
     """
     kept, payroll, charts = [], [], {}
     original = sweep.state_revenue_components
@@ -174,14 +181,15 @@ def household_gap(whole, pooled, levels):
     """The largest gap in any household's income, in dollars. ``pooled`` is ``run_unit.pool``'s."""
     if not np.array_equal(whole[levels[0]]["household_id"], pooled["household_id"]):
         raise ValueError("the two runs hold different households, or another order")
-    return max(
-        float(
-            np.abs(
-                whole[level][name].astype(float) - pooled[f"{name}_{level}"].astype(float)
-            ).max()
+    # numpy's maximum keeps a missing number, which Python's can drop.
+    return float(
+        np.max(
+            [
+                np.abs(whole[level][name].astype(float) - pooled[f"{name}_{level}"].astype(float))
+                for level in levels
+                for name in INCOMES
+            ]
         )
-        for level in levels
-        for name in INCOMES
     )
 
 
@@ -191,6 +199,9 @@ def report(whole, grouped, gap):
     count = sum(1 for _ in leaves(without_own_record(whole)))
     print(f"{count:,} entries compared; largest gap that passed: {largest:.3g} in its own unit")
     print(f"largest gap in a household's income: ${gap:.6f}")
+    if not gap < HOUSEHOLD_TOLERANCE:
+        # Households' gaps can cancel in every total.
+        found.insert(0, f"a household's income: a gap of ${gap:,.6f}")
     for problem in found[:60]:
         print(f"  DIFFERS {problem}")
     print(f"{len(found)} differences")
@@ -198,15 +209,21 @@ def report(whole, grouped, gap):
 
 
 def _save_whole(files, columns, out, folder):
-    run_unit.write_upload(files, os.path.join(out, WHOLE))
-    np.savez(
-        os.path.join(folder, HOUSEHOLDS),
-        **{
-            f"{name}_{level}": own[name]
-            for level, own in columns.items()
-            for name in ("household_id", *INCOMES)
-        },
-    )
+    upload.write(files, os.path.join(out, WHOLE), upload.COMPARED)
+    path = os.path.join(folder, HOUSEHOLDS)
+    try:
+        np.savez(
+            path,
+            **{
+                f"{name}_{level}": own[name]
+                for level, own in columns.items()
+                for name in ("household_id", *INCOMES)
+            },
+        )
+    except BaseException:
+        if os.path.exists(path):
+            os.remove(path)
+        raise
 
 
 def _load_whole(out, folder, levels):
@@ -237,16 +254,21 @@ def main(argv=None):
     os.makedirs(args.work_dir, exist_ok=True)
 
     if args.whole_only:
-        files, columns = whole_run(dataset, levels, args.work_dir, args.intervals)
+        with tempfile.TemporaryDirectory(dir=args.work_dir) as export:
+            files, columns = whole_run(dataset, levels, export, args.intervals)
         _save_whole(files, columns, args.output_dir, args.work_dir)
         return 0
-    if not args.skip_whole:
-        # In a process of its own, so its memory is free before the groups start.
-        subprocess.run(
-            [sys.executable, "-m", "analysis.check_state_groups", *argv, "--whole-only"],
-            check=True,
-        )
-    whole, whole_columns = _load_whole(args.output_dir, args.work_dir, levels)
+    if args.skip_whole:
+        whole, whole_columns = _load_whole(args.output_dir, args.work_dir, levels)
+    else:
+        with tempfile.TemporaryDirectory(dir=args.work_dir) as own:
+            # In a process of its own, so its memory is free before the groups
+            # start. The last --work-dir wins.
+            command = [*argv, "--work-dir", os.path.abspath(own), "--whole-only"]
+            subprocess.run(
+                [sys.executable, "-m", "analysis.check_state_groups", *command], check=True
+            )
+            whole, whole_columns = _load_whole(args.output_dir, own, levels)
 
     plan = state_groups.cut(dataset, args.work_dir, args.groups, max_people=sys.maxsize)
     pooled = {}
@@ -259,9 +281,9 @@ def main(argv=None):
         )
     finally:
         state_groups.delete(plan)
-    run_unit.write_upload(unit, os.path.join(args.output_dir, "unit.json"))
+    upload.write(unit, os.path.join(args.output_dir, "unit.json"), upload.UNIT)
     grouped = joined_files({"unit.json": unit}, args.intervals)
-    run_unit.write_upload(grouped, os.path.join(args.output_dir, GROUPED))
+    upload.write(grouped, os.path.join(args.output_dir, GROUPED), upload.COMPARED)
     return 1 if report(whole, grouped, household_gap(whole_columns, pooled, levels)) else 0
 
 
