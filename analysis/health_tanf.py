@@ -73,8 +73,25 @@ the household's state:
   reports, for each run, the weighted costs the model books for people its
   own tests bar, by route and flagged for review, so a reader can tell a
   route federal law matches (a pregnant woman's CHIP, say) from an error.
-* The federal government pays ACA premium tax credits and the Basic Health
-  Program. Where policyengine-us counts the premium tax credit in
+* The federal government pays ACA premium tax credits, the Basic Health
+  Program and, where the release prices it, Medicare Part D's low-income
+  subsidy (Extra Help). policyengine-us values Extra Help at the Medicare
+  Trustees' average payment per enrollee for each enrollee its rules enroll.
+  It prorates a first award made on application from the application month,
+  which the data don't report, so it takes January and pays the full year, as
+  it does for automatic enrollment and carryover. Its take-up inputs,
+  ``takes_up_medicare_part_d_if_eligible`` and
+  ``takes_up_part_d_lis_if_eligible``, default to true, and the data we run
+  set neither, so every Medicare enrollee counts as in a Part D plan and every
+  eligible one as enrolled. That overstates Extra Help's level; its effect on
+  the change between scenarios depends on who becomes eligible and who stops
+  being eligible, so its sign is uncertain. States pay Medicare a phased-down
+  contribution for full-benefit dual eligibles enrolled in Part D (42 USC
+  1396u-5(c)), which moves with that enrollment rather than with Extra Help.
+  We don't model it, so when dual enrollment rises we overstate the state's
+  net revenue and understate the federal government's by the same amount, and
+  the reverse when it falls; the combined line doesn't change.
+  Where policyengine-us counts the premium tax credit in
   ``household_refundable_tax_credits`` (PolicyEngine/policyengine-us#10773),
   the federal line counts the credit in force (``PTC_IN_FORCE``), the credit
   the tax unit uses, and the refundable credit lines net it out, so it counts
@@ -123,10 +140,15 @@ HEALTH_VALUE_VARIABLE = "healthcare_benefit_value"
 #: Programs whose cost ``federal_benefit_cost`` and ``state_benefit_cost``
 #: split between the federal government and the states.
 FMAP_SPLIT_HEALTH = ("medicaid_cost", "chip", "msp_cost")
-#: Federal programs: ACA premium tax credits, and the Basic Health Program,
-#: which federal pass-through funds (95% of the credits enrollees would have
-#: received) mostly pay for.
-FEDERAL_HEALTH = ("assigned_aca_ptc", "basic_health_program")
+#: Federal programs: ACA premium tax credits, the Basic Health Program, which
+#: federal pass-through funds (95% of the credits enrollees would have
+#: received) mostly pay for, and, from the policyengine-us release that adds it
+#: to ``healthcare_benefit_value``, Medicare Part D's low-income subsidy (Extra
+#: Help, ``part_d_lis``), which Medicare pays (42 USC 1395w-114).
+FEDERAL_HEALTH = ("assigned_aca_ptc", "basic_health_program", "part_d_lis")
+#: Federal programs that ``healthcare_benefit_value`` adds at every release the
+#: study runs; the others in ``FEDERAL_HEALTH`` count where a release adds them.
+REQUIRED_FEDERAL_HEALTH = ("assigned_aca_ptc", "basic_health_program")
 #: State health programs across policyengine-us releases. 1.764.6 models
 #: Healthier Oregon; later releases add the premium subsidies.
 STATE_HEALTH = (
@@ -147,7 +169,28 @@ STATE_HEALTH = (
     "assigned_ct_temporary_premium_assistance",
     "assigned_nm_puente_health_premium_assistance",
     "assigned_ri_rimap",
+    # policyengine-us 2.251.1 and later: six of the programs above under the
+    # names that count only tax units who enroll (RENAMED_STATE_HEALTH).
+    "assigned_ct_covered_connecticut",
+    "assigned_ma_connector_care",
+    "assigned_md_premium_assistance",
+    "assigned_nj_njhps",
+    "assigned_vt_premium_assistance",
+    "assigned_wa_cascade_care_savings",
 )
+#: State programs that ``healthcare_benefit_value`` adds under a second name
+#: from policyengine-us 2.251.1 (PolicyEngine/policyengine-us#12848). The model
+#: still defines the first, the subsidy a tax unit would get if it enrolled; the
+#: second pays it only to one that does. A release that added both would count
+#: the program twice.
+RENAMED_STATE_HEALTH = {
+    "ct_covered_connecticut": "assigned_ct_covered_connecticut",
+    "ma_connector_care": "assigned_ma_connector_care",
+    "md_premium_assistance": "assigned_md_premium_assistance",
+    "nj_njhps": "assigned_nj_njhps",
+    "vt_premium_assistance": "assigned_vt_premium_assistance",
+    "wa_cascade_care_savings": "assigned_wa_cascade_care_savings",
+}
 #: Programs ``healthcare_benefit_value`` adds that we leave out, because
 #: policyengine-us prices them for people the program doesn't cover.
 #: ``co_omnisalud`` adds the tax unit's ``slcsp``, which sums the benchmark
@@ -329,7 +372,8 @@ def classify_health_programs(
     prices, which the totals leave out. Refuses a model this accounting would
     get wrong: one that puts health
     benefits in net income (``household_benefits`` would already count them),
-    prices a health program this module doesn't classify, lists a health
+    prices a health program this module doesn't classify, prices a renamed
+    program under both its names (``RENAMED_STATE_HEALTH``), lists a health
     benefit ``healthcare_benefit_value`` doesn't price, splits other costs
     between federal and state, or lists a health program among the benefits
     or refundable credits the revenue lines already net.
@@ -349,7 +393,15 @@ def classify_health_programs(
             f"{HEALTH_VALUE_VARIABLE} adds programs this accounting doesn't "
             f"classify: {sorted(unknown)}"
         )
-    missing = (set(FMAP_SPLIT_HEALTH) | set(FEDERAL_HEALTH)) - value
+    twice = sorted(
+        name for name, renamed in RENAMED_STATE_HEALTH.items() if {name, renamed} <= value
+    )
+    if twice:
+        raise ValueError(
+            f"{HEALTH_VALUE_VARIABLE} adds {twice} under both names, which would "
+            "count each program twice"
+        )
+    missing = (set(FMAP_SPLIT_HEALTH) | set(REQUIRED_FEDERAL_HEALTH)) - value
     if missing:
         raise ValueError(f"{HEALTH_VALUE_VARIABLE} no longer adds {sorted(missing)}")
     listed = {HEALTH_LIST_ALIASES.get(name, name) for name in listed_health}

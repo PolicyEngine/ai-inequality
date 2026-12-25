@@ -61,6 +61,14 @@ def scenario_household_microdata(sim, label, shift_pct):
             ),
             dtype=float,
         ),
+        # Schedule C income from specified service businesses, which the model
+        # records apart from self_employment_income; the shift cuts both.
+        "sstb_self_employment_income": np.asarray(
+            sim.calculate(
+                "sstb_self_employment_income", period=YEAR, map_to="household"
+            ),
+            dtype=float,
+        ),
     }
 
     positive_capital_income = np.zeros(len(household_weight), dtype=float)
@@ -105,6 +113,7 @@ def write_microdata_manifest(output_dir, metadata, scenario_files):
         "year": YEAR,
         "dataset_name": metadata.get("dataset_name"),
         "dataset_uri": metadata.get("dataset_uri"),
+        "dataset_sha256": metadata.get("dataset_sha256"),
         "policyengine_package": metadata.get("policyengine_package"),
         "policyengine_version": metadata.get("policyengine_version"),
         "country_model_package": metadata.get("country_model_package"),
@@ -122,6 +131,7 @@ def write_microdata_manifest(output_dir, metadata, scenario_files):
             "household_net_income_including_health_benefits",
             "employment_income",
             "self_employment_income",
+            "sstb_self_employment_income",
             *CAPITAL_INCOME_VARS,
             "positive_capital_income",
             "has_positive_capital_income",

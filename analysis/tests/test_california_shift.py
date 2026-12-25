@@ -55,7 +55,9 @@ The invariants, checked over generated household frames:
 
 The differential checks against ``_apply_shift``, the immigration rules,
 Medicaid pricing, the household frame and the tax aggregates are the only tests
-that load PolicyEngine.
+that load PolicyEngine. Those that check how we correct policyengine-us 1.764.6's
+federal shares or Medicaid pricing skip on the 2.x releases that need no
+correction.
 """
 
 import json
@@ -67,6 +69,7 @@ import pytest
 from hypothesis import HealthCheck, assume, given, settings
 from hypothesis import strategies as st
 
+from analysis import health_tanf
 from analysis.california_shift import (
     CAPITAL_INCOME_VARS,
     GROUPS,
@@ -751,15 +754,17 @@ def test_within_state_scales_refuse_a_state_without_capital():
 
 
 def test_within_state_shift_example():
-    # A California worker gives up $100 of a $1,000 wage; the two California
-    # capital holders split it 3:1 by holdings. New York's worker frees $50,
-    # which goes to New York's only holder, not to California.
+    # A California worker gives up $100 of a $1,000 wage and $20 of $200 of
+    # service-business income; the two California capital holders split the
+    # $120 3:1 by holdings. New York's worker frees $50, which goes to New
+    # York's only holder, not to California.
     sim = _Sim(
         ["CA", "CA", "CA", "NY", "NY"],
         [1.0, 1.0, 1.0, 1.0, 1.0],
         {
             "employment_income": [1000, 0, 0, 500, 0],
             "self_employment_income": [0, 0, 0, 0, 0],
+            "sstb_self_employment_income": [200, 0, 0, 0, 0],
             "long_term_capital_gains": [0, 300, 100, 0, 40],
             "short_term_capital_gains": [0, 0, 0, 0, 0],
             "taxable_interest_income": [0, 0, 0, 0, 10],
@@ -769,10 +774,11 @@ def test_within_state_shift_example():
         },
     )
     branch, total, by_state = _apply_within_state_shift(sim, "t", 0.1)
-    assert total == pytest.approx(150)
-    assert by_state == pytest.approx({"CA": 100, "NY": 50})
+    assert total == pytest.approx(170)
+    assert by_state == pytest.approx({"CA": 120, "NY": 50})
     np.testing.assert_allclose(branch.inputs["employment_income"], [900, 0, 0, 450, 0])
-    np.testing.assert_allclose(branch.inputs["long_term_capital_gains"], [0, 375, 125, 0, 80])
+    np.testing.assert_allclose(branch.inputs["sstb_self_employment_income"], [180, 0, 0, 0, 0])
+    np.testing.assert_allclose(branch.inputs["long_term_capital_gains"], [0, 390, 130, 0, 80])
     np.testing.assert_allclose(branch.inputs["taxable_interest_income"], [0, 0, 0, 0, 20])
     np.testing.assert_allclose(branch.inputs["rental_income"], [0, 0, -50, 0, 0])
 
@@ -836,7 +842,7 @@ def test_run_records_both_allocations(monkeypatch):
         sys.modules, "analysis.labor_capital_shift", SimpleNamespace(_apply_shift=fake_national)
     )
     monkeypatch.setattr(cs, "_apply_within_state_shift", fake_within)
-    monkeypatch.setattr(cs, "policyengine_bundle", lambda sim: {"policyengine_version": "test"})
+    monkeypatch.setattr(cs, "policyengine_bundle", lambda sim: {"policyengine_version": "test", "runtime_dataset_sha256": "a" * 64})
     monkeypatch.setattr(cs, "revenue_components", lambda sim: {"total": 1.0})
     monkeypatch.setattr(cs, "net_fiscal_impact", lambda rev, base: {"total_change": -5e9})
     monkeypatch.setattr(cs, "state_revenue_components", lambda sim: {})
@@ -867,6 +873,8 @@ def test_run_records_both_allocations(monkeypatch):
     assert row["states_gaining"] == [STATE]
     assert out["metadata"]["policyengine_version"] == "test"
     assert out["metadata"]["sets_stored_labor_inputs"] is True
+    assert out["metadata"]["labor_income_vars"] == list(LABOR_VARS)
+    assert {"run_date", "code_commit", "dataset_sha256"} <= out["metadata"].keys()
     assert out["metadata"]["health_tanf_programs"] == {"state": ["co_omnisalud"]}
     # The fake changes no health spending or TANF, so those fields match the sweep's.
     assert row["federal_net_with_health_tanf_change_b"] == pytest.approx(row["federal_net_change_b"])
@@ -877,6 +885,27 @@ def test_run_records_both_allocations(monkeypatch):
     assert len(branches) == 3
     for branch in branches:
         np.testing.assert_array_equal(branch.inputs[MEDICAID_DENOMINATOR], [7.0, 8.0, 9.0])
+
+
+def test_the_command_runs_on_an_explicit_dataset(monkeypatch, tmp_path):
+    import analysis.california_shift as cs
+
+    made = []
+    monkeypatch.setattr(cs, "managed_us_microsimulation", lambda **options: made.append(options))
+
+    def fake_run(levels, microsim_factory, within_state_levels):
+        microsim_factory()
+        return {"levels": levels, "within": within_state_levels}
+
+    monkeypatch.setattr(cs, "run", fake_run)
+    out = tmp_path / "run.json"
+    cs.main(["--levels", "0.1", "--within-state-levels", "", "--out", str(out)])
+    assert json.loads(out.read_text()) == {"levels": [0.1], "within": []}
+    cs.main(["--dataset", "data.h5", "--allow-unmanaged", "--out", str(out)])
+    assert made == [
+        {"dataset": None, "allow_unmanaged": False},
+        {"dataset": "data.h5", "allow_unmanaged": True},
+    ]
 
 
 def test_level_row_keeps_state_payroll_and_local_taxes_off_the_federal_line(monkeypatch):
@@ -1286,6 +1315,21 @@ def _person_values(sim, variable, year=2026):
     return np.asarray(sim.calculate(variable, year), dtype=float)
 
 
+def _model_before_its_own_federal_test():
+    """policyengine-us, where its federal shares ignore immigration status.
+
+    From 2.x the model applies the federal immigration tests itself, so it books
+    no federal share for these people and ``state_only_accounting`` has nothing
+    to move. ``test_state_only_accounting_moves_nothing_under_the_models_test``
+    covers those releases.
+    """
+    pytest.importorskip("policyengine_us")
+    from policyengine_us.system import system
+
+    if health_tanf.model_applies_federal_test(SimpleNamespace(tax_benefit_system=system)):
+        pytest.skip("this policyengine-us applies the federal immigration tests itself")
+
+
 def test_federally_eligible_status_matches_policyengine():
     pytest.importorskip("policyengine_us")
     from policyengine_us import Simulation
@@ -1322,7 +1366,7 @@ def test_federally_eligible_status_matches_policyengine():
 
 
 def test_state_only_coverage_matches_policyengine():
-    pytest.importorskip("policyengine_us")
+    _model_before_its_own_federal_test()
     from policyengine_us import Simulation
 
     # A California household with no income: a citizen parent, a citizen child
@@ -1341,6 +1385,26 @@ def test_state_only_coverage_matches_policyengine():
     assert federal[2] > 0, "the undocumented child should be enrolled with a federal share booked"
     assert federal[1] > 0, "the citizen child should be enrolled with a federal share booked"
     assert state_only_coverage(sim, 2026).tolist() == pytest.approx([federal[2]])
+
+
+def test_state_only_accounting_moves_nothing_under_the_models_test():
+    pytest.importorskip("policyengine_us")
+    from policyengine_us import Simulation
+
+    # The same undocumented child from 2.x: Medi-Cal still covers the child, and
+    # the model already charges California for all of it.
+    people = {
+        "parent": _person(30),
+        "undocumented_child": _person(6, "UNDOCUMENTED"),
+    }
+    sim = Simulation(situation=_situation("CA", people))
+    if not health_tanf.model_applies_federal_test(sim):
+        pytest.skip("this policyengine-us books a federal share for the child")
+    assert _person_values(sim, "medicaid_state_cost")[1] > 0
+    assert _person_values(sim, "medicaid_federal_cost")[1] == 0
+    accounting = state_only_accounting(sim, 2026)
+    for key in ("state_only_coverage", "unfunded_federal", "unfunded_state"):
+        assert accounting[key].tolist() == pytest.approx([0.0]), key
 
 
 def test_state_only_split_examples():
@@ -1498,7 +1562,7 @@ def test_check_moved_statuses_raises_exactly_when_another_status_moves(data):
 
 
 def test_state_only_coverage_refuses_a_status_the_election_covers():
-    pytest.importorskip("policyengine_us")
+    _model_before_its_own_federal_test()
     from policyengine_us import Simulation
 
     # Medi-Cal enrolls a TPS child whom the federal test doesn't match. A state
@@ -1519,7 +1583,7 @@ def test_state_only_coverage_refuses_a_status_the_election_covers():
 
 
 def test_state_only_accounting_sorts_chip_by_the_state_rule():
-    pytest.importorskip("policyengine_us")
+    _model_before_its_own_federal_test()
     from policyengine_us import Simulation
 
     # policyengine-us 1.764.6's CHIP test bars only an UNDOCUMENTED label, so
@@ -1549,7 +1613,7 @@ def _limit_reform(parameter, value):
 
 
 def test_state_only_accounting_charges_california_for_chip_its_own_rule_covers():
-    pytest.importorskip("policyengine_us")
+    _model_before_its_own_federal_test()
     from policyengine_us import Simulation
 
     # policyengine-us 1.764.6 offers California CHIP only through the
@@ -1570,7 +1634,7 @@ def test_state_only_accounting_charges_california_for_chip_its_own_rule_covers()
 
 
 def test_state_only_accounting_moves_a_pregnant_enrollee_over_the_unborn_child_limit():
-    pytest.importorskip("policyengine_us")
+    _model_before_its_own_federal_test()
     from policyengine_us import Simulation
 
     # At policyengine-us 1.764.6, Medicaid's pregnancy limit doesn't exceed
@@ -1592,7 +1656,7 @@ def test_state_only_accounting_moves_a_pregnant_enrollee_over_the_unborn_child_l
 
 
 def test_state_only_accounting_drops_medicare_savings_for_an_undocumented_senior():
-    pytest.importorskip("policyengine_us")
+    _model_before_its_own_federal_test()
     from policyengine_us import Simulation
 
     # policyengine-us 1.764.6 gives the Medicare Savings Programs no
@@ -1612,7 +1676,7 @@ def test_state_only_accounting_drops_medicare_savings_for_an_undocumented_senior
 
 
 def test_state_only_accounting_keeps_a_pregnancy_match_federal():
-    pytest.importorskip("policyengine_us")
+    _model_before_its_own_federal_test()
     from policyengine_us import Simulation
 
     # Medi-Cal covers an undocumented pregnant woman and her undocumented son
@@ -1633,7 +1697,7 @@ def test_state_only_accounting_keeps_a_pregnancy_match_federal():
 
 
 def test_state_only_accounting_refuses_federally_matched_children():
-    pytest.importorskip("policyengine_us")
+    _model_before_its_own_federal_test()
     from policyengine_us import Simulation
 
     # policyengine-us enrolls a Texas permanent-resident child in the five-year
@@ -1712,6 +1776,8 @@ def test_medicaid_at_the_baseline_price_rises_with_enrollment():
     income = np.asarray([0.0, 5_000.0, 60_000.0, 90_000.0])
     dataset = _california_dataset(income, weights)
     base = Microsimulation(dataset=dataset)
+    if health_tanf.prices_medicaid_at_baseline_itself(base):
+        pytest.skip("this policyengine-us prices a branch's enrollees at the baseline itself")
     assert base.is_over_dataset
     # A branch copies whatever its parent has already calculated, so both
     # branches take the cut before the baseline calculates anything.
@@ -1784,6 +1850,7 @@ def test_household_frame_drops_healthier_oregon_beside_chip_and_for_non_takers()
     # policyengine-us books Healthier Oregon for a DACA teen it also enrolls in
     # CHIP, and for an undocumented adult who doesn't take Medicaid up. The
     # frame counts the CHIP coverage for the first and nothing for the second.
+    # From 2.x, federal CHIP's test bars the teen, so only the program covers her.
     teen = Simulation(
         situation=_situation("OR", {"parent": _person(40, income=20_000), "teen": _person(16, "DACA")})
     )
@@ -1794,9 +1861,14 @@ def test_household_frame_drops_healthier_oregon_beside_chip_and_for_non_takers()
         oregon = _person_values(sim, "or_healthier_oregon_cost")
         person = int(np.argmax(oregon))
         assert oregon[person] > 0, "policyengine-us no longer books Healthier Oregon here"
+        frame = household_frame(sim, 2026)
+        if also_priced and health_tanf.model_applies_federal_test(sim):
+            assert _person_values(sim, also_priced)[person] == 0
+            assert frame["healthier_oregon_overlap"].tolist() == pytest.approx([0.0])
+            assert frame["state_health_programs"].tolist() == pytest.approx([oregon[person]])
+            continue
         if also_priced:
             assert _person_values(sim, also_priced)[person] > 0
-        frame = household_frame(sim, 2026)
         assert frame["healthier_oregon_overlap"].tolist() == pytest.approx([oregon[person]])
     assert household_frame(adult, 2026)["health_total"].tolist() == pytest.approx([0.0], abs=1e-3)
 
@@ -1827,7 +1899,9 @@ def test_household_frame_leaves_out_omnisalud():
     frame = household_frame(couple, 2026)
     assert frame["excluded_health_programs"].tolist() == pytest.approx([omnisalud])
     assert frame["federal_health"].tolist() == pytest.approx([credit])
-    assert frame["state_health"].tolist() == pytest.approx([0.0], abs=1e-3)
+    # Later releases pay the citizen Colorado's own premium assistance, which counts.
+    counted = sum(_person_values(couple, v).sum() for v in health_programs(couple, 2026)[2])
+    assert frame["state_health"].tolist() == pytest.approx([counted], abs=1e-3)
     single = colorado({"adult": _person(35, "UNDOCUMENTED", 20_000)}, False)
     assert _person_values(single, "co_omnisalud").sum() == 0.0
 

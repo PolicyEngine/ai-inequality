@@ -19,8 +19,8 @@ Covers ``analysis.health_tanf``, the health and TANF totals in
 - the shift sets each stored labor input to the values it sets the variable
   to, and refuses under a labor supply response.
 
-The classification of health programs follows the lists policyengine-us 1.764.6
-and 2.2.1 declare, and refuses any list it would get wrong. The checks against
+The classification of health programs follows the lists policyengine-us 1.764.6,
+2.2.1, 2.238.11, 2.247.2 and 2.273.0 declare, and refuses any list it would get wrong. The checks against
 policyengine-us run when it is installed: the classification and the state TANF
 programs match the installed engine, and over a small multi-state dataset the
 chart identity holds to the dollar, the shift reaches TANF's earned income, and
@@ -55,6 +55,8 @@ from analysis.health_tanf import (
     FEDERAL_HEALTH,
     FEDERAL_SHARE_COSTS,
     FMAP_SPLIT_HEALTH,
+    RENAMED_STATE_HEALTH,
+    REQUIRED_FEDERAL_HEALTH,
     STATE_HEALTH,
     STATE_SHARE_COSTS,
     TOTAL_KEYS,
@@ -112,16 +114,23 @@ ADDS_1764 = [
     "or_healthier_oregon_cost",
 ]
 LISTED_1764 = ["medicaid", "msp_cost", "chip", "premium_tax_credit", "basic_health_program"]
+#: The state programs under the names policyengine-us used before 2.251.1.
+STATE_HEALTH_TO_2247 = tuple(
+    name for name in STATE_HEALTH if name not in RENAMED_STATE_HEALTH.values()
+)
 #: What policyengine-us 2.2.1 declares (as #49's California script read it):
 #: ``healthcare_benefit_value`` prices every state program, and
 #: ``household_health_benefits`` leaves out Connecticut's, Massachusetts's, New
 #: Jersey's, Vermont's and Washington's premium subsidies.
 ADDS_221 = (
-    list(FMAP_SPLIT_HEALTH) + list(FEDERAL_HEALTH) + list(STATE_HEALTH) + list(EXCLUDED_HEALTH)
+    list(FMAP_SPLIT_HEALTH)
+    + list(REQUIRED_FEDERAL_HEALTH)
+    + list(STATE_HEALTH_TO_2247)
+    + list(EXCLUDED_HEALTH)
 )
 LISTED_221 = (
     list(FMAP_SPLIT_HEALTH)
-    + list(FEDERAL_HEALTH)
+    + list(REQUIRED_FEDERAL_HEALTH)
     + [
         "assigned_ca_premium_subsidy",
         "co_omnisalud",
@@ -131,6 +140,59 @@ LISTED_221 = (
         "or_healthier_oregon_cost",
     ]
 )
+#: What policyengine-us 2.238.11 and 2.247.2 declare:
+#: ``healthcare_benefit_value`` adds Medicare Part D's low-income subsidy
+#: (``part_d_lis``), and ``household_health_benefits`` lists it and leaves out
+#: the federal premium tax credit, which household net income counts as a
+#: refundable credit.
+ADDS_2238 = [
+    "medicaid_cost",
+    "msp_cost",
+    "part_d_lis",
+    "chip",
+    "assigned_aca_ptc",
+    "assigned_ca_premium_subsidy",
+    "basic_health_program",
+    "co_omnisalud",
+    "assigned_co_premium_assistance",
+    "ct_covered_connecticut",
+    "assigned_ct_temporary_premium_assistance",
+    "ma_connector_care",
+    "md_premium_assistance",
+    "nj_njhps",
+    "assigned_nm_premium_assistance",
+    "assigned_nm_puente_health_premium_assistance",
+    "or_healthier_oregon_cost",
+    "assigned_ri_rimap",
+    "vt_premium_assistance",
+    "wa_cascade_care_savings",
+]
+LISTED_2238 = [name for name in ADDS_2238 if name != "assigned_aca_ptc"]
+#: What policyengine-us 2.273.0 declares: the same programs, six of them under
+#: the names 2.251.1 gave them.
+ADDS_2273 = [
+    "medicaid_cost",
+    "msp_cost",
+    "part_d_lis",
+    "chip",
+    "assigned_aca_ptc",
+    "assigned_ca_premium_subsidy",
+    "basic_health_program",
+    "co_omnisalud",
+    "assigned_co_premium_assistance",
+    "assigned_ct_covered_connecticut",
+    "assigned_ct_temporary_premium_assistance",
+    "assigned_ma_connector_care",
+    "assigned_md_premium_assistance",
+    "assigned_nj_njhps",
+    "assigned_nm_premium_assistance",
+    "assigned_nm_puente_health_premium_assistance",
+    "or_healthier_oregon_cost",
+    "assigned_ri_rimap",
+    "assigned_vt_premium_assistance",
+    "assigned_wa_cascade_care_savings",
+]
+LISTED_2273 = [name for name in ADDS_2273 if name != "assigned_aca_ptc"]
 BENEFITS = ["snap", "ssi", "tanf", "ca_capi", "ma_tafdc"]
 
 
@@ -142,7 +204,7 @@ def _classify(adds=ADDS_1764, listed=LISTED_1764, federal=FEDERAL_SHARE_COSTS,
 def test_classification_at_policyengine_us_1764():
     fmap, federal, state, excluded = _classify()
     assert fmap == FMAP_SPLIT_HEALTH
-    assert federal == FEDERAL_HEALTH
+    assert federal == REQUIRED_FEDERAL_HEALTH
     assert state == ("or_healthier_oregon_cost",)
     # policyengine-us prices OmniSalud for people it doesn't cover, so the
     # totals leave it out.
@@ -151,9 +213,43 @@ def test_classification_at_policyengine_us_1764():
 
 def test_classification_at_policyengine_us_221():
     classified = _classify(adds=ADDS_221, listed=LISTED_221)
-    assert classified == (FMAP_SPLIT_HEALTH, FEDERAL_HEALTH, STATE_HEALTH, EXCLUDED_HEALTH)
+    assert classified == (
+        FMAP_SPLIT_HEALTH, REQUIRED_FEDERAL_HEALTH, STATE_HEALTH_TO_2247, EXCLUDED_HEALTH
+    )
     # Later releases list the other state subsidies too; nothing changes.
     assert _classify(adds=ADDS_221, listed=ADDS_221) == classified
+
+
+def test_classification_at_policyengine_us_2238():
+    # Medicare pays Extra Help, so it joins the federal line; a release
+    # without it (1.764.6, 2.2.1 above) still passes.
+    classified = _classify(adds=ADDS_2238, listed=LISTED_2238)
+    assert classified == (
+        FMAP_SPLIT_HEALTH, FEDERAL_HEALTH, STATE_HEALTH_TO_2247, EXCLUDED_HEALTH
+    )
+    assert "part_d_lis" in classified[1]
+    # It is optional, but the other federal programs are not.
+    with pytest.raises(ValueError, match="no longer adds"):
+        _classify(adds=[name for name in ADDS_2238 if name != "basic_health_program"],
+                  listed=[name for name in LISTED_2238 if name != "basic_health_program"])
+    # A benefit list that already nets it would count it twice.
+    with pytest.raises(ValueError, match="twice"):
+        _classify(adds=ADDS_2238, listed=LISTED_2238, benefits=BENEFITS + ["part_d_lis"])
+
+
+def test_classification_at_policyengine_us_2273():
+    # From 2.251.1, six state subsidies carry new names; every program still
+    # has a payer, and the state line holds the same thirteen.
+    fmap, federal, state, excluded = _classify(adds=ADDS_2273, listed=LISTED_2273)
+    assert (fmap, federal, excluded) == (FMAP_SPLIT_HEALTH, FEDERAL_HEALTH, EXCLUDED_HEALTH)
+    earlier = _classify(adds=ADDS_2238, listed=LISTED_2238)[2]
+    assert {RENAMED_STATE_HEALTH.get(name, name) for name in earlier} == set(state)
+    assert len(state) == len(earlier) == 13
+    # A release that added a program under both names would count it twice.
+    for old, new in RENAMED_STATE_HEALTH.items():
+        assert {old, new} <= set(STATE_HEALTH)
+        with pytest.raises(ValueError, match=f"{old}.*both names"):
+            _classify(adds=ADDS_2273 + [old], listed=LISTED_2273)
 
 
 def test_classification_refuses_what_it_would_get_wrong():
@@ -640,6 +736,8 @@ STATE_ROW_COMPONENTS = {
     "unfunded_federal_coverage_change_b": "unfunded_federal",
     "unfunded_state_coverage_change_b": "unfunded_state",
     "excluded_health_programs_change_b": "excluded_health_programs",
+    "federal_health_split_change_b": "federal_health_split",
+    "state_health_split_change_b": "state_health_split",
     "tanf_change_b": "tanf",
     "tanf_state_charge_change_b": "tanf_charge",
     "tanf_in_state_benefits_change_b": "tanf_in_state_benefits",
@@ -953,7 +1051,10 @@ def _microsimulation():
     pytest.importorskip("policyengine_us")
     from policyengine_us import Microsimulation
 
-    return Microsimulation(dataset=_people_dataset(PEOPLE))
+    simulation = Microsimulation(dataset=_people_dataset(PEOPLE))
+    # The sweep refuses a simulation that nothing ties to its data.
+    simulation.policyengine_bundle = {"runtime_dataset_sha256": "a" * 64}
+    return simulation
 
 
 #: Aggregates whose float32 rounding bounds what the identities leave over.
@@ -1144,14 +1245,66 @@ def test_chart_identity_and_labor_inputs_on_policyengine():
     assert delta["total_change_with_health_tanf"] != delta["total_change"]
 
 
-def test_two_level_sweep_rows_add_up():
+def test_the_shift_reaches_service_business_income_on_policyengine():
+    # A doctor's practice is a specified service business, whose income
+    # policyengine-us stores apart from other self-employment income. The shift
+    # moves it to capital income, and the self-employment tax falls with it.
+    pytest.importorskip("policyengine_us")
+    from policyengine_us import Microsimulation
+
+    from analysis.labor_capital_shift import _apply_shift
+
+    people = [
+        (0, 48, 45, {"sstb_self_employment_income_before_lsr": 100_000.0}),
+        (1, 48, 30, {"employment_income_before_lsr": 40_000.0, "tip_income": 10_000.0}),
+        (2, 6, 60, {"taxable_interest_income": 50_000.0}),
+    ]
+    base = Microsimulation(dataset=_people_dataset(people))
+    names = ("half", "all")
+    # Each shift starts from a fresh simulation, as the sweep's do.
+    branches = {
+        name: _apply_shift(Microsimulation(dataset=_people_dataset(people)), name, pct)
+        for name, pct in zip(names, (0.5, 1.0))
+    }
+
+    def person(sim, variable):
+        return np.asarray(sim.calculate(variable, 2026, map_to="person"), dtype=float)
+
+    def tax(sim):
+        return np.asarray(sim.calculate("self_employment_tax", 2026, map_to="household"))[0]
+
+    market = float(base.calculate("household_market_income", 2026).sum())
+    assert tax(base) > 10_000
+    for name, keep in zip(names, (0.5, 0.0)):
+        branch, freed = branches[name]
+        assert freed == pytest.approx((1 - keep) * 140_000 * 1_000)
+        service = person(branch, "sstb_self_employment_income")
+        assert service.tolist() == pytest.approx([100_000 * keep, 0, 0])
+        assert person(branch, "tip_income").tolist() == pytest.approx([0, 10_000 * keep, 0])
+        assert person(branch, "taxable_interest_income")[2] == pytest.approx(
+            50_000 + (1 - keep) * 140_000
+        )
+        assert float(branch.calculate("household_market_income", 2026).sum()) == pytest.approx(
+            market, rel=1e-6
+        )
+        assert tax(branch) == pytest.approx(tax(base) * keep, rel=1e-3, abs=1e-6)
+
+
+def test_two_level_sweep_rows_add_up(tmp_path):
     pytest.importorskip("policyengine_us")
 
     result = sweep.run_shift_sweep(
         shift_levels=[0.0, 0.5],
         microsim_factory=_microsimulation,
-        microdata_output_dir=None,
+        microdata_output_dir=tmp_path,
     )
+    # The export passes its own checks against another simulation of the same households.
+    from analysis.income_distribution_breakdown import build_income_distribution_payload
+
+    payload = build_income_distribution_payload(
+        tmp_path / "baseline.csv.gz", tmp_path / "manifest.json", lambda: _microsimulation()
+    )
+    assert payload["source"]["policyengine_us_version"]
     baseline, half = result["scenarios"]
     assert baseline["total_rev_change_b"] == 0.0
     branch_metadata = result["metadata"]["branch_arrays"]

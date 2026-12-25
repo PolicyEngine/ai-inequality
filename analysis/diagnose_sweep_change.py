@@ -1,8 +1,9 @@
 """Split the sweep rerun's change from the published sweep into its sources.
 
-The published sweep (``src/data/shiftSweepData.json`` on main) ran on the
-runtime and microdata the rerun pins: policyengine 5.0.1, policyengine-us
-1.764.6 and build p. Its code differed from the rerun's in three ways that move
+The published sweep here is the one ``PUBLISHED_REF`` holds
+(``src/data/shiftSweepData.json`` at that commit), not the one on main now. It
+ran on the runtime and microdata the rerun pins: policyengine 5.0.1,
+policyengine-us 1.764.6 and build p. Its code differed from the rerun's in three ways that move
 results, before this branch counted TANF once and counted health coverage:
 
 - each shifted branch spread its state's fixed Medicaid spending over that
@@ -13,7 +14,9 @@ results, before this branch counted TANF once and counted health coverage:
   ``policyengine_runtime.NET_INCOME_EXCLUDED_BENEFITS`` now leaves out;
 - its shift set only the built labor variables, ``employment_income`` and
   ``self_employment_income``, so the formulas that read their stored
-  ``*_before_lsr`` inputs saw pre-shift earnings (see ``labor_inputs``).
+  ``*_before_lsr`` inputs saw pre-shift earnings (see ``labor_inputs``); it
+  also left service-business income and the inputs that move with wages
+  uncut (``labor_inputs.cut_labor``), which this diagnostic puts back too.
 
 It needs that runtime: from policyengine-us 2.180.1 the model prices each
 branch's Medicaid enrollees at the baseline itself, so no configuration here
@@ -41,8 +44,9 @@ decile changes at those shifts into steps that add up to them, in this order:
 the reproduction gap (what the ``published`` run misses of the published
 values, which for the deciles includes the published deciles' older
 tie-breaking), pricing Medicaid at the baseline's cost per enrollee, excluding
-Head Start, setting the stored labor inputs, counting TANF once and counting
-health coverage. Its field table starts from the ``published`` run instead.
+Head Start, moving all the labor inputs (the stored values, service-business
+income and what moves with wages), counting TANF once and counting health
+coverage. Its field table starts from the ``published`` run instead.
 """
 
 from __future__ import annotations
@@ -68,7 +72,7 @@ RUNS = ("published", "medicaid_at_baseline", "head_start_excluded")
 CODE_STEPS = (
     ("medicaid_at_baseline", "Medicaid priced at baseline"),
     ("head_start", "Head Start left out"),
-    ("labor_inputs", "Stored labor inputs"),
+    ("labor_inputs", "All labor inputs moved"),
 )
 #: The first step in each table: what the ``published`` run misses of the
 #: published values. For the deciles it includes their older tie-breaking.
@@ -96,6 +100,22 @@ DISTRIBUTION = (
 )
 
 
+#: The labor income the published shift cut.
+PUBLISHED_LABOR_VARS = ("employment_income", "self_employment_income")
+#: What it did, for the record of a run that puts it back.
+PUBLISHED_DESCRIPTION = (
+    "Positive employment and self-employment income fall by the selected share, "
+    "and the same weighted total goes to positive capital income: long- and "
+    "short-term capital gains, taxable interest, qualified and non-qualified "
+    "dividends, and rental income. We scale every positive amount by one common "
+    "factor, so each person gains in proportion to the capital income they "
+    "already receive, and losses stay as they are. Income from specified service "
+    "businesses, tips, overtime premiums, retirement deferrals and business wage "
+    "bills stay at their baseline values. We simulate current law with no "
+    "behavioral responses."
+)
+
+
 def _price_medicaid_over_own_enrollees(branch, denominator, year):
     """The published sweep's pricing: a branch spreads its state's spending over its own enrollees."""
     return None
@@ -107,6 +127,25 @@ def _set_built_labor_income_only(baseline, branch, variable, year, values):
 
     branch.set_input(variable, year, np.asarray(values, dtype=float))
     return None
+
+
+def _published_cut_labor(baseline, branch, year, shift_pct):
+    """The published shift's labor cut, in ``labor_inputs.cut_labor``'s form.
+
+    It cut positive wages and ``self_employment_income`` alone, in the built
+    variables only, and left service-business income and the inputs that move
+    with wages as they were.
+    """
+    import numpy as np
+
+    cuts = {}
+    for variable in PUBLISHED_LABOR_VARS:
+        result = baseline.calculate(variable, period=year)
+        raw = np.asarray(result, dtype=float)
+        cut = np.where(raw > 0, raw * shift_pct, 0.0)
+        _set_built_labor_income_only(baseline, branch, variable, year, raw - cut)
+        cuts[variable] = (cut, np.asarray(result.weights, dtype=float))
+    return cuts
 
 
 def _pricing_kind(branch, holder, held_before, denominator, year):
@@ -134,13 +173,22 @@ def configuration(name):
     ``own_enrollees`` if the branch holds none, and under ``other`` if the
     branch held one before the pricing or holds a different one after it.
     """
-    from . import health_tanf, labor_capital_shift, policyengine_runtime
+    from . import (
+        compute_shift_sweep,
+        health_tanf,
+        labor_capital_shift,
+        policyengine_runtime,
+        run_record,
+    )
 
     settings = CONFIGURATIONS[name]
     saved = (
         health_tanf.price_medicaid_at_baseline,
         policyengine_runtime.NET_INCOME_EXCLUDED_BENEFITS,
-        labor_capital_shift.set_labor_income,
+        labor_capital_shift.cut_labor,
+        compute_shift_sweep.LABOR_VARS,
+        compute_shift_sweep.SHIFT_SWEEP_DESCRIPTION,
+        run_record.LABOR_VARS,
     )
     calls = {"baseline": 0, "own_enrollees": 0, "other": 0}
     pricing = saved[0] if settings["medicaid_at_baseline"] else _price_medicaid_over_own_enrollees
@@ -157,13 +205,20 @@ def configuration(name):
         if settings["count_head_start"]:
             policyengine_runtime.NET_INCOME_EXCLUDED_BENEFITS = ()
         if not settings["stored_labor_inputs"]:
-            labor_capital_shift.set_labor_income = _set_built_labor_income_only
+            labor_capital_shift.cut_labor = _published_cut_labor
+            # The run records the labor income it cut, and totals it.
+            compute_shift_sweep.LABOR_VARS = PUBLISHED_LABOR_VARS
+            compute_shift_sweep.SHIFT_SWEEP_DESCRIPTION = PUBLISHED_DESCRIPTION
+            run_record.LABOR_VARS = PUBLISHED_LABOR_VARS
         yield {**settings, "medicaid_pricing_calls": calls}
     finally:
         (
             health_tanf.price_medicaid_at_baseline,
             policyengine_runtime.NET_INCOME_EXCLUDED_BENEFITS,
-            labor_capital_shift.set_labor_income,
+            labor_capital_shift.cut_labor,
+            compute_shift_sweep.LABOR_VARS,
+            compute_shift_sweep.SHIFT_SWEEP_DESCRIPTION,
+            run_record.LABOR_VARS,
         ) = saved
 
 

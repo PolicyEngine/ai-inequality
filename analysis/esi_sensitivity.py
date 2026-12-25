@@ -51,16 +51,23 @@ one run, before the others count. Across the runs:
 
 It exits 1 if the control or any check fails; with no RUN files it checks the
 control alone.
+
+To validate the full sweep at 1.0 against the published sweep and the
+independent 10% run at 1.0::
+
+    python -m analysis.esi_sensitivity --check-full-sweep PUBLISHED.json FULL.json TEN_PCT.json
 """
 
 from __future__ import annotations
 
 import json
 import math
+import os
 import sys
 
-from analysis.compare_shift_sweeps import _check_index_drift
+from analysis.compare_shift_sweeps import SHIFT_GRID, _check_index_drift
 from analysis.compare_shift_sweeps import _check_row as _accounting_check
+from analysis.run_record import without_location
 
 PARAMETER = "calibration.gov.hhs.medicaid.secondary_payer.esi_cost_multiplier"
 DEFAULT_MULTIPLIER = 0.22
@@ -73,7 +80,8 @@ RESIDUAL_LIMIT = 1e-3
 STATE = "CA"
 
 #: Dollar fields (by leaf name) that the Medicaid price reaches: Medicaid and
-#: CHIP spending, its value to households, and the totals that net it in.
+#: CHIP spending, its federal and state split, its value to households, and the
+#: totals that net it in.
 #: These may move with the multiplier, linearly. The coverage lines priced
 #: apart from it (state-only coverage, the Healthier Oregon overlap, the
 #: excluded programs, unfunded coverage) and the federal match flags may not.
@@ -82,6 +90,8 @@ MOVES_WITH_PRICE = frozenset(
         "health_change_b",
         "federal_health_change_b",
         "state_health_change_b",
+        "federal_health_split_change_b",
+        "state_health_split_change_b",
         "health_value_change_b",
         "total_rev_change_b",
         "revenue_change_b",
@@ -107,6 +117,11 @@ IDENTITY = (
     "policyengine_us_version",
     "health_tanf_programs",
 )
+
+#: Metadata that newer sweeps record: the run must repeat it where the
+#: published sweep holds it. Older files name their data file's
+#: sha256 only in ``policyengine_bundle``, which ``provenance`` compares too.
+RECORDED = ("dataset_sha256", "labor_income_vars")
 
 NATIONAL_LINES = (
     ("total_rev_change_b", "All governments, counting health"),
@@ -200,8 +215,9 @@ def malformed(reference: dict, row: dict) -> list[str]:
     return [path for path, _ in numeric_leaves(reference) if path not in have]
 
 
-def nonfinite(result: dict) -> list[str]:
-    return [path for path, value in numeric_leaves(row_at(result)) if not math.isfinite(value)]
+def nonfinite(result: dict, shift_pct: int = SHIFT_PCT) -> list[str]:
+    row = row_at(result, shift_pct)
+    return [path for path, value in numeric_leaves(row) if not math.isfinite(value)]
 
 
 def _is_number(value) -> bool:
@@ -225,10 +241,21 @@ def unexpected(reference: dict, row, prefix: str = "") -> list[str]:
     return found
 
 
-def _bundle(result: dict) -> dict:
-    bundle = dict((result.get("metadata") or {}).get("policyengine_bundle") or {})
-    bundle.pop("parameter_overrides", None)
-    return bundle
+def _records(*results: dict) -> list[tuple[dict, dict]]:
+    """Each result's metadata and its policyengine record, less any override.
+
+    Results on one data file may name it at another path, so the path goes where
+    all of them hold the same sha256.
+    """
+    records, digests = [], set()
+    for result in results:
+        metadata = result.get("metadata") or {}
+        bundle = dict(metadata.get("policyengine_bundle") or {})
+        bundle.pop("parameter_overrides", None)
+        records.append((metadata, bundle))
+        digests.add(bundle.get("runtime_dataset_sha256") or metadata.get("dataset_sha256"))
+    digest = digests.pop() if len(digests) == 1 else None
+    return [tuple(without_location(part, digest) for part in record) for record in records]
 
 
 def provenance(published: dict, run: dict) -> list[str]:
@@ -237,13 +264,18 @@ def provenance(published: dict, run: dict) -> list[str]:
     found = []
     if run.get("year") != published.get("year"):
         found.append(f"year {run.get('year')!r}, not the published {published.get('year')!r}")
-    ours, theirs = published.get("metadata") or {}, run.get("metadata") or {}
+    (ours, our_bundle), (theirs, their_bundle) = _records(published, run)
     found += [
         f"metadata.{key} differs from the published sweep's"
         for key in IDENTITY
         if theirs.get(key) != ours.get(key)
     ]
-    if _bundle(run) != _bundle(published):
+    found += [
+        f"metadata.{key} differs from the published sweep's"
+        for key in RECORDED
+        if key in ours and theirs.get(key) != ours[key]
+    ]
+    if their_bundle != our_bundle:
         found.append("metadata.policyengine_bundle differs from the published sweep's, overrides aside")
     try:
         reference, base = row_at(published, 0), row_at(run, 0)
@@ -321,6 +353,114 @@ def _lookup(row: dict, path: str):
             return None
         node = node[part]
     return node
+
+
+def split_problems(before: dict, after: dict) -> list[str]:
+    """Each payer's health split must move by what its health total moves.
+
+    The split and the total differ by the matching flags and lines priced apart
+    from the multiplier, so a change in the multiplier moves both alike. Rows
+    from before the split was reported have nothing to check.
+    """
+
+    old, new = dict(numeric_leaves(before)), dict(numeric_leaves(after))
+    problems = []
+    for path in sorted(old.keys() & new.keys()):
+        total = path.replace("_health_split_change_b", "_health_change_b")
+        if total == path:
+            continue
+        if total not in old or total not in new:
+            problems.append(f"{path} has no {total} beside it")
+            continue
+        split, whole = new[path] - old[path], new[total] - old[total]
+        if not abs(split - whole) <= TOLERANCE:
+            problems.append(f"{path} moved {split:.9g} but {total} moved {whole:.9g}")
+    return problems
+
+
+def check_full_sweep(published: dict, full_run: dict, ten_pct_run: dict) -> list[str]:
+    """Check all shifts against the published sweep and 10% against the separate 1.0 run."""
+
+    problems = []
+    for name, run in (("published", published), ("full", full_run), ("10%", ten_pct_run)):
+        rows = _lookup(run, "scenarios")
+        if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+            return [f"{name} run: expected a list of scenario rows"]
+    for name, run in (("published", published), ("full", full_run), ("10%", ten_pct_run)):
+        if not isinstance(_lookup(run, "metadata.policyengine_bundle"), dict):
+            return [f"{name} run: missing or malformed metadata.policyengine_bundle"]
+    if overrides_of(published):
+        problems.append("the published sweep records a parameter override")
+    ten_pct_levels = [row.get("shift_pct") for row in ten_pct_run["scenarios"]]
+    if ten_pct_levels != [0, SHIFT_PCT]:
+        # The full sweep itself, or a copy of it, is no independent check.
+        problems.append(
+            f"the independent run must hold only the 0% and {SHIFT_PCT}% rows, not {ten_pct_levels}"
+        )
+    if len(full_run["scenarios"]) != len(SHIFT_GRID):
+        problems.append(f"expected {len(SHIFT_GRID)} shifts, found {len(full_run['scenarios'])}")
+    for name, run in (("full sweep", full_run), ("independent 10% run", ten_pct_run)):
+        overrides = _lookup(run, "metadata.policyengine_bundle.parameter_overrides")
+        if overrides != {PARAMETER: 1.0} or not _is_number(overrides[PARAMETER]):
+            problems.append(f"the {name} must override only {PARAMETER}=1.0")
+    problems += provenance(published, full_run)
+    problems += [f"independent run: {p}" for p in provenance(published, ten_pct_run)]
+    problems += [
+        f"metadata.{key} differs between the full sweep and the independent run"
+        for key in RECORDED
+        if full_run["metadata"].get(key) != ten_pct_run["metadata"].get(key)
+    ]
+
+    for pct in SHIFT_GRID:
+        try:
+            reference, row = row_at(published, pct), row_at(full_run, pct)
+        except ValueError as error:
+            problems.append(str(error))
+            continue
+        gaps = set(malformed(reference, row))
+        extra = unexpected(reference, row)
+        bad = nonfinite(full_run, pct)
+        one_side, moved = moved_fields(reference, row)
+        problems += [f"{pct}%: {path} is missing or not a number" for path in sorted(gaps)]
+        problems += [
+            f"{pct}%: {path} is not in the published row"
+            for path in sorted(set(extra + one_side) - gaps)
+        ]
+        problems += [f"{pct}%: {path} is not finite" for path in bad]
+        problems += [
+            f"{pct}%: {path}: published {x:.15g}, full sweep {y:.15g}"
+            for path, (x, y) in moved.items()
+            if may_move(path) is None
+        ]
+        if not (gaps or extra or bad or one_side):
+            if pct and abs(row["health_change_b"] - reference["health_change_b"]) <= TOLERANCE:
+                problems.append(
+                    f"{pct}%: health spending matches the published sweep's, so the "
+                    "override may not have taken effect"
+                )
+            # Accounting requires a complete numeric row, including every state.
+            problems += accounting_problems(row)
+            problems += [
+                f"{pct}%: {problem}"
+                for problem in residuals(row) + bounds(row) + split_problems(reference, row)
+            ]
+
+        if pct == SHIFT_PCT:
+            try:
+                ten = row_at(ten_pct_run)
+            except ValueError as error:
+                problems.append(f"independent run: {error}")
+                continue
+            one_side, moved = moved_fields(ten, row)
+            problems += [f"10%: {path} is on one side only" for path in one_side]
+            problems += [
+                f"10%: unexpected {path} in independent run" for path in unexpected(reference, ten)
+            ]
+            problems += [
+                f"10%: {path}: independent run {x:.15g}, full sweep {y:.15g}"
+                for path, (x, y) in moved.items()
+            ]
+    return problems
 
 
 def summarize(published: dict, runs: list[dict]) -> dict:
@@ -408,6 +548,7 @@ def summarize(published: dict, runs: list[dict]) -> dict:
     for m, row, there in zip(multipliers, rows, flat):
         if m not in sound or DEFAULT_MULTIPLIER not in sound:
             continue  # already failed; the arithmetic below would mislead
+        problems += [f"at {m}: {problem}" for problem in split_problems(control, row)]
         pairs = [("total_rev_change_b", "health_change_b", "all governments")]
         pairs += [
             (f"state_deltas.{state}.state_net_change_b",
@@ -469,6 +610,26 @@ def _print_summary(summary: dict) -> None:
 
 def main(argv=None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
+    if "--check-full-sweep" in args:
+        args.remove("--check-full-sweep")
+        if len(args) != 3:
+            print(__doc__)
+            return 2
+        if len({os.path.realpath(path) for path in args}) != 3:
+            print("FULL SWEEP FAIL: the published, full and independent runs must be three files")
+            return 1
+        inputs = []
+        for path in args:
+            with open(path) as source:
+                inputs.append(json.load(source))
+        problems = check_full_sweep(*inputs)
+        if problems:
+            print(f"FULL SWEEP FAIL ({len(problems)}):")
+            for problem in problems[:30]:
+                print(f"  {problem}")
+            return 1
+        print(f"FULL SWEEP OK: all {len(SHIFT_GRID)} shifts at 1.0 checked, 10% matches the independent run")
+        return 0
     out = None
     if "--out" in args:
         index = args.index("--out")
