@@ -248,6 +248,12 @@ def test_a_run_may_keep_the_data_at_another_path(kept_in):
     assert esi.check_control(unhashed, at(result(0.22), "/a/people.h5", None)) == []
     assert esi.check_control(unhashed, at(result(0.22), "/b/people.h5", None))
     assert esi.check_control(unhashed, at(result(0.22), "/b/people.h5", "a" * 64))
+    # The sweep's older results have no field for it, so only the path tells.
+    for holder in (unhashed["metadata"], unhashed["metadata"]["policyengine_bundle"]):
+        for key in ("dataset_sha256", "runtime_dataset_sha256"):
+            holder.pop(key, None)
+    found = esi.check_control(unhashed, at(result(0.22), "/b/people.h5", "a" * 64))
+    assert any("dataset_uri differs" in problem for problem in found)
 
 
 # Runs at other values
