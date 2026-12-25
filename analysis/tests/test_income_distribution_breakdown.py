@@ -1,5 +1,6 @@
 """Tests for baseline income distribution breakdown payloads."""
 
+import hashlib
 import json
 
 import numpy as np
@@ -239,6 +240,21 @@ def test_income_distribution_payload_on_an_explicit_dataset(tmp_path, monkeypatc
     # Another file under the same name doesn't pass.
     with pytest.raises(ValueError, match="dataset sha256"):
         build(lambda **options: factory(sha="b" * 64, **options))
+    # Nor does a simulation that can't show which file it loaded.
+    with pytest.raises(ValueError, match="dataset sha256: expected a+, got none recorded"):
+        build(lambda **options: factory(sha=None, **options))
+    with pytest.raises(ValueError, match="dataset name: expected data, got none recorded"):
+        build(lambda **options: _ManagedFakeSim(n, {}))
+    # An older policyengine names the local file, which is read instead.
+    data = tmp_path / "data.h5"
+    data.write_bytes(b"households")
+    named = {"runtime_dataset": "data", "runtime_dataset_source": str(data)}
+    manifest["policyengine_bundle"] = {
+        **bundle, "runtime_dataset_sha256": hashlib.sha256(b"households").hexdigest()
+    }
+    (tmp_path / "manifest.json").write_text(json.dumps(manifest))
+    assert build(lambda **options: _ManagedFakeSim(n, named)) == payload
+    manifest["policyengine_bundle"] = bundle
 
     # The command passes both options on.
     seen = {}

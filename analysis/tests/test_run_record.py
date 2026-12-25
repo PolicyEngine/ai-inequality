@@ -91,6 +91,19 @@ def test_a_later_simulation_must_run_on_the_baselines_data_and_model(tmp_path):
         run_record.require_same_source(source, old)
 
 
+@pytest.mark.parametrize(
+    "bundle",
+    [None, {}, {"model_version": "2.247.2"}, {"runtime_dataset_uri": "hf://policyengine/a.h5"}],
+)
+def test_a_simulation_on_unidentified_data_is_refused(bundle):
+    # Two files without a sha256 would look the same.
+    with pytest.raises(RuntimeError, match="nothing identifies the data file"):
+        run_record.run_source(bundle)
+    source = run_record.run_source({"runtime_dataset_sha256": "a" * 64})
+    with pytest.raises(RuntimeError, match="nothing identifies the data file"):
+        run_record.require_same_source(source, bundle)
+
+
 def test_the_record_names_the_labor_income_the_shift_cuts():
     record = run_record.run_record({"runtime_dataset_sha256": "a" * 64})
     assert record["labor_income_vars"] == list(labor_inputs.LABOR_VARS)

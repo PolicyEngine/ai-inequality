@@ -70,8 +70,18 @@ def dataset_sha256(bundle):
 
 
 def run_source(bundle):
-    """What a simulation ran on: its policyengine record and its data file's sha256."""
-    return {**(bundle or {}), "dataset_sha256": dataset_sha256(bundle or {})}
+    """What a simulation ran on: its policyengine record and its data file's sha256.
+
+    Refuses a simulation whose data file nothing identifies: two files without a
+    sha256 would look the same.
+    """
+    digest = dataset_sha256(bundle or {})
+    if not digest:
+        raise RuntimeError(
+            "nothing identifies the data file this simulation loaded: its policyengine "
+            "record holds no runtime_dataset_sha256 and names no local file"
+        )
+    return {**bundle, "dataset_sha256": digest}
 
 
 def require_same_source(baseline, bundle):
