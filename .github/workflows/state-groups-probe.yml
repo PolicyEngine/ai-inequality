@@ -1,0 +1,86 @@
+name: State groups against one run, and the probe
+
+# Throwaway: never merge. Push to the state-groups-probe branch to start it.
+# The branch is the study's code at CODE plus .github/state-groups-probe and this file.
+#
+# Third trial. The September file's households copied six times, to about a million people, in twenty
+# groups of whole states: does each group fit the runner, and how long does it take?
+# Uploads hold the time log and each run's filtered log. The result files stay on the runner.
+on:
+  push:
+    branches:
+      - state-groups-probe
+
+permissions:
+  contents: read
+
+concurrency:
+  group: state-groups-probe
+  cancel-in-progress: false
+
+env:
+  CODE: 84d68940016b5397bc498a9355f68367ae123b14
+  DATA_URL: https://huggingface.co/datasets/policyengine/populace-us/resolve/931efd6c3015bc8a5b24480608fde9c47ce5d003/releases/microcosm-us-2024-national/populace-us-2024-spm-20260915/populace_us_2024.h5
+  DATA_SHA256: 6496cc4393d4d3c6574f76eca231de5898c803b9067645591fd5c4d3e65aee84
+  P: .github/state-groups-probe
+  PYTHONPATH: ${{ github.workspace }}
+  UNITS_LOG: ${{ github.workspace }}/out/units.log
+
+jobs:
+  groups:
+    name: "Groups ${{ matrix.part }} of 5"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Check that the study's code is CODE's
+        run: |
+          [[ "$CODE" =~ ^[0-9a-f]{40}$ ]]
+          git diff --quiet "$CODE" HEAD -- analysis
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install the engine, add swap and fetch the September file
+        run: 'bash "$P/setup.sh" "$DATA_URL" "$DATA_SHA256" "$RUNNER_TEMP/d/data.h5"'
+      - name: Copy the households six times
+        run: |
+          bash "$P/unit.sh" enlarge python -u "$P/enlarge.py" "$RUNNER_TEMP/d/data.h5" 6 "$RUNNER_TEMP/d/large.h5"
+          rm "$RUNNER_TEMP/d/data.h5"
+          ls -l "$RUNNER_TEMP/d"
+      - name: Cut the file
+        run: |
+          bash "$P/unit.sh" cut python -u "$P/probe.py" cut "$RUNNER_TEMP/d/large.h5" 20 "$RUNNER_TEMP/w"
+          df -h /
+      - name: First passes
+        run: |
+          bash "$P/unit.sh" constants python -u -m analysis.national_constants --dataset "$RUNNER_TEMP/d/large.h5" \
+            --groups 20 --work-dir "$RUNNER_TEMP/w" --keep-groups --output out/constants.json
+          bash "$P/unit.sh" scenario-constant python -u "$P/scenario.py" constant "$RUNNER_TEMP/w/plan.json" "$RUNNER_TEMP/w/constant.json"
+          python "$P/probe.py" states "$RUNNER_TEMP/w" out/constants.json | awk "NR % 5 == ${{ matrix.part }} - 1" > "$RUNNER_TEMP/groups.txt"
+          cat "$RUNNER_TEMP/groups.txt"
+      - name: One group at a time, the shift and then the scenario
+        run: |
+          failed=0
+          while read -r label task file; do
+            bash "$P/unit.sh" "shift-$label" python -u -m analysis.run_unit --one-group "$task" < /dev/null || failed=1
+            bash "$P/unit.sh" "scenario-$label" python -u "$P/scenario.py" group "$file" "$RUNNER_TEMP/w/constant.json" \
+              "$RUNNER_TEMP/w/s.json" "$RUNNER_TEMP/w/s.npz" < /dev/null || failed=1
+          done < "$RUNNER_TEMP/groups.txt"
+          exit "$failed"
+      - name: Check that the output holds totals only
+        id: totals
+        if: always()
+        run: 'mkdir -p out && python "$P/check_upload.py" out'
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.totals.outcome == 'success'
+        with:
+          name: groups-${{ matrix.part }}
+          path: |
+            out/units.log
+            out/*.txt
