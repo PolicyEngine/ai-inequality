@@ -1,0 +1,59 @@
+name: Repeat the income-shift sweep's 0% and 10% rows
+
+# Checks that the shift code on this branch gives the rows saved at SAVED, on that run's engine and data.
+# This branch isn't meant to merge.
+on:
+  push:
+    branches:
+      - sweep-repro-2
+
+permissions:
+  contents: read
+
+env:
+  CODE: 695128d7cade28f55f4064a72d7e1b4919e66fdc
+  SAVED: 43841e7517851719fb844c51126ab89167c3f2da
+  SOURCE_URL: https://huggingface.co/datasets/policyengine/populace-us/resolve/931efd6c3015bc8a5b24480608fde9c47ce5d003/releases/microcosm-us-2024-national/populace-us-2024-spm-20260915/populace_us_2024.h5
+  SOURCE_SHA256: 6496cc4393d4d3c6574f76eca231de5898c803b9067645591fd5c4d3e65aee84
+
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Check that the study's code is unchanged
+        run: git diff --quiet "$CODE" HEAD -- analysis
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install the saved run's packages
+        run: python -m pip install --no-deps -r .github/sweep-repro/requirements-frozen.txt
+      - name: Add swap
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          sudo swapoff -a
+          sudo fallocate -l 32G /swap-run
+          sudo chmod 600 /swap-run
+          sudo mkswap /swap-run
+          sudo swapon /swap-run
+      - name: Download the saved run's data file
+        run: |
+          mkdir -p "$RUNNER_TEMP/d"
+          curl -fsSL --retry 8 --retry-all-errors -o "$RUNNER_TEMP/d/data.h5" "$SOURCE_URL"
+          echo "$SOURCE_SHA256  $RUNNER_TEMP/d/data.h5" | sha256sum -c
+      - name: Run the sweep
+        run: |
+          python -u -m analysis.compute_shift_sweep --allow-unmanaged --dataset "$RUNNER_TEMP/d/data.h5" \
+            --levels 0,10 --microdata-output-dir "" --output "$PWD/sweep-repro.json"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sweep-repro
+          path: sweep-repro.json
+          if-no-files-found: error
+      - name: Compare with the saved rows
+        run: |
+          git show "$SAVED:src/data/shiftSweepData.json" > "$RUNNER_TEMP/saved.json"
+          python -I .github/sweep-repro/compare.py sweep-repro.json "$RUNNER_TEMP/saved.json"
