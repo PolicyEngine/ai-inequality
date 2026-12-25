@@ -28,6 +28,8 @@ Usage:
     Repeat on exit status 3 to compute the next unit in a fresh process.
     Add --inputs v1.0.0 for the July comparison. It writes a separate
     ai_scenarios_v1_0_0_inputs.json and leaves the website payload alone.
+    Add --dataset PATH --allow-unmanaged to run on a local file that
+    policyengine's release doesn't certify.
 """
 
 from __future__ import annotations
@@ -76,8 +78,9 @@ from .fiscal import (
     state_revenue_components,
 )
 from .metrics import extract_results
+from .data_source import certified_build_id
 from .policyengine_runtime import (
-    managed_us_microsimulation,
+    managed_us_run,
     policyengine_bundle,
     run_with_deep_stack,
     runtime_fingerprint,
@@ -150,8 +153,22 @@ class UnitBudget:
         self.spent += 1
 
 
+def add_dataset_args(parser):
+    """Add the options that pick the data file a run loads."""
+    parser.add_argument(
+        "--dataset",
+        help="US dataset path or URI (default: the certified release dataset)",
+    )
+    parser.add_argument(
+        "--allow-unmanaged",
+        action="store_true",
+        help="let policyengine run a dataset or model outside its release bundle; "
+        "the output records the file's sha256 and location",
+    )
+
+
 def parse_unit_args(parser, argv):
-    """Add the shared per-process limit and require a way to resume."""
+    """Add the shared data options and per-process limit, and require a way to resume."""
     parser.add_argument(
         "--max-new-units",
         type=int,
@@ -160,6 +177,7 @@ def parse_unit_args(parser, argv):
             f"Relaunch on exit status {EXIT_MORE_UNITS} to resume."
         ),
     )
+    add_dataset_args(parser)
     args = parser.parse_args(argv)
     if args.max_new_units is not None:
         if args.checkpoint in ("none", ""):
@@ -631,7 +649,25 @@ def _baseline_context(
     return context
 
 
-def _metadata(baseline, year, capital_income_vars):
+def data_record(bundle, fingerprint):
+    """Which data file a run loaded, as fields of its output's metadata.
+
+    ``fingerprint`` holds the file's sha256. The certified build's fields are
+    None unless that file is the certified one.
+    """
+    record = {
+        "dataset_uri": bundle.get("runtime_dataset_uri"),
+        "dataset_sha256": fingerprint.get("dataset_sha256"),
+        "certified_data_build_id": bundle.get("certified_data_build_id"),
+        "certified_data_artifact_sha256": bundle.get("certified_data_artifact_sha256"),
+    }
+    if certified_build_id(record) is None:
+        record["certified_data_build_id"] = None
+        record["certified_data_artifact_sha256"] = None
+    return record
+
+
+def _metadata(baseline, year, capital_income_vars, fingerprint):
     bundle = policyengine_bundle(baseline)
     return {
         "year": year,
@@ -649,15 +685,13 @@ def _metadata(baseline, year, capital_income_vars):
         "data_package": bundle.get("data_package"),
         "data_version": bundle.get("data_version"),
         "dataset_name": bundle.get("runtime_dataset"),
-        "dataset_uri": bundle.get("runtime_dataset_uri"),
-        "certified_data_build_id": bundle.get("certified_data_build_id"),
-        "certified_data_artifact_sha256": bundle.get("certified_data_artifact_sha256"),
+        **data_record(bundle, fingerprint),
         "legacy_input_renames": bundle.get("legacy_input_renames", {}),
         "net_income_excluded_benefits": bundle.get(
             "net_income_excluded_benefits", []
         ),
         "branch_arrays": branch_arrays.metadata(),
-        "runtime_fingerprint": runtime_fingerprint(),
+        "runtime_fingerprint": fingerprint,
         "policyengine_bundle": bundle or None,
     }
 
@@ -669,8 +703,8 @@ def load_checkpoint(path, fingerprint=None):
     appended as one JSON line. A process killed mid-write leaves a torn final
     line; that line is discarded rather than failing the resume.
 
-    With ``fingerprint`` (``runtime_fingerprint()["digest"]``), only units that
-    the same runtime wrote are returned. A unit from another engine, dataset
+    With ``fingerprint`` (a ``runtime_fingerprint``'s digest), only units that
+    the same runtime wrote are returned. A unit from another engine, data file
     or runtime revision, or one written before units carried a fingerprint, is
     skipped with a warning: resuming it would pass old numbers off as new.
     """
@@ -899,7 +933,7 @@ def _run_one(
 def run_ai_scenarios(
     scenarios=None,
     year=TARGET_YEAR,
-    microsim_factory=managed_us_microsimulation,
+    microsim_factory=None,
     capital_income_vars=CAPITAL_INCOME_VARS,
     realization_sweep=REALIZATION_SWEEP,
     include_capital_scope_sensitivity=True,
@@ -907,19 +941,27 @@ def run_ai_scenarios(
     checkpoint_path=CHECKPOINT_PATH,
     max_new_units=None,
     input_version="v1.0.1",
+    dataset=None,
+    allow_unmanaged=False,
+    dataset_sha256=None,
 ):
     """Run the scenario grid plus sensitivities and return an export payload.
 
     Completed units are appended to `checkpoint_path` as they finish, and a
     rerun with the same path skips them. Each unit carries the runtime
-    fingerprint (package versions and runtime revision), and only units the
-    same runtime wrote are resumed, so an engine or dataset change recomputes
-    everything instead of mixing vintages. Pass `checkpoint_path=None` to
-    disable. Delete the file to force a clean run.
+    fingerprint (package versions, runtime revision and the data file's
+    sha256), and only units the same runtime wrote are resumed, so an engine or
+    data change recomputes everything instead of mixing vintages. Pass
+    `checkpoint_path=None` to disable. Delete the file to force a clean run.
 
     `max_new_units` caps how many units (the baseline counts as one) this call
     computes rather than resumes; past it, `UnitBudgetExhausted` is raised
     before the next simulation starts.
+
+    `dataset` and `allow_unmanaged` pick the data file, as in
+    `managed_us_microsimulation`. A caller that passes its own
+    `microsim_factory` picks the file itself, and must give its
+    `dataset_sha256`.
 
     `input_version="v1.0.0"` restores the July labor shares and the rounded
     CBO factor used in the original replication, including in both sweeps.
@@ -946,6 +988,9 @@ def run_ai_scenarios(
         checkpoint_path=checkpoint_path,
         max_new_units=max_new_units,
         input_version=input_version,
+        dataset=dataset,
+        allow_unmanaged=allow_unmanaged,
+        dataset_sha256=dataset_sha256,
     )
 
 
@@ -961,6 +1006,9 @@ def _run_ai_scenarios(
     checkpoint_path,
     max_new_units,
     input_version,
+    dataset,
+    allow_unmanaged,
+    dataset_sha256,
 ):
     if input_version not in INPUT_VERSIONS:
         raise ValueError(f"Unknown Budget Lab input version {input_version!r}")
@@ -968,7 +1016,18 @@ def _run_ai_scenarios(
     if scenarios is None:
         scenarios = default_scenario_grid()
 
-    fingerprint = runtime_fingerprint()
+    if microsim_factory is None:
+        if dataset_sha256 is not None:
+            raise ValueError("dataset_sha256 goes with a microsim_factory of your own")
+        microsim_factory, fingerprint = managed_us_run(
+            dataset=dataset, allow_unmanaged=allow_unmanaged
+        )
+    else:
+        if dataset is not None or allow_unmanaged:
+            raise ValueError(
+                "a microsim_factory picks its own data file; give its dataset_sha256"
+            )
+        fingerprint = runtime_fingerprint(dataset_sha256)
     checkpoint_fingerprint = fingerprint["digest"] if checkpoint_path else None
     checkpoint = load_checkpoint(checkpoint_path, checkpoint_fingerprint)
     if checkpoint and verbose:
@@ -1002,7 +1061,7 @@ def _run_ai_scenarios(
         # None where the model prices each branch at the baseline itself.
         denominator_by_state = health_tanf.medicaid_denominator_by_state(baseline, year)
         metadata = {
-            **_metadata(baseline, year, capital_income_vars),
+            **_metadata(baseline, year, capital_income_vars, fingerprint),
             "health_programs": health_tanf.programs_metadata(baseline, year),
             "labor_income_vars": list(LABOR_INCOME_VARS),
             "tanf_counted_once": {
@@ -1196,6 +1255,8 @@ def main(argv=None):
             checkpoint_path=checkpoint_path,
             max_new_units=args.max_new_units,
             input_version=args.inputs,
+            dataset=args.dataset,
+            allow_unmanaged=args.allow_unmanaged,
         )
     except UnitBudgetExhausted:
         print(

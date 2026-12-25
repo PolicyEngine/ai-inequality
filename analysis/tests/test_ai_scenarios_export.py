@@ -518,6 +518,7 @@ def test_all_units_follow_the_selected_inputs(monkeypatch, version, shares, fact
     result = runner.run_ai_scenarios(
         input_version=version,
         microsim_factory=lambda: pytest.fail("a simulation started"),
+        dataset_sha256="a" * 64,
     )
     assert result["metadata"]["budget_lab_version"] == version
     assert result["metadata"]["shock_revision"] == runner.SHOCK_REVISION
@@ -562,7 +563,8 @@ def test_transfer_detail_resumes_one_simulation_at_a_time(monkeypatch, tmp_path)
         return sim, {}
 
     totals = {"household_benefits": 1.0, "snap": 1.0, "healthcare_benefit_value": 2.0}
-    monkeypatch.setattr(detail, "managed_us_microsimulation", fake_sim)
+    fingerprint = {"digest": "x", "dataset_sha256": "a" * 64}
+    monkeypatch.setattr(detail, "managed_us_run", lambda **kwargs: (fake_sim, fingerprint))
     monkeypatch.setattr(detail, "apply_ai_scenario", fake_shock)
     monkeypatch.setattr(detail, "policyengine_bundle", lambda sim: {})
     monkeypatch.setattr(detail, "benefit_programs", lambda sim, year: ["snap"])

@@ -508,11 +508,22 @@ def test_additional_medicare_is_optional(run, medicare_file):
 
 
 def test_additional_medicare_must_come_from_the_same_run(run, medicare_file):
-    for field in bridge.RUN_FIELDS:
+    for field in set(bridge.RUN_FIELDS) - {"certified_data_build_id"}:
         for value in ("another run", None):
             medicare_file(**{field: value})
             with pytest.raises(ValueError, match=field):
                 bridge.load_additional_medicare(run)
+    other = {"certified_data_build_id": None, "dataset_sha256": "0" * 64}
+    for data, message in (
+        ({"certified_data_build_id": "another build"}, "different data files"),
+        ({"certified_data_build_id": None}, "doesn't record its data file"),
+        (other, "different data files"),
+        # A sha256 of its own overrides the release's build id.
+        ({"dataset_sha256": "0" * 64}, "different data files"),
+    ):
+        medicare_file(**data)
+        with pytest.raises(ValueError, match=message):
+            bridge.load_additional_medicare(run)
     medicare_file(amounts={k: v for k, v in AMOUNTS.items() if "fixed" not in k})
     with pytest.raises(ValueError, match="shares fixed"):
         bridge.load_additional_medicare(run)

@@ -33,6 +33,8 @@ simulations rather than the headline run's twelve-plus.
 Usage:
     python -m analysis.compute_transfer_detail --max-new-units 1
     Repeat on exit status 3 to compute the next unit in a fresh process.
+    Add --dataset PATH --allow-unmanaged to run on a local file that
+    policyengine's release doesn't certify.
 """
 
 from __future__ import annotations
@@ -56,17 +58,14 @@ from .compute_ai_scenarios import (
     UnitBudget,
     UnitBudgetExhausted,
     _package_version,
+    data_record,
     append_checkpoint,
     count_tanf_once,
     load_checkpoint,
     parse_unit_args,
     scenario_checkpoint_key,
 )
-from .policyengine_runtime import (
-    managed_us_microsimulation,
-    policyengine_bundle,
-    runtime_fingerprint,
-)
+from .policyengine_runtime import managed_us_run, policyengine_bundle
 
 OUTPUT_PATH = os.path.join(
     os.path.dirname(__file__), "outputs", "transfer_detail.json"
@@ -184,13 +183,17 @@ def run(
     output_path=None,
     checkpoint_path=None,
     max_new_units=None,
+    dataset=None,
+    allow_unmanaged=False,
 ):
     budget = UnitBudget(max_new_units)
     output_path = output_path or OUTPUT_PATH
     checkpoint_path = CHECKPOINT_PATH if checkpoint_path is None else checkpoint_path
     if checkpoint_path == "none":
         checkpoint_path = None
-    fingerprint = runtime_fingerprint()
+    microsim_factory, fingerprint = managed_us_run(
+        dataset=dataset, allow_unmanaged=allow_unmanaged
+    )
     stamp = fingerprint["digest"] if checkpoint_path else None
     checkpoint = load_checkpoint(checkpoint_path, stamp)
 
@@ -208,7 +211,7 @@ def run(
         budget.spend()
         if verbose:
             print("baseline ...", flush=True)
-        sim = managed_us_microsimulation()
+        sim = microsim_factory()
         count_tanf_once(sim, year)
         programs = benefit_programs(sim, year)
         baseline_totals = program_totals(sim, year, programs)
@@ -234,7 +237,7 @@ def run(
         budget.spend()
         if verbose:
             print(f"Rapid / {variant} ...", flush=True)
-        sim = managed_us_microsimulation()
+        sim = microsim_factory()
         count_tanf_once(sim, year)
         branch, _diagnostics = apply_ai_scenario(
             sim,
@@ -270,7 +273,7 @@ def run(
             "country_model_version": (
                 bundle.get("model_version") or _package_version("policyengine-us")
             ),
-            "certified_data_build_id": bundle.get("certified_data_build_id"),
+            **data_record(bundle, fingerprint),
             "legacy_input_renames": bundle.get("legacy_input_renames", {}),
             "net_income_excluded_benefits": bundle.get(
                 "net_income_excluded_benefits", []
@@ -355,6 +358,8 @@ def main(argv=None):
             output_path=args.output,
             checkpoint_path=args.checkpoint,
             max_new_units=args.max_new_units,
+            dataset=args.dataset,
+            allow_unmanaged=args.allow_unmanaged,
         )
     except UnitBudgetExhausted:
         print("Relaunch to resume from the checkpoint.", flush=True)

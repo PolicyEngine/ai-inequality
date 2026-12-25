@@ -58,6 +58,11 @@ import sys
 import numpy as np
 import pandas as pd
 
+if __package__:
+    from . import data_source
+else:  # python analysis/reconcile_budget_lab.py
+    import data_source
+
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "outputs")
 OURS_PATH = os.path.join(OUT, "ai_scenarios.json")
 THEIRS_PATH = os.path.join(OUT, "yale_publishable_2030_v101.xlsx")
@@ -78,7 +83,9 @@ WITHHELD_SHARE = 0.75
 VARIANT = {"Slow": "S", "Moderate": "M", "Rapid": "R"}
 LABOR = {"proportional": "S0", "compressive": "S2", "expansive": "S3"}
 CASES = ("shares fixed", "compressive", "proportional", "expansive")
-#: What the Additional Medicare Tax file must share with the scenario run.
+#: What the Additional Medicare Tax file must share with the scenario run. On a
+#: build no release certifies, the file's sha256 replaces the build id
+#: (``data_source.check_same_data``).
 RUN_FIELDS = (
     "certified_data_build_id",
     "country_model_version",
@@ -224,12 +231,14 @@ def load_additional_medicare(ours, path=None):
 
     The file holds $B, full-year 2030, keyed by scenario label:
 
-        {"metadata": {<RUN_FIELDS, as in the scenario run's metadata>},
+        {"metadata": {<RUN_FIELDS, as in the scenario run's metadata>,
+                      "dataset_sha256": <the data file's>},
          "additional_medicare_tax_change_b": {
              "Rapid / shares fixed": ..., "Rapid / compressive": ...,
              "Rapid / proportional": ..., "Rapid / expansive": ...}}
 
-    It must come from the same data, model, inputs and shock as ``ours``.
+    It must come from the same data, model, inputs and shock as ``ours``. On a
+    certified build, the build id can stand in for the sha256.
     """
     path = path or ADDITIONAL_MEDICARE_PATH
     if not os.path.exists(path):
@@ -237,6 +246,9 @@ def load_additional_medicare(ours, path=None):
     with open(path) as handle:
         doc = json.load(handle)
     for field in RUN_FIELDS:
+        if field == "certified_data_build_id":
+            data_source.check_same_data(doc["metadata"], ours["metadata"], path)
+            continue
         found, expected = doc["metadata"].get(field), ours["metadata"].get(field)
         if found is None or found != expected:
             raise ValueError(f"{path}: {field} is {found!r}; the run has {expected!r}")
@@ -381,7 +393,7 @@ def main():
 
     print("=" * 100)
     print("OURS vs THE BUDGET LAB, CELL BY CELL (their committed result grid)")
-    print(f"  ours:   {ours['metadata']['certified_data_build_id']}")
+    print(f"  ours:   {data_source.data_build_id(ours['metadata'])}")
     print(f"  theirs: {theirs_path}")
     print("  basis:  $B for the full year 2030. Federal IIT net of refundable credits")
     print("          + payroll ('ms'); 'total' adds their corporate estimate,")

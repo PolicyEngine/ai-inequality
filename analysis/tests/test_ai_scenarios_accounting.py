@@ -326,7 +326,7 @@ def _run(
     monkeypatch.setattr(runner, "extract_results", _metrics)
     monkeypatch.setattr(runner, "_metrics_row", dict)
     monkeypatch.setattr(runner, "social_security_cap_diagnostics", lambda *args: {})
-    monkeypatch.setattr(runner, "runtime_fingerprint", lambda: {"digest": "x"})
+    monkeypatch.setattr(runner, "runtime_fingerprint", lambda sha256: {"digest": "x"})
     kwargs.setdefault("checkpoint_path", None)
     kwargs.setdefault(
         "microsim_factory",
@@ -1045,7 +1045,12 @@ def test_the_engine_prices_new_enrollees_at_the_baseline(monkeypatch):
     scenario = build_scenario("Rapid")
     monkeypatch.setattr(type(scenario), "labor_growth", property(lambda self: -0.2))
     result = runner.run_ai_scenarios(
-        scenarios=[scenario], year=year, microsim_factory=factory, checkpoint_path=None, **SMALL
+        scenarios=[scenario],
+        year=year,
+        microsim_factory=factory,
+        dataset_sha256="a" * 64,
+        checkpoint_path=None,
+        **SMALL,
     )
     row = result["scenarios"][0]
 

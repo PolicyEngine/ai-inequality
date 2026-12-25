@@ -134,8 +134,12 @@ def _scenarios_file(tmp_path, order_seed):
 
 def _build(monkeypatch, tmp_path, order_seed):
     path, baseline = _scenarios_file(tmp_path, order_seed)
-    monkeypatch.setattr(exposure, "runtime_fingerprint", lambda: {"digest": "d"})
-    monkeypatch.setattr(exposure, "baseline_state_levels", lambda **kwargs: baseline)
+    monkeypatch.setattr(
+        exposure, "managed_us_run", lambda **kwargs: (None, {"digest": "d"})
+    )
+    monkeypatch.setattr(
+        exposure, "baseline_state_levels", lambda *args, **kwargs: baseline
+    )
     return exposure.build(
         verbose=False,
         scenarios_path=str(path),

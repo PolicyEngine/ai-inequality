@@ -215,7 +215,7 @@ def _fingerprint_with(component):
 
         patch = mock.patch.object(runtime.importlib.metadata, "version", version)
     with patch:
-        return runtime.runtime_fingerprint()
+        return runtime.runtime_fingerprint("a" * 64)
 
 
 @settings(max_examples=150, deadline=None)

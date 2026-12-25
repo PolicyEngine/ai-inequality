@@ -38,8 +38,10 @@ import os
 import pandas as pd
 
 if __package__:
+    from . import data_source
     from . import reconcile_budget_lab as bridge
 else:  # python analysis/emit_paper_values.py
+    import data_source
     import reconcile_budget_lab as bridge
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -90,6 +92,23 @@ def net_income_accounting(metadata):
         metadata.get("country_model_version"),
         tuple(sorted(metadata.get("net_income_excluded_benefits") or ())),
     )
+
+
+def data_build_values(metadata):
+    """Macros that name the data build behind a run.
+
+    ``DataBuildShort`` is the build's commit, or the start of the file's sha256
+    where the build's name holds no commit.
+    """
+    build = data_source.data_build_id(metadata)
+    commit, built = data_source.build_parts(build)
+    return {
+        "DataBuild": build,
+        "DataBuildShort": commit or data_source.data_sha256(metadata)[:12],
+        "DataBuildDate": (
+            f"{built:%d %B %Y}" if built else "build date not recorded"
+        ),
+    }
 
 
 def realization_breakeven(grid):
@@ -696,12 +715,7 @@ def main(paper_dir=None):
     )
     V["ModelVersion"] = meta["country_model_version"]
     V["RunnerVersion"] = meta["policyengine_version"]
-    V["DataBuild"] = meta["certified_data_build_id"]
-    # Build ids end in <commit>-<UTC timestamp>: ...-cae8640-20260728T011454Z
-    parts = V["DataBuild"].split("-")
-    V["DataBuildShort"] = parts[-2]
-    stamp = parts[-1]
-    V["DataBuildDate"] = f"{stamp[6:8]} {['','January','February','March','April','May','June','July','August','September','October','November','December'][int(stamp[4:6])]} {stamp[:4]}"
+    V.update(data_build_values(meta))
 
     # --- Stability across data builds (build o vs build p, same model) ---
     # A data-only comparison needs the same model and the same net-income
@@ -718,8 +732,11 @@ def main(paper_dir=None):
     ), "build-o and build-p stability runs count net income differently"
     with open(os.path.join(OUT, CORRECTED_FILE)) as fh:
         corrected = json.load(fh)
-    for field in ("certified_data_build_id", "country_model_version", "policyengine_version"):
+    for field in ("country_model_version", "policyengine_version"):
         assert pub["metadata"][field] == corrected["metadata"][field], field
+    data_source.check_same_data(
+        pub["metadata"], corrected["metadata"], "the published and corrected runs"
+    )
 
     def skey(r):
         s = r["scenario"]
@@ -798,8 +815,8 @@ def main(paper_dir=None):
     assert net_income_accounting(pub_detail["metadata"]) == net_income_accounting(
         pub["metadata"]
     ), "published transfer detail counts net income differently"
-    assert pub_detail["metadata"]["certified_data_build_id"] == (
-        pub["metadata"]["certified_data_build_id"]
+    data_source.check_same_data(
+        pub_detail["metadata"], pub["metadata"], "the transfer detail and its run"
     )
     for variant, detail in pub_detail["scenarios"].items():
         published_benefits = prows[("Rapid", variant, False)]["benefits_change_b"]
@@ -816,7 +833,8 @@ def main(paper_dir=None):
     before = july["metadata"]
     assert net_income_accounting(before) == net_income_accounting(meta)
     assert before["runtime_fingerprint"]["digest"] == meta["runtime_fingerprint"]["digest"]
-    for field in ("certified_data_artifact_sha256", "shock_revision", "capital_income_vars"):
+    data_source.check_same_data(before, meta, "the July and October inputs")
+    for field in ("shock_revision", "capital_income_vars"):
         assert before[field] == meta[field], field
     assert before["budget_lab_version"] == "v1.0.0"
     assert meta["budget_lab_version"] == "v1.0.1"

@@ -17,23 +17,30 @@ export function policyEngineLabel(metadata) {
 }
 
 const MICROCOSM_US_NATIONAL_RELEASE =
-  /\/releases\/microcosm-us-(\d{4})-national\//;
+  /\/releases\/microcosm-us-(\d{4})-national\/(?:([^/@]+)\/)?/;
 
 // The Microcosm national release a dataset path points into, as a page names
-// it, or null for any other path.
-export function microcosmReleaseLabel(datasetUri) {
-  const release = MICROCOSM_US_NATIONAL_RELEASE.exec(datasetUri ?? "");
-  return release ? `Microcosm US ${release[1]} (national release)` : null;
+// it, or null for any other path. The release's folder is named for its build,
+// so the label names the build where microcosmBuildLabel can read it.
+export function microcosmReleaseLabel(path) {
+  const release = MICROCOSM_US_NATIONAL_RELEASE.exec(path ?? "");
+  if (!release) return null;
+  const [, dataYear, build] = release;
+  return (
+    microcosmBuildLabel(build) ?? `Microcosm US ${dataYear} (national release)`
+  );
 }
 
 // The microdata a run used, as a page names it, or null for data with no such
-// label. Each key that holds a frozen id appears only inside the call that
-// labels it (retiredDatasetNames.test.jsx, ALLOWED_READS), so a page never
-// prints the id.
+// label. A run on a build that no policyengine release certifies has no
+// certified id, so its file's path names the build. Each key that holds a
+// frozen id appears only inside the call that labels it
+// (retiredDatasetNames.test.jsx, ALLOWED_READS), so a page never prints the id.
 export function dataLabel(metadata) {
   return (
     microcosmBuildLabel(metadata.certifiedDataBuildId) ??
-    microcosmReleaseLabel(metadata.dataset_uri)
+    microcosmReleaseLabel(metadata.dataset_uri) ??
+    microcosmReleaseLabel(metadata.datasetUri)
   );
 }
 
@@ -47,7 +54,12 @@ export function baselineYearLabel(metadata, year = metadata.year) {
 }
 
 const MICROCOSM_US_BUILD_ID =
-  /^(?:microcosm|populace)-us-(\d{4})-build([a-z0-9]+)-.+-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/;
+  /^(?:microcosm|populace)-us-(\d{4})-(.+?)(?:-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z)?$/;
+
+// What a build id holds between its data year and its stamp: a letter and more,
+// as in buildp-<...>, or the build's commit and content hash.
+const LETTER_BUILD = /^build([a-z0-9]+)-.+$/;
+const COMMIT_BUILD = /^([0-9a-f]{7,40})-[0-9a-f]{12}$/;
 
 const MONTH_NAMES = [
   "January",
@@ -66,11 +78,18 @@ const MONTH_NAMES = [
 
 // Published release ids keep Microcosm's pre-August spelling, so pages show
 // this label and never the id. Returns null for anything other than a
-// Microcosm US build stamped with a real UTC date and time.
+// Microcosm US build. A stamp must give a real UTC date and time, and only a
+// build named for its commit can go without one.
 export function microcosmBuildLabel(buildId) {
   const match = MICROCOSM_US_BUILD_ID.exec(buildId ?? "");
   if (!match) return null;
-  const [, dataYear, build] = match;
+  const [, dataYear, name, stamped] = match;
+  const byCommit = COMMIT_BUILD.exec(name);
+  const build = (byCommit ?? LETTER_BUILD.exec(name))?.[1];
+  if (!build) return null;
+  if (stamped === undefined) {
+    return byCommit ? `Microcosm US ${dataYear} (build ${build})` : null;
+  }
   const [year, month, day, hours, minutes, seconds] = match
     .slice(3)
     .map(Number);

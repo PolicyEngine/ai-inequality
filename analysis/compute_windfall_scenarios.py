@@ -98,7 +98,7 @@ from .compute_ai_scenarios import (
 from .compute_decile_impacts import baseline_deciles
 from .fiscal import net_fiscal_impact, revenue_components, state_revenue_components
 from .metrics import extract_results
-from .policyengine_runtime import managed_us_microsimulation, runtime_fingerprint
+from .policyengine_runtime import fingerprint_without_data, managed_us_microsimulation
 from .windfall_scenarios import (
     CAPITAL_SCOPES,
     CBO_GROWTH_2026,
@@ -500,7 +500,7 @@ def _baseline_payload(sim, year, capital_income_vars):
     }
     row.update(_metrics_row(metrics))
     row["health_b"] = _health(metrics)
-    metadata = _metadata(sim, year, capital_income_vars)
+    metadata = _metadata(sim, year, capital_income_vars, fingerprint_without_data())
     metadata["branch_arrays"] = branch_arrays.metadata()
     frame = health_tanf.household_frame(sim, year)
     return {
@@ -529,7 +529,9 @@ def _run_unit(unit, baseline, base_households, year, factory, expected, digest):
     scenario = unit["scenario"]
     capital_income_vars = CAPITAL_SCOPES[unit["capital_scope"]]
     sim = factory()
-    check_runtime(_metadata(sim, year, capital_income_vars), expected)
+    check_runtime(
+        _metadata(sim, year, capital_income_vars, fingerprint_without_data()), expected
+    )
     branch, diagnostics = _apply_unit_shock(sim, unit, year, capital_income_vars)
     # As the site's shift sweep does, and before anything reads Medicaid
     # costs: each state's Medicaid spending then moves with enrollment rather
@@ -617,7 +619,7 @@ def _print_row(row):
 
 def _expected_and_fingerprint():
     expected = expected_runtime(committed_run())
-    fingerprint = runtime_fingerprint()["digest"]
+    fingerprint = fingerprint_without_data()["digest"]
     if fingerprint != expected["runtime_digest"]:
         raise SystemExit(
             f"Runtime fingerprint {fingerprint} does not match the committed "

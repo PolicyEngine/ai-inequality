@@ -1260,6 +1260,11 @@ const ALLOWED_READS = [
     key: "dataset_uri",
     call: "microcosmReleaseLabel(metadata.dataset_uri)",
   },
+  {
+    path: "src/utils/modelMetadata.js",
+    key: "datasetUri",
+    call: "microcosmReleaseLabel(metadata.datasetUri)",
+  },
 ];
 
 // React keeps each element's current props under a key with this prefix, so
