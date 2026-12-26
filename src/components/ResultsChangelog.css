@@ -1,3 +1,9 @@
+/* The site's header stays at the top of the window, so a jump to the section
+   stops short of it. */
+.results-changelog {
+  scroll-margin-top: var(--space-8);
+}
+
 .results-as-of {
   color: var(--muted-foreground);
   font-size: 0.9rem;

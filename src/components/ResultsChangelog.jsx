@@ -4,7 +4,7 @@ import "./ResultsChangelog.css";
 
 const ANCHOR = "results-changelog";
 
-const FORMATS = {
+export const FORMATS = {
   index: (value) => value.toFixed(3),
   rate: (value) => `${(value * 100).toFixed(1)}%`,
   billions: (value) =>

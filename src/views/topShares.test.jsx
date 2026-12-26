@@ -1,7 +1,13 @@
-import React from "react";
+import React, { useLayoutEffect } from "react";
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { chartRows } from "../components/IncomeDistributionBreakdown";
 import incomeDistributionData from "../data/incomeDistributionData.json";
 import IncomeShift from "./IncomeShift";
@@ -57,6 +63,40 @@ describe("income shares of the top 1% and top 0.1%", () => {
       groups.map((group) => `${group} share`),
     );
   });
+
+  // A layout effect runs before the page's own effects can correct what it
+  // shows, so it sees the first thing drawn after the switch.
+  it.each(["Top 1% share", "Top 0.1% share"])(
+    "switching to the US with %s picked never draws it",
+    (label) => {
+      const drawn = [];
+      const Probe = () => {
+        const { search } = useLocation();
+        useLayoutEffect(() => {
+          drawn.push([search, document.body.innerHTML]);
+        });
+        return null;
+      };
+      render(
+        <MemoryRouter initialEntries={["/?country=uk"]}>
+          <IncomeShift />
+          <Probe />
+        </MemoryRouter>,
+      );
+      fireEvent.click(screen.getByRole("radio", { name: label }));
+      expect(screen.getByRole("radio", { name: label })).toBeChecked();
+      fireEvent.click(screen.getByRole("radio", { name: "United States" }));
+      const inUs = drawn.filter(([search]) => !search.includes("uk"));
+      expect(inUs.length).toBeGreaterThan(0);
+      for (const [, html] of inUs) {
+        expect(html).toContain("Shift experiment results as of");
+        expect(html).not.toMatch(/\btop (?:1|0\.1)%/i);
+      }
+      expect(
+        screen.getByRole("radio", { name: "Gini coefficient" }),
+      ).toBeChecked();
+    },
+  );
 
   it("the income breakdown adds the top decile's groups up", () => {
     for (const conceptKey of ["market", "net"]) {

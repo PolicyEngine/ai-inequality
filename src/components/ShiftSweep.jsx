@@ -1359,7 +1359,7 @@ function TiltComparison({ tilt }) {
 }
 
 function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
-  const [selectedMeasure, setSelectedMeasure] = useState("gini");
+  const [pickedMeasure, setPickedMeasure] = useState("gini");
   const [selectedConcept, setSelectedConcept] = useState("net");
   const [selectedJurisdiction, setSelectedJurisdiction] = useState("federal");
   const [selectedUnit, setSelectedUnit] = useState("dollars");
@@ -1397,6 +1397,11 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
       ),
     [hasPovertyData, topOnePercent],
   );
+  // A measure picked in one country can be missing in the other, so the first
+  // render after a switch already falls back to the Gini.
+  const selectedMeasure = measureOptions.includes(pickedMeasure)
+    ? pickedMeasure
+    : "gini";
   const measureNav = useRovingRadioGroup(measureOptions, selectedMeasure);
   const conceptNav = useRovingRadioGroup(CONCEPT_OPTIONS, selectedConcept);
   // Reset jurisdiction + measure when the sweep data swaps (e.g. country
@@ -1409,10 +1414,10 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
     ) {
       setSelectedJurisdiction("federal");
     }
-    if (!measureOptions.includes(selectedMeasure)) {
-      setSelectedMeasure("gini");
+    if (!measureOptions.includes(pickedMeasure)) {
+      setPickedMeasure("gini");
     }
-  }, [stateOptions, measureOptions, selectedJurisdiction, selectedMeasure]);
+  }, [stateOptions, measureOptions, selectedJurisdiction, pickedMeasure]);
   const jurisdictionData = useMemo(
     () =>
       decompositionDataForJurisdiction(
@@ -1493,8 +1498,8 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
                     aria-checked={selectedMeasure === key}
                     tabIndex={selectedMeasure === key ? 0 : -1}
                     className={`analysis-tab ${selectedMeasure === key ? "active" : ""}`}
-                    onClick={() => setSelectedMeasure(key)}
-                    onKeyDown={measureNav.keyDownHandler(setSelectedMeasure)}
+                    onClick={() => setPickedMeasure(key)}
+                    onKeyDown={measureNav.keyDownHandler(setPickedMeasure)}
                   >
                     {measures[key].label}
                   </button>

@@ -6,6 +6,7 @@ import changelog from "../data/shiftResultsChangelog.json";
 import sweepData from "../data/shiftSweepData.json";
 import { policyEngineLabel } from "../utils/modelMetadata";
 import { longDate, sweepAsOf } from "../utils/runBasis";
+import { FORMATS } from "./ResultsChangelog";
 import IncomeShift from "../views/IncomeShift";
 import PolicyAnalysis from "../views/PolicyAnalysis";
 
@@ -53,9 +54,13 @@ describe("the shift experiment's results changelog", () => {
       revenueFullShift: at(100).total_rev_change_b,
     };
     expect(Object.keys(live.results)).toEqual(Object.keys(shown));
-    for (const [id, value] of Object.entries(shown)) {
-      expect(live.results[id], id).toBeCloseTo(value, 2);
-      expect(Math.abs(live.results[id] / value - 1), id).toBeLessThan(1e-4);
+    for (const { id, unit } of measures) {
+      // The file keeps three decimals of billions and six of the rest.
+      const stored = Number(shown[id].toFixed(unit === "billions" ? 3 : 6));
+      expect(live.results[id], id).toBe(stored);
+      expect(FORMATS[unit](live.results[id]), id).toBe(
+        FORMATS[unit](shown[id]),
+      );
     }
   });
 
