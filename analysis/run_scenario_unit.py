@@ -26,6 +26,7 @@ from importlib.metadata import version
 import numpy as np
 
 from . import compute_ai_scenarios as runner
+from . import compute_state_exposure as exposure
 from . import health_tanf, join_units, metrics, national_constants as national, run_unit as shared
 from . import state_groups, upload
 from .ai_scenarios import AIScenario, CAPITAL_INCOME_VARS, TARGET_YEAR as YEAR
@@ -107,7 +108,11 @@ def _run_group(task):
     national.require_medicaid_pricing(sim)
     fingerprint = task["fingerprint"]
     if task["scenario"] is None:
+        local = runner.reports_local_lines()
+        exposure._verify_narrow_tax_states(sim)
+        exposure._verify_scope_note(sim, YEAR, local)
         sums, other = runner.baseline_sums(sim, YEAR, CAPITAL_INCOME_VARS, fingerprint)
+        other["local_lines"] = local
         metadata = other.pop("metadata")
         if other.pop("medicaid_denominator_by_state") is not None:
             raise ValueError("unexpected Medicaid denominators")

@@ -88,6 +88,21 @@ def check_unit(unit, scenario, scope, committed, flags, repays):
     check_states(unit["sums"], unit["other"]["states"], repays)
 
 
+def check_baseline(base, committed=True):
+    """Check the baseline on its own and identify the engine's optional fields."""
+    try:
+        upload.check(base, upload.AI_UNIT)
+        if base["key"] != "baseline":
+            raise ValueError("expected baseline key")
+        health = base["metadata"]["health_programs"]
+        flags = health["federal_immigration_test"] != "state_only_accounting"
+        repays = bool(upload.REPAID_CREDIT.keys() & base["sums"]["revenue"].keys())
+        check_unit(base, None, run_scenario_unit.CAPITAL_INCOME_VARS, committed, flags, repays)
+        return flags, repays
+    except (KeyError, TypeError, AttributeError, ValueError) as error:
+        raise ValueError(f"baseline: {error}") from None
+
+
 def shared(unit):
     """The parts of a unit that every unit of one run holds alike.
 
@@ -127,12 +142,12 @@ def _join(saved, units, committed):
         )
     base = by_key["baseline"]
     meta = base["metadata"]
-    flags = meta["health_programs"]["federal_immigration_test"] != "state_only_accounting"
-    repays = bool(upload.REPAID_CREDIT.keys() & base["sums"]["revenue"].keys())
+    flags, repays = check_baseline(base, committed)
     records = {}
     for key, (scenario, scope) in expected.items():
         try:
-            check_unit(by_key[key], scenario, scope, committed, flags, repays)
+            if scenario:
+                check_unit(by_key[key], scenario, scope, committed, flags, repays)
         except ValueError as error:
             raise ValueError(f"{key}: {error}") from None
         records[key] = shared(by_key[key])

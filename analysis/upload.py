@@ -619,8 +619,8 @@ AI_SUMS = {
 }
 #: What those two return beside their sums, once the groups are joined.
 BASE_OTHER = {"states": LEVEL["states"], "cap": NUMBER, "drift": NUMBER,
-              "distribution": LEVEL["distribution"]}
-AI_OTHER = {**BASE_OTHER, "local_lines": FLAG, "counted_once": COUNTED, "settings": SETTINGS}
+              "distribution": LEVEL["distribution"], "local_lines": FLAG}
+AI_OTHER = {**BASE_OTHER, "counted_once": COUNTED, "settings": SETTINGS}
 AI_KEYS = _texts("key checkpoint_key")
 #: ``run_scenario_unit``'s file, for the baseline or a scenario.
 AI_UNIT = {
