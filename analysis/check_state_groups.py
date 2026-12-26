@@ -7,8 +7,8 @@ It runs the sweep the usual way in one process, then the first pass, the unit
 and the join in groups, all on this machine, so both sides use one processor.
 It compares every number the two write: the sweep with its decile impacts,
 payroll taxes by state, the baseline income charts and the sampling intervals.
-It finds the numbers by walking the files, not from a list, and prints the
-largest gap in any household's income as one number, which must stay under a cent.
+It finds the numbers by walking the files, not from a list, and checks that the
+largest gap in any household's income stays under a cent.
 
 Two numbers match within 0.000001 in the field's own unit: a share, a rate, a
 Gini, or $1,000 in a field in billions. Text and keys must match, apart from
@@ -201,10 +201,12 @@ def report(whole, grouped, gap):
     found, largest = differences(without_own_record(whole), without_own_record(grouped))
     count = sum(1 for _ in leaves(without_own_record(whole)))
     print(f"{count:,} entries compared; largest gap that passed: {largest:.3g} in its own unit")
-    print(f"largest gap in a household's income: ${gap:.6f}")
-    if not gap < HOUSEHOLD_TOLERANCE:
-        # Households' gaps can cancel in every total.
-        found.insert(0, f"a household's income: a gap of ${gap:,.6f}")
+    if gap < HOUSEHOLD_TOLERANCE:
+        print(f"largest gap in a household's income: ${gap:.6f}")
+    else:
+        # Households' gaps can cancel in every total. Without the amount: it can
+        # be one household's whole income, and logs are public.
+        found.insert(0, "a household's income: a gap of a cent or more")
     for problem in found[:60]:
         print(f"  DIFFERS {problem}")
     print(f"{len(found)} differences")
