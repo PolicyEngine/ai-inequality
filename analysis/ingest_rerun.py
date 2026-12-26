@@ -46,7 +46,7 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 RUN_URL = "https://github.com/PolicyEngine/ai-inequality/actions/runs/"
 
 ANALYSIS_COMMIT = "a4a623e38b1c1b6d8a84b7201a685c7812b668da"
-#: What that commit's runner recorded. The runner has moved on since.
+#: The pinned commit's runner recorded this revision with the patch identified below.
 SHOCK_REVISION = 2
 FIX_PATCH_SHA256 = "3b5575db7e258daaf0a5f9307502ef51aea09ab43e8b032c7c1664fffe4960eb"
 PACKAGES = {
