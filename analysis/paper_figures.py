@@ -9,6 +9,7 @@ Usage:
 
 import json
 import os
+import sys
 
 import matplotlib
 
@@ -16,20 +17,14 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-try:
-    from analysis.emit_paper_values import (
-        XLSX_PATH,
-        realization_breakeven,
-        sweep_federal_income_tax,
-        sweep_net_revenue,
-    )
-except ModuleNotFoundError:  # run as python analysis/paper_figures.py
-    from emit_paper_values import (
-        XLSX_PATH,
-        realization_breakeven,
-        sweep_federal_income_tax,
-        sweep_net_revenue,
-    )
+if not __package__:  # python analysis/paper_figures.py
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from analysis.emit_paper_values import (
+    XLSX_PATH,
+    realization_breakeven,
+    sweep_federal_income_tax,
+    sweep_net_revenue,
+)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "analysis", "outputs")

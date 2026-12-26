@@ -17,10 +17,11 @@ leaves two gaps this script closes:
      zero unless `gov.simulation.include_health_benefits_in_net_income` is
      enabled, and it is off by default. The unconditional value of the same
      coverage lives in `healthcare_benefit_value` (Medicaid, MSP, CHIP, the
-     assigned ACA premium tax credit, the Basic Health Program and two state
+     assigned ACA premium tax credit, the Basic Health Program and state
      programs), which is what `household_net_income_including_health_benefits`
-     adds. Nothing here double-counts the tax side: the federal refundable
-     credit registry explicitly excludes the premium tax credit.
+     adds. At policyengine-us 1.764.6 the refundable credits leave out the
+     premium tax credit. From 2.x they add it, so this script takes it out of
+     them (`program_totals`) and counts it once, as health coverage.
 
 Health coverage cannot move the SPM poverty results: `spm_unit_net_income`
 counts cash benefits and subtracts out-of-pocket medical expenses, and never
@@ -33,6 +34,8 @@ simulations rather than the headline run's twelve-plus.
 Usage:
     python -m analysis.compute_transfer_detail --max-new-units 1
     Repeat on exit status 3 to compute the next unit in a fresh process.
+    Add --dataset PATH --allow-unmanaged to run on a local file that
+    policyengine's release doesn't certify.
 """
 
 from __future__ import annotations
@@ -40,10 +43,11 @@ from __future__ import annotations
 import argparse
 import gc
 import json
+import math
 import os
 from datetime import datetime, timezone
 
-from . import branch_arrays
+from . import branch_arrays, fiscal, health_tanf
 from .ai_scenarios import (
     CAPITAL_INCOME_VARS,
     TARGET_YEAR,
@@ -56,17 +60,14 @@ from .compute_ai_scenarios import (
     UnitBudget,
     UnitBudgetExhausted,
     _package_version,
+    data_record,
     append_checkpoint,
     count_tanf_once,
     load_checkpoint,
     parse_unit_args,
     scenario_checkpoint_key,
 )
-from .policyengine_runtime import (
-    managed_us_microsimulation,
-    policyengine_bundle,
-    runtime_fingerprint,
-)
+from .policyengine_runtime import managed_us_run, policyengine_bundle, run_with_deep_stack
 
 OUTPUT_PATH = os.path.join(
     os.path.dirname(__file__), "outputs", "transfer_detail.json"
@@ -127,8 +128,9 @@ def benefit_programs(sim, year):
     )
 
 
-#: Components of `healthcare_benefit_value`, which is unconditional.
-HEALTH_PROGRAMS = [
+#: Components of `healthcare_benefit_value`, which is unconditional, at
+#: policyengine-us 1.764.6. Runs read the live list (`health_programs`).
+HEALTH_PROGRAMS_1_764_6 = [
     "medicaid_cost",
     "msp_cost",
     "chip",
@@ -137,6 +139,12 @@ HEALTH_PROGRAMS = [
     "co_omnisalud",
     "or_healthier_oregon_cost",
 ]
+
+
+def health_programs(sim, year):
+    """Every program the running engine's `healthcare_benefit_value` adds."""
+    return list(health_tanf.adds(sim, "healthcare_benefit_value", year))
+
 
 AGGREGATES = [
     "household_benefits",
@@ -154,16 +162,47 @@ def _sum(sim, variable, year):
     return float(sim.calculate(variable, year).sum())
 
 
-def program_totals(sim, year, programs):
-    """Every benefit program, the health components, and the aggregates."""
-    totals = {}
-    for variable in list(programs) + HEALTH_PROGRAMS + AGGREGATES:
+def program_totals(sim, year, programs, health):
+    """Every benefit program, the health components, and the aggregates.
+
+    ``health`` is ``health_programs``. Where the model's refundable credits add
+    the premium tax credit, `household_refundable_tax_credits` here leaves it
+    out, because a health program counts it. It also leaves out any repaid
+    advance credit, which cancels a repayment inside income tax.
+    `household_refundable_tax_credits_model` is the model's total.
+    `fiscal.revenue_components` uses the same names. Raises, naming every one,
+    if the engine can't calculate a total or gives one that isn't finite.
+    """
+    # What the credit line holds that this script counts elsewhere or not at all.
+    outside_credits = []
+    if health_tanf.ptc_in_credit_lines(sim, year):
+        outside_credits.append(health_tanf.PTC_IN_FORCE)
+        if fiscal.repays_advance_ptc(sim, year):
+            outside_credits.append(fiscal.REPAID_ADVANCE_PTC)
+    totals, failed = {}, []
+    for variable in [*programs, *health, *AGGREGATES, *outside_credits]:
         try:
             totals[variable] = _sum(sim, variable, year)
-        except Exception as error:  # noqa: BLE001 - report, do not abort the run
-            totals[variable] = None
-            print(f"    ! {variable}: {type(error).__name__}: {error}", flush=True)
+        except Exception as error:  # noqa: BLE001 - name every failure at once
+            failed.append(f"{variable}: {type(error).__name__}: {error}")
+        else:
+            if not math.isfinite(totals[variable]):
+                failed.append(f"{variable}: {totals[variable]}")
+    if failed:
+        raise RuntimeError("no total for " + "; ".join(failed))
+    if outside_credits:
+        credits = "household_refundable_tax_credits"
+        totals[f"{credits}_model"] = totals[credits]
+        totals[credits] -= sum(totals[variable] for variable in outside_credits)
     return totals
+
+
+def _is_complete(totals, names):
+    """Whether a saved unit has a finite amount under each of ``names``."""
+    return isinstance(totals, dict) and all(
+        isinstance(totals.get(name), (int, float)) and math.isfinite(totals[name])
+        for name in names
+    )
 
 
 def _deltas(scenario_totals, baseline_totals):
@@ -177,30 +216,64 @@ def _deltas(scenario_totals, baseline_totals):
     }
 
 
-@branch_arrays.sharing_where_ported()
 def run(
     year=TARGET_YEAR,
     verbose=True,
     output_path=None,
     checkpoint_path=None,
     max_new_units=None,
+    dataset=None,
+    allow_unmanaged=False,
+):
+    """Run the four units and write the output. Returns it.
+
+    Runs on a deep stack (``run_with_deep_stack``), as the scenarios do.
+    """
+    return run_with_deep_stack(
+        _run,
+        year,
+        verbose,
+        output_path,
+        checkpoint_path,
+        max_new_units,
+        dataset,
+        allow_unmanaged,
+    )
+
+
+@branch_arrays.sharing_where_ported()
+def _run(
+    year, verbose, output_path, checkpoint_path, max_new_units, dataset, allow_unmanaged
 ):
     budget = UnitBudget(max_new_units)
     output_path = output_path or OUTPUT_PATH
     checkpoint_path = CHECKPOINT_PATH if checkpoint_path is None else checkpoint_path
     if checkpoint_path == "none":
         checkpoint_path = None
-    fingerprint = runtime_fingerprint()
+    microsim_factory, fingerprint = managed_us_run(
+        dataset=dataset, allow_unmanaged=allow_unmanaged
+    )
     stamp = fingerprint["digest"] if checkpoint_path else None
     checkpoint = load_checkpoint(checkpoint_path, stamp)
 
-    baseline_key, programs_key, bundle_key = (
+    baseline_key, names_key, programs_key, health_key, bundle_key = keys = [
         f"{name}@{year}@shock{SHOCK_REVISION}"
-        for name in ("baseline", "programs", "bundle")
-    )
-    if all(key in checkpoint for key in (baseline_key, programs_key, bundle_key)):
+        for name in ("baseline", "names", "programs", "health_programs", "bundle")
+    ]
+    # ``names`` lists what the baseline held when it was saved. Only the engine
+    # knows whether its credit line has parts of its own (``program_totals``).
+    if all(key in checkpoint for key in keys) and _is_complete(
+        checkpoint[baseline_key],
+        [
+            *checkpoint[names_key],
+            *checkpoint[programs_key],
+            *checkpoint[health_key],
+            *AGGREGATES,
+        ],
+    ):
         baseline_totals = checkpoint[baseline_key]
         programs = checkpoint[programs_key]
+        health = checkpoint[health_key]
         bundle = checkpoint[bundle_key]
         if verbose:
             print("baseline ... (from checkpoint)", flush=True)
@@ -208,13 +281,16 @@ def run(
         budget.spend()
         if verbose:
             print("baseline ...", flush=True)
-        sim = managed_us_microsimulation()
+        sim = microsim_factory()
         count_tanf_once(sim, year)
         programs = benefit_programs(sim, year)
-        baseline_totals = program_totals(sim, year, programs)
+        health = health_programs(sim, year)
+        baseline_totals = program_totals(sim, year, programs, health)
         bundle = policyengine_bundle(sim)
         append_checkpoint(checkpoint_path, baseline_key, baseline_totals, stamp)
+        append_checkpoint(checkpoint_path, names_key, sorted(baseline_totals), stamp)
         append_checkpoint(checkpoint_path, programs_key, programs, stamp)
+        append_checkpoint(checkpoint_path, health_key, health, stamp)
         append_checkpoint(checkpoint_path, bundle_key, bundle or {}, stamp)
         del sim
         gc.collect()
@@ -225,7 +301,7 @@ def run(
         key = scenario_checkpoint_key(
             f"rapid:{variant}", scenario, CAPITAL_INCOME_VARS, year
         )
-        if key in checkpoint:
+        if _is_complete(checkpoint.get(key), baseline_totals):
             rows[variant] = checkpoint[key]
             if verbose:
                 print(f"Rapid / {variant} ... (from checkpoint)", flush=True)
@@ -234,7 +310,7 @@ def run(
         budget.spend()
         if verbose:
             print(f"Rapid / {variant} ...", flush=True)
-        sim = managed_us_microsimulation()
+        sim = microsim_factory()
         count_tanf_once(sim, year)
         branch, _diagnostics = apply_ai_scenario(
             sim,
@@ -243,7 +319,7 @@ def run(
             year=year,
             capital_income_vars=CAPITAL_INCOME_VARS,
         )
-        totals = program_totals(branch, year, programs)
+        totals = program_totals(branch, year, programs, health)
         rows[variant] = totals
         append_checkpoint(checkpoint_path, key, totals, stamp)
 
@@ -270,7 +346,7 @@ def run(
             "country_model_version": (
                 bundle.get("model_version") or _package_version("policyengine-us")
             ),
-            "certified_data_build_id": bundle.get("certified_data_build_id"),
+            **data_record(bundle, fingerprint),
             "legacy_input_renames": bundle.get("legacy_input_renames", {}),
             "net_income_excluded_benefits": bundle.get(
                 "net_income_excluded_benefits", []
@@ -278,6 +354,7 @@ def run(
             "branch_arrays": branch_arrays.metadata(),
             "runtime_fingerprint": fingerprint,
             "benefit_programs": programs,
+            "health_programs": health,
             "benefit_programs_sum_residual_b": _sum_residual_b(
                 baseline_totals, programs
             ),
@@ -324,8 +401,12 @@ def _report(payload):
     header = f"{'program':44s} {'compress':>9s} {'prop':>8s} {'expand':>9s} {'swing':>8s}"
     print(header)
     print("-" * len(header))
-    ordered = payload["metadata"]["benefit_programs"] + ["household_benefits"] + HEALTH_PROGRAMS + [
-        "healthcare_benefit_value"
+    metadata = payload["metadata"]
+    ordered = [
+        *metadata["benefit_programs"],
+        "household_benefits",
+        *metadata["health_programs"],
+        "healthcare_benefit_value",
     ]
     for name in ordered:
         vals = [scenarios[v]["deltas_b"].get(name) for v in VARIANTS]
@@ -355,6 +436,8 @@ def main(argv=None):
             output_path=args.output,
             checkpoint_path=args.checkpoint,
             max_new_units=args.max_new_units,
+            dataset=args.dataset,
+            allow_unmanaged=args.allow_unmanaged,
         )
     except UnitBudgetExhausted:
         print("Relaunch to resume from the checkpoint.", flush=True)

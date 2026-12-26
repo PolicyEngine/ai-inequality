@@ -51,6 +51,12 @@ def code_commit(root=ROOT):
     return commit if changed == "" else commit + DIRTY
 
 
+def file_sha256(path):
+    """The sha256 of the file at ``path``."""
+    with open(path, "rb") as source:
+        return hashlib.file_digest(source, "sha256").hexdigest()
+
+
 def is_sha256(value):
     """Whether ``value`` is a sha256 in hex, not a placeholder for one."""
     return isinstance(value, str) and re.fullmatch("[0-9a-f]{64}", value) is not None
@@ -70,8 +76,7 @@ def dataset_sha256(bundle):
     for field in ("runtime_dataset_source", "runtime_dataset_uri"):
         path = bundle.get(field)
         if path and os.path.isfile(path):
-            with open(path, "rb") as source:
-                return hashlib.file_digest(source, "sha256").hexdigest()
+            return file_sha256(path)
     return None
 
 

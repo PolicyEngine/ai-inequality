@@ -122,6 +122,18 @@ def _scale(baseline, branch, year, variables, keep):
     return scaled
 
 
+def move_with_labor(baseline, branch, year, wage_factor, wage_bill_factor):
+    """Move what goes with labor income on ``branch``, for any change in it.
+
+    Tips, overtime premium and elective deferrals take each worker's own change
+    in wages, ``wage_factor``. Every business's wage bill takes the change in
+    total labor income, ``wage_bill_factor``. Returns the variables set.
+    """
+    return _scale(
+        baseline, branch, year, WAGE_COMPONENTS + WAGE_DEFERRALS, wage_factor
+    ) + _scale(baseline, branch, year, BUSINESS_WAGE_BILLS, wage_bill_factor)
+
+
 def require_labor_vars(sim):
     """Raise if the model lacks any of the labor income the shift cuts.
 
@@ -163,6 +175,5 @@ def cut_labor(baseline, branch, year, shift_pct):
         cuts[variable] = (cut, weights)
         if variable == "employment_income":
             keep_wages = np.where(raw > 0, 1 - shift_pct, 1.0)
-    _scale(baseline, branch, year, WAGE_COMPONENTS + WAGE_DEFERRALS, keep_wages)
-    _scale(baseline, branch, year, BUSINESS_WAGE_BILLS, 1 - shift_pct)
+    move_with_labor(baseline, branch, year, keep_wages, 1 - shift_pct)
     return cuts

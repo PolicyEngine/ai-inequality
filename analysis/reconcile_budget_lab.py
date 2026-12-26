@@ -19,8 +19,9 @@ for both releases:
   refundable credits is the change in pre-tax income less the change in
   after-tax income in their other result workbook, which
   extract_budget_lab_income.py copies into budget_lab_income_2030_v*.json. It
-  leaves out dependents' own returns, which policyengine-us 1.764.6 doesn't
-  compute either. The corporate estimate applies full-year growth to CBO's
+  leaves out dependents' own returns, so our matched line does too.
+  policyengine-us 1.764.6 doesn't compute them. From 2.x it does, and ``main``
+  prints our change in that tax below the comparison. The corporate estimate applies full-year growth to CBO's
   level, so it needs no conversion. ``their_side`` returns both periods, and
   ``gap`` and ``ratio`` refuse to mix them.
 
@@ -58,6 +59,12 @@ import sys
 import numpy as np
 import pandas as pd
 
+if __package__:
+    from . import data_source
+else:  # python analysis/reconcile_budget_lab.py
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from analysis import data_source
+
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "outputs")
 OURS_PATH = os.path.join(OUT, "ai_scenarios.json")
 THEIRS_PATH = os.path.join(OUT, "yale_publishable_2030_v101.xlsx")
@@ -78,7 +85,9 @@ WITHHELD_SHARE = 0.75
 VARIANT = {"Slow": "S", "Moderate": "M", "Rapid": "R"}
 LABOR = {"proportional": "S0", "compressive": "S2", "expansive": "S3"}
 CASES = ("shares fixed", "compressive", "proportional", "expansive")
-#: What the Additional Medicare Tax file must share with the scenario run.
+#: What the Additional Medicare Tax file must share with the scenario run. On a
+#: build no release certifies, the file's sha256 replaces the build id
+#: (``data_source.check_same_data``).
 RUN_FIELDS = (
     "certified_data_build_id",
     "country_model_version",
@@ -158,10 +167,15 @@ def our_side(row, cit=None, additional_medicare=0.0):
 
     ``cit`` adds the Budget Lab's corporate estimate for the matching cell.
     ``additional_medicare`` adds our change in that tax to the payroll line,
-    where their payroll line counts it.
+    where their payroll line counts it. The income tax line leaves out the tax
+    on dependents' own returns, as theirs does, and every state and local credit.
+    A run on policyengine-us 1.764.6 has no local line: its state line holds the
+    local credits.
     """
-    fed_refundable = row.get("refundable_credits_change_b", 0.0) - row.get(
-        "state_refundable_credits_change_b", 0.0
+    fed_refundable = (
+        row.get("refundable_credits_change_b", 0.0)
+        - row.get("state_refundable_credits_change_b", 0.0)
+        - row.get("local_refundable_credits_change_b", 0.0)
     )
     iit_net = row.get("fed_income_tax_change_b", 0.0) - fed_refundable
     payroll = row.get("payroll_change_b", 0.0) + additional_medicare
@@ -224,12 +238,14 @@ def load_additional_medicare(ours, path=None):
 
     The file holds $B, full-year 2030, keyed by scenario label:
 
-        {"metadata": {<RUN_FIELDS, as in the scenario run's metadata>},
+        {"metadata": {<RUN_FIELDS, as in the scenario run's metadata>,
+                      "dataset_sha256": <the data file's>},
          "additional_medicare_tax_change_b": {
              "Rapid / shares fixed": ..., "Rapid / compressive": ...,
              "Rapid / proportional": ..., "Rapid / expansive": ...}}
 
-    It must come from the same data, model, inputs and shock as ``ours``.
+    It must come from the same data, model, inputs and shock as ``ours``. On a
+    certified build, the build id can stand in for the sha256.
     """
     path = path or ADDITIONAL_MEDICARE_PATH
     if not os.path.exists(path):
@@ -237,6 +253,9 @@ def load_additional_medicare(ours, path=None):
     with open(path) as handle:
         doc = json.load(handle)
     for field in RUN_FIELDS:
+        if field == "certified_data_build_id":
+            data_source.check_same_data(doc["metadata"], ours["metadata"], path)
+            continue
         found, expected = doc["metadata"].get(field), ours["metadata"].get(field)
         if found is None or found != expected:
             raise ValueError(f"{path}: {field} is {found!r}; the run has {expected!r}")
@@ -381,7 +400,7 @@ def main():
 
     print("=" * 100)
     print("OURS vs THE BUDGET LAB, CELL BY CELL (their committed result grid)")
-    print(f"  ours:   {ours['metadata']['certified_data_build_id']}")
+    print(f"  ours:   {data_source.data_label(ours['metadata'])}")
     print(f"  theirs: {theirs_path}")
     print("  basis:  $B for the full year 2030. Federal IIT net of refundable credits")
     print("          + payroll ('ms'); 'total' adds their corporate estimate,")
@@ -434,6 +453,16 @@ def main():
                 f"total {ratio(without, them, 'total'):.2f}x, "
                 f"with {ratio(with_, them, 'total'):.2f}x"
             )
+
+    dependents = {
+        row["scenario"]["label"]: row.get("dependent_income_tax_change_b", 0.0)
+        for row in ours["scenarios"]
+    }
+    if any(dependents.values()):
+        print("\nOUR FEDERAL INCOME TAX ON DEPENDENTS' OWN RETURNS")
+        print("  The Budget Lab's figures leave this tax out, so the lines above do too.")
+        for label, amount in dependents.items():
+            print(f"  {label:24s} {amount:+.1f}B")
 
     if version != "v1.0.0":
         added = tax_on_added_capital(ours, theirs)

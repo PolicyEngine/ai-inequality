@@ -14,7 +14,9 @@ policyengine-us 1.764.6: `state_income_tax_before_refundable_credits` and
 programs in `household_state_benefits`. New York's and Maryland's figures
 include New York City's income tax and refundable credits, Maryland's county
 income taxes and Montgomery County's earned income credit. California's
-include San Francisco's Working Families Tax Credit.
+include San Francisco's Working Families Tax Credit. policyengine-us 2.x moves
+the city and county taxes and credits into local totals, which the state totals
+leave out (``scope_note``).
 
 `household_state_benefits` also lists three programs that policyengine-us
 1.764.6 computes only in Los Angeles County. One is the Los Angeles Department
@@ -40,6 +42,8 @@ $1 million, so the 2030 ranking picks up both.
 
 Usage:
     python -m analysis.compute_state_exposure
+    Give it the data options of the scenarios run it reads (--dataset PATH
+    --allow-unmanaged for a local file); it refuses scenarios from another file.
 """
 
 from __future__ import annotations
@@ -48,11 +52,16 @@ import json
 import os
 import warnings
 
-from . import branch_arrays
+from . import branch_arrays, health_tanf
 from .ai_scenarios import TARGET_YEAR
-from .compute_ai_scenarios import SHOCK_REVISION, count_tanf_once
+from .compute_ai_scenarios import (
+    SHOCK_REVISION,
+    add_dataset_args,
+    count_tanf_once,
+    reports_local_lines,
+)
 from .fiscal import state_revenue_components
-from .policyengine_runtime import managed_us_microsimulation, runtime_fingerprint
+from .policyengine_runtime import managed_us_run
 
 SCENARIOS_PATH = os.path.join(os.path.dirname(__file__), "outputs", "ai_scenarios.json")
 OUTPUT_PATH = os.path.join(os.path.dirname(__file__), "outputs", "state_exposure.json")
@@ -93,6 +102,52 @@ SCOPE_NOTE = (
     "severance taxes, so we measure no exposure through them."
 )
 
+#: The sentences of ``SCOPE_NOTE`` that a model with local lines makes untrue.
+_LOCAL_IN_STATE = (
+    "New York's and Maryland's figures include New York City's income tax and "
+    "refundable credits, Maryland's county income taxes and Montgomery "
+    "County's earned income credit. California's include San Francisco's "
+    "Working Families Tax Credit. We leave out Medicaid, CHIP and TANF. "
+)
+_LOCAL_LEFT_OUT = (
+    "We leave out city and county income taxes and credits, such as New York "
+    "City's and those of Maryland's counties. We also leave out Medicaid, CHIP "
+    "and TANF. "
+)
+
+#: Local taxes and credits that decide which note holds, and the state total
+#: that holds each at policyengine-us 1.764.6.
+LOCAL_IN_STATE_TOTALS = {
+    "nyc_income_tax_before_refundable_credits": "household_state_tax_before_refundable_credits",
+    "md_local_income_tax_before_refundable_credits": "household_state_tax_before_refundable_credits",
+    "nyc_refundable_credits": "household_refundable_state_tax_credits",
+    "md_montgomery_eitc": "household_refundable_state_tax_credits",
+    "ca_sf_wftc": "household_refundable_state_tax_credits",
+}
+
+
+def scope_note(local_lines):
+    """What the state figures count, on a model with or without local lines.
+
+    ``local_lines`` is ``compute_ai_scenarios.reports_local_lines``.
+    ``SCOPE_NOTE`` describes policyengine-us 1.764.6, which has none.
+    """
+    if not local_lines:
+        return SCOPE_NOTE
+    return SCOPE_NOTE.replace(_LOCAL_IN_STATE, _LOCAL_LEFT_OUT)
+
+
+def _verify_scope_note(sim, year, local_lines):
+    """Check on the running engine what the note says of cities and counties."""
+    variables = sim.tax_benefit_system.variables
+    for name, total in LOCAL_IN_STATE_TOTALS.items():
+        held = name in variables and name in health_tanf.added_names(sim, total, year)
+        if held == bool(local_lines):
+            raise ValueError(
+                f"{total} {'adds' if held else 'does not add'} {name} on this "
+                "engine, so the scope note is wrong; revise scope_note."
+            )
+
 
 def _verify_narrow_tax_states(sim):
     """Re-check, on the running engine, that each narrow-tax state's income tax
@@ -110,21 +165,24 @@ def _verify_narrow_tax_states(sim):
 
 
 @branch_arrays.sharing_where_ported()
-def baseline_state_levels(year=TARGET_YEAR, verbose=True, cache_path=None):
+def baseline_state_levels(
+    microsim_factory, fingerprint, year=TARGET_YEAR, verbose=True, cache_path=None
+):
     """Per-state baseline own-source levels, cached so this runs once.
 
-    The cache records the runtime fingerprint, the year and how branches held
+    ``microsim_factory`` and ``fingerprint`` come from ``managed_us_run``. The
+    cache records the fingerprint's digest, the year and how branches held
     arrays, and is reused only by a run that matches on all three; a cache from
-    another engine or dataset is recomputed.
+    another engine or data file is recomputed.
     """
     cache_path = BASELINE_CACHE if cache_path is None else cache_path
-    fingerprint = runtime_fingerprint()["digest"]
+    digest = fingerprint["digest"]
     if cache_path and os.path.exists(cache_path):
         with open(cache_path) as handle:
             cached = json.load(handle)
         if (
             isinstance(cached, dict)
-            and cached.get("fingerprint") == fingerprint
+            and cached.get("fingerprint") == digest
             and cached.get("year") == year
             and cached.get("branch_arrays") == branch_arrays.metadata()
             and cached.get("shock_revision") == SHOCK_REVISION
@@ -133,16 +191,18 @@ def baseline_state_levels(year=TARGET_YEAR, verbose=True, cache_path=None):
                 print("baseline state levels ... (cached)", flush=True)
             return cached["per_state"]
         warnings.warn(
-            f"{cache_path} was written by another runtime, year, branch setting or revision; "
+            f"{cache_path} was written by another runtime, data file, year, branch "
+            "setting or revision; "
             "recomputing.",
             stacklevel=2,
         )
 
     if verbose:
         print("baseline state levels ... (running simulation)", flush=True)
-    sim = managed_us_microsimulation()
+    sim = microsim_factory()
     count_tanf_once(sim, year)
     _verify_narrow_tax_states(sim)
+    _verify_scope_note(sim, year, reports_local_lines())
     per_state = state_revenue_components(sim, year=year)
 
     if cache_path:
@@ -150,7 +210,7 @@ def baseline_state_levels(year=TARGET_YEAR, verbose=True, cache_path=None):
         with open(cache_path, "w") as handle:
             json.dump(
                 {
-                    "fingerprint": fingerprint,
+                    "fingerprint": digest,
                     "year": year,
                     "branch_arrays": branch_arrays.metadata(),
                     "shock_revision": SHOCK_REVISION,
@@ -186,31 +246,47 @@ def build(
     output_path=None,
     website_output_path=None,
     cache_path=None,
+    dataset=None,
+    allow_unmanaged=False,
 ):
     with open(scenarios_path or SCENARIOS_PATH) as handle:
         scenarios = json.load(handle)
 
     # The deltas come from the scenarios file and the denominators from this
-    # runtime's baseline; both must be the same runtime or the percentages mix
-    # vintages.
+    # runtime's baseline; both must come from the same runtime and data file or
+    # the percentages mix vintages.
+    microsim_factory, fingerprint = managed_us_run(
+        dataset=dataset, allow_unmanaged=allow_unmanaged
+    )
     scenario_fingerprint = (
         scenarios.get("metadata", {}).get("runtime_fingerprint") or {}
     ).get("digest")
-    current_fingerprint = runtime_fingerprint()["digest"]
+    current_fingerprint = fingerprint["digest"]
     if scenario_fingerprint is None:
-        warnings.warn(
-            "The scenarios file carries no runtime fingerprint; its deltas may "
-            "come from another runtime than this baseline.",
-            stacklevel=2,
+        raise ValueError(
+            "The scenarios file doesn't record the runtime and data file behind "
+            "it; rerun it."
         )
-    elif scenario_fingerprint != current_fingerprint:
+    if scenario_fingerprint != current_fingerprint:
         raise ValueError(
             f"The scenarios file was computed by runtime {scenario_fingerprint}, "
-            f"this baseline by {current_fingerprint}; rerun one of them."
+            f"this baseline by {current_fingerprint}. Match the engine and the "
+            "data options, or rerun one of them."
+        )
+
+    if scenarios.get("year") != year:
+        raise ValueError(
+            f"The scenarios file is for {scenarios.get('year')} and this baseline for {year}."
         )
 
     rows_by_label = {r["scenario"]["label"]: r for r in scenarios["scenarios"]}
-    baseline = baseline_state_levels(year=year, verbose=verbose, cache_path=cache_path)
+    baseline = baseline_state_levels(
+        microsim_factory,
+        fingerprint,
+        year=year,
+        verbose=verbose,
+        cache_path=cache_path,
+    )
 
     states = {}
     for variant in VARIANTS:
@@ -278,7 +354,7 @@ def build(
 
     payload = {
         "year": year,
-        "scope_note": SCOPE_NOTE,
+        "scope_note": scope_note(reports_local_lines()),
         "metadata": {
             k: scenarios["metadata"].get(k)
             for k in (
@@ -287,6 +363,8 @@ def build(
                 "policyengine_version",
                 "country_model_version",
                 "certified_data_build_id",
+                "dataset_uri",
+                "dataset_sha256",
             )
         }
         # The baseline's setting; its cache is reused only when it matches.
@@ -368,12 +446,15 @@ def main(argv=None):
         default=BASELINE_CACHE,
         help="Baseline cache; 'none' disables it.",
     )
+    add_dataset_args(parser)
     args = parser.parse_args(argv)
     build(
         scenarios_path=args.scenarios,
         output_path=args.output,
         website_output_path=args.website_output,
         cache_path="" if args.cache == "none" else args.cache,
+        dataset=args.dataset,
+        allow_unmanaged=args.allow_unmanaged,
     )
 
 

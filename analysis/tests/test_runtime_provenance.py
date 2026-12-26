@@ -131,22 +131,26 @@ class TestLegacyInputRenames:
         }
 
 
+#: Two data files' sha256s.
+SHA, OTHER_SHA = "a" * 64, "b" * 64
+
+
 class TestRuntimeFingerprint:
     def test_digest_is_stable(self):
-        assert runtime.runtime_fingerprint() == runtime.runtime_fingerprint()
+        assert runtime.runtime_fingerprint(SHA) == runtime.runtime_fingerprint(SHA)
 
     def test_revision_bump_changes_the_digest(self, monkeypatch):
-        before = runtime.runtime_fingerprint()["digest"]
+        before = runtime.runtime_fingerprint(SHA)["digest"]
         monkeypatch.setattr(runtime, "RUNTIME_REVISION", runtime.RUNTIME_REVISION + 1)
-        assert runtime.runtime_fingerprint()["digest"] != before
+        assert runtime.runtime_fingerprint(SHA)["digest"] != before
 
     def test_rename_register_change_changes_the_digest(self, monkeypatch):
-        before = runtime.runtime_fingerprint()["digest"]
+        before = runtime.runtime_fingerprint(SHA)["digest"]
         monkeypatch.setattr(runtime, "LEGACY_INPUT_RENAMES", {})
-        assert runtime.runtime_fingerprint()["digest"] != before
+        assert runtime.runtime_fingerprint(SHA)["digest"] != before
 
     def test_package_version_change_changes_the_digest(self, monkeypatch):
-        before = runtime.runtime_fingerprint()["digest"]
+        before = runtime.runtime_fingerprint(SHA)["digest"]
         real_version = runtime.importlib.metadata.version
 
         def fake_version(package):
@@ -155,7 +159,7 @@ class TestRuntimeFingerprint:
             return real_version(package)
 
         monkeypatch.setattr(runtime.importlib.metadata, "version", fake_version)
-        assert runtime.runtime_fingerprint()["digest"] != before
+        assert runtime.runtime_fingerprint(SHA)["digest"] != before
 
 
 class TestFingerprintedCheckpoints:
@@ -212,8 +216,6 @@ class TestStateExposureProvenance:
     def _patch(self, monkeypatch, digest, runs):
         from analysis import compute_state_exposure as exposure
 
-        monkeypatch.setattr(exposure, "runtime_fingerprint", lambda: {"digest": digest})
-
         def fake_sim():
             runs.append(1)
             return SimpleNamespace(
@@ -226,37 +228,41 @@ class TestStateExposureProvenance:
                 )
             )
 
-        monkeypatch.setattr(exposure, "managed_us_microsimulation", fake_sim)
+        run = (fake_sim, {"digest": digest})
+        monkeypatch.setattr(exposure, "managed_us_run", lambda **kwargs: run)
+        monkeypatch.setattr(exposure, "_verify_scope_note", lambda *args: None)
         monkeypatch.setattr(
             exposure, "state_revenue_components", lambda sim, year: {"CA": {"x": 1.0}}
         )
-        return exposure
+
+        def levels(**kwargs):
+            return exposure.baseline_state_levels(*run, **kwargs)
+
+        return exposure, levels
 
     def test_cache_is_reused_only_by_the_same_runtime_and_year(
         self, monkeypatch, tmp_path
     ):
         runs = []
         cache = str(tmp_path / "baseline.json")
-        exposure = self._patch(monkeypatch, "aaa", runs)
-        exposure.baseline_state_levels(year=2030, verbose=False, cache_path=cache)
-        exposure.baseline_state_levels(year=2030, verbose=False, cache_path=cache)
+        _, levels = self._patch(monkeypatch, "aaa", runs)
+        levels(year=2030, verbose=False, cache_path=cache)
+        levels(year=2030, verbose=False, cache_path=cache)
         assert runs == [1]
 
-        exposure = self._patch(monkeypatch, "bbb", runs)
+        _, levels = self._patch(monkeypatch, "bbb", runs)
         with pytest.warns(UserWarning, match="another runtime"):
-            exposure.baseline_state_levels(year=2030, verbose=False, cache_path=cache)
+            levels(year=2030, verbose=False, cache_path=cache)
         assert runs == [1, 1]
 
     def test_legacy_unfingerprinted_cache_is_recomputed(self, monkeypatch, tmp_path):
         runs = []
         cache = tmp_path / "baseline.json"
         cache.write_text(json.dumps({"CA": {"x": 9.0}}))
-        exposure = self._patch(monkeypatch, "aaa", runs)
+        _, levels = self._patch(monkeypatch, "aaa", runs)
         with pytest.warns(UserWarning, match="another runtime"):
-            levels = exposure.baseline_state_levels(
-                year=2030, verbose=False, cache_path=str(cache)
-            )
-        assert levels == {"CA": {"x": 1.0}} and runs == [1]
+            found = levels(year=2030, verbose=False, cache_path=str(cache))
+        assert found == {"CA": {"x": 1.0}} and runs == [1]
 
     def test_narrow_tax_premise_is_checked_on_the_engine(self):
         from analysis.compute_state_exposure import _verify_narrow_tax_states
@@ -273,18 +279,20 @@ class TestStateExposureProvenance:
         with pytest.raises(ValueError, match="on this engine, not"):
             _verify_narrow_tax_states(sim)
 
-    def test_scenarios_from_another_runtime_are_refused(self, monkeypatch, tmp_path):
-        exposure = self._patch(monkeypatch, "current", [])
+    @pytest.mark.parametrize(
+        "metadata, message",
+        [
+            ({"runtime_fingerprint": {"digest": "other"}}, "rerun one of them"),
+            ({}, "doesn't record the runtime"),
+        ],
+    )
+    def test_scenarios_from_another_or_an_unknown_runtime_are_refused(
+        self, monkeypatch, tmp_path, metadata, message
+    ):
+        exposure, _ = self._patch(monkeypatch, "current", [])
         scenarios = tmp_path / "scenarios.json"
-        scenarios.write_text(
-            json.dumps(
-                {
-                    "metadata": {"runtime_fingerprint": {"digest": "other"}},
-                    "scenarios": [],
-                }
-            )
-        )
-        with pytest.raises(ValueError, match="rerun one of them"):
+        scenarios.write_text(json.dumps({"metadata": metadata, "scenarios": []}))
+        with pytest.raises(ValueError, match=message):
             exposure.build(
                 verbose=False,
                 scenarios_path=str(scenarios),
@@ -342,11 +350,9 @@ class TestOutputPaths:
 
     def test_state_baseline_cache_accepts_a_bare_filename(self, monkeypatch, tmp_path):
         monkeypatch.chdir(tmp_path)
-        exposure = TestStateExposureProvenance()._patch(monkeypatch, "aaa", [])
+        _, levels = TestStateExposureProvenance()._patch(monkeypatch, "aaa", [])
 
-        exposure.baseline_state_levels(
-            year=2030, verbose=False, cache_path="baseline.json"
-        )
+        levels(year=2030, verbose=False, cache_path="baseline.json")
 
         cached = json.loads((tmp_path / "baseline.json").read_text())
         assert cached["fingerprint"] == "aaa" and cached["year"] == 2030
@@ -398,9 +404,7 @@ class TestScenarioScriptsShareBranchArrays:
         return Stop, stop, (
             (
                 compute_ai_scenarios,
-                lambda: compute_ai_scenarios.run_ai_scenarios(
-                    microsim_factory=stop, checkpoint_path=None
-                ),
+                lambda: compute_ai_scenarios.run_ai_scenarios(checkpoint_path=None),
             ),
             (
                 compute_transfer_detail,
@@ -408,7 +412,9 @@ class TestScenarioScriptsShareBranchArrays:
             ),
             (
                 compute_state_exposure,
-                lambda: compute_state_exposure.baseline_state_levels(cache_path="", verbose=False),
+                lambda: compute_state_exposure.baseline_state_levels(
+                    stop, {"digest": "x"}, cache_path="", verbose=False
+                ),
             ),
         )
 
@@ -417,8 +423,9 @@ class TestScenarioScriptsShareBranchArrays:
         events = self._record(monkeypatch, applies)
         Stop, stop, scripts = self._entry_points(events)
         for module, call in scripts:
-            monkeypatch.setattr(module, "runtime_fingerprint", lambda: {"digest": "x"})
-            monkeypatch.setattr(module, "managed_us_microsimulation", stop)
+            monkeypatch.setattr(
+                module, "managed_us_run", lambda **kwargs: (stop, {"digest": "x"})
+            )
             events.clear()
             with pytest.raises(Stop):
                 call()
@@ -430,13 +437,17 @@ class TestScenarioScriptsShareBranchArrays:
         from analysis import compute_ai_scenarios as scenarios
 
         monkeypatch.setattr(branch_arrays, "metadata", lambda: {"shared_until_first_read": True})
-        monkeypatch.setattr(scenarios, "runtime_fingerprint", lambda: {"digest": "x"})
-        metadata = scenarios._metadata(SimpleNamespace(), 2030, ["interest"])
+        metadata = scenarios._metadata(SimpleNamespace(), 2030, ["interest"], {})
         assert metadata["branch_arrays"] == {"shared_until_first_read": True}
 
-    def test_the_runner_reports_no_local_lines_for_its_baseline_or_a_scenario(self, monkeypatch):
+    @pytest.mark.parametrize("engine, local", [("1.764.6", False), ("2.247.2", True)])
+    def test_the_runner_reports_local_lines_where_the_model_allows(
+        self, monkeypatch, engine, local
+    ):
         """policyengine-us 1.764.6 can't run with them (fiscal.check_local_lines)."""
         from analysis import compute_ai_scenarios as scenarios
+
+        monkeypatch.setattr(scenarios, "_package_version", lambda name: engine)
 
         asked = []
 
@@ -444,14 +455,14 @@ class TestScenarioScriptsShareBranchArrays:
             asked.append(kwargs)
             return dict.fromkeys((key for _, key in scenarios.HEALTH_LEVELS), 0.0)
 
-        monkeypatch.setattr(scenarios, "runtime_fingerprint", lambda: {"digest": "x"})
         monkeypatch.setattr(scenarios, "extract_results", lambda *args, **kwargs: {})
         monkeypatch.setattr(scenarios, "revenue_components", fake_components)
         monkeypatch.setattr(scenarios, "state_revenue_components", lambda *args, **kwargs: {})
 
         def fake_impact(new, old, chart_lines=True):
-            assert not chart_lines
-            return dict.fromkeys((key for _, key in scenarios.HEALTH_FIELDS), 0.0)
+            assert chart_lines == local
+            fields = scenarios.HEALTH_FIELDS + scenarios.LINE_FIELDS
+            return dict.fromkeys((key for _, key in fields), 0.0)
 
         monkeypatch.setattr(scenarios, "net_fiscal_impact", fake_impact)
         # What the health lines read is test_ai_scenarios_accounting's to check.
@@ -472,13 +483,14 @@ class TestScenarioScriptsShareBranchArrays:
         result = scenarios.run_ai_scenarios(
             scenarios=scenarios.default_scenario_grid()[:1],
             microsim_factory=SimpleNamespace,
+            dataset_sha256=SHA,
             realization_sweep=(),
             include_capital_scope_sensitivity=False,
             checkpoint_path=None,
         )
         assert len(result["scenarios"]) == 1
         assert asked == [
-            {"health_frame": frame, "local_lines": False, "chart_lines": False}
+            {"health_frame": frame, "local_lines": local, "chart_lines": local}
             for frame in ("baseline", "scenario")
         ]
 
@@ -489,12 +501,12 @@ class TestScenarioScriptsShareBranchArrays:
 
         shared = {"shared_until_first_read": True}
         monkeypatch.setattr(branch_arrays, "metadata", lambda: dict(shared))
-        for module in (detail, exposure):
-            monkeypatch.setattr(module, "runtime_fingerprint", lambda: {"digest": "x"})
-            monkeypatch.setattr(module, "managed_us_microsimulation", SimpleNamespace)
+        run = (SimpleNamespace, {"digest": "x"})
+        monkeypatch.setattr(detail, "managed_us_run", lambda **kwargs: run)
         totals = {"household_benefits": 1e9, "snap": 1e9}
         monkeypatch.setattr(detail, "benefit_programs", lambda sim, year: ["snap"])
-        monkeypatch.setattr(detail, "program_totals", lambda sim, year, programs: dict(totals))
+        monkeypatch.setattr(detail, "health_programs", lambda sim, year: [])
+        monkeypatch.setattr(detail, "program_totals", lambda *args: dict(totals))
         monkeypatch.setattr(detail, "apply_ai_scenario", lambda sim, *args, **kwargs: (sim, {}))
         payload = detail.run(
             checkpoint_path="none", verbose=False, output_path=str(tmp_path / "detail.json")
@@ -504,14 +516,15 @@ class TestScenarioScriptsShareBranchArrays:
         # A baseline cached under another setting is recomputed, not relabelled.
         runs = []
         monkeypatch.setattr(exposure, "_verify_narrow_tax_states", lambda sim: None)
+        monkeypatch.setattr(exposure, "_verify_scope_note", lambda *args: None)
         monkeypatch.setattr(
             exposure, "state_revenue_components", lambda sim, year: runs.append(1) or {"CA": {"x": 1.0}}
         )
         cache = str(tmp_path / "baseline.json")
-        exposure.baseline_state_levels(verbose=False, cache_path=cache)
-        exposure.baseline_state_levels(verbose=False, cache_path=cache)
+        exposure.baseline_state_levels(*run, verbose=False, cache_path=cache)
+        exposure.baseline_state_levels(*run, verbose=False, cache_path=cache)
         assert runs == [1]
         shared["shared_until_first_read"] = False
         with pytest.warns(UserWarning, match="branch setting"):
-            exposure.baseline_state_levels(verbose=False, cache_path=cache)
+            exposure.baseline_state_levels(*run, verbose=False, cache_path=cache)
         assert runs == [1, 1]

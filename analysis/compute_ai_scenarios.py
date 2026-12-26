@@ -28,6 +28,9 @@ Usage:
     Repeat on exit status 3 to compute the next unit in a fresh process.
     Add --inputs v1.0.0 for the July comparison. It writes a separate
     ai_scenarios_v1_0_0_inputs.json and leaves the website payload alone.
+    Add --dataset PATH --allow-unmanaged to run on a local file that
+    policyengine's release doesn't certify, and --parameter PATH=VALUE for a
+    sensitivity run on another parameter value.
 """
 
 from __future__ import annotations
@@ -49,7 +52,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX fallback
     fcntl = None
 
-from . import branch_arrays, health_tanf
+from . import branch_arrays, health_tanf, run_record
 from .ai_scenarios import (
     CAPITAL_INCOME_VARS,
     CAPITAL_INCOME_VARS_EXCL_RETIREMENT,
@@ -71,13 +74,18 @@ from .compare_scenario_vintages import (
     JULY_TARGET_LABOR_SHARES,
 )
 from .fiscal import (
+    LOCAL_BENEFITS,
+    LOCAL_REFUNDABLE_CREDITS,
     net_fiscal_impact,
     revenue_components,
     state_revenue_components,
 )
 from .metrics import extract_results
+from .data_source import certified_build_id
+from .income_columns import check_columns, check_parts
 from .policyengine_runtime import (
-    managed_us_microsimulation,
+    managed_us_run,
+    parse_parameter_overrides,
     policyengine_bundle,
     run_with_deep_stack,
     runtime_fingerprint,
@@ -108,19 +116,24 @@ BASELINE_KEY = "baseline"
 #: as well as the public labor variables. Revision 2 also moves specified
 #: service self-employment income, counts each state's TANF once
 #: (``count_tanf_once``) and reports each scenario's factor totals from the
-#: labor and capital parts of passthrough income it grew. It is separate from
+#: labor and capital parts of passthrough income it grew. Revision 3 moves what
+#: goes with the shocked income: tips, overtime premium and deferrals with each
+#: worker's wages, business wage bills with total labor income, and the stored
+#: parts of partnership and pension income with their totals (``income_columns``).
+#: It is separate from
 #: ``policyengine_runtime.RUNTIME_REVISION``, which pins what a managed
 #: simulation computes for every study and which none of this changes. Every
 #: published run records it, and the state, transfer and ingest scripts compare
 #: it, so leave it alone for a change that only adds fields.
-SHOCK_REVISION = 2
+SHOCK_REVISION = 3
 
 #: Bump when a unit's payload gains fields and the ones it had keep their
 #: meaning and values. Every unit's key carries it too, so a checkpoint from
 #: before the change is recomputed, not resumed without the new fields.
 #: Revision 1 adds health spending (``HEALTH_FIELDS``, ``STATE_HEALTH_FIELDS``)
-#: and the baseline's Medicaid denominators, which the scenarios need.
-OUTPUT_REVISION = 1
+#: and the baseline's Medicaid denominators, which the scenarios need. Revision 2
+#: adds the lines that make a total add up (``LINE_FIELDS``, ``LOCAL_FIELDS``).
+OUTPUT_REVISION = 2
 
 #: Exit status of a run that stopped after its unit budget with work left, so
 #: a wrapper can relaunch it (fresh process, fresh memory) to resume.
@@ -150,8 +163,35 @@ class UnitBudget:
         self.spent += 1
 
 
+def add_dataset_args(parser):
+    """Add the options that pick the data file a run loads."""
+    parser.add_argument(
+        "--dataset",
+        help="US dataset path or URI (default: the certified release dataset)",
+    )
+    parser.add_argument(
+        "--allow-unmanaged",
+        action="store_true",
+        help="let policyengine run a dataset or model outside its release bundle; "
+        "the output records the file's sha256 and location",
+    )
+
+
+def add_parameter_arg(parser):
+    """Add ``--parameter``, as the shift sweep has it."""
+    parser.add_argument(
+        "--parameter",
+        action="append",
+        default=[],
+        metavar="PATH=VALUE",
+        help="set a policyengine-us parameter to VALUE in every year, for a "
+        "sensitivity run (repeatable); the output's policyengine_bundle records "
+        "it as parameter_overrides",
+    )
+
+
 def parse_unit_args(parser, argv):
-    """Add the shared per-process limit and require a way to resume."""
+    """Add the shared data options and per-process limit, and require a way to resume."""
     parser.add_argument(
         "--max-new-units",
         type=int,
@@ -160,6 +200,7 @@ def parse_unit_args(parser, argv):
             f"Relaunch on exit status {EXIT_MORE_UNITS} to resume."
         ),
     )
+    add_dataset_args(parser)
     args = parser.parse_args(argv)
     if args.max_new_units is not None:
         if args.checkpoint in ("none", ""):
@@ -227,6 +268,50 @@ FISCAL_FIELDS = (
     ("net_income_change_b", "household_net_income_change"),
     ("identity_residual_b", "_identity_residual"),
 )
+
+#: The lines that ``FISCAL_FIELDS`` leaves inside its totals. Kept apart from it
+#: because the Windfall runner reports those too. Names on the left,
+#: ``net_fiscal_impact`` keys on the right.
+LINE_FIELDS = (
+    # Federal income tax on the returns dependents file, which policyengine-us
+    # computes from 2.x. ``fed_income_tax_change_b`` leaves it out.
+    ("dependent_income_tax_change_b", "dependent_income_tax_change"),
+    ("additional_medicare_tax_change_b", "additional_medicare_tax_change"),
+    ("employee_state_payroll_tax_change_b", "employee_state_payroll_tax_change"),
+    ("flat_tax_change_b", "flat_tax_change"),
+    ("local_income_tax_change_b", "local_income_tax_before_refundable_credits_change"),
+    ("local_occupational_tax_change_b", "local_occupational_tax_change"),
+)
+#: Local credits and benefits, where the model keeps them apart from the states'
+#: (``reports_local_lines``).
+LOCAL_FIELDS = (
+    ("local_refundable_credits_change_b", f"{LOCAL_REFUNDABLE_CREDITS}_change"),
+    ("local_benefits_change_b", f"{LOCAL_BENEFITS}_change"),
+)
+
+#: The lines that add up to ``total_rev_change_b``: taxes, then what they pay for.
+TAX_LINES = (
+    "fed_income_tax_change_b",
+    "dependent_income_tax_change_b",
+    "employee_ss_tax_change_b",
+    "employee_medicare_tax_change_b",
+    "additional_medicare_tax_change_b",
+    "employee_state_payroll_tax_change_b",
+    "employer_payroll_change_b",
+    "self_employment_tax_change_b",
+    "flat_tax_change_b",
+    "state_tax_change_b",
+    "local_income_tax_change_b",
+    "local_occupational_tax_change_b",
+)
+TRANSFER_LINES = (
+    "federal_refundable_credits_change_b",
+    "state_refundable_credits_change_b",
+    "local_refundable_credits_change_b",
+    "benefits_change_b",
+)
+#: The largest gap a row may leave between its total and its lines, $B.
+LINES_TOLERANCE_B = 1e-3
 
 #: Health spending, which every field in ``FISCAL_FIELDS`` leaves out
 #: (``health_benefits_change_b`` is zero while policyengine-us keeps health
@@ -338,6 +423,45 @@ def baseline_checkpoint_key(year, capital_income_vars):
 def _fiscal_row(delta):
     row = {name: delta.get(key, 0.0) / 1e9 for name, key in FISCAL_FIELDS}
     row["payroll_change_b"] = sum(row[field] for field in PAYROLL_FIELDS)
+    return row
+
+
+def reports_local_lines():
+    """Whether this model lets a run take local lines out of the federal ones.
+
+    policyengine-us 1.764.6 counts New York City's and Montgomery County's
+    credits with the states', and leaves Denver's property tax relief out of
+    ``household_benefits``, so ``fiscal.check_local_lines`` refuses it. A later
+    model that it refuses stops the run.
+    """
+    return not (_package_version("policyengine-us") or "").startswith("1.")
+
+
+def _line_row(delta, fiscal_row):
+    """The rest of a total's lines, in $B, refusing lines that don't add up.
+
+    Federal refundable credits are all refundable credits less the states' and
+    the local ones. On a model without local lines, the states' hold those.
+    """
+    row = {name: delta[key] / 1e9 for name, key in LINE_FIELDS}
+    row.update(
+        {name: delta[key] / 1e9 for name, key in LOCAL_FIELDS if key in delta}
+    )
+    row["federal_refundable_credits_change_b"] = (
+        fiscal_row["refundable_credits_change_b"]
+        - fiscal_row["state_refundable_credits_change_b"]
+        - row.get("local_refundable_credits_change_b", 0.0)
+    )
+    lines = {**fiscal_row, **row}
+    row["lines_residual_b"] = lines["total_rev_change_b"] - (
+        sum(lines[name] for name in TAX_LINES)
+        - sum(lines.get(name, 0.0) for name in TRANSFER_LINES)
+    )
+    if not abs(row["lines_residual_b"]) <= LINES_TOLERANCE_B:
+        raise ValueError(
+            f"the lines miss the total by ${row['lines_residual_b']:,.4f}B; the "
+            "model may have a tax or credit that no line holds"
+        )
     return row
 
 
@@ -631,7 +755,25 @@ def _baseline_context(
     return context
 
 
-def _metadata(baseline, year, capital_income_vars):
+def data_record(bundle, fingerprint):
+    """Which data file a run loaded, as fields of its output's metadata.
+
+    ``fingerprint`` holds the file's sha256. The certified build's fields are
+    None unless that file is the certified one.
+    """
+    record = {
+        "dataset_uri": bundle.get("runtime_dataset_uri"),
+        "dataset_sha256": fingerprint.get("dataset_sha256"),
+        "certified_data_build_id": bundle.get("certified_data_build_id"),
+        "certified_data_artifact_sha256": bundle.get("certified_data_artifact_sha256"),
+    }
+    if certified_build_id(record) is None:
+        record["certified_data_build_id"] = None
+        record["certified_data_artifact_sha256"] = None
+    return record
+
+
+def _metadata(baseline, year, capital_income_vars, fingerprint):
     bundle = policyengine_bundle(baseline)
     return {
         "year": year,
@@ -649,15 +791,13 @@ def _metadata(baseline, year, capital_income_vars):
         "data_package": bundle.get("data_package"),
         "data_version": bundle.get("data_version"),
         "dataset_name": bundle.get("runtime_dataset"),
-        "dataset_uri": bundle.get("runtime_dataset_uri"),
-        "certified_data_build_id": bundle.get("certified_data_build_id"),
-        "certified_data_artifact_sha256": bundle.get("certified_data_artifact_sha256"),
+        **data_record(bundle, fingerprint),
         "legacy_input_renames": bundle.get("legacy_input_renames", {}),
         "net_income_excluded_benefits": bundle.get(
             "net_income_excluded_benefits", []
         ),
         "branch_arrays": branch_arrays.metadata(),
-        "runtime_fingerprint": runtime_fingerprint(),
+        "runtime_fingerprint": fingerprint,
         "policyengine_bundle": bundle or None,
     }
 
@@ -669,8 +809,8 @@ def load_checkpoint(path, fingerprint=None):
     appended as one JSON line. A process killed mid-write leaves a torn final
     line; that line is discarded rather than failing the resume.
 
-    With ``fingerprint`` (``runtime_fingerprint()["digest"]``), only units that
-    the same runtime wrote are returned. A unit from another engine, dataset
+    With ``fingerprint`` (a ``runtime_fingerprint``'s digest), only units that
+    the same runtime wrote are returned. A unit from another engine, data file
     or runtime revision, or one written before units carried a fingerprint, is
     skipped with a warning: resuming it would pass old numbers off as new.
     """
@@ -848,10 +988,15 @@ def _run_one(
     # First, while nothing has been calculated in the branch.
     health = _scenario_health_frame(branch, medicaid_denominator_by_state, year)
     metrics = extract_results(branch, scenario.label, year=year)
+    local_lines = reports_local_lines()
     revenue = revenue_components(
-        branch, year=year, health_frame=health, local_lines=False, chart_lines=False
+        branch,
+        year=year,
+        health_frame=health,
+        local_lines=local_lines,
+        chart_lines=local_lines,
     )
-    delta = net_fiscal_impact(revenue, baseline_revenue, chart_lines=False)
+    delta = net_fiscal_impact(revenue, baseline_revenue, chart_lines=local_lines)
     states = state_revenue_components(branch, year=year, health_frame=health)
 
     row = {
@@ -877,6 +1022,7 @@ def _run_one(
     }
     row.update(_metrics_row(metrics))
     row.update(_fiscal_row(delta))
+    row.update(_line_row(delta, row))
     row.update(_health_row(delta))
     row.update(_health_checks(sim, branch, year))
 
@@ -899,7 +1045,7 @@ def _run_one(
 def run_ai_scenarios(
     scenarios=None,
     year=TARGET_YEAR,
-    microsim_factory=managed_us_microsimulation,
+    microsim_factory=None,
     capital_income_vars=CAPITAL_INCOME_VARS,
     realization_sweep=REALIZATION_SWEEP,
     include_capital_scope_sensitivity=True,
@@ -907,19 +1053,33 @@ def run_ai_scenarios(
     checkpoint_path=CHECKPOINT_PATH,
     max_new_units=None,
     input_version="v1.0.1",
+    dataset=None,
+    allow_unmanaged=False,
+    dataset_sha256=None,
+    parameter_overrides=None,
+    factory_settings=None,
 ):
     """Run the scenario grid plus sensitivities and return an export payload.
 
     Completed units are appended to `checkpoint_path` as they finish, and a
     rerun with the same path skips them. Each unit carries the runtime
-    fingerprint (package versions and runtime revision), and only units the
-    same runtime wrote are resumed, so an engine or dataset change recomputes
-    everything instead of mixing vintages. Pass `checkpoint_path=None` to
-    disable. Delete the file to force a clean run.
+    fingerprint (package versions, runtime revision and the data file's
+    sha256), and only units the same runtime wrote are resumed, so an engine or
+    data change recomputes everything instead of mixing vintages. Pass
+    `checkpoint_path=None` to disable. Delete the file to force a clean run.
 
     `max_new_units` caps how many units (the baseline counts as one) this call
     computes rather than resumes; past it, `UnitBudgetExhausted` is raised
     before the next simulation starts.
+
+    `dataset` and `allow_unmanaged` pick the data file, as in
+    `managed_us_microsimulation`. A caller that passes its own
+    `microsim_factory` picks the file itself, and must give its
+    `dataset_sha256`. With a checkpoint it must also give `factory_settings`,
+    a JSON value that names whatever else its simulations depend on (`{}` for
+    nothing), because units are resumed without calling the factory. Each
+    simulation's own record is checked against both. `parameter_overrides` maps parameter paths to values for a
+    sensitivity run; the output's `policyengine_bundle` records them.
 
     `input_version="v1.0.0"` restores the July labor shares and the rounded
     CBO factor used in the original replication, including in both sweeps.
@@ -946,7 +1106,42 @@ def run_ai_scenarios(
         checkpoint_path=checkpoint_path,
         max_new_units=max_new_units,
         input_version=input_version,
+        dataset=dataset,
+        allow_unmanaged=allow_unmanaged,
+        dataset_sha256=dataset_sha256,
+        parameter_overrides=parameter_overrides,
+        factory_settings=factory_settings,
     )
+
+
+def _checked(microsim_factory, dataset_sha256, factory_settings):
+    """``microsim_factory``, refusing a simulation whose record says otherwise.
+
+    A record that identifies no data file, such as one whose file is gone, can't
+    show that it is the one given, so it is refused. A simulation without a
+    policyengine record at all has nothing to compare.
+    """
+    declared = factory_settings if isinstance(factory_settings, dict) else {}
+
+    def factory():
+        sim = microsim_factory()
+        bundle = policyengine_bundle(sim) or {}
+        if bundle:
+            loaded = run_record.dataset_sha256(bundle)
+            if loaded != dataset_sha256:
+                raise ValueError(
+                    f"the simulation loaded a data file with sha256 {loaded}, not the "
+                    f"dataset_sha256 given, {dataset_sha256}"
+                )
+        overrides = bundle.get("parameter_overrides") or {}
+        if overrides != (declared.get("parameter_overrides") or {}):
+            raise ValueError(
+                f"the simulation records parameter_overrides {overrides}, which "
+                "factory_settings doesn't name"
+            )
+        return sim
+
+    return factory
 
 
 @branch_arrays.sharing_where_ported()
@@ -961,6 +1156,11 @@ def _run_ai_scenarios(
     checkpoint_path,
     max_new_units,
     input_version,
+    dataset,
+    allow_unmanaged,
+    dataset_sha256,
+    parameter_overrides,
+    factory_settings,
 ):
     if input_version not in INPUT_VERSIONS:
         raise ValueError(f"Unknown Budget Lab input version {input_version!r}")
@@ -968,7 +1168,29 @@ def _run_ai_scenarios(
     if scenarios is None:
         scenarios = default_scenario_grid()
 
-    fingerprint = runtime_fingerprint()
+    if microsim_factory is None:
+        if dataset_sha256 is not None or factory_settings is not None:
+            raise ValueError(
+                "dataset_sha256 and factory_settings go with a microsim_factory of your own"
+            )
+        microsim_factory, fingerprint = managed_us_run(
+            dataset=dataset,
+            allow_unmanaged=allow_unmanaged,
+            parameter_overrides=parameter_overrides,
+        )
+    else:
+        if dataset is not None or allow_unmanaged or parameter_overrides:
+            raise ValueError(
+                "a microsim_factory picks its own data file and parameters; give "
+                "its dataset_sha256"
+            )
+        if checkpoint_path and factory_settings is None:
+            raise ValueError(
+                "a checkpoint is resumed without calling microsim_factory; give "
+                "factory_settings, or checkpoint_path=None"
+            )
+        fingerprint = runtime_fingerprint(dataset_sha256, factory_settings=factory_settings)
+        microsim_factory = _checked(microsim_factory, dataset_sha256, factory_settings)
     checkpoint_fingerprint = fingerprint["digest"] if checkpoint_path else None
     checkpoint = load_checkpoint(checkpoint_path, checkpoint_fingerprint)
     if checkpoint and verbose:
@@ -990,11 +1212,18 @@ def _run_ai_scenarios(
     else:
         budget.spend()
         baseline = microsim_factory()
+        check_columns(baseline)
+        check_parts(baseline)
         counted_once = count_tanf_once(baseline, year)
         baseline_metrics = extract_results(baseline, "Baseline", year=year)
         health = _health_frame(baseline, year)
+        local_lines = reports_local_lines()
         baseline_revenue = revenue_components(
-            baseline, year=year, health_frame=health, local_lines=False, chart_lines=False
+            baseline,
+            year=year,
+            health_frame=health,
+            local_lines=local_lines,
+            chart_lines=local_lines,
         )
         baseline_states = state_revenue_components(
             baseline, year=year, health_frame=health
@@ -1002,7 +1231,7 @@ def _run_ai_scenarios(
         # None where the model prices each branch at the baseline itself.
         denominator_by_state = health_tanf.medicaid_denominator_by_state(baseline, year)
         metadata = {
-            **_metadata(baseline, year, capital_income_vars),
+            **_metadata(baseline, year, capital_income_vars, fingerprint),
             "health_programs": health_tanf.programs_metadata(baseline, year),
             "labor_income_vars": list(LABOR_INCOME_VARS),
             "tanf_counted_once": {
@@ -1175,7 +1404,14 @@ def main(argv=None):
         "--checkpoint",
         help="Resume store; 'none' disables resuming.",
     )
+    add_parameter_arg(parser)
     args = parse_unit_args(parser, argv)
+    overrides = parse_parameter_overrides(parser, args.parameter)
+    if overrides and not (args.output and args.checkpoint and args.no_website):
+        parser.error(
+            "a --parameter run needs its own --output and --checkpoint, and "
+            "--no-website"
+        )
     july = args.inputs == "v1.0.0"
     if july and args.website_output is not None:
         parser.error("The July comparison does not export a website payload")
@@ -1196,6 +1432,9 @@ def main(argv=None):
             checkpoint_path=checkpoint_path,
             max_new_units=args.max_new_units,
             input_version=args.inputs,
+            dataset=args.dataset,
+            allow_unmanaged=args.allow_unmanaged,
+            parameter_overrides=overrides or None,
         )
     except UnitBudgetExhausted:
         print(

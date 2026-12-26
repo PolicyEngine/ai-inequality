@@ -24,7 +24,6 @@ options for an explicit local dataset.
 import contextlib
 import gc
 import json
-import math
 import os
 from importlib.metadata import PackageNotFoundError, version
 
@@ -49,6 +48,7 @@ from .microdata_export import (
 )
 from .policyengine_runtime import (
     managed_us_microsimulation,
+    parse_parameter_overrides,
     policyengine_bundle,
     run_with_deep_stack,
 )
@@ -69,7 +69,9 @@ _FISCAL_FIELDS = [
     # household_state_benefits also lists, at the full amount for every
     # eligible family.
     ("total_rev_change_published_definition_b", "total_change"),
-    # Non-overlapping top-line aggregates.
+    # Non-overlapping top-line aggregates. From policyengine-us 2.273.0 the tax
+    # and the credits below leave out a repaid advance premium tax credit, and
+    # refundable_credits_model_change_b holds it.
     ("household_tax_change_b", "household_tax_before_refundable_credits_change"),
     # Refundable credits the totals net: the model's, less the premium tax
     # credit where the model adds it there (the health lines count it).
@@ -836,29 +838,8 @@ def _parse_args(argv=None):
         help="where to write household microdata; '' writes none",
     )
     args = parser.parse_args(argv)
-    args.parameter_overrides = _parameter_overrides(parser, args.parameter)
+    args.parameter_overrides = parse_parameter_overrides(parser, args.parameter)
     return args
-
-
-def _parameter_overrides(parser, pairs):
-    """``{path: value}`` from ``PATH=VALUE`` strings; each path at most once."""
-
-    overrides = {}
-    for pair in pairs:
-        path, sep, value = pair.partition("=")
-        path = path.strip()
-        if not sep or not path:
-            parser.error(f"--parameter takes PATH=VALUE, not {pair!r}")
-        if path in overrides:
-            parser.error(f"--parameter sets {path} twice")
-        try:
-            number = float(value)
-        except ValueError:
-            number = math.nan
-        if not math.isfinite(number):
-            parser.error(f"--parameter {path} needs a finite number, not {value!r}")
-        overrides[path] = number
-    return overrides
 
 
 def main(argv=None):

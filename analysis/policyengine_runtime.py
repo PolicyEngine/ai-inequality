@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import importlib.metadata
 import json
+import math
 import sys
 import threading
+
+from .data_source import checked_sha256
+from .run_record import dataset_sha256, file_sha256
 
 #: Stored input columns that policyengine-us has since renamed, mapped to the
 #: live input. policyengine-us 1.777.0 replaced ``would_claim_wic`` with
@@ -41,8 +46,13 @@ NET_INCOME_EXCLUDED_BENEFITS = ("head_start", "early_head_start")
 #: ``NET_INCOME_EXCLUDED_BENEFITS`` from household benefits through ``reform=``,
 #: which also put simulations into reform mode (see
 #: ``net_income_exclusion_system``); revision 3 applies it through the
-#: tax-benefit system instead.
-RUNTIME_REVISION = 3
+#: tax-benefit system instead. Revision 4 adds the data file to the
+#: fingerprint and changes no computed value (``fingerprint_without_data``).
+RUNTIME_REVISION = 4
+
+#: The revision whose computed values ``RUNTIME_REVISION`` 4 still gives. Runs
+#: saved at it carry a digest that names no data file.
+REVISION_WITHOUT_DATA = {4: 3}
 
 
 #: How deep a run's stack may go. On policyengine-us 2.x a shifted branch's
@@ -74,12 +84,19 @@ def _reserve_deep_limit():
 
 
 def _release_deep_limit():
-    """Drop one worker's reservation; the last restores the earlier limit."""
+    """Drop one worker's reservation; the last restores the earlier limit.
+
+    policyengine-us 2.x raises the limit once, when it is first imported. A
+    worker that did that import would otherwise take the engine's own limit away
+    from every later run in the process.
+    """
     global _deep_stack_users
     with _deep_stack_lock:
         _deep_stack_users -= 1
         if _deep_stack_users == 0:
-            _set_recursion_limit(_deep_stack_previous_limit)
+            engine = sys.modules.get("policyengine_us")
+            floor = getattr(engine, "_RECURSION_LIMIT_FLOOR", 0)
+            _set_recursion_limit(max(_deep_stack_previous_limit, floor))
 
 
 def run_with_deep_stack(fn, *args, **kwargs):
@@ -214,6 +231,27 @@ def parameter_override_reform(overrides: dict[str, float]):
     )
 
 
+def parse_parameter_overrides(parser, pairs):
+    """``{path: value}`` from ``PATH=VALUE`` strings; each path at most once."""
+
+    overrides = {}
+    for pair in pairs:
+        path, sep, value = pair.partition("=")
+        path = path.strip()
+        if not sep or not path:
+            parser.error(f"--parameter takes PATH=VALUE, not {pair!r}")
+        if path in overrides:
+            parser.error(f"--parameter sets {path} twice")
+        try:
+            number = float(value)
+        except ValueError:
+            number = math.nan
+        if not math.isfinite(number):
+            parser.error(f"--parameter {path} needs a finite number, not {value!r}")
+        overrides[path] = number
+    return overrides
+
+
 def parameter_value(system, path: str, instant: str):
     """The value a tax-benefit system's parameter ``path`` takes at ``instant``.
 
@@ -311,13 +349,8 @@ def apply_legacy_input_renames(sim) -> dict[str, str]:
     return applied
 
 
-def runtime_fingerprint() -> dict:
-    """Identify the runtime whose results a resume store may reuse.
-
-    Each policyengine.py release certifies one default dataset, so the package
-    versions plus ``RUNTIME_REVISION`` pin what a managed run computes. The
-    digest is what resume stores compare.
-    """
+def _fingerprint(revision: int, **data) -> dict:
+    """The packages, renames and exclusions behind a run, with their digest."""
 
     packages = {}
     # spm-calculator owns the SPM threshold formulas under policyengine-us
@@ -336,7 +369,8 @@ def runtime_fingerprint() -> dict:
         "packages": packages,
         "legacy_input_renames": dict(sorted(LEGACY_INPUT_RENAMES.items())),
         "net_income_excluded_benefits": sorted(NET_INCOME_EXCLUDED_BENEFITS),
-        "runtime_revision": RUNTIME_REVISION,
+        "runtime_revision": revision,
+        **data,
     }
     fingerprint["digest"] = hashlib.sha256(
         json.dumps(fingerprint, sort_keys=True).encode()
@@ -344,11 +378,98 @@ def runtime_fingerprint() -> dict:
     return fingerprint
 
 
+def runtime_fingerprint(
+    dataset_sha256: str,
+    parameter_overrides: dict[str, float] | None = None,
+    factory_settings=None,
+) -> dict:
+    """Identify the runtime and data file whose results a resume store may reuse.
+
+    The package versions, ``RUNTIME_REVISION`` and the sha256 of the data file
+    pin what a run computes. The digest is what resume stores compare. Refuses
+    a missing or malformed sha256: two runs that both lack one would otherwise
+    share a digest whatever files they loaded. A sensitivity run's
+    ``parameter_overrides`` change the digest too, and so does what a caller's
+    own simulation factory says it depends on (``factory_settings``).
+    """
+
+    data = {"dataset_sha256": checked_sha256(dataset_sha256)}
+    if parameter_overrides:
+        data["parameter_overrides"] = {
+            path: float(value) for path, value in sorted(parameter_overrides.items())
+        }
+    if factory_settings is not None:
+        data["factory_settings"] = factory_settings
+    return _fingerprint(RUNTIME_REVISION, **data)
+
+
+def fingerprint_without_data() -> dict:
+    """The fingerprint of a run saved before fingerprints named the data file.
+
+    For ``compute_windfall_scenarios`` alone, which reproduces an archived run
+    and checks its data file apart from the digest.
+    """
+
+    return _fingerprint(REVISION_WITHOUT_DATA.get(RUNTIME_REVISION, RUNTIME_REVISION))
+
+
+def us_dataset_file(dataset: str | None = None, allow_unmanaged: bool = False) -> str:
+    """The local file ``managed_us_microsimulation`` loads for these arguments.
+
+    Downloads a remote file the way policyengine does, so the simulation that
+    follows finds it on disk.
+    """
+
+    from policyengine.provenance import manifest
+
+    uri = manifest.resolve_managed_dataset_reference(
+        "us", dataset, allow_unmanaged=allow_unmanaged
+    )
+    if "://" not in uri:
+        return uri
+    try:
+        from policyengine.provenance.dataset_materialization import materialize_dataset
+    except ImportError:  # policyengine 5.x
+        from policyengine.provenance.dataset_sources import materialize_dataset_source
+
+        explicit_uri = allow_unmanaged and dataset is not None and "://" in dataset
+        return materialize_dataset_source(
+            manifest.resolve_local_managed_dataset_source(
+                "us", uri, allow_local_mirror=not explicit_uri
+            )
+        )
+    return str(materialize_dataset("us", dataset, allow_unmanaged=allow_unmanaged).path)
+
+
+def managed_us_run(
+    *,
+    dataset: str | None = None,
+    allow_unmanaged: bool = False,
+    parameter_overrides: dict[str, float] | None = None,
+):
+    """``(microsim_factory, fingerprint)`` for a run on one data file.
+
+    Hashes the file first, so a resume store can be read before any simulation
+    starts. Every simulation the factory builds must then load that same file.
+    """
+
+    sha256 = file_sha256(us_dataset_file(dataset, allow_unmanaged))
+    factory = functools.partial(
+        managed_us_microsimulation,
+        dataset=dataset,
+        allow_unmanaged=allow_unmanaged,
+        parameter_overrides=parameter_overrides,
+        expected_dataset_sha256=sha256,
+    )
+    return factory, runtime_fingerprint(sha256, parameter_overrides)
+
+
 def managed_us_microsimulation(
     *,
     dataset: str | None = None,
     allow_unmanaged: bool = False,
     parameter_overrides: dict[str, float] | None = None,
+    expected_dataset_sha256: str | None = None,
     **kwargs,
 ):
     """Construct a US Microsimulation pinned to the current PolicyEngine bundle.
@@ -362,6 +483,9 @@ def managed_us_microsimulation(
     year, for sensitivity runs. Each must read back from the simulation's own
     system in the analysis year, and the bundle records them as
     ``parameter_overrides``; without any, the bundle is unchanged.
+
+    With ``expected_dataset_sha256``, refuses a simulation that loaded any
+    other file, or one whose record doesn't say which file it loaded.
     """
 
     from policyengine.tax_benefit_models.us import managed_microsimulation
@@ -390,6 +514,13 @@ def managed_us_microsimulation(
             "unshocked baseline's Medicaid denominator."
         )
     bundle = getattr(sim, "policyengine_bundle", None)
+    if expected_dataset_sha256 is not None:
+        loaded = dataset_sha256(bundle or {})
+        if loaded != expected_dataset_sha256:
+            raise RuntimeError(
+                f"the simulation loaded a data file with sha256 {loaded}, not "
+                f"{expected_dataset_sha256}"
+            )
     # policyengine 6.x maps the same renames itself and records them in the
     # bundle; map them here only where it didn't.
     recorded = bundle.get("legacy_input_renames") if isinstance(bundle, dict) else None

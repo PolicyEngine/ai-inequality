@@ -14,6 +14,12 @@ import json
 import os
 import sys
 
+if __package__:
+    from . import data_source
+else:  # python analysis/compare_data_builds.py
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from analysis import data_source
+
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "outputs")
 OLD = (
     sys.argv[1] if len(sys.argv) > 1 else os.path.join(OUT, "ai_scenarios_buildo.json")
@@ -26,7 +32,10 @@ NEW = (
 
 
 def build_id(payload):
-    return (payload.get("metadata") or {}).get("certified_data_build_id", "?")
+    try:
+        return data_source.data_build_id(payload.get("metadata") or {})
+    except ValueError:
+        return "?"
 
 
 def model_version(payload):

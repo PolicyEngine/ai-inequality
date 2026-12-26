@@ -2,6 +2,8 @@
 
 from importlib.metadata import PackageNotFoundError, version
 
+from .data_source import certified_build_id
+
 LABOR_SHIFT_DESCRIPTION = (
     "Positive employment and self-employment income fall by X%, and the same "
     "total goes to positive capital income: capital gains, taxable interest, "
@@ -161,6 +163,7 @@ def ai_scenarios_website_payload(result):
         return serialized
 
     metadata = dict(result.get("metadata", {}))
+    certified_build = certified_build_id(metadata)
     version = metadata.get("budget_lab_version")
     # The federal comparison adds the matching workbook's corporate wedge
     # to both Rapid cells. Never attach the October wedge to an older run.
@@ -217,7 +220,13 @@ def ai_scenarios_website_payload(result):
             "dataPackage": metadata.get("data_package"),
             "dataVersion": metadata.get("data_version"),
             "datasetName": metadata.get("dataset_name"),
-            "certifiedDataBuildId": metadata.get("certified_data_build_id"),
+            "certifiedDataBuildId": certified_build,
+            # A file no release certifies is named by its location.
+            **(
+                {}
+                if certified_build
+                else {"datasetUri": metadata.get("dataset_uri")}
+            ),
             "capitalIncomeVars": metadata.get("capital_income_vars"),
         },
     }

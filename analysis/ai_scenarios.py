@@ -73,7 +73,13 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .labor_inputs import set_labor_income
+from .income_columns import (
+    CAPITAL_VARS,
+    check_columns,
+    check_parts,
+    scale_parts,
+)
+from .labor_inputs import move_with_labor, set_labor_income
 
 # ---------------------------------------------------------------------------
 # Calibration
@@ -137,22 +143,8 @@ LABOR_INCOME_VARS = (
 #: specified service income out, and its reruns must reproduce it.
 WINDFALL_LABOR_INCOME_VARS = ("employment_income", "self_employment_income")
 
-#: Capital income sources. Wider than the list used by the pure-shift
-#: experiment, which omitted passthrough business income and taxable retirement
-#: distributions. The Budget Lab counts both as capital: passthrough profits are
-#: split between factors (see PASSTHROUGH_CAPITAL_SHARE) and taxable pension and
-#: IRA distributions are treated as capital income in their decomposition.
-CAPITAL_INCOME_VARS = (
-    "long_term_capital_gains",
-    "short_term_capital_gains",
-    "taxable_interest_income",
-    "qualified_dividend_income",
-    "non_qualified_dividend_income",
-    "rental_income",
-    "partnership_s_corp_income",
-    "taxable_pension_income",
-    "taxable_ira_distributions",
-)
+#: Capital income sources (``income_columns`` lists each one's stored parts).
+CAPITAL_INCOME_VARS = CAPITAL_VARS
 
 #: Retirement distributions are the most debatable members of the capital set.
 #: Including them matters for the headline: distributions are taxed at ordinary
@@ -172,10 +164,10 @@ CAPITAL_INCOME_VARS_EXCL_RETIREMENT = tuple(
 #: Passthrough profits mix capital and labor. Following Saez and Zucman (2020),
 #: The Budget Lab's methodology splits them three ways: passive income 25% labor
 #: / 75% capital, and active income 75% labor below the 99.99th wage percentile,
-#: 25% labor on the excess. PolicyEngine-US carries no active/passive flag and
-#: no percentile refinement is worth the survey data's resolution, so we apply
-#: the single active-below-threshold rule to all positive partnership and
-#: S-corporation income. That is a smaller capital share than
+#: 25% labor on the excess. policyengine-us 2.x can record the passive part of
+#: this income, and 1.764.6 can't. We apply the single active-below-threshold
+#: rule to all positive partnership and S-corporation income on either, so the
+#: scenarios mean the same thing on each. That is a smaller capital share than
 #: theirs for passive profits and for active profits above the threshold. They
 #: also net losses first, and we leave losses unchanged.
 PASSTHROUGH_VAR = "partnership_s_corp_income"
@@ -494,11 +486,21 @@ def apply_ai_scenario(
     approximation and compounding a distributional assumption onto it would
     claim more precision than the split supports.
 
+    What goes with the shocked income moves too. Tips, overtime premium and
+    elective deferrals take each worker's own change in wages, and business wage
+    bills the change in total labor income, as in the income shift
+    (``labor_inputs.move_with_labor``). The stored parts of a capital total take
+    each person's own change in it (``income_columns.scale_parts``). Where
+    ``labor_income_vars`` leaves out wages, nothing that goes with wages moves.
+    Refuses a data file with a money column, or a model with a part of an income
+    total, that ``income_columns`` doesn't list.
+
     ``labor_income_vars`` defaults to ``LABOR_INCOME_VARS``. Only the Windfall
     runner passes ``legacy_built_labor_only``: True, for its historical
     control, leaves stored labor inputs at their baseline values, and False
     sets them. Either value keeps that study's own labor income sources
-    (``WINDFALL_LABOR_INCOME_VARS``) unless ``labor_income_vars`` is given.
+    (``WINDFALL_LABOR_INCOME_VARS``) unless ``labor_income_vars`` is given, and
+    moves nothing besides the income itself.
 
     Returns:
         (branch, diagnostics) where diagnostics records the aggregates that
@@ -514,6 +516,10 @@ def apply_ai_scenario(
             if legacy_built_labor_only is None
             else WINDFALL_LABOR_INCOME_VARS
         )
+    move_related = legacy_built_labor_only is None
+    if move_related:
+        check_columns(baseline)
+        check_parts(baseline)
     branch = baseline.get_branch(branch_name)
 
     components, combined_labor, labor_weights = _labor_totals(
@@ -543,6 +549,19 @@ def apply_ai_scenario(
             stored = set_labor_income(baseline, branch, var, year, shifted)
             if stored is not None:
                 stored_inputs.append(stored)
+
+    related_inputs = []
+    # Everything ``move_with_labor`` moves is paid as wages, so it stays where a
+    # caller's ``labor_income_vars`` leaves wages out.
+    if move_related and "employment_income" in components:
+        wages = components["employment_income"][0]
+        related_inputs += move_with_labor(
+            baseline,
+            branch,
+            year,
+            wage_factor=np.where(wages > 0, scale, 1.0),
+            wage_bill_factor=1 + scenario.labor_growth,
+        )
 
     capital_growth = scenario.effective_capital_growth
     baseline_capital_total = 0.0
@@ -574,9 +593,15 @@ def apply_ai_scenario(
         shocked_capital_total += float((shocked_capital * weights).sum())
 
         branch.set_input(var, year, np.where(values > 0, shocked, values))
+        if move_related:
+            factor = np.divide(
+                shocked, values, out=np.ones_like(values), where=values > 0
+            )
+            related_inputs += scale_parts(baseline, branch, year, var, factor)
 
     diagnostics = {
         "labor_stored_inputs_set": stored_inputs,
+        "related_inputs_set": related_inputs,
         "baseline_positive_labor": baseline_labor_total,
         "shocked_positive_labor": float((shocked_labor * labor_weights).sum()),
         "baseline_positive_capital": baseline_capital_total,

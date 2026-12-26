@@ -71,6 +71,7 @@ def _shared(unit):
     One data file may sit at another path on each machine: its sha256 is compared.
     """
     shared = {
+        "repays_credit": bool(unit["levels"]) and _repays(unit["levels"][0]),
         "metadata": {k: v for k, v in unit["metadata"].items() if k != "run_date"},
         **{key: unit.get(key) for key in SHARED},
     }
@@ -80,6 +81,11 @@ def _shared(unit):
             part["metadata"], part["metadata"].get("dataset_sha256")
         )
     return {**shared, "constants": constants}
+
+
+def _repays(level):
+    """Whether a level holds any of the engine's repaid advance credit."""
+    return not upload.REPAID_CREDIT.keys().isdisjoint(level.get("components") or ())
 
 
 def _incomplete(unit):
@@ -104,6 +110,14 @@ def _incomplete(unit):
     shifts = [level["shift_pct"] for level in unit["levels"]]
     for shift, level in zip(shifts, unit["levels"]):
         found += upload.missing(level, upload.LEVEL, f"level {shift}")
+        # In the nation's amounts, in every state's and in every level, or in none.
+        needed = upload.REPAID_CREDIT.keys() if _repays(unit["levels"][0]) else set()
+        parts = [(level.get("components") or {}, needed)] + [
+            (state, needed & upload.STATE_COMPONENTS.keys())
+            for state in (level.get("states") or {}).values()
+        ]
+        if any(upload.REPAID_CREDIT.keys() & part.keys() != names for part, names in parts):
+            found.append(f"level {shift}: the repaid advance credit is in only some of its parts")
         deciles = [row.get("decile") for row in level.get("deciles") or ()]
         if deciles != list(range(1, 11)):
             found.append(f"level {shift}: its deciles aren't 1 to 10")
@@ -164,6 +178,11 @@ def _inconsistent(unit):
             *(
                 (f"the states' {theirs}", sum(state[theirs] for state in states), components[name])
                 for name, theirs in IN_STATES.items()
+            ),
+            *(
+                (f"the states' {name}", sum(state[name] for state in states), components[name])
+                for name in upload.REPAID_CREDIT.keys() & upload.STATE_COMPONENTS.keys()
+                if name in components
             ),
         ]
         # One part in a million, or $1,000 where a total is near zero.

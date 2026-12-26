@@ -217,10 +217,10 @@ def test_listed_names_are_exactly_the_excluded_names_present(dated_lists):
 
 
 def test_fingerprint_tracks_the_exclusion_list(monkeypatch):
-    before = runtime.runtime_fingerprint()
+    before = runtime.runtime_fingerprint("a" * 64)
     assert before["net_income_excluded_benefits"] == sorted(EXCLUDED)
     monkeypatch.setattr(runtime, "NET_INCOME_EXCLUDED_BENEFITS", ("head_start",))
-    assert runtime.runtime_fingerprint()["digest"] != before["digest"]
+    assert runtime.runtime_fingerprint("a" * 64)["digest"] != before["digest"]
 
 
 def test_engine_moves_net_income_but_not_spm_or_health(monkeypatch):
@@ -332,7 +332,8 @@ def test_scenario_metadata_carries_the_excluded_benefits():
             "net_income_excluded_benefits": ["early_head_start", "head_start"]
         }
     )
-    metadata = compute_ai_scenarios._metadata(baseline, 2030, [])
+    fingerprint = runtime.runtime_fingerprint("a" * 64)
+    metadata = compute_ai_scenarios._metadata(baseline, 2030, [], fingerprint)
     assert metadata["net_income_excluded_benefits"] == [
         "early_head_start",
         "head_start",
