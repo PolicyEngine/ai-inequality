@@ -510,6 +510,18 @@ def apply_ai_scenario(
         the branch stores only their sum. It is None when passthrough income
         is outside ``capital_income_vars``.
     """
+    branch, sums, settings = shock_sums(
+        baseline, branch_name, scenario, year, capital_income_vars,
+        labor_income_vars, legacy_built_labor_only,
+    )
+    return branch, shock_diagnostics(sums, settings)
+
+
+def shock_sums(
+    baseline, branch_name, scenario, year, capital_income_vars,
+    labor_income_vars, legacy_built_labor_only=None, *, dtype=float,
+):
+    """Apply the shock and keep its totals separate from its settings."""
     if labor_income_vars is None:
         labor_income_vars = (
             LABOR_INCOME_VARS
@@ -525,7 +537,7 @@ def apply_ai_scenario(
     components, combined_labor, labor_weights = _labor_totals(
         baseline, year, labor_income_vars
     )
-    baseline_labor_total = float((combined_labor * labor_weights).sum())
+    baseline_labor_total = (combined_labor * labor_weights).sum(dtype=dtype)
 
     shocked_labor = rescale_labor_income(
         combined_labor,
@@ -582,15 +594,15 @@ def apply_ai_scenario(
             shocked_capital = capital_part * (1 + capital_growth)
             shocked_labor_part = labor_part * (1 + scenario.labor_growth)
             shocked = shocked_capital + shocked_labor_part
-            baseline_capital_total += float((capital_part * weights).sum())
+            baseline_capital_total += (capital_part * weights).sum(dtype=dtype)
             passthrough_parts = {
-                "labor": float((shocked_labor_part * weights).sum()),
-                "capital": float((shocked_capital * weights).sum()),
+                "labor": (shocked_labor_part * weights).sum(dtype=dtype),
+                "capital": (shocked_capital * weights).sum(dtype=dtype),
             }
         else:
             shocked = shocked_capital = positive * (1 + capital_growth)
-            baseline_capital_total += float((positive * weights).sum())
-        shocked_capital_total += float((shocked_capital * weights).sum())
+            baseline_capital_total += (positive * weights).sum(dtype=dtype)
+        shocked_capital_total += (shocked_capital * weights).sum(dtype=dtype)
 
         branch.set_input(var, year, np.where(values > 0, shocked, values))
         if move_related:
@@ -599,14 +611,17 @@ def apply_ai_scenario(
             )
             related_inputs += scale_parts(baseline, branch, year, var, factor)
 
-    diagnostics = {
-        "labor_stored_inputs_set": stored_inputs,
-        "related_inputs_set": related_inputs,
+    sums = {
         "baseline_positive_labor": baseline_labor_total,
-        "shocked_positive_labor": float((shocked_labor * labor_weights).sum()),
+        "shocked_positive_labor": (shocked_labor * labor_weights).sum(dtype=dtype),
         "baseline_positive_capital": baseline_capital_total,
         "shocked_positive_capital": shocked_capital_total,
-        "passthrough_parts": passthrough_parts,
+    }
+    if passthrough_parts is not None:
+        sums["passthrough_parts"] = passthrough_parts
+    settings = {
+        "labor_stored_inputs_set": stored_inputs,
+        "related_inputs_set": related_inputs,
         "target_labor_growth": scenario.labor_growth,
         "target_capital_growth": scenario.capital_growth,
         "effective_capital_growth": capital_growth,
@@ -620,15 +635,31 @@ def apply_ai_scenario(
             scenario.inequality_lambda,
         ),
     }
+    return branch, sums, settings
+
+
+def shock_diagnostics(sums, settings):
+    baseline_labor_total = float(sums["baseline_positive_labor"])
+    parts = sums.get("passthrough_parts")
+    diagnostics = {
+        "labor_stored_inputs_set": settings["labor_stored_inputs_set"],
+        "related_inputs_set": settings["related_inputs_set"],
+        "baseline_positive_labor": baseline_labor_total,
+        "shocked_positive_labor": float(sums["shocked_positive_labor"]),
+        "baseline_positive_capital": float(sums["baseline_positive_capital"]),
+        "shocked_positive_capital": float(sums["shocked_positive_capital"]),
+        "passthrough_parts": {k: float(v) for k, v in parts.items()} if parts else None,
+        **settings,
+    }
     achieved = (
         diagnostics["shocked_positive_labor"] / baseline_labor_total - 1
         if baseline_labor_total
         else 0.0
     )
     diagnostics["achieved_labor_growth"] = achieved
-    diagnostics["labor_growth_error"] = achieved - scenario.labor_growth
+    diagnostics["labor_growth_error"] = achieved - settings["target_labor_growth"]
 
-    return branch, diagnostics
+    return diagnostics
 
 
 #: Largest relative gap ``modelled_factor_shares`` accepts between a branch's
@@ -660,13 +691,20 @@ def modelled_factor_shares(
     ``passthrough_parts`` for a branch. Refuses parts that don't add up to
     the simulation's positive passthrough income.
     """
+    sums = factor_sums(sim, year, capital_income_vars, labor_income_vars, passthrough_parts)
+    return factor_shares(sums)
+
+
+def factor_sums(
+    sim, year, capital_income_vars, labor_income_vars, passthrough_parts=None, *, dtype=float
+):
     _, combined_labor, labor_weights = _labor_totals(sim, year, labor_income_vars)
-    labor_total = float((combined_labor * labor_weights).sum())
+    labor_total = (combined_labor * labor_weights).sum(dtype=dtype)
 
     capital_total = 0.0
     for var in capital_income_vars:
         values, weights = _weighted(sim.calculate(var, period=year))
-        positive_total = float((np.where(values > 0, values, 0) * weights).sum())
+        positive_total = (np.where(values > 0, values, 0) * weights).sum(dtype=dtype)
         if var == PASSTHROUGH_VAR and passthrough_parts is not None:
             parts_total = passthrough_parts["labor"] + passthrough_parts["capital"]
             if not np.isclose(
@@ -684,6 +722,12 @@ def modelled_factor_shares(
         else:
             capital_total += positive_total
 
+    return {"labor": labor_total, "capital": capital_total}
+
+
+def factor_shares(sums):
+    labor_total = float(sums["labor"])
+    capital_total = float(sums["capital"])
     total = labor_total + capital_total
     return {
         "positive_labor_income": labor_total,
@@ -700,6 +744,10 @@ def social_security_cap_diagnostics(sim, year=TARGET_YEAR):
     inequality to labor income crossing the cap. This exposes the same margin
     so the mechanism can be checked rather than asserted.
     """
+    return cap_diagnostics(*cap_sums(sim, year))
+
+
+def cap_sums(sim, year, *, dtype=float):
     values, weights = _weighted(sim.calculate("employment_income", period=year))
     cap = float(
         sim.tax_benefit_system.parameters(
@@ -708,16 +756,21 @@ def social_security_cap_diagnostics(sim, year=TARGET_YEAR):
     )
     positive = np.where(values > 0, values, 0)
     above = np.maximum(values - cap, 0)
-    positive_total = float((positive * weights).sum())
+    return {
+        "wages": float((positive * weights).sum()),
+        "above": (above * weights).sum(dtype=dtype),
+        "workers_above": float(weights[values > cap].sum()),
+        "workers": float(weights[values > 0].sum()),
+    }, cap
+
+
+def cap_diagnostics(sums, cap):
+    above = float(sums["above"])
     return {
         "social_security_cap": cap,
-        "wage_income_above_cap": float((above * weights).sum()),
-        "share_of_wages_above_cap": (
-            float((above * weights).sum()) / positive_total if positive_total else 0.0
-        ),
+        "wage_income_above_cap": above,
+        "share_of_wages_above_cap": above / sums["wages"] if sums["wages"] else 0.0,
         "share_of_workers_above_cap": (
-            float(weights[values > cap].sum()) / float(weights[values > 0].sum())
-            if float(weights[values > 0].sum())
-            else 0.0
+            sums["workers_above"] / sums["workers"] if sums["workers"] else 0.0
         ),
     }
