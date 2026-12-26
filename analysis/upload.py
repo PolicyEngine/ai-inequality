@@ -6,8 +6,8 @@ on the machine that ran them, but the files ``run_unit``, ``national_constants``
 has its fields listed here, down to the engine's record of itself. ``write``
 refuses a file with any other field, more rows than its list may have, or a value
 of another kind, and its message repeats nothing that isn't listed. ``run_unit``
-checks its first group's record this way, so a new engine's new field stops a run
-at its start. ``missing`` names what a file lacks.
+checks its first group's record and revenue lines this way, so a new engine's new
+field there stops a run at its start. ``missing`` names what a file lacks.
 
 This catches records that code writes by mistake. It can't judge what a listed
 text says, so it is no defense against someone who edits a file by hand.
@@ -203,8 +203,14 @@ HEALTH = _numbers(
     tanf_in_state_benefits tanf_charge premium_tax_credit ptc_value_not_in_force
     """
 )
+#: What ``fiscal`` adds where the engine's credits hold a repaid advance credit,
+#: as policyengine-us does from 2.273.0. A unit holds all of it or none.
+REPAID_CREDIT = _numbers(
+    "repaid_advance_ptc_in_force household_tax_before_refundable_credits_model"
+)
 COMPONENTS = {
     **HEALTH,
+    **REPAID_CREDIT,
     **_numbers(
         """
         household_tax_before_refundable_credits household_refundable_tax_credits
@@ -233,6 +239,7 @@ STATE_COMPONENTS = {
         household_tax_before_refundable_credits household_refundable_tax_credits
         household_benefits eitc snap tanf capital_gains_tax alternative_minimum_tax
         net_investment_income_tax premium_tax_credit_in_force
+        repaid_advance_ptc_in_force
         """
     ),
 }
@@ -541,7 +548,10 @@ MAY_BE_NONE = frozenset({"federal_match_check", "medicaid_relative_index_max_abs
 
 
 def missing(value, fields, path):
-    """What a value that ``check`` allows lacks of ``fields``, as messages."""
+    """What a value that ``check`` allows lacks of ``fields``, as messages.
+
+    Leaves ``REPAID_CREDIT`` to the join, which knows whether the engine has it.
+    """
     if value is None:
         return [f"{path} is missing"]
     if isinstance(fields, Rows):
@@ -558,6 +568,7 @@ def missing(value, fields, path):
         problem
         for name, each in sorted(_fields(fields).items())
         if not (name in MAY_BE_NONE and name in value and value[name] is None)
+        and not (name in REPAID_CREDIT and name not in value)
         for problem in missing(value.get(name), each, f"{path}: {name}")
     ]
 

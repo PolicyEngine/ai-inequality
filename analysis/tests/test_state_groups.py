@@ -812,6 +812,28 @@ def test_a_group_file_that_changed_since_the_cut_is_refused(tmp_path, monkeypatc
     assert asked == [cut, cut]
 
 
+@pytest.mark.parametrize("part", ["components", "states"])
+def test_a_field_the_lists_lack_stops_the_first_group_at_its_first_level(
+    part, tmp_path, monkeypatch
+):
+    levels = []
+
+    def simulate_level(simulate, level, national):
+        levels.append(level)
+        sums = {"components": {"snap": 1.0}, "states": {"CA": {"snap": 1.0}}}
+        (sums[part] if part == "components" else sums[part]["CA"])["new_credit"] = 1.0
+        return None, sums, {}
+
+    monkeypatch.setattr(run_unit, "_simulate_level", simulate_level)
+    monkeypatch.setattr(run_unit.compute_shift_sweep, "_metadata", lambda sim, facts: {})
+    plan = {"groups": [{"file": "group_00.h5", "sha256": "a" * 64}]}
+    constants = {"totals": TOTALS, "dataset_end_year": 2026}
+    (task,) = run_unit._group_tasks(plan, constants, [0, 10], str(tmp_path), False, {})
+    with pytest.raises(ValueError, match=f"first level's {part}.* doesn't list"):
+        run_unit._run_group(task)
+    assert levels == [0] and list(tmp_path.iterdir()) == []
+
+
 @pytest.mark.parametrize("fails", ["the second group", "adding up"])
 def test_household_columns_do_not_outlive_a_unit_that_fails(fails, tmp_path, monkeypatch):
     plan = {"groups": [{"file": f"group_0{i}.h5", "sha256": str(i) * 64} for i in (0, 1)]}
@@ -962,6 +984,10 @@ def _level(shift):
     """A level with every part, whose states and deciles add up to the nation."""
     frame = _chart_frame()
     level = {**_complete(upload.LEVEL), "shift_pct": shift}
+    # As January's engine: no repaid advance credit.
+    for part in (level["components"], *level["states"].values()):
+        for name in upload.REPAID_CREDIT:
+            part.pop(name, None)
     net = float(frame["household_net_income"].sum())
     level["results"].update(households=HOUSEHOLDS, net_income_total=net)
     level["components"].update(
@@ -1225,6 +1251,42 @@ def test_charts_of_gains_and_losses_that_cancel_join():
     local["top1"]["share"] = 0.5
     (found,) = join_units.problems_in({"a": unit}, [0, 10])
     assert "local[0].shares.top1.share doesn't add up" in found
+
+
+def test_a_repaid_advance_credit_is_in_every_part_or_in_none():
+    """policyengine-us reports it from 2.273.0. ``fiscal`` names the fields."""
+    repaid, tax = fiscal.REPAID_ADVANCE_PTC, "household_tax_before_refundable_credits_model"
+    assert set(upload.REPAID_CREDIT) == {repaid, tax}
+
+    def unit(shifts):
+        found = _unit(shifts)
+        for level in found["levels"]:
+            level["components"].update({repaid: 51e6, tax: 102e6})
+            for state in level["states"].values():
+                state[repaid] = 1e6
+        return found
+
+    upload.check(unit([0, 10]), upload.UNIT)
+    assert join_units.problems_in({"a": unit([0, 10]), "b": unit([20])}, [0, 10, 20]) == []
+    some = "the repaid advance credit is in only some of its parts"
+    for change in (
+        _without("levels", 0, "components", repaid),
+        _without("levels", 1, "components", repaid),
+        _without("levels", 1, "components", tax),
+        _without("levels", 1, "states", "CA", repaid),
+    ):
+        broken = unit([0, 10])
+        change(broken)
+        assert any(some in p for p in join_units.problems_in({"a": broken}, [0, 10]))
+    broken = _unit([0, 10])
+    broken["levels"][0]["states"]["CA"][repaid] = 1e6
+    assert any(some in p for p in join_units.problems_in({"a": broken}, [0, 10]))
+    broken = unit([0, 10])
+    broken["levels"][1]["states"]["CA"][repaid] = 5e6
+    (found,) = join_units.problems_in({"a": broken}, [0, 10])
+    assert found == f"a: level 10: the states' {repaid} don't add up to the nation's"
+    (found,) = join_units.problems_in({"a": unit([0, 10]), "b": _unit([20])}, [0, 10, 20])
+    assert "a and b differ in repays_credit" in found
 
 
 def test_charts_and_intervals_need_the_baseline_in_their_unit():

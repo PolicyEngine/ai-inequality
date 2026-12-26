@@ -266,6 +266,8 @@ def _run_group(task):
                 saved["metadata"] = compute_shift_sweep._metadata(sim, facts={})
                 # Now, and not when the last group is done.
                 upload.check(saved["metadata"], upload.UNIT["metadata"], "the run's record")
+                for part in ("components", "states"):
+                    upload.check(sums[part], upload.LEVEL[part], f"the first level's {part}")
                 saved["totals"] = national_constants.STUDIES["income_shift"].totals(sim)
                 saved["facts"] = compute_shift_sweep._baseline_fact_sums(sim)
                 columns["baseline_market_income"] = np.asarray(

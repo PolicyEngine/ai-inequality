@@ -455,7 +455,8 @@ class TestScenarioScriptsShareBranchArrays:
             asked.append(kwargs)
             return dict.fromkeys((key for _, key in scenarios.HEALTH_LEVELS), 0.0)
 
-        monkeypatch.setattr(scenarios, "extract_results", lambda *args, **kwargs: {})
+        monkeypatch.setattr(scenarios, "_metric_parts", lambda *args: ({}, {}))
+        monkeypatch.setattr(scenarios, "results", lambda *args: {})
         monkeypatch.setattr(scenarios, "revenue_components", fake_components)
         monkeypatch.setattr(scenarios, "state_revenue_components", lambda *args, **kwargs: {})
 
@@ -468,17 +469,18 @@ class TestScenarioScriptsShareBranchArrays:
         # What the health lines read is test_ai_scenarios_accounting's to check.
         monkeypatch.setattr(scenarios, "_health_frame", lambda sim, year: "baseline")
         monkeypatch.setattr(scenarios, "_scenario_health_frame", lambda *args: "scenario")
-        monkeypatch.setattr(scenarios, "_health_checks", lambda *args: {})
+        monkeypatch.setattr(scenarios, "_health_sums", lambda *args: ({}, None))
         for name in ("medicaid_denominator_by_state", "programs_metadata"):
             monkeypatch.setattr(scenarios.health_tanf, name, lambda *args: {})
-        monkeypatch.setattr(scenarios, "_baseline_context", lambda *args: {})
         monkeypatch.setattr(scenarios, "_metrics_row", lambda metrics: {})
-        monkeypatch.setattr(scenarios, "modelled_factor_shares", lambda *args: {})
-        monkeypatch.setattr(scenarios, "social_security_cap_diagnostics", lambda *args: {})
+        monkeypatch.setattr(scenarios, "factor_sums", lambda *args, **kwargs: dict(labor=0, capital=0))
+        monkeypatch.setattr(scenarios, "cap_sums", lambda *args, **kwargs: ({}, None))
+        monkeypatch.setattr(scenarios, "cap_diagnostics", lambda *args: {})
+        monkeypatch.setattr(scenarios, "shock_diagnostics", lambda *args: {})
         monkeypatch.setattr(
             scenarios,
-            "apply_ai_scenario",
-            lambda sim, *args, **kwargs: (sim, {"passthrough_parts": None}),
+            "shock_sums",
+            lambda sim, *args, **kwargs: (sim, {"passthrough_parts": None}, {}),
         )
         result = scenarios.run_ai_scenarios(
             scenarios=scenarios.default_scenario_grid()[:1],

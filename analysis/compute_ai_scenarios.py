@@ -62,11 +62,14 @@ from .ai_scenarios import (
     PASSTHROUGH_VAR,
     TARGET_YEAR,
     WINDFALL_LABOR_INCOME_VARS,
-    apply_ai_scenario,
+    cap_diagnostics,
+    cap_sums,
     build_scenario,
     default_scenario_grid,
-    modelled_factor_shares,
-    social_security_cap_diagnostics,
+    factor_shares,
+    factor_sums,
+    shock_diagnostics,
+    shock_sums,
 )
 from .compare_scenario_vintages import (
     BEFORE_PATH as JULY_OUTPUT_PATH,
@@ -80,7 +83,7 @@ from .fiscal import (
     revenue_components,
     state_revenue_components,
 )
-from .metrics import extract_results
+from .metrics import distribution_measures, result_series, result_sums, results
 from .data_source import certified_build_id
 from .income_columns import check_columns, check_parts
 from .policyengine_runtime import (
@@ -589,26 +592,32 @@ def _scenario_health_frame(branch, denominator_by_state, year):
         gc.collect()
 
 
-def _health_checks(root, sim, year):
-    """What a later model lets a run check about its health spending, as row fields.
-
-    ``root`` is the unshocked simulation ``sim`` branches from, or ``sim``
-    itself. The fields carry the shift sweep's names and meanings:
-    ``medicaid_relative_index_max_abs_diff`` where the model prices a branch's
-    Medicaid from its root (zero when it does), and ``federal_match_flags``, in
-    billions, where it applies the federal immigration tests. policyengine-us
-    1.764.6 does neither, so there it returns nothing.
-    """
-    checks = {}
+def _health_sums(root, sim, year):
     drift = health_tanf.relative_index_drift(root, sim, year)
+    if health_tanf.model_applies_federal_test(sim):
+        return {"flags": health_tanf.model_federal_match_check(sim, year)}, drift
+    return {}, drift
+
+
+def _health_checks(flags, drift):
+    checks = {}
     if drift is not None:
         checks["medicaid_relative_index_max_abs_diff"] = drift
-    if health_tanf.model_applies_federal_test(sim):
+    if flags is not None:
         checks["federal_match_flags"] = {
-            route: value / 1e9
-            for route, value in health_tanf.model_federal_match_check(sim, year).items()
+            route: value / 1e9 for route, value in flags.items()
         }
     return checks
+
+
+def _metric_parts(sim, year):
+    series = result_series(sim, year)
+    distribution = distribution_measures(
+        series["net_income"],
+        series["net_income_including_health_benefits"],
+        series["market_income"],
+    )
+    return result_sums(series), distribution
 
 
 def _metrics_row(metrics):
@@ -744,14 +753,24 @@ def _baseline_context(
     The Windfall runner calls this without ``labor_income_vars``, so the
     default is that study's labor income; this module passes its own.
     """
-    shares = modelled_factor_shares(sim, year, capital_income_vars, labor_income_vars)
+    return context_row(*context_sums(sim, year, capital_income_vars, labor_income_vars))
+
+
+def context_sums(sim, year, capital_income_vars, labor_income_vars, *, dtype=float):
+    factors = factor_sums(sim, year, capital_income_vars, labor_income_vars)
+    wages, cap = cap_sums(sim, year, dtype=dtype)
+    return {"factors": factors, "wages": wages}, cap
+
+
+def context_row(sums, cap):
+    shares = factor_shares(sums["factors"])
     context = {
         "modelled_labor_share": shares["modelled_labor_share"],
         "modelled_capital_share": shares["modelled_capital_share"],
         "positive_labor_income_t": shares["positive_labor_income"] / 1e12,
         "positive_capital_income_t": shares["positive_capital_income"] / 1e12,
     }
-    context.update(social_security_cap_diagnostics(sim, year))
+    context.update(cap_diagnostics(sums["wages"], cap))
     return context
 
 
@@ -975,56 +994,10 @@ def _run_one(
         print(f"  {scenario.label} ...", flush=True)
 
     sim = microsim_factory()
-    counted_once = count_tanf_once(sim, year)
-    branch, diagnostics = apply_ai_scenario(
-        sim,
-        _branch_name(scenario),
-        scenario,
-        year=year,
-        capital_income_vars=capital_income_vars,
-        labor_income_vars=LABOR_INCOME_VARS,
+    sums, other = scenario_sums(
+        sim, scenario, year, capital_income_vars, medicaid_denominator_by_state, dtype=float
     )
-
-    # First, while nothing has been calculated in the branch.
-    health = _scenario_health_frame(branch, medicaid_denominator_by_state, year)
-    metrics = extract_results(branch, scenario.label, year=year)
-    local_lines = reports_local_lines()
-    revenue = revenue_components(
-        branch,
-        year=year,
-        health_frame=health,
-        local_lines=local_lines,
-        chart_lines=local_lines,
-    )
-    delta = net_fiscal_impact(revenue, baseline_revenue, chart_lines=local_lines)
-    states = state_revenue_components(branch, year=year, health_frame=health)
-
-    row = {
-        "scenario": scenario.to_dict(),
-        "diagnostics": diagnostics,
-        "factor_shares": modelled_factor_shares(
-            branch,
-            year,
-            capital_income_vars,
-            LABOR_INCOME_VARS,
-            diagnostics["passthrough_parts"],
-        ),
-        "tanf_counted_once": {
-            **counted_once,
-            "amount_removed_b": _removed_tanf_b(
-                branch, year, counted_once["programs_removed"]
-            ),
-        },
-        "social_security_cap": social_security_cap_diagnostics(branch, year),
-        "state_deltas": _add_state_health(
-            _state_delta_rows(states, baseline_states), states, baseline_states
-        ),
-    }
-    row.update(_metrics_row(metrics))
-    row.update(_fiscal_row(delta))
-    row.update(_line_row(delta, row))
-    row.update(_health_row(delta))
-    row.update(_health_checks(sim, branch, year))
+    row = scenario_row(scenario, sums, other, baseline_revenue, baseline_states)
 
     if verbose:
         print(
@@ -1036,9 +1009,88 @@ def _run_one(
             flush=True,
         )
 
-    del branch, sim, health
+    del sim
     gc.collect()
     append_checkpoint(checkpoint_path, key, row, checkpoint_fingerprint)
+    return row
+
+
+def _fiscal_sums(sim, year, health):
+    local = reports_local_lines()
+    revenue = revenue_components(
+        sim, year=year, health_frame=health, local_lines=local, chart_lines=local
+    )
+    states = state_revenue_components(sim, year=year, health_frame=health)
+    return revenue, states, local
+
+
+def scenario_sums(
+    sim, scenario, year, capital_income_vars, medicaid_denominator_by_state,
+    *, dtype=np.longdouble,
+):
+    """Keep extra precision for dollar totals until the row rounds them.
+
+    The single-file runner requests float to preserve its summation order.
+    """
+    counted_once = count_tanf_once(sim, year)
+    branch, shock, settings = shock_sums(
+        sim, _branch_name(scenario), scenario, year, capital_income_vars,
+        LABOR_INCOME_VARS, dtype=dtype,
+    )
+    # Price health before calculating anything else in the branch.
+    health = _scenario_health_frame(branch, medicaid_denominator_by_state, year)
+    metrics, distribution = _metric_parts(branch, year)
+    revenue, states, local = _fiscal_sums(branch, year, health)
+    factors = factor_sums(
+        branch, year, capital_income_vars, LABOR_INCOME_VARS,
+        shock.get("passthrough_parts"), dtype=dtype,
+    )
+    removed = _removed_tanf_b(branch, year, counted_once["programs_removed"])
+    wages, cap = cap_sums(branch, year, dtype=dtype)
+    flags, drift = _health_sums(sim, branch, year)
+    return {
+        "shock": shock,
+        "metrics": metrics,
+        "revenue": revenue,
+        "factors": factors,
+        "removed_b": removed,
+        "wages": wages,
+        **flags,
+    }, {
+        "settings": settings,
+        "distribution": distribution,
+        "states": states,
+        "local_lines": local,
+        "counted_once": counted_once,
+        "cap": cap,
+        "drift": drift,
+    }
+
+
+def scenario_row(scenario, sums, other, baseline_revenue, baseline_states):
+    delta = net_fiscal_impact(
+        sums["revenue"], baseline_revenue, chart_lines=other["local_lines"]
+    )
+    states = other["states"]
+    row = {
+        "scenario": scenario.to_dict(),
+        "diagnostics": shock_diagnostics(sums["shock"], other["settings"]),
+        "factor_shares": factor_shares(sums["factors"]),
+        "tanf_counted_once": {
+            **other["counted_once"],
+            "amount_removed_b": sums["removed_b"],
+        },
+        "social_security_cap": cap_diagnostics(sums["wages"], other["cap"]),
+        "state_deltas": _add_state_health(
+            _state_delta_rows(states, baseline_states), states, baseline_states
+        ),
+    }
+    metrics = results(scenario.label, sums["metrics"], other["distribution"])
+    row.update(_metrics_row(metrics))
+    row.update(_fiscal_row(delta))
+    row.update(_line_row(delta, row))
+    row.update(_health_row(delta))
+    row.update(_health_checks(sums.get("flags"), other["drift"]))
     return row
 
 
@@ -1144,6 +1196,107 @@ def _checked(microsim_factory, dataset_sha256, factory_settings):
     return factory
 
 
+def baseline_sums(baseline, year, capital_income_vars, fingerprint, *, dtype=np.longdouble):
+    check_columns(baseline)
+    check_parts(baseline)
+    counted_once = count_tanf_once(baseline, year)
+    metrics, distribution = _metric_parts(baseline, year)
+    health = _health_frame(baseline, year)
+    revenue, states, _ = _fiscal_sums(baseline, year, health)
+    denominators = health_tanf.medicaid_denominator_by_state(baseline, year)
+    metadata = {
+        **_metadata(baseline, year, capital_income_vars, fingerprint),
+        "health_programs": health_tanf.programs_metadata(baseline, year),
+        "labor_income_vars": list(LABOR_INCOME_VARS),
+        "tanf_counted_once": counted_once,
+    }
+    removed = _removed_tanf_b(baseline, year, counted_once["programs_removed"])
+    context, cap = context_sums(
+        baseline, year, capital_income_vars, LABOR_INCOME_VARS, dtype=dtype
+    )
+    flags, drift = _health_sums(baseline, baseline, year)
+    return {
+        "metrics": metrics,
+        "revenue": revenue,
+        "removed_b": removed,
+        "context": context,
+        **flags,
+    }, {
+        "distribution": distribution,
+        "states": states,
+        "medicaid_denominator_by_state": denominators,
+        "metadata": metadata,
+        "cap": cap,
+        "drift": drift,
+    }
+
+
+def baseline_payload(sums, other):
+    """Build the baseline row and the inputs each scenario needs."""
+    revenue = sums["revenue"]
+    metadata = other["metadata"]
+    row = {
+        "scenario": {"name": "Baseline", "label": "Baseline"},
+        "context": {
+            **context_row(sums["context"], other["cap"]),
+            **{name: revenue[key] / 1e9 for name, key in HEALTH_LEVELS},
+        },
+    }
+    row.update(_metrics_row(results("Baseline", sums["metrics"], other["distribution"])))
+    row.update(_health_checks(sums.get("flags"), other["drift"]))
+    return {
+        "row": row,
+        "revenue": revenue,
+        "states": other["states"],
+        "metadata": {
+            **metadata,
+            "tanf_counted_once": {
+                **metadata["tanf_counted_once"],
+                "amount_removed_b": sums["removed_b"],
+            },
+        },
+        "medicaid_denominator_by_state": other["medicaid_denominator_by_state"],
+    }
+
+
+def scenario_units(
+    scenarios=None,
+    capital_income_vars=CAPITAL_INCOME_VARS,
+    realization_sweep=REALIZATION_SWEEP,
+    include_capital_scope_sensitivity=True,
+    input_version="v1.0.1",
+):
+    """List checkpoint prefixes, scenarios and capital variables in run order."""
+    if scenarios is None:
+        scenarios = default_scenario_grid()
+    units = []
+
+    def add(key, scenario, scope=capital_income_vars):
+        if input_version == "v1.0.0":
+            scenario = replace(
+                scenario,
+                target_labor_share=JULY_TARGET_LABOR_SHARES[scenario.name],
+                cbo_growth_factor=JULY_CBO_GROWTH_FACTOR,
+            )
+        units.append((key, scenario, scope))
+
+    for scenario in scenarios:
+        add(f"grid:{scenario.label}", scenario)
+    for rate in realization_sweep or ():
+        add(
+            f"realization:{rate}",
+            build_scenario("Rapid", inequality="proportional", realization_rate=rate),
+        )
+    if include_capital_scope_sensitivity:
+        for name in ("Slow", "Moderate", "Rapid"):
+            add(
+                f"capital_scope:{name}",
+                build_scenario(name, inequality="proportional"),
+                CAPITAL_INCOME_VARS_EXCL_RETIREMENT,
+            )
+    return units
+
+
 @branch_arrays.sharing_where_ported()
 def _run_ai_scenarios(
     scenarios,
@@ -1165,8 +1318,6 @@ def _run_ai_scenarios(
     if input_version not in INPUT_VERSIONS:
         raise ValueError(f"Unknown Budget Lab input version {input_version!r}")
     budget = UnitBudget(max_new_units)
-    if scenarios is None:
-        scenarios = default_scenario_grid()
 
     if microsim_factory is None:
         if dataset_sha256 is not None or factory_settings is not None:
@@ -1200,72 +1351,26 @@ def _run_ai_scenarios(
         print(f"Baseline microsimulation for {year}...", flush=True)
 
     baseline_key = baseline_checkpoint_key(year, capital_income_vars)
-    cached_baseline = checkpoint.get(baseline_key)
-    if cached_baseline:
+    payload = checkpoint.get(baseline_key)
+    if payload:
         if verbose:
             print("  (from checkpoint)", flush=True)
-        baseline_row = cached_baseline["row"]
-        baseline_revenue = cached_baseline["revenue"]
-        baseline_states = cached_baseline["states"]
-        metadata = cached_baseline["metadata"]
-        denominator_by_state = cached_baseline.get("medicaid_denominator_by_state")
     else:
         budget.spend()
         baseline = microsim_factory()
-        check_columns(baseline)
-        check_parts(baseline)
-        counted_once = count_tanf_once(baseline, year)
-        baseline_metrics = extract_results(baseline, "Baseline", year=year)
-        health = _health_frame(baseline, year)
-        local_lines = reports_local_lines()
-        baseline_revenue = revenue_components(
-            baseline,
-            year=year,
-            health_frame=health,
-            local_lines=local_lines,
-            chart_lines=local_lines,
+        sums, other = baseline_sums(
+            baseline, year, capital_income_vars, fingerprint, dtype=float
         )
-        baseline_states = state_revenue_components(
-            baseline, year=year, health_frame=health
-        )
-        # None where the model prices each branch at the baseline itself.
-        denominator_by_state = health_tanf.medicaid_denominator_by_state(baseline, year)
-        metadata = {
-            **_metadata(baseline, year, capital_income_vars, fingerprint),
-            "health_programs": health_tanf.programs_metadata(baseline, year),
-            "labor_income_vars": list(LABOR_INCOME_VARS),
-            "tanf_counted_once": {
-                **counted_once,
-                "amount_removed_b": _removed_tanf_b(
-                    baseline, year, counted_once["programs_removed"]
-                ),
-            },
-        }
-        baseline_row = {
-            "scenario": {"name": "Baseline", "label": "Baseline"},
-            "context": {
-                **_baseline_context(
-                    baseline, year, capital_income_vars, LABOR_INCOME_VARS
-                ),
-                **{name: baseline_revenue[key] / 1e9 for name, key in HEALTH_LEVELS},
-            },
-        }
-        baseline_row.update(_metrics_row(baseline_metrics))
-        baseline_row.update(_health_checks(baseline, baseline, year))
-        del baseline, health
+        payload = baseline_payload(sums, other)
+        del baseline
         gc.collect()
-        append_checkpoint(
-            checkpoint_path,
-            baseline_key,
-            {
-                "row": baseline_row,
-                "revenue": baseline_revenue,
-                "states": baseline_states,
-                "metadata": metadata,
-                "medicaid_denominator_by_state": denominator_by_state,
-            },
-            checkpoint_fingerprint,
-        )
+        append_checkpoint(checkpoint_path, baseline_key, payload, checkpoint_fingerprint)
+
+    baseline_row = payload["row"]
+    baseline_revenue = payload["revenue"]
+    baseline_states = payload["states"]
+    metadata = payload["metadata"]
+    denominator_by_state = payload.get("medicaid_denominator_by_state")
 
     # The baseline can be shared across vintages. Describe this invocation.
     july = input_version == "v1.0.0"
@@ -1296,14 +1401,24 @@ def _run_ai_scenarios(
         )
         print("\nScenario grid:", flush=True)
 
-    def run_one(key, scenario, scope=capital_income_vars):
-        if july:
-            scenario = replace(
-                scenario,
-                target_labor_share=JULY_TARGET_LABOR_SHARES[scenario.name],
-                cbo_growth_factor=JULY_CBO_GROWTH_FACTOR,
-            )
-        return _run_one(
+    rows = []
+    sensitivities = {}
+    units = scenario_units(
+        scenarios, capital_income_vars, realization_sweep,
+        include_capital_scope_sensitivity, input_version,
+    )
+    for key, scenario, scope in units:
+        target = rows
+        if key.startswith("realization:"):
+            if verbose and "realization" not in sensitivities:
+                print("\nRealization sweep (Rapid / proportional):", flush=True)
+            target = sensitivities.setdefault("realization", [])
+        elif key.startswith("capital_scope:"):
+            name = "capital_scope_excluding_retirement"
+            if verbose and name not in sensitivities:
+                print("\nCapital scope sensitivity (retirement excluded):", flush=True)
+            target = sensitivities.setdefault(name, [])
+        row = _run_one(
             scenario,
             baseline_revenue,
             baseline_states,
@@ -1318,34 +1433,7 @@ def _run_ai_scenarios(
             unit_budget=budget,
             medicaid_denominator_by_state=denominator_by_state,
         )
-
-    rows = [run_one(f"grid:{scenario.label}", scenario) for scenario in scenarios]
-    sensitivities = {}
-
-    if realization_sweep:
-        if verbose:
-            print("\nRealization sweep (Rapid / proportional):", flush=True)
-        sensitivities["realization"] = [
-            run_one(
-                f"realization:{rate}",
-                build_scenario(
-                    "Rapid", inequality="proportional", realization_rate=rate
-                ),
-            )
-            for rate in realization_sweep
-        ]
-
-    if include_capital_scope_sensitivity:
-        if verbose:
-            print("\nCapital scope sensitivity (retirement excluded):", flush=True)
-        sensitivities["capital_scope_excluding_retirement"] = [
-            run_one(
-                f"capital_scope:{name}",
-                build_scenario(name, inequality="proportional"),
-                CAPITAL_INCOME_VARS_EXCL_RETIREMENT,
-            )
-            for name in ("Slow", "Moderate", "Rapid")
-        ]
+        target.append(row)
 
     return {
         "year": year,
