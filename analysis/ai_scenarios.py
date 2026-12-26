@@ -190,7 +190,8 @@ class AIScenario:
         inequality: Choose "compressive" or "expansive" only at nonnegative
             excess growth, "proportional" or "none" to preserve the spread,
             or "explicit" to set it directly.
-        explicit_lambda: Supply a finite positive multiplier only with "explicit".
+        explicit_lambda: Multiplier on the spread of log labor income, finite and
+            above 0. Set it only with "explicit".
         realization_rate: Fraction of the incremental capital flow that reaches
             the individual tax base. 1.0 reproduces the Budget Lab assumption.
         hold_shares_fixed: If True, both factors grow at g_Y instead of at
@@ -546,7 +547,7 @@ def apply_ai_scenario(
 
 def shock_sums(
     baseline, branch_name, scenario, year, capital_income_vars,
-    labor_income_vars, legacy_built_labor_only=None, *, dtype=float,
+    labor_income_vars, legacy_built_labor_only=None,
 ):
     """Apply the shock and keep its totals separate from its settings."""
     if labor_income_vars is None:
@@ -564,7 +565,7 @@ def shock_sums(
     components, combined_labor, labor_weights = _labor_totals(
         baseline, year, labor_income_vars
     )
-    baseline_labor_total = (combined_labor * labor_weights).sum(dtype=dtype)
+    baseline_labor_total = float((combined_labor * labor_weights).sum())
 
     shocked_labor = rescale_labor_income(
         combined_labor,
@@ -621,15 +622,15 @@ def shock_sums(
             shocked_capital = capital_part * (1 + capital_growth)
             shocked_labor_part = labor_part * (1 + scenario.labor_growth)
             shocked = shocked_capital + shocked_labor_part
-            baseline_capital_total += (capital_part * weights).sum(dtype=dtype)
+            baseline_capital_total += float((capital_part * weights).sum())
             passthrough_parts = {
-                "labor": (shocked_labor_part * weights).sum(dtype=dtype),
-                "capital": (shocked_capital * weights).sum(dtype=dtype),
+                "labor": float((shocked_labor_part * weights).sum()),
+                "capital": float((shocked_capital * weights).sum()),
             }
         else:
             shocked = shocked_capital = positive * (1 + capital_growth)
-            baseline_capital_total += (positive * weights).sum(dtype=dtype)
-        shocked_capital_total += (shocked_capital * weights).sum(dtype=dtype)
+            baseline_capital_total += float((positive * weights).sum())
+        shocked_capital_total += float((shocked_capital * weights).sum())
 
         branch.set_input(var, year, np.where(values > 0, shocked, values))
         if move_related:
@@ -640,7 +641,7 @@ def shock_sums(
 
     sums = {
         "baseline_positive_labor": baseline_labor_total,
-        "shocked_positive_labor": (shocked_labor * labor_weights).sum(dtype=dtype),
+        "shocked_positive_labor": float((shocked_labor * labor_weights).sum()),
         "baseline_positive_capital": baseline_capital_total,
         "shocked_positive_capital": shocked_capital_total,
     }
@@ -723,15 +724,15 @@ def modelled_factor_shares(
 
 
 def factor_sums(
-    sim, year, capital_income_vars, labor_income_vars, passthrough_parts=None, *, dtype=float
+    sim, year, capital_income_vars, labor_income_vars, passthrough_parts=None
 ):
     _, combined_labor, labor_weights = _labor_totals(sim, year, labor_income_vars)
-    labor_total = (combined_labor * labor_weights).sum(dtype=dtype)
+    labor_total = float((combined_labor * labor_weights).sum())
 
     capital_total = 0.0
     for var in capital_income_vars:
         values, weights = _weighted(sim.calculate(var, period=year))
-        positive_total = (np.where(values > 0, values, 0) * weights).sum(dtype=dtype)
+        positive_total = float((np.where(values > 0, values, 0) * weights).sum())
         if var == PASSTHROUGH_VAR and passthrough_parts is not None:
             parts_total = passthrough_parts["labor"] + passthrough_parts["capital"]
             if not np.isclose(
@@ -764,17 +765,7 @@ def factor_shares(sums):
     }
 
 
-def social_security_cap_diagnostics(sim, year=TARGET_YEAR):
-    """Share of wage income above the Social Security taxable maximum.
-
-    The Budget Lab attributes their falling payroll receipts under expansive
-    inequality to labor income crossing the cap. This exposes the same margin
-    so the mechanism can be checked rather than asserted.
-    """
-    return cap_diagnostics(*cap_sums(sim, year))
-
-
-def cap_sums(sim, year, *, dtype=float):
+def cap_sums(sim, year):
     values, weights = _weighted(sim.calculate("employment_income", period=year))
     cap = float(
         sim.tax_benefit_system.parameters(
@@ -785,13 +776,19 @@ def cap_sums(sim, year, *, dtype=float):
     above = np.maximum(values - cap, 0)
     return {
         "wages": float((positive * weights).sum()),
-        "above": (above * weights).sum(dtype=dtype),
+        "above": float((above * weights).sum()),
         "workers_above": float(weights[values > cap].sum()),
         "workers": float(weights[values > 0].sum()),
     }, cap
 
 
 def cap_diagnostics(sums, cap):
+    """Share of wage income above the Social Security taxable maximum.
+
+    The Budget Lab attributes their falling payroll receipts under expansive
+    inequality to labor income crossing the cap. This exposes the same margin
+    so the mechanism can be checked rather than asserted.
+    """
     above = float(sums["above"])
     return {
         "social_security_cap": cap,
