@@ -206,7 +206,7 @@ def report(whole, grouped, gap):
     else:
         # Households' gaps can cancel in every total. Without the amount: it can
         # be one household's whole income, and logs are public.
-        found.insert(0, "a household's income: a gap of a cent or more")
+        found.insert(0, "a household's income: no match to the cent")
     for problem in found[:60]:
         print(f"  DIFFERS {problem}")
     print(f"{len(found)} differences")

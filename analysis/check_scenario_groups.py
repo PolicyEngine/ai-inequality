@@ -89,7 +89,7 @@ def report(whole, grouped, gap):
         print(f"Largest household income gap beyond rounding in dollars {gap:.9g}")
     else:
         # Without the amount: it can be one household's whole income.
-        problems.insert(0, "a household's income differs by a cent or more beyond rounding")
+        problems.insert(0, "a household's income: no match to the cent beyond rounding")
     for problem in problems:
         print(problem)
     return int(bool(problems))

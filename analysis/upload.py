@@ -545,7 +545,9 @@ def _fields(fields):
 
 
 #: Fields that can hold None: two on an engine without that test, and the labor
-#: income that a scenario leaves unchanged, where it has no spread or no such income.
+#: income that a scenario leaves unchanged (``ai_scenarios.labor_crossover_income``):
+#: None without a spread, without positive weighted labor income, or where that
+#: income is too large or too small for a float.
 MAY_BE_NONE = frozenset({
     "federal_match_check", "medicaid_relative_index_max_abs_diff", "labor_crossover_income",
 })
