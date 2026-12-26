@@ -58,10 +58,10 @@ def set_labor_income(baseline, branch, variable, year, values):
         else:
             gap = np.abs(built - before)
             if gap.size and float(gap.max()) > 1e-6:
+                # Without the amount: it can be one person's wage, and logs are public.
                 raise ValueError(
-                    f"{variable} differs from {stored} by up to {float(gap.max()):,.2f} "
-                    "in the baseline, so a labor supply response is active; the shift "
-                    "can't set both"
+                    f"{variable} differs from {stored} in the baseline, so a labor "
+                    "supply response is active; the shift can't set both"
                 )
     if stored is not None:
         branch.set_input(stored, year, values)

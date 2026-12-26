@@ -1382,8 +1382,11 @@ def test_the_comparison_walks_every_number():
 def test_the_comparison_fails_on_a_household_s_income(gap, capsys):
     # One household's gap can cancel another's in every total.
     assert check_state_groups.report({}, {}, 0.009) == 0
+    capsys.readouterr()
     assert check_state_groups.report({}, {}, gap) == 1
-    assert "DIFFERS a household's income" in capsys.readouterr().out
+    printed = capsys.readouterr().out
+    assert "DIFFERS a household's income" in printed
+    assert str(gap) not in printed and f"{gap:,.6f}" not in printed
 
 
 def test_a_missing_income_is_a_gap():

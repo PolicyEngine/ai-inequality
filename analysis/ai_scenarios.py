@@ -400,7 +400,18 @@ def _labor_log_normalization(values, weights, lam):
     )
 
 
-def rescale_labor_income(values, weights, growth, lam):
+def spread_totals(values, weights, lam):
+    """Sum positive labor and its change under the power alone."""
+    use = (values > 0) & (weights > 0)
+    y = values[use]
+    base = y * weights[use]
+    return {
+        "base": float(base.sum()),
+        "change": float((base * np.expm1((lam - 1) * np.log(y))).sum()),
+    }
+
+
+def rescale_labor_income(values, weights, growth, lam, log_normalization=None):
     """Return labor income after an aggregate shock and a spread change.
 
     Applies ln Y1_i = mu1 + lambda (ln Y0_i - mu0) to units with positive
@@ -421,11 +432,11 @@ def rescale_labor_income(values, weights, growth, lam):
         return out
 
     factor = 1 + growth
-    normalization = (
-        _labor_log_normalization(values, weights, lam)
-        if lam != 1.0 and factor != 0
-        else None
-    )
+    normalization = None
+    if lam != 1.0 and factor != 0:
+        normalization = log_normalization
+        if normalization is None:
+            normalization = _labor_log_normalization(values, weights, lam)
     if normalization is None:
         out[positive] = values[positive] * factor
         return out
@@ -468,7 +479,11 @@ def labor_crossover_income(values, weights, growth, lam):
     if lam == 1.0 or growth <= -1:
         return None
     normalization = _labor_log_normalization(values, weights, lam)
-    if normalization is None:
+    return _crossover(growth, lam, normalization)
+
+
+def _crossover(growth, lam, normalization):
+    if normalization is None or lam == 1 or growth <= -1:
         return None
 
     with np.errstate(over="ignore", under="ignore"):
@@ -547,7 +562,7 @@ def apply_ai_scenario(
 
 def shock_sums(
     baseline, branch_name, scenario, year, capital_income_vars,
-    labor_income_vars, legacy_built_labor_only=None,
+    labor_income_vars, legacy_built_labor_only=None, log_normalization=None,
 ):
     """Apply the shock and keep its totals separate from its settings."""
     if labor_income_vars is None:
@@ -567,11 +582,15 @@ def shock_sums(
     )
     baseline_labor_total = float((combined_labor * labor_weights).sum())
 
+    lam = scenario.inequality_lambda
+    if lam != 1 and log_normalization is None:
+        log_normalization = _labor_log_normalization(combined_labor, labor_weights, lam)
     shocked_labor = rescale_labor_income(
         combined_labor,
         labor_weights,
         scenario.labor_growth,
-        scenario.inequality_lambda,
+        lam,
+        log_normalization,
     )
 
     # Split the new person-level total back across wages and each kind of
@@ -640,6 +659,9 @@ def shock_sums(
             related_inputs += scale_parts(baseline, branch, year, var, factor)
 
     sums = {
+        "labor_power_change": (
+            spread_totals(combined_labor, labor_weights, lam)["change"] if lam != 1 else 0.0
+        ),
         "baseline_positive_labor": baseline_labor_total,
         "shocked_positive_labor": float((shocked_labor * labor_weights).sum()),
         "baseline_positive_capital": baseline_capital_total,
@@ -656,12 +678,7 @@ def shock_sums(
         "inequality_lambda": scenario.inequality_lambda,
         "labor_income_vars": list(labor_income_vars),
         "capital_income_vars": list(capital_income_vars),
-        "labor_crossover_income": labor_crossover_income(
-            combined_labor,
-            labor_weights,
-            scenario.labor_growth,
-            scenario.inequality_lambda,
-        ),
+        "labor_crossover_income": _crossover(scenario.labor_growth, lam, log_normalization),
     }
     return branch, sums, settings
 

@@ -22,7 +22,7 @@ method by which states are present, or if the file would hold a field that
 
 Cutting, pooling and adding up know nothing of the income shift.
 ``_run_group``, ``_simulate_level``, ``_level_from_groups`` and
-``check_one_factor`` do, so the 2030 scenarios need their own.
+``check_one_factor`` do; ``run_scenario_unit`` holds the 2030 scenarios' own.
 """
 
 from __future__ import annotations
@@ -310,12 +310,12 @@ def _group_tasks(plan, constants, levels, folder, intervals, parameter_overrides
         }
 
 
-def _run_in_process_of_its_own(task):
+def _run_in_process_of_its_own(task, module="analysis.run_unit"):
     """``run_group`` in a fresh process, whose memory goes back when it ends. Retries once."""
     path = f"{task['sums']}.task"
     with open(path, "w") as out:
         json.dump(task, out)
-    command = [sys.executable, "-m", "analysis.run_unit", "--one-group", path]
+    command = [sys.executable, "-m", module, "--one-group", path]
     try:
         for attempt in (1, 2):
             done = subprocess.run(command, cwd=ROOT)
@@ -659,6 +659,7 @@ def main(argv=None):
     with open(args.constants) as source:
         constants = json.load(source)
     upload.check(constants, upload.CONSTANTS, "the constants file")
+    national_constants.require_study(constants, "income_shift")
     if constants["dataset_end_year"] != national_constants.end_year(args, constants["study"]):
         parser.error(f"the first pass aged the data to {constants['dataset_end_year']}")
     levels = check_levels(levels, args.intervals)
