@@ -627,9 +627,16 @@ COMMON_OTHER = {"states": LEVEL["states"], "cap": NUMBER, "drift": NUMBER,
 AI_OTHER = {**COMMON_OTHER, "counted_once": COUNTED, "settings": SETTINGS}
 BASE_OTHER = {**COMMON_OTHER, **PROGRAM_LISTS}
 AI_KEYS = _texts("key checkpoint_key")
+AI_INTERVAL = {
+    **{k: v for k, v in INTERVAL.items() if k != "shift_pct"},
+    "revenue": _numbers("total_rev_change_with_health_b standard_error_b") | {"interval_95_b": RANGE},
+    "states": By(STATES, _numbers("state_net_change_with_health_and_tanf_b standard_error_b")
+                 | {"interval_95_b": RANGE}),
+}
 #: ``run_scenario_unit``'s file, for the baseline or a scenario.
 AI_UNIT = {
     **AI_KEYS, "study": TEXT, **_numbers("year dataset_end_year"),
+    "interval": AI_INTERVAL,
     "groups": UNIT["groups"], "metadata": AI_METADATA, "constants": AI_CONSTANTS,
     "sums": {**BASE_SUMS, **AI_SUMS}, "other": {**BASE_OTHER, **AI_OTHER},
 }
@@ -710,6 +717,10 @@ AI_SCENARIOS = {
 }
 
 
+AI_INTERVALS = {
+    "year": NUMBER, "metadata": AI_SCENARIOS["metadata"],
+    "intervals": Rows({"key": TEXT, **AI_INTERVAL}, 60, 1),
+}
 AI_TRANSFERS = {
     "year": NUMBER,
     "metadata": {

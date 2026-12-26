@@ -17,6 +17,7 @@ from . import compute_ai_scenarios as runner
 from . import compute_transfer_detail as transfers
 from . import join_units, national_constants, run_scenario_unit, state_groups, upload
 from .run_record import DIRTY, without_location
+from .run_unit import compare_interval
 
 
 def check_states(sums, states, repays):
@@ -80,6 +81,10 @@ def check_unit(unit, scenario, scope, committed, flags, repays):
         upload.check(unit[name], fields)
         problems += upload.missing(unit[name], fields, name)
     problems += upload.missing(constants["totals"], upload.AI_TOTALS, "constants")
+    if "interval" in unit:
+        if scenario is None:
+            raise ValueError("baseline cannot hold an interval")
+        problems += upload.missing(unit["interval"], upload.AI_INTERVAL, "interval")
     for pair in constants["totals"]["spreads"].values():
         problems += upload.missing(pair, upload.AI_TOTALS["spreads"].each, "spread")
     if problems:
@@ -194,13 +199,51 @@ def _join(saved, units, committed):
 
     def row_for(key, scenario, scope):
         unit = by_key[key]
-        return runner.scenario_row(scenario, unit["sums"], unit["other"],
-                                   baseline["revenue"], baseline["states"])
+        row = runner.scenario_row(scenario, unit["sums"], unit["other"],
+                                  baseline["revenue"], baseline["states"])
+        if "interval" in unit:
+            try:
+                check_interval(unit["interval"], baseline["row"], row)
+            except ValueError as error:
+                raise ValueError(f"{key} interval: {error}") from None
+        return row
 
     return runner.scenario_file(
         base["year"], baseline["row"], baseline["metadata"], units, row_for,
         min(u["metadata"]["run_date"] for u in saved),
     )
+
+
+def check_interval(interval, baseline, row):
+    """Compare against the lines that include health and TANF."""
+    national = "total_rev_change_with_health_b"
+    state = "state_net_change_with_health_and_tanf_b"
+    rate = baseline["spm_poverty_rate"]
+    expected = {
+        national: row[national],
+        "poverty rate": 100 * rate,
+        "poverty change": 100 * (row["spm_poverty_rate"] - rate),
+        **{f"{code} {state}": s[state] for code, s in row["state_deltas"].items()},
+    }
+    measured = {
+        national: interval["revenue"][national],
+        "poverty rate": interval["poverty"]["baseline_poverty_percent"],
+        "poverty change": interval["poverty"]["change_points"],
+        **{f"{code} {state}": s[state] for code, s in interval["states"].items()},
+    }
+    compare_interval(expected, measured)
+
+
+def interval_file(saved, joined):
+    """Keep summaries separate from the scenario rows."""
+    by_key = {u["key"]: u["interval"] for u in saved if "interval" in u}
+    if not by_key:
+        raise ValueError("no unit holds an interval")
+    order = joined["metadata"]["state_groups"]["units"]
+    return {
+        "year": joined["year"], "metadata": joined["metadata"],
+        "intervals": [{"key": u["key"], **by_key[u["key"]]} for u in order if u["key"] in by_key],
+    }
 
 
 def transfer_file(saved, joined):
@@ -230,6 +273,7 @@ def main(argv=None):
     parser.add_argument("files", nargs="+")
     parser.add_argument("--units")
     parser.add_argument("--transfer-output")
+    parser.add_argument("--intervals-output")
     args = parser.parse_args(argv)
     units = runner.scenario_units()
     if args.units is not None:
@@ -245,6 +289,8 @@ def main(argv=None):
             saved.append(json.load(source))
     joined = join(saved, units)
     outputs = [(joined, args.output, upload.AI_SCENARIOS)]
+    if args.intervals_output:
+        outputs.append((interval_file(saved, joined), args.intervals_output, upload.AI_INTERVALS))
     if args.transfer_output:
         outputs.append((transfer_file(saved, joined), args.transfer_output, upload.AI_TRANSFERS))
     for value, path, fields in outputs:
