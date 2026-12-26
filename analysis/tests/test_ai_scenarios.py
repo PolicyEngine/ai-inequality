@@ -329,7 +329,7 @@ class TestCalibrationProperties:
         assert scenario.capital_growth == scenario.gdp_growth
         assert scenario.labor_growth == scenario.gdp_growth
 
-    @given(annual=GROWTH, theta_l1=SHARES)
+    @given(annual=st.floats(0.019, 0.08), theta_l1=SHARES)
     def test_compressive_and_expansive_lambdas_are_symmetric(self, annual, theta_l1):
         compressive = AIScenario(
             "Rapid", annual, target_labor_share=theta_l1, inequality="compressive"
@@ -340,6 +340,35 @@ class TestCalibrationProperties:
         assert compressive.inequality_lambda + expansive.inequality_lambda == (
             pytest.approx(2.0, abs=1e-15)
         )
+
+
+@pytest.mark.parametrize("variant", ["compressive", "expansive"])
+def test_named_spreads_require_nonnegative_excess_growth(variant):
+    with pytest.raises(ValueError, match="explicit"):
+        AIScenario("Below baseline", 0.01, 0.5, variant)
+    flat = AIScenario("Flat", 0, 0.5, variant, cbo_growth_factor=1)
+    assert flat.inequality_lambda == 1
+
+
+@pytest.mark.parametrize("variant, sensitivity", [("compressive", 1), ("expansive", -2)])
+def test_named_spreads_require_positive_lambda(variant, sensitivity):
+    with pytest.raises(ValueError, match="explicit"):
+        AIScenario(
+            "Double", 1, 0.5, variant, horizon_years=1,
+            cbo_growth_factor=1, inequality_sensitivity=sensitivity,
+        )
+
+
+@pytest.mark.parametrize("value", [None, True, False, 0, -1, np.inf, -np.inf, np.nan, "1"])
+def test_explicit_spread_requires_positive_finite_number(value):
+    with pytest.raises(ValueError, match="explicit_lambda"):
+        build_scenario("Rapid", inequality="explicit", explicit_lambda=value)
+
+
+@pytest.mark.parametrize("variant", ["none", "proportional", "compressive", "expansive"])
+def test_only_explicit_accepts_a_spread(variant):
+    with pytest.raises(ValueError, match="explicit"):
+        build_scenario("Rapid", inequality=variant, explicit_lambda=1.05)
 
 
 class TestScenarioVariants:

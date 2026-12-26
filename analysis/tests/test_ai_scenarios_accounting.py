@@ -347,6 +347,58 @@ def _all_rows(result):
 # --- 1. Specified service self-employment income ----------------------------------
 
 
+@pytest.mark.parametrize("fixed", [False, True])
+def test_explicit_spreads_have_distinct_labels_and_keys(fixed):
+    labels, keys = set(), set()
+    for value in (1.05, float(np.nextafter(1.05, 2))):
+        scenario = build_scenario(
+            "Rapid", inequality="explicit", explicit_lambda=value, hold_shares_fixed=fixed
+        )
+        payload = scenario.to_dict()
+        assert payload.keys() == RAPID.to_dict().keys()
+        assert payload["inequality"] == "explicit"
+        assert payload["inequality_lambda"] == value
+        prefix = "Rapid / shares fixed" if fixed else "Rapid"
+        assert scenario.label == f"{prefix} / spread {value}"
+        labels.add(scenario.label)
+        keys.add(runner.scenario_checkpoint_key("u", scenario, CAPITAL_INCOME_VARS))
+    assert len(labels) == len(keys) == 2
+
+
+@pytest.mark.parametrize(
+    "annual, share, spread", [(0, 0.45, 0.8), (0.03, 0.65, 1.2), (0, 0.56, 1.1)]
+)
+def test_explicit_spread_with_falling_output_or_capital(annual, share, spread):
+    from analysis.labor_inputs import BUSINESS_WAGE_BILLS
+
+    scenario = ai_scenarios.AIScenario(
+        "Custom", annual, share, "explicit", explicit_lambda=spread
+    )
+    baseline = Simulation(System(SINGLE))
+    for name in ("tip_income", *BUSINESS_WAGE_BILLS):
+        baseline.tax_benefit_system.variables[name] = SimpleNamespace(adds=None)
+        baseline.inputs[name] = np.array([100.0, 200.0, 300.0])
+    branch, diagnostics = apply_ai_scenario(baseline, "ai", scenario)
+    before = modelled_factor_shares(baseline)
+    after = modelled_factor_shares(
+        branch, passthrough_parts=diagnostics["passthrough_parts"]
+    )
+    for factor, growth in (
+        ("labor", scenario.labor_growth), ("capital", scenario.capital_growth)
+    ):
+        key = f"positive_{factor}_income"
+        assert after[key] == pytest.approx(before[key] * (1 + growth))
+    ratios = branch.inputs["employment_income"] / INPUTS["employment_income"]
+    assert (ratios[-1] > ratios[0]) == (spread > 1)
+    np.testing.assert_allclose(
+        branch.inputs["tip_income"], baseline.inputs["tip_income"] * ratios, rtol=1e-6
+    )
+    for name in BUSINESS_WAGE_BILLS:
+        np.testing.assert_allclose(
+            branch.inputs[name], baseline.inputs[name] * (1 + scenario.labor_growth)
+        )
+
+
 def test_specified_service_income_is_labor_income():
     assert LABOR_INCOME_VARS == (
         "employment_income",
@@ -1031,6 +1083,17 @@ def test_the_engine_counts_tanf_once(engine_simulation):
     # The package's shared system still has its own list.
     fresh = engine_simulation()
     assert health_tanf.adds(fresh, "household_state_benefits", 2026) == listed
+
+
+def test_engine_explicit_matches_expansive(engine_simulation):
+    expansive = build_scenario("Rapid", inequality="expansive")
+    explicit = build_scenario(
+        "Rapid", inequality="explicit", explicit_lambda=expansive.inequality_lambda
+    )
+    sim = engine_simulation()
+    _, expected = apply_ai_scenario(sim, "expansive", expansive, year=2026)
+    _, actual = apply_ai_scenario(sim, "explicit", explicit, year=2026)
+    assert actual == expected
 
 
 def test_the_engine_stores_specified_service_income(engine_simulation):
