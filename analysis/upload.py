@@ -665,7 +665,8 @@ AI_ROW = {
 AI_SCENARIOS = {
     "year": NUMBER,
     "metadata": {
-        **AI_METADATA, "tanf_counted_once": TANF, "budget_lab_version": VERSION,
+        **AI_METADATA, "tanf_counted_once": TANF,
+        "budget_lab_version": Match(r"v1\.0\.1", "the October input version"),
         **_numbers("shock_revision output_revision"),
         "state_groups": {
             "dataset_end_year": NUMBER, "code_commit": COMMIT, "national_totals": AI_TOTALS,

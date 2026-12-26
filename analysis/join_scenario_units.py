@@ -30,6 +30,11 @@ def check_states(sums, states, repays):
 
 def check_unit(unit, scenario, scope, committed, flags, repays):
     constants, meta = unit["constants"], unit["metadata"]
+    required = set(upload.AI_METADATA)
+    if scenario:
+        required -= {"health_programs", "tanf_counted_once"}
+    if not required <= meta.keys() or not upload.AI_CONSTANTS.keys() <= constants.keys():
+        raise ValueError("incomplete metadata or constants")
     national_constants.require_study(unit, "ai_scenarios")
     run_scenario_unit.normalization(constants, scenario)
     if unit["checkpoint_key"] != run_scenario_unit.checkpoint(unit["key"], scenario, scope):
@@ -43,6 +48,12 @@ def check_unit(unit, scenario, scope, committed, flags, repays):
             or meta["policyengine_bundle"]["runtime_dataset_sha256"] != meta["dataset_sha256"]):
         raise ValueError("dataset sha256 differs")
     problems = national_constants.record_problems(constants, meta, unit["dataset_end_year"])
+    problems += upload.missing(constants["metadata"], upload.RUN, "constants.metadata")
+    for k in ("packages", "runtime_revision", "digest", "legacy_input_renames",
+              "net_income_excluded_benefits"):
+        problems += upload.missing(fingerprint.get(k), upload.FINGERPRINT[k], k)
+    if scenario is None:
+        problems += upload.missing(meta["tanf_counted_once"], upload.COUNTED, "tanf_counted_once")
     sums = dict(upload.AI_SUMS if scenario else upload.BASE_SUMS)
     if not flags:
         del sums["flags"]
@@ -71,6 +82,13 @@ def shared(unit):
 
 
 def join(saved, units=None, committed=True):
+    try:
+        return _join(saved, units, committed)
+    except (KeyError, TypeError) as error:
+        raise ValueError("incomplete scenario unit") from error
+
+
+def _join(saved, units, committed):
     """Check each unit and build the rows in the requested study's order."""
     units = runner.scenario_units() if units is None else units
     expected = run_scenario_unit.keys(units)

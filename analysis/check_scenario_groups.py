@@ -17,9 +17,8 @@ from .join_sweep import leaves
 def differences(whole, grouped):
     """Compare every entry except the date and the record of grouping."""
     def entries(result):
-        metadata = {k: v for k, v in result["metadata"].items()
-                    if k not in ("state_groups", "run_date")}
-        return dict(leaves({**result, "metadata": metadata}))
+        return {path: value for path, value in leaves(result)
+                if path != "metadata.run_date" and not path.startswith("metadata.state_groups")}
 
     left, right = entries(whole), entries(grouped)
     problems = [f"{path} missing" for path in sorted(left.keys() ^ right.keys())]
