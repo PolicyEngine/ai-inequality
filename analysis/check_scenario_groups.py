@@ -5,7 +5,7 @@
 
 It needs the memory of a whole run, so it is for a small file or a large machine.
 It prints the names of the fields that differ and the sizes of the gaps, never a
-poverty rate or an income share.
+poverty rate, an income share or an amount that could be one household's income.
 """
 
 import argparse
@@ -85,10 +85,14 @@ def report(whole, grouped, gap):
     """Print what differs. Returns 1 if anything does."""
     problems, largest = differences(whole, grouped)
     print(f"Largest passing gap in field units {largest:.9g}")
-    print(f"Largest household income gap beyond rounding in dollars {gap:.9g}")
+    if gap < HOUSEHOLD_TOLERANCE:
+        print(f"Largest household income gap beyond rounding in dollars {gap:.9g}")
+    else:
+        # Without the amount: it can be one household's whole income.
+        problems.insert(0, "a household's income differs by a cent or more beyond rounding")
     for problem in problems:
         print(problem)
-    return int(bool(problems) or not gap < HOUSEHOLD_TOLERANCE)
+    return int(bool(problems))
 
 
 def main(argv=None):

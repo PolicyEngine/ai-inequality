@@ -41,7 +41,7 @@ def keys(units=None):
 
 
 def checkpoint(key, scenario, scope):
-    """The key a whole run saves the unit under. It names every setting of the scenario."""
+    """The key a whole run saves the unit under, with a digest of the scenario's settings."""
     if scenario is None:
         return runner.baseline_checkpoint_key(YEAR, scope)
     return runner.scenario_checkpoint_key(key, scenario, scope, YEAR)
@@ -50,8 +50,8 @@ def checkpoint(key, scenario, scope):
 def normalization(constants, scenario):
     """The log of the national constant that rescales a wage spread.
 
-    None without a spread, and in a country without labor income: a whole run
-    then scales by growth alone.
+    None without a spread, and in a country without positive weighted labor
+    income: a whole run then scales by growth alone.
     """
     national.require_study(constants, "ai_scenarios")
     if scenario is None or scenario.inequality_lambda == 1:
@@ -163,7 +163,7 @@ def combine(parts):
     if None in drifts:
         raise ValueError("missing Medicaid drift")
     if "settings" in others[0]:
-        # A group where nobody has a type of income lists a stored input that
+        # A group where nobody has a type of income can list a stored input that
         # the country doesn't, so keep the names that every group lists.
         names = [o["settings"]["labor_stored_inputs_set"] for o in others]
         common = [k for k in names[0] if all(k in group for group in names)]
@@ -212,7 +212,11 @@ def assemble(plan, constants, key, groups, units=None, keep_pooled=None):
 
 def run_unit(plan, constants, key, folder, units=None, parameter_overrides=None,
              keep_pooled=None, run=None):
-    """The unit's results. The household columns stay in ``folder`` and don't outlive the call."""
+    """The unit's results.
+
+    The household columns' files stay in ``folder`` and go when the call ends.
+    With ``keep_pooled`` the caller keeps the pooled columns in memory.
+    """
     scenario, scope = keys(units)[key]
     norm = normalization(constants, scenario)
     source = plan["source"]

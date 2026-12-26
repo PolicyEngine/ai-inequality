@@ -3,9 +3,11 @@
 import gc
 import json
 import resource
+import subprocess
 import tempfile
 import time
 from copy import deepcopy
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -97,7 +99,18 @@ def test_missing_or_foreign_group(runs):
         unit.assemble(plan, constants, KEY, other, UNITS)
 
 
-def test_the_commands_run_each_group_in_its_own_process(tmp_path, capfd):
+def test_the_commands_run_each_group_in_its_own_process(tmp_path, monkeypatch):
+    started = []
+    run = subprocess.run
+
+    def record(command, **options):
+        if "--one-group" in command:
+            started.append(command[1:])
+        return run(command, **options)
+
+    monkeypatch.setattr(unit.shared.subprocess, "run", record)
+    # The test may run on uncommitted code.
+    monkeypatch.setattr(joining, "join", partial(joining.join, committed=False))
     path = made_up_states.write(tmp_path / "small.h5", made_up_states.tables(110, seed=1))
     work, out = tmp_path / "work", tmp_path / "out"
     options = ["--dataset", str(path), "--groups", "2", "--work-dir", str(work)]
@@ -106,16 +119,18 @@ def test_the_commands_run_each_group_in_its_own_process(tmp_path, capfd):
         [*options, "--study", "ai_scenarios", "--output", constants]
     ) == 0
     key = "grid:Rapid / compressive"
-    saved = []
+    files = []
     for i, name in enumerate(("baseline", key)):
-        output = out / f"{i}.json"
+        files.append(str(out / f"{i}.json"))
         assert unit.main([*options, "--constants", constants, "--unit", name,
-                          "--output", str(output)]) == 0
-        saved.append(json.loads(output.read_text()))
-    assert f"{key}, group 2 of 2" in capfd.readouterr().out
+                          "--output", files[-1]]) == 0
+    # Two groups for each unit, each from a task of its own.
+    assert len({command[-1] for command in started}) == len(started) == 4
+    assert all(command[:2] == ["-m", "analysis.run_scenario_unit"] for command in started)
     assert list(work.iterdir()) == []
-    units = [u for u in runner.scenario_units() if u[0] == key]
-    assert len(joining.join(saved, units, committed=False)["scenarios"]) == 1
+    assert joining.main([str(out / "part.json"), *files, "--units", f"baseline,{key}"]) == 0
+    joined = json.loads((out / "part.json").read_text())
+    assert [row["scenario"]["label"] for row in joined["scenarios"]] == ["Rapid / compressive"]
 
 
 def test_wrong_order(runs):

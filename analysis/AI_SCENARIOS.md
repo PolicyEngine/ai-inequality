@@ -504,9 +504,10 @@ labor income landed on its target.
 `python -m analysis.emit_paper_values` regenerates the paper's values.
 
 A data file too large for one machine's memory runs in groups of whole states, on
-an engine that prices Medicaid at the baseline itself (policyengine-us 2.x). A
-first pass adds up the national totals, each unit is the baseline or one scenario,
-and the last command joins the units into the same file a whole run writes:
+an engine that prices Medicaid at the baseline itself (policyengine-us 2.180.1 or
+later). A first pass adds up the national totals. The second command runs one
+unit, so repeat it with another `--output` for `baseline` and for each of the 20
+scenarios (`--help` lists their names). The last command joins the 21 files:
 
 ```bash
 python -m analysis.national_constants --study ai_scenarios \
@@ -516,6 +517,8 @@ python -m analysis.run_scenario_unit --dataset PATH.h5 --constants OUT/constants
 python -m analysis.join_scenario_units OUT/ai_scenarios.json UNIT.json ...
 ```
 
+The joined file has what a whole run writes, and its metadata adds `state_groups`,
+the record of the groups. `--units` joins a smaller set under another file name.
 `python -m analysis.check_scenario_groups` compares the two routes on one file.
 The July inputs run on the whole file only.
 

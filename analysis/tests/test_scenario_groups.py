@@ -130,6 +130,18 @@ def test_field_units_and_income_limit():
     assert check.report(whole, whole, 0.01) == 1
 
 
+def test_a_failing_household_gap_prints_no_income(capsys):
+    def incomes(*values):
+        return {"household_id": np.array([1, 2]),
+                **dict.fromkeys(check.INCOMES, np.array(values, dtype=np.float32))}
+
+    gap = check.household_gap(incomes(0, 54_321), incomes(54_321, 0))
+    assert check.report({"metadata": {}}, {"metadata": {}}, gap) == 1
+    printed = capsys.readouterr().out
+    assert "a household's income differs" in printed
+    assert not {"54321", "54,321"} & set(printed.replace(".", " ").split())
+
+
 def test_household_gap_allows_rounding_only():
     def incomes(*values):
         return {"household_id": np.array([1, 2]),

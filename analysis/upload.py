@@ -544,8 +544,8 @@ def _fields(fields):
     return dict.fromkeys(fields.names, fields.each) if isinstance(fields, By) else fields
 
 
-#: Fields that can hold None: two on an engine without that test, and the income
-#: at which a wage spread changes nobody's share, where a scenario has no spread.
+#: Fields that can hold None: two on an engine without that test, and the labor
+#: income that a scenario leaves unchanged, where it has no spread or no such income.
 MAY_BE_NONE = frozenset({
     "federal_match_check", "medicaid_relative_index_max_abs_diff", "labor_crossover_income",
 })

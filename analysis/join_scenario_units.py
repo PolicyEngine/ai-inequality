@@ -47,7 +47,8 @@ def check_unit(unit, scenario, scope, committed, flags, repays):
     constants, meta = unit["constants"], unit["metadata"]
     required = set(upload.AI_METADATA)
     if scenario:
-        # The baseline alone records these; a scenario's own are in its sums.
+        # The baseline records these for the run. A scenario's own record of TANF
+        # is in ``other``.
         required -= {"health_programs", "tanf_counted_once"}
     if not required <= meta.keys() or not upload.AI_CONSTANTS.keys() <= constants.keys():
         raise ValueError("incomplete metadata or constants")
@@ -121,7 +122,8 @@ def _join(saved, units, committed):
         raise ValueError(
             f"expected the baseline and each scenario once: {len(saved)} units, "
             f"missing {sorted(expected.keys() - by_key.keys())}, "
-            f"not asked for {sorted(by_key.keys() - expected.keys())}"
+            # Counted, not named: a key from a file can hold any text.
+            f"{len(by_key.keys() - expected.keys())} not asked for"
         )
     base = by_key["baseline"]
     meta = base["metadata"]
