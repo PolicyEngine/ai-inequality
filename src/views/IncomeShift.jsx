@@ -2,9 +2,10 @@ import React from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import AIScenarios from "../components/AIScenarios";
 import BaselineDistributionSummary from "../components/BaselineDistributionSummary";
+import ResultsChangelog, { ResultsAsOf } from "../components/ResultsChangelog";
 import ShiftSweep from "../components/ShiftSweep";
-import UsDataNote from "../components/UsDataNote";
 import aiScenariosData from "../data/aiScenariosData.json";
+import shiftResultsChangelog from "../data/shiftResultsChangelog.json";
 import {
   aiInequalityUrl,
   COUNTRIES,
@@ -189,6 +190,12 @@ function IncomeShift() {
               </>
             )}
           </p>
+          {countryKey === "us" && (
+            <ResultsAsOf
+              subject="Shift experiment results"
+              changelog={shiftResultsChangelog}
+            />
+          )}
 
           <div className="policy-analysis-brief">
             <div className="policy-analysis-brief-card">
@@ -365,7 +372,6 @@ function IncomeShift() {
               </div>
             )}
           </div>
-          {countryKey === "us" && <UsDataNote sweepData={sweepData} />}
         </div>
       )}
 
@@ -373,6 +379,9 @@ function IncomeShift() {
         sweepData={sweepData}
         forecastBand={countryKey === "us" ? US_FORECAST_BAND : null}
       />
+      {countryKey === "us" && (
+        <ResultsChangelog changelog={shiftResultsChangelog} />
+      )}
     </>
   );
 }

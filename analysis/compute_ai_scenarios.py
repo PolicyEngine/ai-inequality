@@ -756,9 +756,9 @@ def _baseline_context(
     return context_row(*context_sums(sim, year, capital_income_vars, labor_income_vars))
 
 
-def context_sums(sim, year, capital_income_vars, labor_income_vars, *, dtype=float):
+def context_sums(sim, year, capital_income_vars, labor_income_vars):
     factors = factor_sums(sim, year, capital_income_vars, labor_income_vars)
-    wages, cap = cap_sums(sim, year, dtype=dtype)
+    wages, cap = cap_sums(sim, year)
     return {"factors": factors, "wages": wages}, cap
 
 
@@ -995,7 +995,7 @@ def _run_one(
 
     sim = microsim_factory()
     sums, other = scenario_sums(
-        sim, scenario, year, capital_income_vars, medicaid_denominator_by_state, dtype=float
+        sim, scenario, year, capital_income_vars, medicaid_denominator_by_state
     )
     row = scenario_row(scenario, sums, other, baseline_revenue, baseline_states)
 
@@ -1025,17 +1025,16 @@ def _fiscal_sums(sim, year, health):
 
 
 def scenario_sums(
-    sim, scenario, year, capital_income_vars, medicaid_denominator_by_state,
-    *, dtype=np.longdouble,
+    sim, scenario, year, capital_income_vars, medicaid_denominator_by_state
 ):
-    """Keep extra precision for dollar totals until the row rounds them.
+    """A scenario's sums, which add up over groups of states, and what doesn't add up.
 
-    The single-file runner requests float to preserve its summation order.
+    ``distribution`` holds the Ginis and shares of the households in ``sim``.
     """
     counted_once = count_tanf_once(sim, year)
     branch, shock, settings = shock_sums(
         sim, _branch_name(scenario), scenario, year, capital_income_vars,
-        LABOR_INCOME_VARS, dtype=dtype,
+        LABOR_INCOME_VARS,
     )
     # Price health before calculating anything else in the branch.
     health = _scenario_health_frame(branch, medicaid_denominator_by_state, year)
@@ -1043,10 +1042,10 @@ def scenario_sums(
     revenue, states, local = _fiscal_sums(branch, year, health)
     factors = factor_sums(
         branch, year, capital_income_vars, LABOR_INCOME_VARS,
-        shock.get("passthrough_parts"), dtype=dtype,
+        shock.get("passthrough_parts"),
     )
     removed = _removed_tanf_b(branch, year, counted_once["programs_removed"])
-    wages, cap = cap_sums(branch, year, dtype=dtype)
+    wages, cap = cap_sums(branch, year)
     flags, drift = _health_sums(sim, branch, year)
     return {
         "shock": shock,
@@ -1196,7 +1195,8 @@ def _checked(microsim_factory, dataset_sha256, factory_settings):
     return factory
 
 
-def baseline_sums(baseline, year, capital_income_vars, fingerprint, *, dtype=np.longdouble):
+def baseline_sums(baseline, year, capital_income_vars, fingerprint):
+    """The baseline's sums and what doesn't add up, as ``scenario_sums``."""
     check_columns(baseline)
     check_parts(baseline)
     counted_once = count_tanf_once(baseline, year)
@@ -1212,7 +1212,7 @@ def baseline_sums(baseline, year, capital_income_vars, fingerprint, *, dtype=np.
     }
     removed = _removed_tanf_b(baseline, year, counted_once["programs_removed"])
     context, cap = context_sums(
-        baseline, year, capital_income_vars, LABOR_INCOME_VARS, dtype=dtype
+        baseline, year, capital_income_vars, LABOR_INCOME_VARS
     )
     flags, drift = _health_sums(baseline, baseline, year)
     return {
@@ -1359,7 +1359,7 @@ def _run_ai_scenarios(
         budget.spend()
         baseline = microsim_factory()
         sums, other = baseline_sums(
-            baseline, year, capital_income_vars, fingerprint, dtype=float
+            baseline, year, capital_income_vars, fingerprint
         )
         payload = baseline_payload(sums, other)
         del baseline

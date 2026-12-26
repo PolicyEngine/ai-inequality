@@ -113,7 +113,8 @@ def _compare(actual, expected):
         for key in expected:
             _compare(actual[key], expected[key])
     elif isinstance(expected, float):
-        assert actual == pytest.approx(expected, abs=1e-6, rel=0)
+        # A dollar total in the trillions has no digit at 1e-6.
+        assert actual == pytest.approx(expected, abs=1e-6, rel=1e-12)
     else:
         assert actual == expected
 

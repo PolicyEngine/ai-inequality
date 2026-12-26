@@ -35,7 +35,7 @@ const PAGES = [
 // instead of quietly shrinking its walk.
 const VIEWS = {
   us: {
-    measures: 6,
+    measures: 4,
     units: 0,
     jurisdictions: true,
     stateChart: true,

@@ -4,10 +4,11 @@ import BaselineDistributionSummary from "../components/BaselineDistributionSumma
 import CaliforniaRevenue from "../components/CaliforniaRevenue";
 import IncomeDistributionBreakdown from "../components/IncomeDistributionBreakdown";
 import RevenueByGovernment from "../components/RevenueByGovernment";
+import ResultsChangelog, { ResultsAsOf } from "../components/ResultsChangelog";
 import ShiftSweep from "../components/ShiftSweep";
-import UsDataNote from "../components/UsDataNote";
 import { healthCoverageCopy } from "../components/healthCoverageCopy";
 import revenueLines from "../data/revenueLines.json";
+import shiftResultsChangelog from "../data/shiftResultsChangelog.json";
 import {
   COUNTRIES,
   countryFromSearchParams,
@@ -80,6 +81,12 @@ function PolicyAnalysis() {
             PolicyEngine, and show who gains, who loses, and how the public
             budget responds under current law.
           </p>
+          {countryKey === "us" && (
+            <ResultsAsOf
+              subject="Shift experiment results"
+              changelog={shiftResultsChangelog}
+            />
+          )}
 
           <div className="policy-analysis-brief">
             <div className="policy-analysis-brief-card">
@@ -153,8 +160,6 @@ function PolicyAnalysis() {
             </div>
           </div>
 
-          {countryKey === "us" && <UsDataNote sweepData={sweepData} />}
-
           <div className="policy-analysis-actions">
             <a
               href={incomeShiftUrl(countryKey)}
@@ -180,6 +185,9 @@ function PolicyAnalysis() {
       )}
       {country.incomeDistributionData && <IncomeDistributionBreakdown />}
       <ShiftSweep sweepData={sweepData} />
+      {countryKey === "us" && (
+        <ResultsChangelog changelog={shiftResultsChangelog} />
+      )}
     </>
   );
 }

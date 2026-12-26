@@ -113,12 +113,12 @@ test("switches the single sweep chart between inequality and revenue outcomes", 
   );
   expect(document.body).toHaveTextContent(shift100.market_gini.toFixed(3));
 
-  fireEvent.click(screen.getByRole("radio", { name: /top 1% share/i }));
+  fireEvent.click(screen.getByRole("radio", { name: /top 10% share/i }));
   expect(document.body).toHaveTextContent(
-    formatShare(sweepData.scenarios[0].market_top_1_share),
+    formatShare(sweepData.scenarios[0].market_top_10_share),
   );
   expect(document.body).toHaveTextContent(
-    formatShare(shift100.market_top_1_share),
+    formatShare(shift100.market_top_10_share),
   );
 
   fireEvent.click(
