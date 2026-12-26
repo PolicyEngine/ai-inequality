@@ -517,6 +517,27 @@ python -m analysis.run_scenario_unit --dataset PATH.h5 --constants OUT/constants
 python -m analysis.join_scenario_units OUT/ai_scenarios.json UNIT.json ...
 ```
 
+To get sampling intervals, add `--intervals` to any scenario unit command.
+The file must identify survey households by source year and household source ID.
+Each group releases its scenario before it runs a fresh baseline. The summary
+includes health and TANF in national and state changes. It covers sampling
+alone. The draws stay in memory.
+
+For transfer detail, include the baseline and all three Rapid spreads. To
+produce both reports and state exposure from saved units on a machine without
+the engine, use the following commands. Keep the baseline in the units folder.
+
+```bash
+python -m analysis.join_scenario_units OUT/ai_scenarios.json OUT/units/*.json \
+  --transfer-output OUT/transfer_detail.json --intervals-output OUT/intervals.json
+python -m analysis.compute_state_exposure --scenarios OUT/ai_scenarios.json \
+  --baseline-unit OUT/units/baseline.json --output OUT/state_exposure.json --website-output none
+```
+
+Omit `--intervals-output` if no unit has an interval. Keep the work directory
+outside the output directory. The baseline unit replaces the dataset and cache
+options for state exposure.
+
 The joined file has what a whole run writes, and its metadata adds `state_groups`,
 the record of the groups. `--units` joins a smaller set under another file name.
 `python -m analysis.check_scenario_groups` compares the two routes on one file.

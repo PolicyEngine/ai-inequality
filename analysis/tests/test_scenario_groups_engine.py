@@ -9,6 +9,7 @@ import time
 from copy import deepcopy
 from functools import partial
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -18,6 +19,7 @@ pytest.importorskip("policyengine_us")
 
 from analysis import ai_scenarios as ai, check_scenario_groups as check
 from analysis import compute_ai_scenarios as runner, join_scenario_units as joining
+from analysis import compute_state_exposure as exposure, ingest_rerun
 from analysis import national_constants, run_scenario_unit as unit, state_groups, upload
 from analysis.tests import made_up_states
 
@@ -35,7 +37,7 @@ def runs(tmp_path_factory):
     work = state_groups.check_work_dir(root / "work", root / "out")
     with tempfile.TemporaryDirectory(dir=root) as source:
         path = made_up_states.write(Path(source) / "made.h5", made_up_states.tables())
-        whole, columns = check.whole_run(path, **OPTIONS)
+        whole, columns, details = check.whole_run(path, **OPTIONS)
         upload.write(whole, root / "out/whole.json", upload.AI_SCENARIOS)
         plan = state_groups.cut(path, work, 6)
         try:
@@ -45,8 +47,21 @@ def runs(tmp_path_factory):
 
             def run(task):
                 start = time.monotonic()
-                unit.run_group(task)
-                print(f"group seconds {time.monotonic() - start:.2f}, "
+                if task["intervals"]:
+                    original = unit.shared.household_columns
+                    stages = iter(("scenario", "baseline"))
+
+                    def measure(*args):
+                        data = original(*args)
+                        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+                        print(f"after {next(stages)} peak KiB {peak}")
+                        return data
+
+                    with patch.object(unit.shared, "household_columns", measure):
+                        unit.run_group(task)
+                else:
+                    unit.run_group(task)
+                print(f"{key} group seconds {time.monotonic() - start:.2f}, "
                       f"process peak KiB {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss}")
                 if key == KEY:
                     tasks.append(task)
@@ -59,11 +74,14 @@ def runs(tmp_path_factory):
 
             for key, reference in zip(unit.keys(UNITS), columns, strict=True):
                 pooled = {}
-                result = unit.run_unit(plan, constants, key, work, UNITS, keep_pooled=pooled, run=run)
+                result = unit.run_unit(plan, constants, key, work, UNITS, keep_pooled=pooled,
+                                       run=run, intervals=key == check.INTERVAL_KEY)
                 output = root / f"out/unit{len(saved)}.json"
                 upload.write(result, output, upload.AI_UNIT)
                 saved.append(json.loads(output.read_text()))
                 gaps.append(check.household_gap(reference, pooled))
+            joined = joining.join(saved, UNITS, committed=False)
+            assert check.compare_details(details, saved, joined) == 0
             yield whole, columns, plan, constants, saved, gaps, parts, tasks
         finally:
             state_groups.delete(plan)
@@ -75,6 +93,46 @@ def test_six_groups_match_the_whole_file(runs):
     upload.check(joined, upload.AI_SCENARIOS)
     runner.ai_scenarios_website_payload(joined)
     assert check.report(whole, joined, np.max(gaps)) == 0
+
+
+def test_reports_from_saved_units(runs, tmp_path, monkeypatch):
+    saved = runs[4]
+    joined = joining.join(saved, UNITS, committed=False)
+    base = tmp_path / "baseline.json"
+    upload.write(saved[0], base, upload.AI_UNIT)
+    for i, document in enumerate((runs[0], joined)):
+        scenarios = tmp_path / f"scenarios{i}.json"
+        upload.write(document, scenarios, upload.AI_SCENARIOS)
+        result = exposure.build(
+            scenarios_path=scenarios, baseline_unit=base, committed=False, verbose=False,
+            website_output_path="none", output_path=tmp_path / f"states{i}.json",
+        )
+        assert len(result["states"]) == 51
+    detail = joining.transfer_file(saved[::-1], joined)
+    upload.write(detail, tmp_path / "r2-transfers/transfer_detail.json", upload.AI_TRANSFERS)
+    monkeypatch.setattr(ingest_rerun, "check_metadata", lambda *args: None)
+    assert ingest_rerun.load_transfers(tmp_path, joined) == detail
+
+
+@pytest.mark.parametrize("fault, field", [
+    ("interval", "interval"), ("state", "CA"), ("program", "program_totals"),
+    ("aggregate", "program_totals"), ("amount", "household_benefits"),
+])
+def test_join_checks_even_without_extra_outputs(runs, fault, field):
+    saved = deepcopy(runs[4])
+    scenario = next(u for u in saved if "interval" in u)
+    if fault == "interval":
+        saved[1]["interval"] = scenario.pop("interval")
+    elif fault == "state":
+        del scenario["interval"]["states"]["CA"]["state_net_change_with_health_and_tanf_b"]
+    elif fault == "program":
+        del scenario["sums"]["program_totals"]["snap"]
+    elif fault == "aggregate":
+        del saved[0]["sums"]["program_totals"]["household_net_income"]
+    else:
+        scenario["sums"]["program_totals"]["household_benefits"] += 1e9
+    with pytest.raises(ValueError, match=field):
+        joining.join(saved, UNITS, committed=False)
 
 
 def test_local_normalization_fails(runs, tmp_path):
