@@ -152,6 +152,7 @@ def test_household_gap_allows_rounding_only():
     whole = incomes(20_000, 5_000_000)
     assert check.household_gap(whole, incomes(20_000, 5_000_000.5)) == 0
     assert check.household_gap(whole, incomes(20_000.05, 5_000_000)) > 0.01
+    assert check.household_gap(whole, incomes(20_000, 5_000_010)) > 0.01
 
 
 def _no_engine(*args, **kwargs):
@@ -297,4 +298,3 @@ def test_missing_report_leaves_no_output(tmp_path, monkeypatch, reports):
         with pytest.raises(ValueError, match="Rapid|interval"):
             joining.main([str(output), str(source), option, str(tmp_path / "extra.json")])
         assert not output.exists()
-    assert check.household_gap(whole, incomes(20_000, 5_000_010)) > 0.01
