@@ -27,6 +27,7 @@ import numpy as np
 
 from . import compute_ai_scenarios as runner
 from . import compute_state_exposure as exposure
+from . import compute_transfer_detail as transfers
 from . import health_tanf, join_units, metrics, national_constants as national, run_unit as shared
 from . import state_groups, upload
 from .ai_scenarios import AIScenario, CAPITAL_INCOME_VARS, TARGET_YEAR as YEAR
@@ -143,10 +144,14 @@ def _run_group(task):
             "policyengine_core_version": version("policyengine-core"),
         },
     }
-    upload.check(saved, upload.AI_GROUP)
-    np.savez(task["columns"], **household_columns(branch))
-    with open(task["sums"], "w") as out:
-        json.dump(saved, out)
+    columns = household_columns(branch)
+    programs = transfers.benefit_programs(branch, YEAR)
+    health = transfers.health_programs(branch, YEAR)
+    sums["program_totals"] = transfers.program_totals(branch, YEAR, programs, health)
+    if task["scenario"] is None:
+        other.update(benefit_programs=programs, health_programs=health)
+    upload.write(saved, task["sums"], upload.AI_GROUP)
+    np.savez(task["columns"], **columns)
 
 
 def _refuse_differences(records, what):
