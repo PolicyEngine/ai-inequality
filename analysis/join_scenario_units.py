@@ -1,0 +1,148 @@
+"""Join the baseline and 2030 scenario units without loading the engine."""
+
+import argparse
+import json
+import os
+
+from . import compute_ai_scenarios as runner
+from . import join_units, national_constants, run_scenario_unit, state_groups, upload
+from .run_record import DIRTY, without_location
+
+
+def check_states(sums, states, repays):
+    revenue = sums["revenue"]
+    fields = dict(join_units.IN_STATES)
+    required = upload.REPAID_CREDIT.keys() if repays else set()
+    if revenue.keys() & upload.REPAID_CREDIT.keys() != required:
+        raise ValueError("inconsistent repaid credit")
+    for name in required & upload.STATE_COMPONENTS.keys():
+        fields[name] = name
+    for state in states.values():
+        if ("repaid_advance_ptc_in_force" in state) != repays:
+            raise ValueError("inconsistent state repaid credit")
+    for name, field in {**fields, "households": "household_weight"}.items():
+        count = name == "households"
+        total = (sums["metrics"] if count else revenue)[name]
+        gap = abs(sum(s[field] for s in states.values()) - total)
+        if gap > max(0 if count else 1000, abs(total) * 1e-6):
+            raise ValueError(f"states {field} gap {gap:.6g}")
+
+
+def check_unit(unit, scenario, scope, committed, flags, repays):
+    constants, meta = unit["constants"], unit["metadata"]
+    national_constants.require_study(unit, "ai_scenarios")
+    run_scenario_unit.normalization(constants, scenario)
+    if unit["checkpoint_key"] != run_scenario_unit.checkpoint(unit["key"], scenario, scope):
+        raise ValueError("checkpoint key differs")
+    if meta["year"] != unit["year"] or any(not meta.get(k) for k in join_units.REQUIRED):
+        raise ValueError("incomplete run record")
+    if committed and meta["code_commit"].endswith(DIRTY):
+        raise ValueError("uncommitted changes")
+    fingerprint = meta["runtime_fingerprint"]
+    if (fingerprint["dataset_sha256"] != meta["dataset_sha256"]
+            or meta["policyengine_bundle"]["runtime_dataset_sha256"] != meta["dataset_sha256"]):
+        raise ValueError("dataset sha256 differs")
+    problems = national_constants.record_problems(constants, meta, unit["dataset_end_year"])
+    sums = dict(upload.AI_SUMS if scenario else upload.BASE_SUMS)
+    if not flags:
+        del sums["flags"]
+    other = upload.AI_OTHER if scenario else upload.BASE_OTHER
+    for name, fields in (("sums", sums), ("other", other), ("groups", upload.UNIT["groups"])):
+        upload.check(unit[name], fields)
+        problems += upload.missing(unit[name], fields, name)
+    problems += upload.missing(constants["totals"], upload.AI_TOTALS, "constants")
+    for pair in constants["totals"]["spreads"].values():
+        problems += upload.missing(pair, upload.AI_TOTALS["spreads"].each, "spread")
+    if problems:
+        raise ValueError("; ".join(problems))
+    if sorted(s for g in unit["groups"] for s in g["states"]) != sorted(state_groups.STATES):
+        raise ValueError("groups must cover each state once")
+    check_states(unit["sums"], unit["other"]["states"], repays)
+
+
+def shared(unit):
+    record = {k: unit[k] for k in join_units.SHARED}
+    record["constants"] = dict(record["constants"])
+    record["metadata"] = {k: v for k, v in unit["metadata"].items() if k != "run_date"}
+    for part in (record, record["constants"]):
+        meta = part["metadata"]
+        part["metadata"] = without_location(meta, meta["dataset_sha256"])
+    return record
+
+
+def join(saved, units=None, committed=True):
+    """Check each unit and build the rows in the requested study's order."""
+    units = runner.scenario_units() if units is None else units
+    expected = run_scenario_unit.keys(units)
+    for unit in saved:
+        upload.check(unit, upload.AI_UNIT)
+    by_key = {u["key"]: u for u in saved}
+    if (len(by_key) != len(saved) or by_key.keys() != expected.keys()
+            or len(expected) != len(units) + 1):
+        raise ValueError("expected baseline and each requested scenario once")
+    base = by_key["baseline"]
+    meta = base["metadata"]
+    flags = meta["health_programs"]["federal_immigration_test"] != "state_only_accounting"
+    repays = bool(upload.REPAID_CREDIT.keys() & base["sums"]["revenue"].keys())
+    records = []
+    for key, (scenario, scope) in expected.items():
+        unit = by_key[key]
+        check_unit(unit, scenario, scope, committed, flags, repays)
+        records.append(shared(unit))
+    common = set.intersection(*(set(record["metadata"]) for record in records))
+    for record in records:
+        record["metadata"] = {k: record["metadata"][k] for k in common}
+        if record != records[0]:
+            raise ValueError("unit metadata or constants differ")
+
+    metadata = {k: v for k, v in meta.items() if k not in (
+        "policyengine_core_version", "policyengine_us_version", "code_commit"
+    )}
+    metadata["state_groups"] = {
+        "dataset_end_year": base["dataset_end_year"], "code_commit": meta["code_commit"],
+        "national_totals": base["constants"]["totals"],
+        "units": [
+            {**{k: by_key[key][k] for k in upload.AI_KEYS},
+             "run_date": by_key[key]["metadata"]["run_date"], "groups": len(by_key[key]["groups"])}
+            for key in expected
+        ],
+    }
+    baseline = runner.baseline_payload(base["sums"], {
+        **base["other"], "metadata": metadata, "medicaid_denominator_by_state": None
+    })
+
+    def row_for(key, scenario, scope):
+        unit = by_key[key]
+        return runner.scenario_row(scenario, unit["sums"], unit["other"],
+                                   baseline["revenue"], baseline["states"])
+
+    return runner.scenario_file(
+        base["year"], baseline["row"], baseline["metadata"], units, row_for,
+        min(u["metadata"]["run_date"] for u in saved),
+    )
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output")
+    parser.add_argument("files", nargs="+")
+    parser.add_argument("--units")
+    args = parser.parse_args(argv)
+    units = runner.scenario_units()
+    if args.units is not None:
+        wanted = args.units.split(",")
+        units = [item for item in units if item[0] in wanted]
+        if sorted(wanted) != sorted(run_scenario_unit.keys(units)):
+            parser.error("include baseline and known keys once each")
+        if len(units) != len(runner.scenario_units()) and os.path.basename(args.output) == "ai_scenarios.json":
+            parser.error("ai_scenarios.json requires every unit")
+    saved = []
+    for path in args.files:
+        with open(path) as source:
+            saved.append(json.load(source))
+    upload.write(join(saved, units), args.output, upload.AI_SCENARIOS)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
