@@ -1,0 +1,140 @@
+name: Rapid scenarios on 1.764.6
+
+# The baseline and the four Rapid scenarios with this branch's code, on the model and data file of the
+# saved run. Runs the shock three ways, so the change since the saved run splits into its two steps,
+# and fails unless each step moves only what it should. Not meant to merge.
+on:
+  push:
+    branches:
+      - scenarios-run-1764
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scenarios-run-1764
+  cancel-in-progress: false
+
+env:
+  DATA_REVISION: 26dcad66867687f15735dc4926523e3741920836
+  DATA_SHA256: 48b9d479fb4fd1c3537f9383ce4697d130b6f618658409d74f6233c43b994c7e
+  POLICYENGINE_US_FILES: 398dfe7d302fb978877f573a33ceb58a135fa496d0e111dee70e9408d7e13a47
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+  H: .github/scenarios-1764
+
+jobs:
+  baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      UNITS_LOG: ${{ github.workspace }}/out/units.log
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Record the code
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          jq -n --arg run_commit "$(git rev-parse HEAD)" \
+            --arg analysis_tree "$(git rev-parse HEAD:analysis)" --arg run "$RUN_URL" \
+            '$ARGS.named' | tee out/code.json
+      - name: Install the runtime, add swap and fetch the data file
+        run: '"$H/setup.sh"'
+      # A column on no list stops the run here, before any simulation.
+      - name: List the file's money columns
+        run: |
+          set -euo pipefail
+          path=$(python "$H/fetch.py" | tail -1 | cut -d' ' -f1)
+          python -m analysis.income_columns "$path" | tee out/columns.txt
+      - name: Test the lists and the data record on this engine
+        run: |
+          set -euo pipefail
+          python -m pip install -q pytest hypothesis openpyxl tables
+          python -m pytest -q -rs analysis/tests/test_income_columns.py analysis/tests/test_data_source.py | tail -15
+      - name: List what the model reads
+        run: 'python "$H/readers.py" out/readers.json'
+      - name: Run the baseline
+        run: '"$H/run_shard.sh" baseline out/checkpoint.jsonl'
+      # The baseline's own poverty and top 1% figures are the published run's, or "held".
+      - name: Hold back poverty and top 1% figures
+        run: |
+          set -euo pipefail
+          python -I "$H/hide.py" analysis/outputs/ai_scenarios.json out/checkpoint.jsonl shown.jsonl
+          mv shown.jsonl out/checkpoint.jsonl
+      - uses: actions/upload-artifact@v7
+        with:
+          name: run-1764-baseline
+          path: out
+
+  shard:
+    name: ${{ matrix.variant }}
+    needs: baseline
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [totals, parts, all]
+    env:
+      UNITS_LOG: ${{ github.workspace }}/out/units.log
+      VARIANT: ${{ matrix.variant }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v8
+        with:
+          name: run-1764-baseline
+          path: baseline
+      - name: Install the runtime, add swap and fetch the data file
+        run: |
+          mkdir -p out
+          "$H/setup.sh"
+      - name: Run the four Rapid scenarios from the baseline's checkpoint
+        run: |
+          set -euo pipefail
+          cp baseline/checkpoint.jsonl out/checkpoint.jsonl
+          "$H/run_shard.sh" "$VARIANT" out/checkpoint.jsonl
+          [ "$(grep -c '"key": "baseline@' out/checkpoint.jsonl)" = 1 ]
+      # Poverty and top 1% figures that differ from the published run stay on the runner.
+      - name: Hold back poverty and top 1% figures
+        run: |
+          set -euo pipefail
+          mkdir -p up
+          cp out/units.log up/
+          python -I "$H/hide.py" analysis/outputs/ai_scenarios.json out/checkpoint.jsonl up/checkpoint.jsonl
+      - uses: actions/upload-artifact@v7
+        with:
+          name: run-1764-${{ matrix.variant }}
+          path: up
+
+  compare:
+    needs: [baseline, shard]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: run-1764-*
+          path: runs
+      - name: Split the change and check where each step reaches
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          cp runs/run-1764-baseline/{code.json,columns.txt,readers.json} out/
+          cat runs/*/units.log > out/units.log
+          python -I "$H/compare.py" analysis/outputs/ai_scenarios.json \
+            runs/run-1764-{baseline,totals,parts,all}/checkpoint.jsonl \
+            out/readers.json out/comparison.json | tee out/comparison.txt
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: run-1764
+          path: out
