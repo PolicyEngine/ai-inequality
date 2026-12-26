@@ -56,7 +56,7 @@ from .fiscal import (
 )
 from .labor_capital_shift import _apply_shift
 from .metrics import distribution_measures, result_series, result_sums, weighted_series
-from .policyengine_runtime import run_with_deep_stack
+from .policyengine_runtime import parse_parameter_overrides, run_with_deep_stack
 from .run_record import ROOT
 from .state_payroll_by_state import totals_by_state
 
@@ -652,7 +652,7 @@ def main(argv=None):
     )
     parser.add_argument("--output", required=True)
     args = parser.parse_args(argv)
-    overrides = compute_shift_sweep._parameter_overrides(parser, args.parameter)
+    overrides = parse_parameter_overrides(parser, args.parameter)
     levels = [int(level) for level in args.levels.split(",")]
     with open(args.constants) as source:
         constants = json.load(source)
