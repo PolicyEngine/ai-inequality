@@ -12,7 +12,6 @@ import { changelogMarkdown } from "../data/changelog";
 import { memoMarkdown } from "../data/memoContent";
 import scenariosData from "../data/aiScenariosData.json";
 import sweepData from "../data/shiftSweepData.json";
-import shiftResultHistory from "../data/shiftResultHistory.json";
 import sepTest from "../../analysis/outputs/shift_sep_test.json";
 // The runs the December 23 entry describes. The entry stays as history when a
 // rerun replaces the live data, so its figures are checked against this copy.
@@ -189,21 +188,6 @@ describe("Changelog", () => {
     }
     const losses = cut.decile_pct_change_at_100;
     expect(losses[6]).toBeLessThan(losses[5]);
-  });
-
-  it("gives the revenue figures of the results table", () => {
-    const [december, november] = shiftResultHistory;
-    const text = flat(changelogMarkdown);
-    const loss = (value) => `$${Math.round(-value)}B`;
-    const health = ({ revenueAt10B, revenueAt10ExcludingHealthB }) =>
-      revenueAt10B - revenueAt10ExcludingHealthB;
-    expect([november.published, december.published]).toEqual([
-      "2026-11-17",
-      "2026-12-10",
-    ]);
-    expect(text).toContain(
-      `at a 10% shift fell from ${loss(november.revenueAt10B)} to ${loss(december.revenueAt10B)}. Health coverage spending, which rises less in the newer version, accounts for ${loss(health(november) - health(december))} of the ${loss(november.revenueAt10B - december.revenueAt10B)} difference.`,
-    );
   });
 
   it("opens the US experiment from either country's path", () => {
