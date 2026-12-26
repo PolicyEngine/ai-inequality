@@ -544,7 +544,149 @@ def _fields(fields):
 
 
 #: Fields that hold None on an engine without that test.
-MAY_BE_NONE = frozenset({"federal_match_check", "medicaid_relative_index_max_abs_diff"})
+MAY_BE_NONE = frozenset({
+    "federal_match_check", "medicaid_relative_index_max_abs_diff", "labor_crossover_income",
+})
+
+
+AI_TOTALS = {
+    **TOTALS,
+    "capital_income": {
+        **TOTALS["capital_income"],
+        **_numbers("partnership_s_corp_income taxable_pension_income taxable_ira_distributions"),
+    },
+    "spreads": Map(Match(r"\d{1,17}\.\d{1,20}(e[+-]\d{2,3})?|\de[+-]\d{2,3}", "a spread"),
+                   _numbers("base change"), 60),
+}
+AI_CONSTANTS = {**CONSTANTS, "totals": AI_TOTALS}
+COUNTED = {"parameter": PARAMETER, "programs_removed": PROGRAMS}
+FINGERPRINT = {
+    "packages": BUNDLE["runtime_packages"],
+    "legacy_input_renames": BUNDLE["legacy_input_renames"],
+    "net_income_excluded_benefits": PROGRAMS,
+    "dataset_sha256": SHA256,
+    "runtime_revision": NUMBER,
+    "digest": Match("[0-9a-f]{16}", "a runtime digest"),
+    "parameter_overrides": BUNDLE["parameter_overrides"],
+}
+AI_METADATA = {
+    **RUN,
+    **_texts("""description model_url corporate_tax_scope_note country_model_package
+              country_model_version data_package data_version certified_data_build_id"""),
+    "year": NUMBER,
+    "capital_income_vars": INCOME_VARIABLES,
+    "certified_data_artifact_sha256": SHA256,
+    "legacy_input_renames": BUNDLE["legacy_input_renames"],
+    "net_income_excluded_benefits": PROGRAMS,
+    "branch_arrays": BRANCH_ARRAYS,
+    "runtime_fingerprint": FINGERPRINT,
+    "policyengine_bundle": BUNDLE,
+    "health_programs": HEALTH_PROGRAMS,
+    "tanf_counted_once": COUNTED,
+}
+FACTORS = _numbers("labor capital")
+WAGES = _numbers("wages above workers_above workers")
+SHOCK = {
+    **_numbers("""baseline_positive_labor shocked_positive_labor
+                  baseline_positive_capital shocked_positive_capital"""),
+    "passthrough_parts": FACTORS,
+}
+SETTINGS = {
+    **_numbers("""target_labor_growth target_capital_growth effective_capital_growth
+                  inequality_lambda labor_crossover_income"""),
+    **dict.fromkeys(("labor_income_vars", "capital_income_vars", "labor_stored_inputs_set",
+                     "related_inputs_set"), INCOME_VARIABLES),
+}
+BASE_SUMS = {
+    "metrics": LEVEL["results"], "revenue": COMPONENTS, "removed_b": NUMBER,
+    "flags": MATCH_GROUPS, "context": {"factors": FACTORS, "wages": WAGES},
+}
+AI_SUMS = {
+    **{k: v for k, v in BASE_SUMS.items() if k != "context"},
+    "shock": {**SHOCK, "labor_power_change": NUMBER},
+    "factors": FACTORS, "wages": WAGES,
+}
+BASE_OTHER = {"states": LEVEL["states"], "cap": NUMBER, "drift": NUMBER,
+              "distribution": LEVEL["distribution"]}
+AI_OTHER = {**BASE_OTHER, "local_lines": FLAG, "counted_once": COUNTED, "settings": SETTINGS}
+AI_KEYS = _texts("key checkpoint_key")
+AI_UNIT = {
+    **AI_KEYS, "study": TEXT, **_numbers("year dataset_end_year"),
+    "groups": UNIT["groups"], "metadata": AI_METADATA, "constants": AI_CONSTANTS,
+    "sums": {**BASE_SUMS, **AI_SUMS}, "other": AI_OTHER,
+}
+AI_GROUP = {k: AI_UNIT[k] for k in ("metadata", "sums", "other")}
+AI_GROUP.update(totals=AI_TOTALS, health_gaps=LEVEL["health_gaps"])
+
+CAP = _numbers("""social_security_cap wage_income_above_cap share_of_wages_above_cap
+                  share_of_workers_above_cap""")
+SHARES = _numbers("modelled_labor_share modelled_capital_share")
+TANF = {**COUNTED, "amount_removed_b": NUMBER}
+AI_METRICS = {
+    **_numbers("""market_gini net_gini net_gini_including_health_benefits spm_poverty_rate
+                  net_top_10_share net_top_1_share net_top_0_1_share net_bottom_10_share
+                  net_bottom_20_share market_top_10_share market_top_1_share market_top_0_1_share
+                  mean_net_income mean_market_income fed_revenue_b state_revenue_b
+                  medicaid_relative_index_max_abs_diff"""),
+    "decile_shares": DECILE_SHARES, "federal_match_flags": MATCH_GROUPS,
+}
+AI_ROW = {
+    **AI_METRICS,
+    "scenario": {
+        **_texts("name label inequality"), "hold_shares_fixed": FLAG,
+        **_numbers("""annual_gdp_growth target_labor_share baseline_labor_share realization_rate
+                      gdp_growth capital_growth effective_capital_growth labor_growth inequality_lambda"""),
+    },
+    "diagnostics": {**SETTINGS, **SHOCK, **_numbers("achieved_labor_growth labor_growth_error")},
+    "factor_shares": {**SHARES, **_numbers("positive_labor_income positive_capital_income")},
+    "tanf_counted_once": TANF, "social_security_cap": CAP,
+    "state_deltas": By(STATES, _numbers("""
+        state_tax_change_b state_refundable_credits_change_b state_benefits_change_b
+        state_net_change_b household_tax_change_b eitc_change_b snap_change_b household_weight
+        health_spending_change_b federal_health_spending_change_b state_health_spending_change_b
+        premium_tax_credit_change_b tanf_change_b state_net_change_with_health_and_tanf_b
+    """)),
+    **_numbers("""
+        total_rev_change_b household_tax_change_b refundable_credits_change_b benefits_change_b
+        employer_payroll_change_b fed_income_tax_change_b fed_main_rates_change_b
+        fed_capital_gains_tax_change_b fed_amt_change_b fed_niit_change_b employee_ss_tax_change_b
+        employee_medicare_tax_change_b employer_ss_tax_change_b employer_medicare_tax_change_b
+        self_employment_tax_change_b state_tax_change_b state_refundable_credits_change_b
+        state_benefits_change_b eitc_change_b refundable_ctc_change_b snap_change_b ssi_change_b
+        tanf_change_b wic_change_b health_benefits_change_b market_income_change_b net_income_change_b
+        identity_residual_b payroll_change_b dependent_income_tax_change_b additional_medicare_tax_change_b
+        employee_state_payroll_tax_change_b flat_tax_change_b local_income_tax_change_b
+        local_occupational_tax_change_b local_refundable_credits_change_b local_benefits_change_b
+        federal_refundable_credits_change_b lines_residual_b total_rev_change_with_health_b
+        health_spending_change_b federal_health_spending_change_b state_health_spending_change_b
+        premium_tax_credit_change_b
+    """),
+}
+AI_SCENARIOS = {
+    "year": NUMBER,
+    "metadata": {
+        **AI_METADATA, "tanf_counted_once": TANF,
+        "budget_lab_version": Match(r"v1\.0\.1", "the October input version"),
+        **_numbers("shock_revision output_revision"),
+        "state_groups": {
+            "dataset_end_year": NUMBER, "code_commit": COMMIT, "national_totals": AI_TOTALS,
+            "units": Rows({**AI_KEYS, "run_date": DATE, "groups": NUMBER}, 60),
+        },
+    },
+    "baseline": {
+        **AI_METRICS, "scenario": _texts("name label"),
+        "context": {
+            **CAP, **SHARES,
+            **_numbers("""positive_labor_income_t positive_capital_income_t health_spending_b
+                          federal_health_spending_b state_health_spending_b premium_tax_credit_b"""),
+        },
+    },
+    "scenarios": Rows(AI_ROW, 60),
+    "sensitivities": {
+        "realization": Rows(AI_ROW, 60),
+        "capital_scope_excluding_retirement": Rows(AI_ROW, 60),
+    },
+}
 
 
 def missing(value, fields, path):

@@ -1025,16 +1025,18 @@ def _fiscal_sums(sim, year, health):
 
 
 def scenario_sums(
-    sim, scenario, year, capital_income_vars, medicaid_denominator_by_state
+    sim, scenario, year, capital_income_vars, medicaid_denominator_by_state,
+    log_normalization=None,
 ):
     """A scenario's sums, which add up over groups of states, and what doesn't add up.
 
+    A wage spread needs the same national log normalization in every group.
     ``distribution`` holds the Ginis and shares of the households in ``sim``.
     """
     counted_once = count_tanf_once(sim, year)
     branch, shock, settings = shock_sums(
         sim, _branch_name(scenario), scenario, year, capital_income_vars,
-        LABOR_INCOME_VARS,
+        LABOR_INCOME_VARS, log_normalization=log_normalization,
     )
     # Price health before calculating anything else in the branch.
     health = _scenario_health_frame(branch, medicaid_denominator_by_state, year)
@@ -1369,14 +1371,37 @@ def _run_ai_scenarios(
     baseline_row = payload["row"]
     baseline_revenue = payload["revenue"]
     baseline_states = payload["states"]
-    metadata = payload["metadata"]
     denominator_by_state = payload.get("medicaid_denominator_by_state")
 
-    # The baseline can be shared across vintages. Describe this invocation.
+    def row_for(key, scenario, scope):
+        return _run_one(
+            scenario, baseline_revenue, baseline_states, microsim_factory,
+            year, scope, verbose,
+            checkpoint_path=checkpoint_path,
+            checkpoint=checkpoint,
+            checkpoint_fingerprint=checkpoint_fingerprint,
+            checkpoint_key=key,
+            unit_budget=budget,
+            medicaid_denominator_by_state=denominator_by_state,
+        )
+
+    units = scenario_units(
+        scenarios, capital_income_vars, realization_sweep,
+        include_capital_scope_sensitivity, input_version,
+    )
+    return scenario_file(
+        year, baseline_row, payload["metadata"], units, row_for,
+        datetime.now(timezone.utc).date().isoformat(), input_version, verbose,
+    )
+
+
+def scenario_file(year, baseline_row, metadata, units, row_for, run_date,
+                  input_version="v1.0.1", verbose=False):
+    """Describe this invocation and collect its rows in run order."""
     july = input_version == "v1.0.0"
     metadata = {
         **metadata,
-        "run_date": datetime.now(timezone.utc).date().isoformat(),
+        "run_date": run_date,
         "budget_lab_version": input_version,
         "shock_revision": SHOCK_REVISION,
         "output_revision": OUTPUT_REVISION,
@@ -1403,10 +1428,6 @@ def _run_ai_scenarios(
 
     rows = []
     sensitivities = {}
-    units = scenario_units(
-        scenarios, capital_income_vars, realization_sweep,
-        include_capital_scope_sensitivity, input_version,
-    )
     for key, scenario, scope in units:
         target = rows
         if key.startswith("realization:"):
@@ -1418,22 +1439,7 @@ def _run_ai_scenarios(
             if verbose and name not in sensitivities:
                 print("\nCapital scope sensitivity (retirement excluded):", flush=True)
             target = sensitivities.setdefault(name, [])
-        row = _run_one(
-            scenario,
-            baseline_revenue,
-            baseline_states,
-            microsim_factory,
-            year,
-            scope,
-            verbose,
-            checkpoint_path=checkpoint_path,
-            checkpoint=checkpoint,
-            checkpoint_fingerprint=checkpoint_fingerprint,
-            checkpoint_key=key,
-            unit_budget=budget,
-            medicaid_denominator_by_state=denominator_by_state,
-        )
-        target.append(row)
+        target.append(row_for(key, scenario, scope))
 
     return {
         "year": year,

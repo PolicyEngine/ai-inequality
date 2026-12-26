@@ -30,7 +30,7 @@ from typing import Callable, NamedTuple
 
 import numpy as np
 
-from . import state_groups, upload
+from . import ai_scenarios as ai, state_groups, upload
 from .constants import CAPITAL_INCOME_VARS, YEAR
 from .labor_inputs import LABOR_VARS
 from .run_record import run_record, run_source
@@ -72,7 +72,7 @@ def positive_totals(sim, variables, year):
     return totals
 
 
-def shift_totals(sim):
+def shift_totals(sim, lambdas=()):
     """What the income shift needs: the income it cuts and the income it scales."""
     return {
         "labor_income": positive_totals(sim, LABOR_VARS, YEAR),
@@ -80,11 +80,27 @@ def shift_totals(sim):
     }
 
 
-#: The first pass of each study. The 2030 scenarios belong here as an entry of
-#: their own, with their year and a function that adds, to the labor and
-#: capital totals, the two sums that set each wage spread's constant. Everything
-#: else in this module and the check in ``run_unit`` then covers them.
-STUDIES = {"income_shift": Study(YEAR, shift_totals)}
+def scenario_totals(sim, lambdas):
+    _, labor, weights = ai._labor_totals(sim, ai.TARGET_YEAR)
+    return {
+        "labor_income": positive_totals(sim, ai.LABOR_INCOME_VARS, ai.TARGET_YEAR),
+        "capital_income": positive_totals(sim, ai.CAPITAL_INCOME_VARS, ai.TARGET_YEAR),
+        "spreads": {
+            repr(lam): ai.spread_totals(labor, weights, lam)
+            for lam in lambdas if lam != 1
+        },
+    }
+
+
+STUDIES = {
+    "income_shift": Study(YEAR, shift_totals),
+    "ai_scenarios": Study(ai.TARGET_YEAR, scenario_totals),
+}
+
+
+def require_study(constants, name):
+    if constants.get("study") != name or constants.get("year") != STUDIES[name].year:
+        raise ValueError(f"expected {name} constants for {STUDIES[name].year}")
 
 
 def national_totals(totals):
@@ -167,12 +183,22 @@ def simulate(path, dataset_end_year=None, parameter_overrides=None, sha256=None)
     return sim
 
 
-def first_pass(plan, study="income_shift", dataset_end_year=None):
+def first_pass(plan, study="income_shift", dataset_end_year=None, units=None, lambdas=None):
     """The constants file for ``plan``'s groups (``state_groups.cut``)."""
     chosen = STUDIES[study]
+    if study == "ai_scenarios" and lambdas is None:
+        from .compute_ai_scenarios import scenario_units
+
+        units = scenario_units() if units is None else units
+        lambdas = sorted({s.inequality_lambda for _, s, _ in units} - {1})
+    lambdas = tuple(lambdas or ())
     parts = []
     for group in plan["groups"]:
-        parts.append(chosen.totals(simulate(group["file"], dataset_end_year, sha256=group["sha256"])))
+        sim = simulate(group["file"], dataset_end_year, sha256=group["sha256"])
+        if study == "ai_scenarios":
+            require_medicaid_pricing(sim)
+        parts.append(chosen.totals(sim, lambdas))
+        del sim
         # A simulation refers to itself, so its memory waits for the collector.
         gc.collect()
         print(f"added up states {group['states']}", flush=True)
@@ -194,7 +220,14 @@ def first_pass(plan, study="income_shift", dataset_end_year=None):
     }
 
 
-def add_group_options(parser):
+def require_medicaid_pricing(sim):
+    from .health_tanf import prices_medicaid_at_baseline_itself
+
+    if not prices_medicaid_at_baseline_itself(sim):
+        raise ValueError("grouped scenarios require baseline Medicaid pricing in the model")
+
+
+def add_group_options(parser, keep=True):
     """The options this script shares with ``run_unit``."""
     parser.add_argument("--dataset", required=True, help="an explicit local .h5")
     parser.add_argument("--groups", type=int, default=state_groups.GROUPS)
@@ -209,9 +242,10 @@ def add_group_options(parser):
         required=True,
         help="where the group files go: household records, so not in the output's folder",
     )
-    parser.add_argument(
-        "--keep-groups", action="store_true", help="leave the group data files for another step"
-    )
+    if keep:
+        parser.add_argument(
+            "--keep-groups", action="store_true", help="leave group files for another step"
+        )
 
 
 def end_year(args, study="income_shift"):
@@ -226,6 +260,9 @@ def main(argv=None):
     parser.add_argument("--study", choices=sorted(STUDIES), default="income_shift")
     parser.add_argument("--output", required=True)
     args = parser.parse_args(argv)
+    scenarios = args.study == "ai_scenarios"
+    if scenarios and args.keep_groups:
+        parser.error("--keep-groups applies only to income_shift")
     args.work_dir = state_groups.check_work_dir(args.work_dir, os.path.dirname(args.output))
     plan = state_groups.cut(args.dataset, args.work_dir, args.groups)
     try:
@@ -233,7 +270,7 @@ def main(argv=None):
     finally:
         if not args.keep_groups:
             state_groups.delete(plan)
-    upload.write(constants, args.output, upload.CONSTANTS)
+    upload.write(constants, args.output, upload.AI_CONSTANTS if scenarios else upload.CONSTANTS)
     print(f"Saved to {args.output}")
     return 0
 
