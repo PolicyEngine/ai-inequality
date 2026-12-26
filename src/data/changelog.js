@@ -9,8 +9,12 @@ We list changes to this site's results here, starting on December 23, 2026.
 The [income shift](/income-shift) and [policy analysis](/policy-analysis) pages
 now end with a results changelog. For each published version of the US
 experiment, it gives the main results before and after, the model and data
-behind them, and what changed. It replaces the note about the data, and no result
+behind them, and what changed. It replaces the note about the data. No result
 changed.
+
+The US pages now stop at the top 10% when they show who receives income. We're
+updating the shares of the top 1% and top 0.1% for the version planned for
+January.
 
 ## December 23, 2026: 2030 AI scenarios and Budget Lab memo
 

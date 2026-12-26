@@ -54,6 +54,7 @@ import {
   sweepAsOf,
 } from "../utils/runBasis";
 import RunLine from "./RunLine";
+import { showsTopOnePercent } from "../utils/topShares";
 import { useRovingRadioGroup } from "../utils/useRovingRadioGroup";
 
 const FEDERAL_BUCKETS_US = [
@@ -1386,12 +1387,15 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
       chartData.some((row) => Number.isFinite(row.poverty) && row.poverty > 0),
     [chartData],
   );
+  const topOnePercent = showsTopOnePercent(metadata);
   const measureOptions = useMemo(
     () =>
-      hasPovertyData
-        ? MEASURE_OPTIONS
-        : MEASURE_OPTIONS.filter((k) => k !== "poverty"),
-    [hasPovertyData],
+      MEASURE_OPTIONS.filter(
+        (k) =>
+          (k !== "poverty" || hasPovertyData) &&
+          (!["top1", "top0_1"].includes(k) || topOnePercent),
+      ),
+    [hasPovertyData, topOnePercent],
   );
   const measureNav = useRovingRadioGroup(measureOptions, selectedMeasure);
   const conceptNav = useRovingRadioGroup(CONCEPT_OPTIONS, selectedConcept);
@@ -1465,7 +1469,8 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
         <p className="analysis-subtitle">
           Sweep the shock from 0% to 100% of positive {laborTerm} income shifted
           into positive capital income, and switch the chart between inequality,
-          top shares, and fiscal outcomes.
+          {topOnePercent ? "top shares" : "the top 10% share"}, and fiscal
+          outcomes.
         </p>
       </div>
 

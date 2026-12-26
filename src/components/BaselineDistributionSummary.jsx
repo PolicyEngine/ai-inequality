@@ -2,6 +2,7 @@ import React from "react";
 import defaultIncomeDistributionData from "../data/incomeDistributionData.json";
 import defaultSweepData from "../data/shiftSweepData.json";
 import { dataLabel, policyEngineLabel } from "../utils/modelMetadata";
+import { showsTopOnePercent } from "../utils/topShares";
 
 function formatPercent(value) {
   return value == null ? "-" : `${(value * 100).toFixed(1)}%`;
@@ -62,7 +63,7 @@ function groupsForSweep(sweepData, incomeDistributionData) {
     incomeDistributionData,
   );
 
-  return [
+  const groups = [
     {
       label: "Top 10%",
       market: baselineScenario?.market_top_10_share,
@@ -82,6 +83,7 @@ function groupsForSweep(sweepData, incomeDistributionData) {
       capital: capitalShares.top01,
     },
   ];
+  return showsTopOnePercent(sweepData.metadata) ? groups : groups.slice(0, 1);
 }
 
 function BaselineDistributionSummary({

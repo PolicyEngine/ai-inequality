@@ -87,7 +87,28 @@ export const SEGMENT_COLOURS = {
   taxes: LOSS,
 };
 
-const TOP_SHARE_KEYS = ["top10", "top1", "top01"];
+// As on the rest of the US page, the smallest top group is the top 10%
+// (showsTopOnePercent in utils/topShares.js). The data split it in three.
+const TOP_SHARE_KEYS = ["top10"];
+
+export function groupsShown(groups) {
+  const top = groups.filter((group) => group.lower_percentile >= 0.9);
+  const sum = (valueOf) =>
+    top.reduce((total, group) => total + valueOf(group), 0);
+  return [
+    ...groups.filter((group) => group.lower_percentile < 0.9),
+    {
+      label: "Top 10%",
+      total_b: sum((group) => group.total_b),
+      components_b: Object.fromEntries(
+        Object.keys(top[0].components_b).map((key) => [
+          key,
+          sum((group) => group.components_b[key]),
+        ]),
+      ),
+    },
+  ];
+}
 
 function formatBenchmarkPercent(value) {
   return `${(value * 100).toFixed(1)}%`;
@@ -96,7 +117,7 @@ function formatBenchmarkPercent(value) {
 export function chartRows(conceptKey, viewKey) {
   const concept = incomeDistributionData[conceptKey];
   const view = VIEWS[viewKey];
-  return concept.groups.map((group) => {
+  return groupsShown(concept.groups).map((group) => {
     const row = {
       group: group.label,
       total: view.valueFor(group.total_b, group, concept),
@@ -220,8 +241,7 @@ function IncomeDistributionBreakdown() {
             The baseline distribution matters before any experiment: who has
             labor income, who has capital income, who receives transfers, and
             where taxes are paid. Households are shown for{" "}
-            {incomeDistributionData.year}, with the top decile split into
-            P90-99, P99-99.9, and the top 0.1%.
+            {incomeDistributionData.year}, in ten groups of equal size.
           </p>
         </div>
 
