@@ -1,0 +1,72 @@
+{
+  "measures": [
+    {
+      "id": "giniNoShift",
+      "label": "Net-income Gini, no shift",
+      "unit": "index"
+    },
+    {
+      "id": "giniFullShift",
+      "label": "Net-income Gini, 100% shift",
+      "unit": "index"
+    },
+    {
+      "id": "povertyNoShift",
+      "label": "SPM poverty, no shift",
+      "unit": "rate"
+    },
+    {
+      "id": "povertyFullShift",
+      "label": "SPM poverty, 100% shift",
+      "unit": "rate"
+    },
+    {
+      "id": "revenue10",
+      "label": "Change in net revenue, 10% shift",
+      "unit": "billions"
+    },
+    {
+      "id": "revenueFullShift",
+      "label": "Change in net revenue, 100% shift",
+      "unit": "billions"
+    }
+  ],
+  "entries": [
+    {
+      "date": "2026-12-10",
+      "versions": {
+        "policyengine": "6.25.0",
+        "model": "policyengine-us 2.201.4",
+        "data": "Microcosm US 2024, build of 15 September 2026"
+      },
+      "reason": "We moved to a newer version of the model and a newer data build. Health coverage spending now rises less, which accounts for $34B of the $37B change at a 10% shift. The model now prices each person who joins Medicaid by their state and type of enrollee. We haven't measured how much of the change comes from that and how much from the data.",
+      "results": {
+        "giniNoShift": 0.472885,
+        "giniFullShift": 0.775264,
+        "povertyNoShift": 0.139144,
+        "povertyFullShift": 0.596503,
+        "revenue10": -158.083,
+        "revenueFullShift": -1099.758
+      },
+      "link": "https://github.com/PolicyEngine/ai-inequality/pull/97"
+    },
+    {
+      "date": "2026-11-17",
+      "versions": {
+        "policyengine": "5.0.1",
+        "model": "policyengine-us 1.764.6",
+        "data": "Microcosm US 2024, build of 28 July 2026"
+      },
+      "reason": "This is the first version to count health coverage spending in net revenue.",
+      "results": {
+        "giniNoShift": 0.475402,
+        "giniFullShift": 0.778444,
+        "povertyNoShift": 0.131732,
+        "povertyFullShift": 0.611437,
+        "revenue10": -195.188,
+        "revenueFullShift": -2010.795
+      },
+      "link": "https://github.com/PolicyEngine/ai-inequality/pull/53"
+    }
+  ]
+}

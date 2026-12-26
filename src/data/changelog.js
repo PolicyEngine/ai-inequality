@@ -4,6 +4,19 @@ export const changelogMarkdown = `# Changelog
 
 We list changes to this site's results here, starting on December 23, 2026.
 
+## December 26, 2026: US income shift results by version
+
+The [income shift](/income-shift) and [policy analysis](/policy-analysis) pages
+now end with a results changelog for the US experiment. It starts with the
+version of November 17, 2026, the first to count health coverage spending in net
+revenue. Each entry gives the main results, the model and data behind them, and
+what changed since the version before. It replaces the note about the data. No
+result changed.
+
+The US pages now stop at the top 10% when they show who receives income. We're
+updating the shares of the top 1% and top 0.1% for the version planned for
+January.
+
 ## December 23, 2026: 2030 AI scenarios and Budget Lab memo
 
 We replaced the 2030 estimates in the AI scenarios on the

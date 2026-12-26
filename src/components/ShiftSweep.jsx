@@ -54,6 +54,7 @@ import {
   sweepAsOf,
 } from "../utils/runBasis";
 import RunLine from "./RunLine";
+import { showsTopOnePercent } from "../utils/topShares";
 import { useRovingRadioGroup } from "../utils/useRovingRadioGroup";
 
 const FEDERAL_BUCKETS_US = [
@@ -1358,7 +1359,7 @@ function TiltComparison({ tilt }) {
 }
 
 function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
-  const [selectedMeasure, setSelectedMeasure] = useState("gini");
+  const [pickedMeasure, setPickedMeasure] = useState("gini");
   const [selectedConcept, setSelectedConcept] = useState("net");
   const [selectedJurisdiction, setSelectedJurisdiction] = useState("federal");
   const [selectedUnit, setSelectedUnit] = useState("dollars");
@@ -1386,13 +1387,21 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
       chartData.some((row) => Number.isFinite(row.poverty) && row.poverty > 0),
     [chartData],
   );
+  const topOnePercent = showsTopOnePercent(metadata);
   const measureOptions = useMemo(
     () =>
-      hasPovertyData
-        ? MEASURE_OPTIONS
-        : MEASURE_OPTIONS.filter((k) => k !== "poverty"),
-    [hasPovertyData],
+      MEASURE_OPTIONS.filter(
+        (k) =>
+          (k !== "poverty" || hasPovertyData) &&
+          (!["top1", "top0_1"].includes(k) || topOnePercent),
+      ),
+    [hasPovertyData, topOnePercent],
   );
+  // A measure picked in one country can be missing in the other, so the first
+  // render after a switch already falls back to the Gini.
+  const selectedMeasure = measureOptions.includes(pickedMeasure)
+    ? pickedMeasure
+    : "gini";
   const measureNav = useRovingRadioGroup(measureOptions, selectedMeasure);
   const conceptNav = useRovingRadioGroup(CONCEPT_OPTIONS, selectedConcept);
   // Reset jurisdiction + measure when the sweep data swaps (e.g. country
@@ -1405,10 +1414,10 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
     ) {
       setSelectedJurisdiction("federal");
     }
-    if (!measureOptions.includes(selectedMeasure)) {
-      setSelectedMeasure("gini");
+    if (!measureOptions.includes(pickedMeasure)) {
+      setPickedMeasure("gini");
     }
-  }, [stateOptions, measureOptions, selectedJurisdiction, selectedMeasure]);
+  }, [stateOptions, measureOptions, selectedJurisdiction, pickedMeasure]);
   const jurisdictionData = useMemo(
     () =>
       decompositionDataForJurisdiction(
@@ -1464,8 +1473,9 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
         <h2>{laborTitle}-to-capital shift experiment</h2>
         <p className="analysis-subtitle">
           Sweep the shock from 0% to 100% of positive {laborTerm} income shifted
-          into positive capital income, and switch the chart between inequality,
-          top shares, and fiscal outcomes.
+          into positive capital income, and switch the chart between inequality,{" "}
+          {topOnePercent ? "top shares" : "the top 10% share"}, and fiscal
+          outcomes.
         </p>
       </div>
 
@@ -1488,8 +1498,8 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
                     aria-checked={selectedMeasure === key}
                     tabIndex={selectedMeasure === key ? 0 : -1}
                     className={`analysis-tab ${selectedMeasure === key ? "active" : ""}`}
-                    onClick={() => setSelectedMeasure(key)}
-                    onKeyDown={measureNav.keyDownHandler(setSelectedMeasure)}
+                    onClick={() => setPickedMeasure(key)}
+                    onKeyDown={measureNav.keyDownHandler(setPickedMeasure)}
                   >
                     {measures[key].label}
                   </button>
