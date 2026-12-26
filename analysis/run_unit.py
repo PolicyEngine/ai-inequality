@@ -22,7 +22,7 @@ method by which states are present, or if the file would hold a field that
 
 Cutting, pooling and adding up know nothing of the income shift.
 ``_run_group``, ``_simulate_level``, ``_level_from_groups`` and
-``check_one_factor`` do, so the 2030 scenarios need their own.
+``check_one_factor`` do; ``run_scenario_unit`` holds the 2030 scenarios' own.
 """
 
 from __future__ import annotations

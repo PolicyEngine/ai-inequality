@@ -93,8 +93,29 @@ def test_missing_or_foreign_group(runs):
         unit.assemble(plan, constants, KEY, parts[1:], UNITS)
     other = deepcopy(parts)
     other[0][0]["metadata"]["dataset_sha256"] = "a" * 64
-    with pytest.raises(ValueError, match="metadata"):
+    with pytest.raises(ValueError, match="records differ in dataset_sha256"):
         unit.assemble(plan, constants, KEY, other, UNITS)
+
+
+def test_the_commands_run_each_group_in_its_own_process(tmp_path, capfd):
+    path = made_up_states.write(tmp_path / "small.h5", made_up_states.tables(110, seed=1))
+    work, out = tmp_path / "work", tmp_path / "out"
+    options = ["--dataset", str(path), "--groups", "2", "--work-dir", str(work)]
+    constants = str(out / "constants.json")
+    assert national_constants.main(
+        [*options, "--study", "ai_scenarios", "--output", constants]
+    ) == 0
+    key = "grid:Rapid / compressive"
+    saved = []
+    for i, name in enumerate(("baseline", key)):
+        output = out / f"{i}.json"
+        assert unit.main([*options, "--constants", constants, "--unit", name,
+                          "--output", str(output)]) == 0
+        saved.append(json.loads(output.read_text()))
+    assert f"{key}, group 2 of 2" in capfd.readouterr().out
+    assert list(work.iterdir()) == []
+    units = [u for u in runner.scenario_units() if u[0] == key]
+    assert len(joining.join(saved, units, committed=False)["scenarios"]) == 1
 
 
 def test_wrong_order(runs):
@@ -123,8 +144,12 @@ def test_bad_rows_differ(runs):
         assert any(field in p for p in problems)
 
 
-@pytest.mark.parametrize("fault", ["state", "parameter", "unlisted", "checkpoint", "amount"])
-def test_invalid_units_fail(runs, fault):
+@pytest.mark.parametrize("fault, message", [
+    ("state", "groups|states|CA"), ("parameter", "parameter_overrides"),
+    ("unlisted", "doesn't list"), ("checkpoint", "checkpoint key"),
+    ("amount", "states household_weight gap"),
+])
+def test_invalid_units_fail(runs, fault, message):
     saved = deepcopy(runs[4])
     bad = saved[2]
     if fault == "state":
@@ -137,5 +162,5 @@ def test_invalid_units_fail(runs, fault):
         bad["other"]["states"]["CA"]["household_weight"] *= 2
     else:
         bad["checkpoint_key"] = saved[1]["checkpoint_key"]
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=message):
         joining.join(saved, UNITS, committed=False)

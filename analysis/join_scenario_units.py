@@ -1,4 +1,13 @@
-"""Join the baseline and 2030 scenario units without loading the engine."""
+"""Join the units of ``run_scenario_unit`` into ``ai_scenarios.json``.
+
+    python -m analysis.join_scenario_units OUT/ai_scenarios.json UNIT.json ...
+    python -m analysis.join_scenario_units OUT/part.json UNIT.json ... \\
+        --units "baseline,grid:Rapid / proportional"
+
+Without ``--units`` it needs the baseline and every scenario once. It refuses
+units from different files, engines, commits, settings or constants, a unit that
+lacks a part, and states that don't add up to the nation. It needs no engine.
+"""
 
 import argparse
 import json
@@ -10,6 +19,7 @@ from .run_record import DIRTY, without_location
 
 
 def check_states(sums, states, repays):
+    """Refuse states that don't add up to the nation, as ``join_units`` does."""
     revenue = sums["revenue"]
     fields = dict(join_units.IN_STATES)
     required = upload.REPAID_CREDIT.keys() if repays else set()
@@ -29,9 +39,15 @@ def check_states(sums, states, repays):
 
 
 def check_unit(unit, scenario, scope, committed, flags, repays):
+    """Refuse a unit that lacks a part or that ran something else than was asked for.
+
+    ``flags`` says whether the engine applies the federal immigration test, and
+    ``repays`` whether it has the repaid advance credit: each adds fields.
+    """
     constants, meta = unit["constants"], unit["metadata"]
     required = set(upload.AI_METADATA)
     if scenario:
+        # The baseline alone records these; a scenario's own are in its sums.
         required -= {"health_programs", "tanf_counted_once"}
     if not required <= meta.keys() or not upload.AI_CONSTANTS.keys() <= constants.keys():
         raise ValueError("incomplete metadata or constants")
@@ -72,6 +88,10 @@ def check_unit(unit, scenario, scope, committed, flags, repays):
 
 
 def shared(unit):
+    """The parts of a unit that every unit of one run holds alike.
+
+    One data file may sit at another path on each machine: its sha256 is compared.
+    """
     record = {k: unit[k] for k in join_units.SHARED}
     record["constants"] = dict(record["constants"])
     record["metadata"] = {k: v for k, v in unit["metadata"].items() if k != "run_date"}
@@ -82,6 +102,7 @@ def shared(unit):
 
 
 def join(saved, units=None, committed=True):
+    """The scenarios file. ``committed=False`` lets uncommitted code pass, for a test."""
     try:
         return _join(saved, units, committed)
     except (KeyError, TypeError) as error:
@@ -97,22 +118,30 @@ def _join(saved, units, committed):
     by_key = {u["key"]: u for u in saved}
     if (len(by_key) != len(saved) or by_key.keys() != expected.keys()
             or len(expected) != len(units) + 1):
-        raise ValueError("expected baseline and each requested scenario once")
+        raise ValueError(
+            f"expected the baseline and each scenario once: {len(saved)} units, "
+            f"missing {sorted(expected.keys() - by_key.keys())}, "
+            f"not asked for {sorted(by_key.keys() - expected.keys())}"
+        )
     base = by_key["baseline"]
     meta = base["metadata"]
     flags = meta["health_programs"]["federal_immigration_test"] != "state_only_accounting"
     repays = bool(upload.REPAID_CREDIT.keys() & base["sums"]["revenue"].keys())
-    records = []
+    records = {}
     for key, (scenario, scope) in expected.items():
-        unit = by_key[key]
-        check_unit(unit, scenario, scope, committed, flags, repays)
-        records.append(shared(unit))
-    common = set.intersection(*(set(record["metadata"]) for record in records))
-    for record in records:
+        try:
+            check_unit(by_key[key], scenario, scope, committed, flags, repays)
+        except ValueError as error:
+            raise ValueError(f"{key}: {error}") from None
+        records[key] = shared(by_key[key])
+    common = set.intersection(*(set(record["metadata"]) for record in records.values()))
+    for key, record in records.items():
         record["metadata"] = {k: record["metadata"][k] for k in common}
-        if record != records[0]:
-            raise ValueError("unit metadata or constants differ")
+        differs = join_units._differences(records["baseline"], record)
+        if differs:
+            raise ValueError(f"baseline and {key} differ in {', '.join(differs[:5])}")
 
+    # A whole run's metadata lacks these three. The commit goes to ``state_groups``.
     metadata = {k: v for k, v in meta.items() if k not in (
         "policyengine_core_version", "policyengine_us_version", "code_commit"
     )}
@@ -141,7 +170,7 @@ def _join(saved, units, committed):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("output")
     parser.add_argument("files", nargs="+")
     parser.add_argument("--units")
@@ -159,6 +188,7 @@ def main(argv=None):
         with open(path) as source:
             saved.append(json.load(source))
     upload.write(join(saved, units), args.output, upload.AI_SCENARIOS)
+    print(f"Saved to {args.output}")
     return 0
 
 

@@ -1,5 +1,6 @@
 """Check the national transform and the rules for combining state groups."""
 
+from copy import deepcopy
 from pathlib import Path
 
 import numpy as np
@@ -62,6 +63,49 @@ def test_health_totals_and_maximum():
         unit.combine(parts)
 
 
+def _part():
+    return {
+        "metadata": {"run_date": "2030-01-01"},
+        "health_gaps": {"health": {"residual": 0.6e6, "scale": 1e9}},
+        "sums": {"removed_b": 1},
+        "other": {"states": {}, "drift": 0.0, "cap": 1, "local_lines": True,
+                  "settings": {"labor_stored_inputs_set": [], "labor_crossover_income": 5.0}},
+    }
+
+
+def test_small_health_gaps_add_up():
+    with pytest.raises(AssertionError, match="health"):
+        unit.combine([_part(), _part()])
+
+
+@pytest.mark.parametrize("name, value, path", [
+    ("cap", 2, "cap"), ("local_lines", False, "local_lines"),
+    ("settings", {"labor_stored_inputs_set": [], "labor_crossover_income": 6.0},
+     "settings.labor_crossover_income"),
+])
+def test_groups_with_other_settings_fail(name, value, path):
+    parts = [_part(), _part()]
+    for part in parts:
+        part["health_gaps"] = {}
+    unit.combine(deepcopy(parts))
+    parts[1]["other"][name] = value
+    with pytest.raises(ValueError, match=f"settings differ in {path}$"):
+        unit.combine(parts)
+
+
+@pytest.mark.parametrize("factor", ["labor", "capital"])
+def test_a_factor_that_misses_its_growth_fails(factor):
+    scenario = ai.build_scenario("Slow")
+    shock = {"labor_power_change": 0.0, "baseline_positive_labor": 1e12,
+             "baseline_positive_capital": 1e12,
+             "shocked_positive_labor": 1e12 * (1 + scenario.labor_growth),
+             "shocked_positive_capital": 1e12 * (1 + scenario.effective_capital_growth)}
+    unit.check_shock(shock, scenario, None)
+    shock[f"shocked_positive_{factor}"] += 2e3
+    with pytest.raises(ValueError, match=factor):
+        unit.check_shock(shock, scenario, None)
+
+
 def test_group_failure_removes_columns(tmp_path, monkeypatch):
     monkeypatch.setattr(unit, "runtime_fingerprint", lambda *args: {})
     plan = {"source": {"sha256": "a" * 64}, "groups": [{"file": "x", "sha256": "b" * 64}]}
@@ -80,6 +124,18 @@ def test_group_failure_removes_columns(tmp_path, monkeypatch):
 
 def test_field_units_and_income_limit():
     whole = {"metadata": {}, "amount": 1e12, "amount_t": 1.0}
-    assert not check.differences(whole, dict(whole, amount=1e12 + 0.5))[0]
+    assert not check.differences(whole, dict(whole, amount=1e12 + 50))[0]
+    assert check.differences(whole, dict(whole, amount=1e12 + 200))[0]
     assert check.differences(whole, dict(whole, amount_t=1.00000001))[0]
     assert check.report(whole, whole, 0.01) == 1
+
+
+def test_household_gap_allows_rounding_only():
+    def incomes(*values):
+        return {"household_id": np.array([1, 2]),
+                **dict.fromkeys(check.INCOMES, np.array(values, dtype=np.float32))}
+
+    whole = incomes(20_000, 5_000_000)
+    assert check.household_gap(whole, incomes(20_000, 5_000_000.5)) == 0
+    assert check.household_gap(whole, incomes(20_000.05, 5_000_000)) > 0.01
+    assert check.household_gap(whole, incomes(20_000, 5_000_010)) > 0.01

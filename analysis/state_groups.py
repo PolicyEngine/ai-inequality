@@ -4,9 +4,10 @@ The policyengine-us formulas a run in groups uses add up across households only
 within a state (the Medicaid cost indices), so a simulation of whole states gives
 every household what the whole country's simulation gives it. Three formulas
 don't: two rank households over the country, and Medicaid's long-term-care income
-test depends on which states are present. ``run_unit`` refuses them, runs the
-groups one after another and adds them up. The few numbers the income shift needs from the
-whole country come from ``national_constants``.
+test depends on which states are present. ``run_unit`` (the income shift) and
+``run_scenario_unit`` (the 2030 scenarios) refuse them, run the groups one after
+another and add them up. The few numbers they need from the whole country come
+from ``national_constants``.
 
 ``cut`` writes, for each group, a data file policyengine-us loads and the row
 that each of its households has in the source file, because some measures break

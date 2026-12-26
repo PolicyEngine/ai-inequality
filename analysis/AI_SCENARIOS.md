@@ -503,6 +503,22 @@ labor income landed on its target.
 `python -m analysis.report_ai_scenarios` prints the tables, and
 `python -m analysis.emit_paper_values` regenerates the paper's values.
 
+A data file too large for one machine's memory runs in groups of whole states, on
+an engine that prices Medicaid at the baseline itself (policyengine-us 2.x). A
+first pass adds up the national totals, each unit is the baseline or one scenario,
+and the last command joins the units into the same file a whole run writes:
+
+```bash
+python -m analysis.national_constants --study ai_scenarios \
+  --dataset PATH.h5 --work-dir DIR --output OUT/constants.json
+python -m analysis.run_scenario_unit --dataset PATH.h5 --constants OUT/constants.json \
+  --unit "grid:Rapid / proportional" --work-dir DIR --output OUT/unit.json
+python -m analysis.join_scenario_units OUT/ai_scenarios.json UNIT.json ...
+```
+
+`python -m analysis.check_scenario_groups` compares the two routes on one file.
+The July inputs run on the whole file only.
+
 The unit tests need no PolicyEngine install:
 
 ```bash

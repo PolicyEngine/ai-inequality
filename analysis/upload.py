@@ -1,9 +1,10 @@
 """What a run in groups may write to a file that leaves the machine: totals only.
 
 The groups' data files and per-household columns are survey records. They stay
-on the machine that ran them, but the files ``run_unit``, ``national_constants``,
-``join_units`` and ``check_state_groups`` write are uploaded and published. Each
-has its fields listed here, down to the engine's record of itself. ``write``
+on the machine that ran them, but the files ``national_constants``, ``run_unit``,
+``join_units`` and ``check_state_groups`` write are uploaded and published, and so
+are those of the 2030 scenarios' ``run_scenario_unit``, ``join_scenario_units``
+and ``check_scenario_groups`` (the ``AI_`` lists). Each has its fields listed here, down to the engine's record of itself. ``write``
 refuses a file with any other field, more rows than its list may have, or a value
 of another kind, and its message repeats nothing that isn't listed. ``run_unit``
 checks its first group's record and revenue lines this way, so a new engine's new
@@ -543,12 +544,16 @@ def _fields(fields):
     return dict.fromkeys(fields.names, fields.each) if isinstance(fields, By) else fields
 
 
-#: Fields that hold None on an engine without that test.
+#: Fields that can hold None: two on an engine without that test, and the income
+#: at which a wage spread changes nobody's share, where a scenario has no spread.
 MAY_BE_NONE = frozenset({
     "federal_match_check", "medicaid_relative_index_max_abs_diff", "labor_crossover_income",
 })
 
 
+# --- The 2030 scenarios ---------------------------------------------------------
+
+#: ``national_constants.scenario_totals``.
 AI_TOTALS = {
     **TOTALS,
     "capital_income": {
@@ -560,6 +565,7 @@ AI_TOTALS = {
 }
 AI_CONSTANTS = {**CONSTANTS, "totals": AI_TOTALS}
 COUNTED = {"parameter": PARAMETER, "programs_removed": PROGRAMS}
+#: ``policyengine_runtime.runtime_fingerprint``.
 FINGERPRINT = {
     "packages": BUNDLE["runtime_packages"],
     "legacy_input_renames": BUNDLE["legacy_input_renames"],
@@ -569,6 +575,7 @@ FINGERPRINT = {
     "digest": Match("[0-9a-f]{16}", "a runtime digest"),
     "parameter_overrides": BUNDLE["parameter_overrides"],
 }
+#: ``compute_ai_scenarios._metadata`` and the run's own record.
 AI_METADATA = {
     **RUN,
     **_texts("""description model_url corporate_tax_scope_note country_model_package
@@ -586,6 +593,7 @@ AI_METADATA = {
 }
 FACTORS = _numbers("labor capital")
 WAGES = _numbers("wages above workers_above workers")
+#: ``ai_scenarios.shock_sums``: its sums, then its settings.
 SHOCK = {
     **_numbers("""baseline_positive_labor shocked_positive_labor
                   baseline_positive_capital shocked_positive_capital"""),
@@ -597,6 +605,7 @@ SETTINGS = {
     **dict.fromkeys(("labor_income_vars", "capital_income_vars", "labor_stored_inputs_set",
                      "related_inputs_set"), INCOME_VARIABLES),
 }
+#: The sums of ``compute_ai_scenarios.baseline_sums``, then ``scenario_sums``.
 BASE_SUMS = {
     "metrics": LEVEL["results"], "revenue": COMPONENTS, "removed_b": NUMBER,
     "flags": MATCH_GROUPS, "context": {"factors": FACTORS, "wages": WAGES},
@@ -606,15 +615,18 @@ AI_SUMS = {
     "shock": {**SHOCK, "labor_power_change": NUMBER},
     "factors": FACTORS, "wages": WAGES,
 }
+#: What those two return beside their sums, once the groups are joined.
 BASE_OTHER = {"states": LEVEL["states"], "cap": NUMBER, "drift": NUMBER,
               "distribution": LEVEL["distribution"]}
 AI_OTHER = {**BASE_OTHER, "local_lines": FLAG, "counted_once": COUNTED, "settings": SETTINGS}
 AI_KEYS = _texts("key checkpoint_key")
+#: ``run_scenario_unit``'s file, for the baseline or a scenario.
 AI_UNIT = {
     **AI_KEYS, "study": TEXT, **_numbers("year dataset_end_year"),
     "groups": UNIT["groups"], "metadata": AI_METADATA, "constants": AI_CONSTANTS,
     "sums": {**BASE_SUMS, **AI_SUMS}, "other": AI_OTHER,
 }
+#: What one group's process leaves for ``run_scenario_unit``, beside its households.
 AI_GROUP = {k: AI_UNIT[k] for k in ("metadata", "sums", "other")}
 AI_GROUP.update(totals=AI_TOTALS, health_gaps=LEVEL["health_gaps"])
 
@@ -630,6 +642,7 @@ AI_METRICS = {
                   medicaid_relative_index_max_abs_diff"""),
     "decile_shares": DECILE_SHARES, "federal_match_flags": MATCH_GROUPS,
 }
+#: ``compute_ai_scenarios.scenario_row``.
 AI_ROW = {
     **AI_METRICS,
     "scenario": {
@@ -662,6 +675,7 @@ AI_ROW = {
         premium_tax_credit_change_b
     """),
 }
+#: ``ai_scenarios.json``, as ``join_scenario_units`` writes it.
 AI_SCENARIOS = {
     "year": NUMBER,
     "metadata": {

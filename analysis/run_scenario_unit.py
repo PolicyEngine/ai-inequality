@@ -1,4 +1,19 @@
-"""Run a baseline or one 2030 scenario in groups of whole states."""
+"""Run the baseline or one 2030 scenario in groups of whole states, and publish totals only.
+
+``run_unit`` does this for the income shift, and its docstring describes the
+steps: cut the file, simulate each group in a process of its own, add up dollars
+and people, pool a few columns per household for the Ginis and shares, and delete
+the household files. A unit here is the baseline or one entry of
+``compute_ai_scenarios.scenario_units``.
+
+    python -m analysis.national_constants --study ai_scenarios \\
+        --dataset PATH.h5 --work-dir DIR --output OUT/constants.json
+    python -m analysis.run_scenario_unit --dataset PATH.h5 \\
+        --constants OUT/constants.json --unit "grid:Rapid / proportional" \\
+        --work-dir DIR --output OUT/unit.json
+
+``join_scenario_units`` turns the units into ``ai_scenarios.json``.
+"""
 
 import argparse
 import json
@@ -11,7 +26,7 @@ from importlib.metadata import version
 import numpy as np
 
 from . import compute_ai_scenarios as runner
-from . import health_tanf, metrics, national_constants as national, run_unit as shared
+from . import health_tanf, join_units, metrics, national_constants as national, run_unit as shared
 from . import state_groups, upload
 from .ai_scenarios import AIScenario, CAPITAL_INCOME_VARS, TARGET_YEAR as YEAR
 from .policyengine_runtime import parse_parameter_overrides, run_with_deep_stack, runtime_fingerprint
@@ -19,18 +34,25 @@ from .run_record import run_record
 
 
 def keys(units=None):
+    """Each unit's scenario (None for the baseline) and capital variables, by its key."""
     units = runner.scenario_units() if units is None else units
     return {"baseline": (None, CAPITAL_INCOME_VARS),
             **{key: (scenario, scope) for key, scenario, scope in units}}
 
 
 def checkpoint(key, scenario, scope):
+    """The key a whole run saves the unit under. It names every setting of the scenario."""
     if scenario is None:
         return runner.baseline_checkpoint_key(YEAR, scope)
     return runner.scenario_checkpoint_key(key, scenario, scope, YEAR)
 
 
 def normalization(constants, scenario):
+    """The log of the national constant that rescales a wage spread.
+
+    None without a spread, and in a country without labor income: a whole run
+    then scales by growth alone.
+    """
     national.require_study(constants, "ai_scenarios")
     if scenario is None or scenario.inequality_lambda == 1:
         return None
@@ -41,6 +63,12 @@ def normalization(constants, scenario):
 
 
 def check_shock(shock, scenario, log_normalization):
+    """Refuse a group that missed the country's constant or the capital growth rate.
+
+    A group that worked out its own constant would hit the growth target by
+    itself, and so would the groups' sum, so the totals can't show it. The sums
+    are float64, which leaves room for a gap of one part in a billion only.
+    """
     labor = shock["baseline_positive_labor"]
     capital = shock["baseline_positive_capital"]
     expected = ((1 + scenario.labor_growth) * np.exp(log_normalization or 0)
@@ -55,6 +83,7 @@ def check_shock(shock, scenario, log_normalization):
 
 
 def household_columns(sim):
+    """The columns the pooled Ginis and shares need, one entry per household."""
     series = metrics.result_series(sim, YEAR)
     return {
         "household_id": np.asarray(sim.calculate("household_id", period=YEAR)),
@@ -66,6 +95,7 @@ def household_columns(sim):
 
 
 def run_group(task):
+    """Simulate one group and leave its sums and household columns on disk."""
     shared.check_engine_list()
     run_with_deep_stack(_run_group, task)
 
@@ -114,25 +144,32 @@ def _run_group(task):
         json.dump(saved, out)
 
 
+def _refuse_differences(records, what):
+    paths = {path for r in records[1:] for path in join_units._differences(records[0], r)}
+    if paths:
+        raise ValueError(f"group {what} differ in {', '.join(sorted(paths)[:5])}")
+
+
 def combine(parts):
-    """Add amounts, take the largest drift and require common settings."""
+    """The groups' results as the country's: sums added up, the rest joined by its own rule."""
+    # Each group passed its own check, but 20 small gaps can add up to a large one.
     health_tanf.check_national_gaps(national.add_up([p["health_gaps"] for p in parts]))
     records = [dict(p["metadata"]) for p in parts]
     date = min([r.pop("run_date") for r in records])
-    if any(r != records[0] for r in records):
-        raise ValueError("group metadata differs")
+    _refuse_differences(records, "records")
     others = [dict(p["other"]) for p in parts]
     states = shared._join_states([o.pop("states") for o in others])
     drifts = [o.pop("drift") for o in others]
     if None in drifts:
         raise ValueError("missing Medicaid drift")
     if "settings" in others[0]:
+        # A group where nobody has a type of income lists a stored input that
+        # the country doesn't, so keep the names that every group lists.
         names = [o["settings"]["labor_stored_inputs_set"] for o in others]
         common = [k for k in names[0] if all(k in group for group in names)]
         for o in others:
             o["settings"] = {**o["settings"], "labor_stored_inputs_set": common}
-    if any(o != others[0] for o in others):
-        raise ValueError("group settings differ")
+    _refuse_differences(others, "settings")
     return {
         "metadata": {**records[0], "run_date": date},
         "sums": national.add_up([p["sums"] for p in parts]),
@@ -141,6 +178,11 @@ def combine(parts):
 
 
 def assemble(plan, constants, key, groups, units=None, keep_pooled=None):
+    """The unit's file from its groups' results (``run_unit.load_groups``).
+
+    ``keep_pooled`` is a dictionary to fill with the pooled household columns,
+    for a comparison on the same machine.
+    """
     scenario, scope = keys(units)[key]
     log_normalization = normalization(constants, scenario)
     parts, columns = zip(*groups)
@@ -170,6 +212,7 @@ def assemble(plan, constants, key, groups, units=None, keep_pooled=None):
 
 def run_unit(plan, constants, key, folder, units=None, parameter_overrides=None,
              keep_pooled=None, run=None):
+    """The unit's results. The household columns stay in ``folder`` and don't outlive the call."""
     scenario, scope = keys(units)[key]
     norm = normalization(constants, scenario)
     source = plan["source"]
@@ -202,7 +245,7 @@ def main(argv=None):
         with open(argv[1]) as source:
             run_group(json.load(source))
         return 0
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     national.add_group_options(parser, keep=False)
     runner.add_parameter_arg(parser)
     parser.add_argument("--constants", required=True)
@@ -222,6 +265,7 @@ def main(argv=None):
         plan = state_groups.cut(args.dataset, folder, args.groups)
         unit = run_unit(plan, constants, args.unit, folder, parameter_overrides=overrides)
     upload.write(unit, args.output, upload.AI_UNIT)
+    print(f"Saved to {args.output}")
     return 0
 
 

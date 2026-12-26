@@ -6,11 +6,17 @@ of states can't see the country's totals, so this first pass adds them up over
 the groups, and ``run_unit`` passes them to every group. It calculates inputs
 only, so it takes minutes.
 
+The 2030 scenarios (``--study ai_scenarios``) scale income by growth rates that
+need no national total, but a wage spread raises each person's labor income y to
+the power lambda and rescales it so that the country's total still hits its
+target. Two sums for each lambda set that constant: y, and y (y^(lambda-1) - 1).
+``run_scenario_unit`` passes the constant to every group.
+
     python -m analysis.national_constants --dataset PATH.h5 --work-dir DIR \\
-        --output OUT/constants.json
+        --output OUT/constants.json [--study ai_scenarios]
 
 The output holds each total by income variable, the data file's sha256, the
-engine, the code commit and the last year the data are aged to. ``run_unit``
+engine, the code commit and the last year the data are aged to. Each unit
 adds up the same totals from its own groups and refuses to finish unless they
 match to one part in a billion, which catches a missing state, another file
 and a changed list of income variables.
@@ -73,7 +79,10 @@ def positive_totals(sim, variables, year):
 
 
 def shift_totals(sim, lambdas=()):
-    """What the income shift needs: the income it cuts and the income it scales."""
+    """What the income shift needs: the income it cuts and the income it scales.
+
+    It has no wage spread, so it ignores ``lambdas``.
+    """
     return {
         "labor_income": positive_totals(sim, LABOR_VARS, YEAR),
         "capital_income": positive_totals(sim, CAPITAL_INCOME_VARS, YEAR),
@@ -81,6 +90,10 @@ def shift_totals(sim, lambdas=()):
 
 
 def scenario_totals(sim, lambdas):
+    """The scenarios' income by variable, and the two sums behind each wage spread.
+
+    A spread's key is ``repr(lambda)``, which a JSON file gives back exactly.
+    """
     _, labor, weights = ai._labor_totals(sim, ai.TARGET_YEAR)
     return {
         "labor_income": positive_totals(sim, ai.LABOR_INCOME_VARS, ai.TARGET_YEAR),
@@ -99,6 +112,7 @@ STUDIES = {
 
 
 def require_study(constants, name):
+    """Refuse another study's constants. ``upload.check`` lets missing fields pass."""
     if constants.get("study") != name or constants.get("year") != STUDIES[name].year:
         raise ValueError(f"expected {name} constants for {STUDIES[name].year}")
 
@@ -183,15 +197,19 @@ def simulate(path, dataset_end_year=None, parameter_overrides=None, sha256=None)
     return sim
 
 
-def first_pass(plan, study="income_shift", dataset_end_year=None, units=None, lambdas=None):
-    """The constants file for ``plan``'s groups (``state_groups.cut``)."""
+def first_pass(plan, study="income_shift", dataset_end_year=None, units=None):
+    """The constants file for ``plan``'s groups (``state_groups.cut``).
+
+    ``units`` lists the scenarios, as ``scenario_units`` does by default. The
+    income shift ignores it.
+    """
     chosen = STUDIES[study]
-    if study == "ai_scenarios" and lambdas is None:
+    lambdas = []
+    if study == "ai_scenarios":
         from .compute_ai_scenarios import scenario_units
 
         units = scenario_units() if units is None else units
         lambdas = sorted({s.inequality_lambda for _, s, _ in units} - {1})
-    lambdas = tuple(lambdas or ())
     parts = []
     for group in plan["groups"]:
         sim = simulate(group["file"], dataset_end_year, sha256=group["sha256"])
@@ -221,6 +239,7 @@ def first_pass(plan, study="income_shift", dataset_end_year=None, units=None, la
 
 
 def require_medicaid_pricing(sim):
+    """Refuse an engine whose scenarios need the whole country's Medicaid denominators."""
     from .health_tanf import prices_medicaid_at_baseline_itself
 
     if not prices_medicaid_at_baseline_itself(sim):
@@ -228,7 +247,7 @@ def require_medicaid_pricing(sim):
 
 
 def add_group_options(parser, keep=True):
-    """The options this script shares with ``run_unit``."""
+    """The options this script shares with the scripts that run units."""
     parser.add_argument("--dataset", required=True, help="an explicit local .h5")
     parser.add_argument("--groups", type=int, default=state_groups.GROUPS)
     parser.add_argument(
