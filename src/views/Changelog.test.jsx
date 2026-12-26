@@ -207,21 +207,18 @@ describe("Changelog", () => {
   });
 
   it("opens the US experiment from either country's path", () => {
+    // Several entries can link to one page.
+    const opens = (name, href) => {
+      const links = screen.getAllByRole("link", { name });
+      for (const link of links) expect(link).toHaveAttribute("href", href);
+    };
     renderAt("/uk/ai-inequality");
-    expect(
-      screen.getByRole("link", { name: "income shift page" }),
-    ).toHaveAttribute("href", "/income-shift?country=us");
-    expect(
-      screen.getByRole("link", { name: "policy analysis" }),
-    ).toHaveAttribute("href", "/policy-analysis?country=us");
+    opens(/^income shift/, "/income-shift?country=us");
+    opens("policy analysis", "/policy-analysis?country=us");
     cleanup();
     renderAt("/us/ai-inequality");
-    expect(
-      screen.getByRole("link", { name: "income shift page" }),
-    ).toHaveAttribute("href", "/income-shift");
-    expect(
-      screen.getByRole("link", { name: "Budget Lab memo" }),
-    ).toHaveAttribute("href", "/budget-lab");
+    opens(/^income shift/, "/income-shift");
+    opens("Budget Lab memo", "/budget-lab");
   });
 
   it.each([
