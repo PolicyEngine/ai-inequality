@@ -12,8 +12,10 @@ export const FORMATS = {
 };
 
 // A changelog holds the measures every entry reports and one entry for each
-// published version, newest first. An entry stores its own results alone: the
-// entry below it supplies the results before.
+// version published since its first, newest first. An entry stores its own
+// results alone: the entry below it supplies the results before. Its reason
+// names a mistake of ours in plain words, such as "We had left two rules of the
+// old tax law out."
 
 // When a page's results were published and on which model, for its top.
 export function ResultsAsOf({ subject, changelog }) {

@@ -45,6 +45,9 @@ describe("income shares of the top 1% and top 0.1%", () => {
     expect(measures().filter((name) => name.startsWith("Top"))).toEqual([
       "Top 10% share",
     ]);
+    expect(container).toHaveTextContent(
+      "switch the chart between inequality, the top 10% share, and fiscal outcomes.",
+    );
     // The IRS's own figure stays among the policy analysis page's benchmarks.
     const irs = incomeDistributionData.capitalBenchmarks.external[0].benchmark;
     expect(irs).toMatch(TOP_ONE_PERCENT);

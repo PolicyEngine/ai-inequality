@@ -1473,7 +1473,7 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
         <h2>{laborTitle}-to-capital shift experiment</h2>
         <p className="analysis-subtitle">
           Sweep the shock from 0% to 100% of positive {laborTerm} income shifted
-          into positive capital income, and switch the chart between inequality,
+          into positive capital income, and switch the chart between inequality,{" "}
           {topOnePercent ? "top shares" : "the top 10% share"}, and fiscal
           outcomes.
         </p>
