@@ -69,7 +69,9 @@ _FISCAL_FIELDS = [
     # household_state_benefits also lists, at the full amount for every
     # eligible family.
     ("total_rev_change_published_definition_b", "total_change"),
-    # Non-overlapping top-line aggregates.
+    # Non-overlapping top-line aggregates. From policyengine-us 2.273.0 the tax
+    # and the credits below leave out a repaid advance premium tax credit, and
+    # refundable_credits_model_change_b holds it.
     ("household_tax_change_b", "household_tax_before_refundable_credits_change"),
     # Refundable credits the totals net: the model's, less the premium tax
     # credit where the model adds it there (the health lines count it).

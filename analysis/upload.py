@@ -6,8 +6,8 @@ on the machine that ran them, but the files ``run_unit``, ``national_constants``
 has its fields listed here, down to the engine's record of itself. ``write``
 refuses a file with any other field, more rows than its list may have, or a value
 of another kind, and its message repeats nothing that isn't listed. ``run_unit``
-checks its first group's record this way, so a new engine's new field stops a run
-at its start. ``missing`` names what a file lacks.
+checks its first group's record and revenue lines this way, so a new engine's new
+field there stops a run at its start. ``missing`` names what a file lacks.
 
 This catches records that code writes by mistake. It can't judge what a listed
 text says, so it is no defense against someone who edits a file by hand.

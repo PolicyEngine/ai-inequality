@@ -812,6 +812,28 @@ def test_a_group_file_that_changed_since_the_cut_is_refused(tmp_path, monkeypatc
     assert asked == [cut, cut]
 
 
+@pytest.mark.parametrize("part", ["components", "states"])
+def test_a_field_the_lists_lack_stops_the_first_group_at_its_first_level(
+    part, tmp_path, monkeypatch
+):
+    levels = []
+
+    def simulate_level(simulate, level, national):
+        levels.append(level)
+        sums = {"components": {"snap": 1.0}, "states": {"CA": {"snap": 1.0}}}
+        (sums[part] if part == "components" else sums[part]["CA"])["new_credit"] = 1.0
+        return None, sums, {}
+
+    monkeypatch.setattr(run_unit, "_simulate_level", simulate_level)
+    monkeypatch.setattr(run_unit.compute_shift_sweep, "_metadata", lambda sim, facts: {})
+    plan = {"groups": [{"file": "group_00.h5", "sha256": "a" * 64}]}
+    constants = {"totals": TOTALS, "dataset_end_year": 2026}
+    (task,) = run_unit._group_tasks(plan, constants, [0, 10], str(tmp_path), False, {})
+    with pytest.raises(ValueError, match=f"first level's {part}.* doesn't list"):
+        run_unit._run_group(task)
+    assert levels == [0] and list(tmp_path.iterdir()) == []
+
+
 @pytest.mark.parametrize("fails", ["the second group", "adding up"])
 def test_household_columns_do_not_outlive_a_unit_that_fails(fails, tmp_path, monkeypatch):
     plan = {"groups": [{"file": f"group_0{i}.h5", "sha256": str(i) * 64} for i in (0, 1)]}

@@ -28,6 +28,12 @@ OCTOBER = "r2-october/ai_scenarios.json"
 JULY = "r2-july/ai_scenarios_v1_0_0_inputs.json"
 
 
+def test_the_revision_is_the_one_the_published_run_recorded():
+    # The runner's own has moved on, and this script takes that run alone.
+    with open(ingest.os.path.join(ingest.ROOT, "analysis/outputs/ai_scenarios.json")) as file:
+        assert json.load(file)["metadata"]["shock_revision"] == ingest.SHOCK_REVISION
+
+
 def _row(scenario):
     return {
         "scenario": scenario.to_dict(),

@@ -40,7 +40,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from analysis import compare_shift_sweeps as cmp
-from analysis import health_tanf
+from analysis import fiscal, health_tanf, upload
 from analysis.fiscal import (
     HEALTH_TANF_KEYS,
     OUTSIDE_CHART_TAXES,
@@ -699,6 +699,29 @@ def test_revenue_components_carry_the_frame(frame):
     for code, row in by_state.items():
         for key in (*HEALTH_TANF_KEYS, "tanf"):
             assert states[code][key] == pytest.approx(row[key], rel=1e-12, abs=1e-9)
+
+
+@pytest.mark.parametrize("repays", [False, True])
+def test_the_upload_lists_hold_what_the_revenue_lines_return(repays, monkeypatch):
+    """A field that only one side knows stops a run in groups of states."""
+    monkeypatch.setattr(fiscal, "repays_advance_ptc", lambda sim, year: repays)
+    monkeypatch.setattr(fiscal, "_refundable_credits", lambda *args, **kwargs: (2.0, 1.0))
+    monkeypatch.setattr(health_tanf, "ptc_in_credit_lines", lambda sim, year: True)
+    names = ("federal_health_split", "state_health_split", "federal_health_other",
+             "state_health_programs", "healthier_oregon_overlap", "tanf",
+             "state_only_coverage", "fmap_split_cost", "tanf_in_state_benefits",
+             "health_value")
+    frame = with_derived({
+        "state": np.asarray(["CA", "TX"]),
+        "weight": np.asarray([1.0, 1.0]),
+        **{name: np.zeros(2) for name in names},
+    })
+    sim = _household_sim(frame)
+    left_out = set() if repays else set(upload.REPAID_CREDIT)
+    national = revenue_components(sim, health_frame=frame)
+    assert set(national) == set(upload.COMPONENTS) - left_out
+    for state in state_revenue_components(sim, health_frame=frame).values():
+        assert set(state) == set(upload.STATE_COMPONENTS) - left_out
 
 
 def test_state_components_refuse_a_frame_in_another_order():
