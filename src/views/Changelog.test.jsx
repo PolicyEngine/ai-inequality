@@ -12,6 +12,7 @@ import { changelogMarkdown } from "../data/changelog";
 import { memoMarkdown } from "../data/memoContent";
 import scenariosData from "../data/aiScenariosData.json";
 import sweepData from "../data/shiftSweepData.json";
+import shiftResultHistory from "../data/shiftResultHistory.json";
 import sepTest from "../../analysis/outputs/shift_sep_test.json";
 // The runs the December 23 entry describes. The entry stays as history when a
 // rerun replaces the live data, so its figures are checked against this copy.
@@ -190,25 +191,19 @@ describe("Changelog", () => {
     expect(losses[6]).toBeLessThan(losses[5]);
   });
 
-  it.each([
-    ["income shift", IncomeShift],
-    ["policy analysis", PolicyAnalysis],
-  ])("the %s page names the errors in its US data only", (_, View) => {
-    const { container, unmount } = render(
-      <MemoryRouter>
-        <View />
-      </MemoryRouter>,
+  it("gives the revenue figures of the results table", () => {
+    const [december, november] = shiftResultHistory;
+    const text = flat(changelogMarkdown);
+    const loss = (value) => `$${Math.round(-value)}B`;
+    const health = ({ revenueAt10B, revenueAt10ExcludingHealthB }) =>
+      revenueAt10B - revenueAt10ExcludingHealthB;
+    expect([november.published, december.published]).toEqual([
+      "2026-11-17",
+      "2026-12-10",
+    ]);
+    expect(text).toContain(
+      `at a 10% shift fell from ${loss(november.revenueAt10B)} to ${loss(december.revenueAt10B)}. Health coverage spending, which rises less in the newer version, accounts for ${loss(health(november) - health(december))} of the ${loss(november.revenueAt10B - december.revenueAt10B)} difference.`,
     );
-    expect(flat(container.textContent)).toContain(
-      `Results as of 10 December 2026. We ran the shift experiment on policyengine-us ${sweepData.metadata.country_model_version}. Our US data has known errors. It overstates self-employment income and withdrawals from simplified employee pensions (SEPs), assigns some tax filers' income to their dependents, and includes almost no tax returns with income above $10 million and no capital losses. A rerun on corrected data could change these results.`,
-    );
-    unmount();
-    const uk = render(
-      <MemoryRouter initialEntries={["/?country=uk"]}>
-        <View />
-      </MemoryRouter>,
-    );
-    expect(uk.container.textContent).not.toContain("known errors");
   });
 
   it("opens the US experiment from either country's path", () => {

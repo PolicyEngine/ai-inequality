@@ -4,6 +4,20 @@ export const changelogMarkdown = `# Changelog
 
 We list changes to this site's results here, starting on December 23, 2026.
 
+## December 26, 2026: US income shift results by version
+
+The [income shift](/income-shift) and [policy analysis](/policy-analysis) pages
+now list the main US results of each published version of the experiment, with
+its model and data. The table replaces the note about the data, and no result
+changed.
+
+The table starts with the version of November 17, 2026, the first to count
+health coverage in net revenue. Between that version and the one of December 10,
+the loss of net revenue at a 10% shift fell from $195B to $158B. Health coverage
+spending, which rises less in the newer version, accounts for $34B of the $37B
+difference. Both the model and the data changed between the two, and we haven't
+measured how much each contributes.
+
 ## December 23, 2026: 2030 AI scenarios and Budget Lab memo
 
 We replaced the 2030 estimates in the AI scenarios on the

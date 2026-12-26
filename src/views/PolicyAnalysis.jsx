@@ -4,8 +4,8 @@ import BaselineDistributionSummary from "../components/BaselineDistributionSumma
 import CaliforniaRevenue from "../components/CaliforniaRevenue";
 import IncomeDistributionBreakdown from "../components/IncomeDistributionBreakdown";
 import RevenueByGovernment from "../components/RevenueByGovernment";
+import ShiftResultHistory from "../components/ShiftResultHistory";
 import ShiftSweep from "../components/ShiftSweep";
-import UsDataNote from "../components/UsDataNote";
 import { healthCoverageCopy } from "../components/healthCoverageCopy";
 import revenueLines from "../data/revenueLines.json";
 import {
@@ -153,7 +153,7 @@ function PolicyAnalysis() {
             </div>
           </div>
 
-          {countryKey === "us" && <UsDataNote sweepData={sweepData} />}
+          {countryKey === "us" && <ShiftResultHistory />}
 
           <div className="policy-analysis-actions">
             <a

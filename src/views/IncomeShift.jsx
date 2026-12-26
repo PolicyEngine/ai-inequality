@@ -2,8 +2,8 @@ import React from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import AIScenarios from "../components/AIScenarios";
 import BaselineDistributionSummary from "../components/BaselineDistributionSummary";
+import ShiftResultHistory from "../components/ShiftResultHistory";
 import ShiftSweep from "../components/ShiftSweep";
-import UsDataNote from "../components/UsDataNote";
 import aiScenariosData from "../data/aiScenariosData.json";
 import {
   aiInequalityUrl,
@@ -365,7 +365,7 @@ function IncomeShift() {
               </div>
             )}
           </div>
-          {countryKey === "us" && <UsDataNote sweepData={sweepData} />}
+          {countryKey === "us" && <ShiftResultHistory />}
         </div>
       )}
 
