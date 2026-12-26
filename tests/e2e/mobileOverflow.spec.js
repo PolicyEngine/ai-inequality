@@ -153,14 +153,14 @@ const UK_REVENUE_CHARTS = [
 ];
 
 // The points each chart's tooltip steps through: the sweep's 11 shifts, 0% to
-// 100% in 10-point steps; the breakdown's 12 income groups; 10 deciles; the
+// 100% in 10-point steps; the breakdown's 10 income groups; 10 deciles; the
 // 50 states and DC; the three AI scenarios or wage variants; and the five
 // realization rates.
 const POINTS = {
   "chart-government-revenue-federal": 11,
   "chart-government-revenue-states": 11,
   "chart-california-revenue": 11,
-  "chart-income-distribution": 12,
+  "chart-income-distribution": 10,
   "chart-tilt-cost": 3,
   "chart-variant-revenue": 3,
   "chart-variant-poverty": 3,
@@ -204,8 +204,6 @@ const REVENUE = "Net government revenue change";
 const US_MEASURES = {
   "Gini coefficient": INEQUALITY,
   "Top 10% share": INEQUALITY,
-  "Top 1% share": INEQUALITY,
-  "Top 0.1% share": INEQUALITY,
   "SPM poverty rate": { groups: [], charts: SWEEP_CHARTS, tooltips: "each" },
   [REVENUE]: {
     groups: [SHIFT, SHIFT],

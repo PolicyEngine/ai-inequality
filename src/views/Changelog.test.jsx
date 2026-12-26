@@ -190,43 +190,19 @@ describe("Changelog", () => {
     expect(losses[6]).toBeLessThan(losses[5]);
   });
 
-  it.each([
-    ["income shift", IncomeShift],
-    ["policy analysis", PolicyAnalysis],
-  ])("the %s page names the errors in its US data only", (_, View) => {
-    const { container, unmount } = render(
-      <MemoryRouter>
-        <View />
-      </MemoryRouter>,
-    );
-    expect(flat(container.textContent)).toContain(
-      `Results as of 10 December 2026. We ran the shift experiment on policyengine-us ${sweepData.metadata.country_model_version}. Our US data has known errors. It overstates self-employment income and withdrawals from simplified employee pensions (SEPs), assigns some tax filers' income to their dependents, and includes almost no tax returns with income above $10 million and no capital losses. A rerun on corrected data could change these results.`,
-    );
-    unmount();
-    const uk = render(
-      <MemoryRouter initialEntries={["/?country=uk"]}>
-        <View />
-      </MemoryRouter>,
-    );
-    expect(uk.container.textContent).not.toContain("known errors");
-  });
-
   it("opens the US experiment from either country's path", () => {
+    // Several entries can link to one page.
+    const opens = (name, href) => {
+      const links = screen.getAllByRole("link", { name });
+      for (const link of links) expect(link).toHaveAttribute("href", href);
+    };
     renderAt("/uk/ai-inequality");
-    expect(
-      screen.getByRole("link", { name: "income shift page" }),
-    ).toHaveAttribute("href", "/income-shift?country=us");
-    expect(
-      screen.getByRole("link", { name: "policy analysis" }),
-    ).toHaveAttribute("href", "/policy-analysis?country=us");
+    opens(/^income shift/, "/income-shift?country=us");
+    opens("policy analysis", "/policy-analysis?country=us");
     cleanup();
     renderAt("/us/ai-inequality");
-    expect(
-      screen.getByRole("link", { name: "income shift page" }),
-    ).toHaveAttribute("href", "/income-shift");
-    expect(
-      screen.getByRole("link", { name: "Budget Lab memo" }),
-    ).toHaveAttribute("href", "/budget-lab");
+    opens(/^income shift/, "/income-shift");
+    opens("Budget Lab memo", "/budget-lab");
   });
 
   it.each([

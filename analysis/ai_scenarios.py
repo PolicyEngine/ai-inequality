@@ -70,6 +70,8 @@ capital flow outside the taxable base entirely.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import isfinite
+from numbers import Real
 
 import numpy as np
 
@@ -185,8 +187,10 @@ class AIScenario:
         annual_gdp_growth: Annualised real GDP growth under AI, from the
             Karger et al. (2026) survey.
         target_labor_share: Labor share (nonfarm business) in the target year.
-        inequality: One of INEQUALITY_VARIANTS, or "none" to hold the labor
-            distribution fixed while still applying the aggregate labor shock.
+        inequality: Choose "compressive" or "expansive" only at nonnegative
+            excess growth, "proportional" or "none" to preserve the spread,
+            or "explicit" to set it directly.
+        explicit_lambda: Supply a finite positive multiplier only with "explicit".
         realization_rate: Fraction of the incremental capital flow that reaches
             the individual tax base. 1.0 reproduces the Budget Lab assumption.
         hold_shares_fixed: If True, both factors grow at g_Y instead of at
@@ -205,12 +209,31 @@ class AIScenario:
     cbo_growth_factor: float = CBO_CUMULATIVE_GROWTH_FACTOR
     horizon_years: int = HORIZON_YEARS
     inequality_sensitivity: float = INEQUALITY_SENSITIVITY
+    explicit_lambda: float | None = None
 
     def __post_init__(self):
-        if self.inequality not in INEQUALITY_VARIANTS + ("none",):
+        variants = INEQUALITY_VARIANTS + ("none", "explicit")
+        if self.inequality not in variants:
             raise ValueError(
-                f"inequality must be one of {INEQUALITY_VARIANTS + ('none',)}, "
-                f"got {self.inequality!r}"
+                f"inequality must be one of {variants}, got {self.inequality!r}"
+            )
+        value = self.explicit_lambda
+        if self.inequality == "explicit":
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, Real)
+                or not isfinite(value)
+                or value <= 0
+            ):
+                raise ValueError("explicit_lambda must be a finite positive number")
+        elif value is not None:
+            raise ValueError("explicit_lambda requires inequality='explicit'")
+        if self.inequality in ("compressive", "expansive") and (
+            self.gdp_growth < 0 or not self.inequality_lambda > 0
+        ):
+            raise ValueError(
+                f"{self.inequality} requires nonnegative excess growth and a "
+                "positive lambda; use inequality='explicit'"
             )
         if not 0 <= self.realization_rate <= 2:
             raise ValueError(f"realization_rate {self.realization_rate} outside [0, 2]")
@@ -252,6 +275,8 @@ class AIScenario:
     @property
     def inequality_lambda(self) -> float:
         """Log-scale spread multiplier on the labor income distribution."""
+        if self.explicit_lambda is not None:
+            return float(self.explicit_lambda)
         if self.inequality in ("proportional", "none"):
             return 1.0
         shift = self.inequality_sensitivity * self.gdp_growth
@@ -267,7 +292,9 @@ class AIScenario:
         parts = [self.name]
         if self.hold_shares_fixed:
             parts.append("shares fixed")
-        elif self.inequality != "none":
+        if self.inequality == "explicit":
+            parts.append(f"spread {self.inequality_lambda}")
+        elif not self.hold_shares_fixed and self.inequality != "none":
             parts.append(self.inequality)
         if self.realization_rate != 1.0:
             parts.append(f"realization {self.realization_rate:.0%}")

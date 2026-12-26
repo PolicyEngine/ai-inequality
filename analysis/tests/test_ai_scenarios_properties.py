@@ -17,7 +17,7 @@ from analysis.ai_scenarios import (
 # Stay within the range where the individual factor growth rates fit in a float.
 SHARES = st.floats(1e-300, 1, exclude_max=True)
 GROWTH = st.floats(-0.95, 2)
-LAMBDAS = st.floats(0.75, 1.25)
+LAMBDAS = st.floats(0.6, 1.5)
 WEIGHTS = st.floats(0, 10_000)
 
 
@@ -91,7 +91,10 @@ def test_log_rescaling_matches_original_level_formulas():
     weight_scale=st.floats(0.01, 1000),
 )
 def test_rescale_labor_invariants(lam, data, growth, spread, weight_scale):
-    lam = spread if lam is None else lam
+    if lam is None:
+        scenario = AIScenario("Generated", 0, 0.5, "explicit", explicit_lambda=spread)
+        lam = scenario.inequality_lambda
+        assert lam == spread
     values, weights = data
     original_values, original_weights = values.copy(), weights.copy()
     positive = original_values > 0
@@ -122,6 +125,17 @@ def test_rescale_labor_invariants(lam, data, growth, spread, weight_scale):
         expected = (1 + growth) * values[positive]
     else:
         expected = constant * values[positive] ** lam
+        x, y = values[positive], out[positive]
+        np.testing.assert_allclose(
+            np.diff(np.log(y)), lam * np.diff(np.log(x)), atol=1e-12, rtol=1e-12
+        )
+        crossover = labor_crossover_income(values, weights, growth, lam)
+        if crossover is not None:
+            change = (lam - 1) * (np.log(x) - np.log(crossover))
+            clear = np.abs(change) > 1e-12
+            np.testing.assert_array_equal(
+                np.sign(y[clear] - x[clear]), np.sign(change[clear])
+            )
     np.testing.assert_allclose(out[positive], expected, rtol=1e-12, atol=0)
 
 
