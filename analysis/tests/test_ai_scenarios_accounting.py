@@ -323,9 +323,11 @@ def _metrics(sim, label, year):
 def _run(
     monkeypatch, state_benefits=DUPLICATED, scenarios=None, later_model=False, **kwargs
 ):
-    monkeypatch.setattr(runner, "extract_results", _metrics)
+    monkeypatch.setattr(runner, "_metric_parts", lambda sim, year: (_metrics(sim, "", year), {}))
+    monkeypatch.setattr(runner, "results", lambda label, sums, distribution: sums)
     monkeypatch.setattr(runner, "_metrics_row", dict)
-    monkeypatch.setattr(runner, "social_security_cap_diagnostics", lambda *args: {})
+    monkeypatch.setattr(runner, "cap_sums", lambda *args, **kwargs: ({}, None))
+    monkeypatch.setattr(runner, "cap_diagnostics", lambda *args: {})
     monkeypatch.setattr(runner, "runtime_fingerprint", lambda *args, **kwargs: {"digest": "x"})
     kwargs.setdefault("checkpoint_path", None)
     kwargs.setdefault("factory_settings", {})
@@ -454,7 +456,8 @@ def test_windfall_keeps_its_own_two_labor_sources(built_only):
 
 
 def test_windfall_baseline_context_keeps_its_own_labor_total(monkeypatch):
-    monkeypatch.setattr(runner, "social_security_cap_diagnostics", lambda *args: {})
+    monkeypatch.setattr(runner, "cap_sums", lambda *args, **kwargs: ({}, None))
+    monkeypatch.setattr(runner, "cap_diagnostics", lambda *args: {})
     sim = Simulation(System(SINGLE))
     # As compute_windfall_scenarios calls it.
     context = runner._baseline_context(sim, TARGET_YEAR, CAPITAL_INCOME_VARS)
@@ -800,7 +803,7 @@ def test_the_health_branch_is_gone_before_the_published_fields_run(monkeypatch):
         return simulations[-1]
 
     _run(monkeypatch, scenarios=[SPREAD], microsim_factory=factory, **SMALL)
-    monkeypatch.setattr(runner, "extract_results", metrics)
+    monkeypatch.setattr(runner, "_metric_parts", lambda sim, year: (metrics(sim, "", year), {}))
     runner.run_ai_scenarios(
         scenarios=[SPREAD], microsim_factory=factory, checkpoint_path=None, **SMALL
     )
