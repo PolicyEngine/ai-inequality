@@ -15,6 +15,7 @@
   color: var(--foreground);
   font-size: 1.5rem;
   margin-bottom: var(--space-6);
+  text-align: left;
 }
 
 .results-changelog-entry + .results-changelog-entry {
