@@ -8,7 +8,7 @@ import pytest
 
 from analysis import conclusion_rules as rules
 from analysis.compare_runs import PAYROLL, SCENARIOS, STATE_PAYROLL, SWEEP, Place
-from analysis.state_groups import STATES as ALL_STATES
+from analysis.upload import STATES as ALL_STATES
 
 ROOT = Path(__file__).resolve().parents[2]
 
