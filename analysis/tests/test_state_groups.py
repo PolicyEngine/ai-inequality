@@ -962,6 +962,10 @@ def _level(shift):
     """A level with every part, whose states and deciles add up to the nation."""
     frame = _chart_frame()
     level = {**_complete(upload.LEVEL), "shift_pct": shift}
+    # As January's engine: no repaid advance credit.
+    for part in (level["components"], *level["states"].values()):
+        for name in upload.REPAID_CREDIT:
+            part.pop(name, None)
     net = float(frame["household_net_income"].sum())
     level["results"].update(households=HOUSEHOLDS, net_income_total=net)
     level["components"].update(
@@ -1225,6 +1229,42 @@ def test_charts_of_gains_and_losses_that_cancel_join():
     local["top1"]["share"] = 0.5
     (found,) = join_units.problems_in({"a": unit}, [0, 10])
     assert "local[0].shares.top1.share doesn't add up" in found
+
+
+def test_a_repaid_advance_credit_is_in_every_part_or_in_none():
+    """policyengine-us reports it from 2.273.0. ``fiscal`` names the fields."""
+    repaid, tax = fiscal.REPAID_ADVANCE_PTC, "household_tax_before_refundable_credits_model"
+    assert set(upload.REPAID_CREDIT) == {repaid, tax}
+
+    def unit(shifts):
+        found = _unit(shifts)
+        for level in found["levels"]:
+            level["components"].update({repaid: 51e6, tax: 102e6})
+            for state in level["states"].values():
+                state[repaid] = 1e6
+        return found
+
+    upload.check(unit([0, 10]), upload.UNIT)
+    assert join_units.problems_in({"a": unit([0, 10]), "b": unit([20])}, [0, 10, 20]) == []
+    some = "the repaid advance credit is in only some of its parts"
+    for change in (
+        _without("levels", 0, "components", repaid),
+        _without("levels", 1, "components", repaid),
+        _without("levels", 1, "components", tax),
+        _without("levels", 1, "states", "CA", repaid),
+    ):
+        broken = unit([0, 10])
+        change(broken)
+        assert any(some in p for p in join_units.problems_in({"a": broken}, [0, 10]))
+    broken = _unit([0, 10])
+    broken["levels"][0]["states"]["CA"][repaid] = 1e6
+    assert any(some in p for p in join_units.problems_in({"a": broken}, [0, 10]))
+    broken = unit([0, 10])
+    broken["levels"][1]["states"]["CA"][repaid] = 5e6
+    (found,) = join_units.problems_in({"a": broken}, [0, 10])
+    assert found == f"a: level 10: the states' {repaid} don't add up to the nation's"
+    (found,) = join_units.problems_in({"a": unit([0, 10]), "b": _unit([20])}, [0, 10, 20])
+    assert "a and b differ in repays_credit" in found
 
 
 def test_charts_and_intervals_need_the_baseline_in_their_unit():
