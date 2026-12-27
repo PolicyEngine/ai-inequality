@@ -19,6 +19,12 @@ RECORD = {
 }
 SAMPLING = {name: upload.INTERVAL[name] for name in ("draws", "seed", "clusters", "covers")}
 LINE = {"change_b": upload.NUMBER, "interval_95_b": upload.RANGE}
+#: What each input must hold.
+INPUT = {
+    "year": upload.NUMBER,
+    "metadata": {**RECORD, "run_date": upload.DATE},
+    "intervals": upload.INTERVALS["intervals"],
+}
 FIELDS = {
     "shift_pct": upload.NUMBER,
     "metadata": {
@@ -31,18 +37,15 @@ FIELDS = {
 }
 
 
-def _line(row, field, path):
-    row = row or {}
-    limits = row.get("interval_95_b") or []
-    if row.get(field) is None:
-        raise ValueError(f"{path}: missing {field}")
-    if len(limits) != 2 or None in limits:
-        raise ValueError(f"{path}: incomplete interval_95_b")
-    return {"change_b": row[field], "interval_95_b": limits}
+def _line(row, field):
+    return {"change_b": row[field], "interval_95_b": row["interval_95_b"]}
 
 
 def combine(inputs, committed=True):
-    """Check both named files before using their records or reporting differences."""
+    """The output from ``(path, contents)`` pairs, which it checks before it uses any.
+
+    ``committed=False`` lets code with uncommitted changes pass, for a test.
+    """
     if len(inputs) != 2:
         raise ValueError("expected two interval files")
     for path, data in inputs:
@@ -50,22 +53,13 @@ def combine(inputs, committed=True):
 
     runs, dates = {}, {}
     for path, data in inputs:
-        data = data or {}
-        meta = data.get("metadata") or {}
-        intervals = data.get("intervals") or []
-        if len(intervals) != 1 or (intervals[0] or {}).get("shift_pct") != 10:
+        problems = upload.missing(data, INPUT, str(path))
+        if problems:
+            raise ValueError("; ".join(problems[:5]))
+        meta, intervals = data["metadata"], data["intervals"]
+        if len(intervals) != 1 or intervals[0]["shift_pct"] != 10:
             raise ValueError(f"{path}: expected one interval at shift_pct 10")
         interval = intervals[0]
-        year = data.get("year")
-        if year is None or meta.get("year", year) != year:
-            raise ValueError(f"{path}: missing or inconsistent year")
-        for source, fields in ((meta, (*RECORD, "run_date")), (interval, SAMPLING)):
-            for name in fields:
-                if source.get(name) is None:
-                    raise ValueError(f"{path}: missing {name}")
-        version = meta["policyengine_us_version"]
-        if meta.get("country_model_version", version) != version:
-            raise ValueError(f"{path}: inconsistent country_model_version")
         if committed and meta["code_commit"].endswith(DIRTY):
             raise ValueError(f"{path}: code_commit has uncommitted changes")
 
@@ -77,31 +71,23 @@ def combine(inputs, committed=True):
             raise ValueError(f"{path}: invalid or duplicate Medicaid multiplier")
 
         record = {
-            "year": year,
+            "year": data["year"],
             **{name: meta[name] for name in RECORD},
             **{name: interval[name] for name in SAMPLING},
         }
-        states = interval.get("states_with_payroll")
-        if not states or (
-            "states" in interval and states.keys() != (interval["states"] or {}).keys()
-        ):
-            raise ValueError(f"{path}: missing or inconsistent states_with_payroll")
+        states = interval["states_with_payroll"]
         if not runs:
             shared = record
-            codes = states.keys()
-        else:
-            for name in shared:
-                if record[name] != shared[name]:
-                    raise ValueError(f"{path}: different {name}")
-            if codes != states.keys():
-                raise ValueError(f"{path}: different states_with_payroll")
+        for name in shared:
+            if record[name] != shared[name]:
+                raise ValueError(f"{path}: different {name}")
 
         dates[key] = meta["run_date"]
         runs[key] = {
-            "nation": _line(interval.get("revenue"), "total_rev_change_b", f"{path}: revenue"),
+            "nation": _line(interval["revenue"], "total_rev_change_b"),
             "states": {
-                code: _line(row, "state_net_change_with_payroll_b", f"{path}: {code}")
-                for code, row in states.items()
+                code: _line(states[code], "state_net_change_with_payroll_b")
+                for code in sorted(states)
             },
         }
     return {

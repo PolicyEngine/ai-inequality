@@ -7,6 +7,7 @@ import pytest
 from analysis import shift_sampling as sampling, upload
 from analysis.esi_sensitivity import PARAMETER
 from analysis.run_record import DIRTY
+from analysis.tests.test_state_groups import _complete
 
 
 def pair():
@@ -22,13 +23,13 @@ def pair():
         if multiplier is not None:
             record["policyengine_bundle"] = {"parameter_overrides": {PARAMETER: multiplier}}
         interval = {
+            **_complete(upload.INTERVAL),
             "shift_pct": 10, "draws": 4000, "seed": 42, "clusters": 100, "covers": "sampling",
-            "revenue": {"total_rev_change_b": multiplier or 2, "interval_95_b": [-1, 3]},
-            "states": {"CA": {"state_net_change_b": 7}},
-            "states_with_payroll": {
-                "CA": {"state_net_change_with_payroll_b": 4, "interval_95_b": [3, 5]}
-            },
         }
+        interval["revenue"].update(total_rev_change_b=multiplier or 2, interval_95_b=[-1, 3])
+        interval["states_with_payroll"]["CA"].update(
+            state_net_change_with_payroll_b=4, interval_95_b=[3, 5]
+        )
         return path, {"year": 2026, "metadata": record, "intervals": [interval]}
 
     return [run("full.json", None), run("default.json", 1.0)]
@@ -56,7 +57,10 @@ def test_both_orders_write_the_same_file(tmp_path):
     assert found["multipliers"] == {
         key: {
             "nation": {"change_b": value, "interval_95_b": [-1, 3]},
-            "states": {"CA": {"change_b": 4, "interval_95_b": [3, 5]}},
+            "states": {
+                **dict.fromkeys(upload.STATES, {"change_b": 1, "interval_95_b": [1, 1]}),
+                "CA": {"change_b": 4, "interval_95_b": [3, 5]},
+            },
         }
         for key, value in [("0.22", 2), ("1.00", 1)]
     }
@@ -116,29 +120,6 @@ def test_different_records(name, value):
         sampling.combine(inputs)
 
 
-def test_inconsistent_versions():
-    inputs = pair()
-    inputs[1][1]["metadata"]["country_model_version"] = "2.0"
-    with pytest.raises(ValueError, match="default.json.*country_model_version"):
-        sampling.combine(inputs)
-
-
-def test_different_states():
-    inputs = pair()
-    interval = inputs[1][1]["intervals"][0]
-    for name in ("states", "states_with_payroll"):
-        interval[name]["NY"] = interval[name].pop("CA")
-    with pytest.raises(ValueError, match="default.json.*states_with_payroll"):
-        sampling.combine(inputs)
-
-
-def test_inconsistent_states():
-    inputs = pair()
-    inputs[1][1]["intervals"][0]["states"].clear()
-    with pytest.raises(ValueError, match="default.json.*states_with_payroll"):
-        sampling.combine(inputs)
-
-
 @pytest.mark.parametrize("field,value", [
     ("interval_95_b", [1]), ("interval_95_b", [None, 1]),
     ("state_net_change_with_payroll_b", None),
@@ -169,9 +150,35 @@ def test_check_before_using_either_record(index):
     assert "private" not in str(error.value) and "secret" not in str(error.value)
 
 
-@pytest.mark.parametrize("field", ["states_with_payroll", "revenue", "draws"])
-def test_missing_interval_field(field):
+@pytest.mark.parametrize("section,field", [
+    ("file", "year"), ("metadata", "code_commit"), ("metadata", "run_date"), ("interval", "draws"),
+    ("interval", "revenue"), ("interval", "states_with_payroll"), ("states", "CA"),
+])
+def test_a_missing_field(section, field):
     inputs = pair()
-    del inputs[1][1]["intervals"][0][field]
-    with pytest.raises(ValueError, match=f"default.json.*{field}"):
+    data = inputs[1][1]
+    interval = data["intervals"][0]
+    sections = {"file": data, "metadata": data["metadata"], "interval": interval,
+                "states": interval["states_with_payroll"]}
+    del sections[section][field]
+    with pytest.raises(ValueError, match=f"default.json.*{field} is missing"):
         sampling.combine(inputs)
+
+
+def test_an_unreadable_file_is_named(tmp_path):
+    path = tmp_path / "cut.json"
+    path.write_text('{"year": 20')
+    with pytest.raises(ValueError, match="cut.json: invalid JSON"):
+        sampling.main([str(tmp_path / "out.json"), str(path), str(path)])
+
+
+def test_a_field_off_the_list_is_not_written(tmp_path, monkeypatch):
+    paths = []
+    for name, data in pair():
+        upload.write(data, tmp_path / name, upload.INTERVALS)
+        paths.append(str(tmp_path / name))
+    combine = sampling.combine
+    monkeypatch.setattr(sampling, "combine", lambda inputs: {**combine(inputs), "extra": 1})
+    with pytest.raises(ValueError, match="doesn't list"):
+        sampling.main([str(tmp_path / "out.json"), *paths])
+    assert not (tmp_path / "out.json").exists()

@@ -55,7 +55,7 @@ own payroll taxes in its change::
         "states": {"AL": {"change_b": ..., "interval_95_b": [low, high]}, ...}},
      "1.00": {...}}}
 
-The intervals from ``join_units`` omit each state's own payroll taxes and can't stand in for this file.
+``shift_sampling`` makes it from two of ``join_units``'s interval files.
 
 ``ai_scenarios_esi_1.00.json``: Rapid at a Medicaid multiplier of 1.0, in the
 shape of ``ai_scenarios.json``. Every run at another multiplier must record it as

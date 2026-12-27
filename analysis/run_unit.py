@@ -189,7 +189,7 @@ def interval_columns(before, after):
 
 
 def own_payroll(sim):
-    """Sum each household's state and local payroll taxes in dollars."""
+    """Each household's payroll taxes that its state and locality levy, in dollars."""
     return sum(
         np.asarray(sim.calculate(name, map_to="household", period=YEAR), dtype=float)
         for name in OWN_PAYROLL
@@ -197,6 +197,7 @@ def own_payroll(sim):
 
 
 def shift_interval_columns(before, after):
+    """``interval_columns``, with the change in the state's own payroll taxes."""
     return {
         **interval_columns(before, after),
         "payroll_change": (after["payroll"] - before["payroll"]) * before["weight"],
@@ -213,7 +214,7 @@ def chart_columns(sim):
     return {f"chart_{name}": frame[name].to_numpy() for name in frame.columns}
 
 
-def _simulate_level(simulate, level, national, intervals=False):
+def _simulate_level(simulate, level, national, intervals):
     """One level's sums and columns from one group, in the order the sweep calculates them.
 
     Returns ``(unshifted simulation, sums, columns)``. ``level`` is a whole percent.
@@ -279,10 +280,7 @@ def _run_group(task):
     kept = {}
     with branch_arrays.sharing_where_ported():
         for level in task["levels"]:
-            if task["intervals"]:
-                sim, sums, own = _simulate_level(simulate, level, national, intervals=True)
-            else:
-                sim, sums, own = _simulate_level(simulate, level, national)
+            sim, sums, own = _simulate_level(simulate, level, national, task["intervals"])
             saved["levels"][str(level)] = sums
             if "metadata" not in saved:
                 saved["metadata"] = compute_shift_sweep._metadata(sim, facts={})

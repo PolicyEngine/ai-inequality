@@ -38,7 +38,8 @@ def summary(columns, draws=DRAWS, seed=SEED):
     ``columns`` holds ``survey_household`` (numbers from 0), ``state``, the
     weighted counts ``people``, ``poor_before``, ``leave_poverty`` and
     ``enter_poverty``, and the weighted dollars ``revenue_change`` and
-    ``state_net_change`` and optionally ``payroll_change``.
+    ``state_net_change``. With ``payroll_change``, the change in the state's own
+    payroll taxes, the block also holds ``states_with_payroll``.
     """
     survey = np.asarray(columns["survey_household"])
     n = int(survey.max()) + 1
@@ -72,7 +73,7 @@ def summary(columns, draws=DRAWS, seed=SEED):
         times = np.bincount(rng.integers(0, n, n), minlength=n).astype(float)
         drawn[i] = times @ measures
         if with_payroll:
-            # Keep the other product's shape and rounding unchanged.
+            # A product of its own: in a wider one the other measures round differently.
             combined_draws[i] = times @ combined
     population = people.sum()
     per_person = drawn[:, 1:] / drawn[:, :1]

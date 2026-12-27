@@ -829,7 +829,8 @@ def test_a_field_the_lists_lack_stops_the_first_group_at_its_first_level(
 ):
     levels = []
 
-    def simulate_level(simulate, level, national):
+    def simulate_level(simulate, level, national, intervals):
+        assert not intervals
         levels.append(level)
         sums = {"components": {"snap": 1.0}, "states": {"CA": {"snap": 1.0}}}
         (sums[part] if part == "components" else sums[part]["CA"])["new_credit"] = 1.0
