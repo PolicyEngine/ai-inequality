@@ -47,6 +47,8 @@ import sys
 from pathlib import Path
 from typing import NamedTuple
 
+from . import data_source
+
 ROOT = Path(__file__).resolve().parents[1]
 
 #: Amounts closer to zero than this count as zero: $1,000 in $ billion, and a
@@ -109,7 +111,7 @@ class Place:
 
     def read_optional(self, path):
         found = self.text(path)
-        return None if found is None else json.loads(found)
+        return None if found is None else _load_json(found, path)
 
     def read(self, path):
         found = self.read_optional(path)
@@ -123,29 +125,65 @@ class Place:
         if found is None:
             return f"{path}: not in {self.where}"
         meta = found.get("metadata") or {}
-        bundle = meta.get("policyengine_bundle") or {}
-        data = meta.get("certified_data_build_id") or bundle.get("certified_data_build_id")
-        sha = bundle.get("runtime_dataset_sha256") or meta.get("certified_data_artifact_sha256")
-        code = meta.get("code_commit") or meta.get("analysis_commit")
+        data = data_source.certified_build_id(meta)
+        engine, sha = run_identity(found, path)
+        code = (meta.get("code_commit") or meta.get("analysis_commit")
+                or (meta.get("state_groups") or {}).get("code_commit"))
         return (
-            f"{path}: policyengine-us {meta.get('country_model_version', 'not recorded')}, "
+            f"{path}: policyengine-us {engine}, "
             f"data {data or 'build not recorded'} (sha256 {(sha or 'not recorded')[:12]}), "
             f"run {meta.get('run_date', 'date not recorded')}, "
             f"code {(code or 'not recorded')[:7]}"
         )
 
 
-def run_identity(document):
-    """(engine version, data sha256) of a result file. A missing one is refused."""
+def run_identity(document, file="result file"):
+    """Read the engine and the hash of the file the run loaded."""
     meta = document.get("metadata") or {}
     bundle = meta.get("policyengine_bundle") or {}
-    found = (
-        meta.get("country_model_version"),
-        bundle.get("runtime_dataset_sha256") or meta.get("certified_data_artifact_sha256"),
-    )
-    if None in found:
-        raise ValueError(f"a result file doesn't name its engine and data sha256: {found}")
-    return found
+    engine = meta.get("country_model_version", bundle.get("model_version"))
+    if not isinstance(engine, str) or not engine.strip():
+        raise ValueError(f"{file} doesn't name its engine (country_model_version)")
+    if ("dataset_sha256" in meta and "runtime_dataset_sha256" in bundle
+            and meta["dataset_sha256"] != bundle["runtime_dataset_sha256"]):
+        raise ValueError(f"{file}: dataset_sha256 differs from runtime_dataset_sha256")
+    try:
+        return engine, data_source.data_sha256(meta)
+    except ValueError as error:
+        raise ValueError(f"{file} doesn't name its data sha256: {error}") from None
+
+
+def check_record(file, document, main, new=False):
+    """Match a companion file to the study's main run."""
+    meta = document.get("metadata")
+    if meta is None and file == "src/data/revenueLines.json":
+        meta = document.get("provenance")
+        if meta and "dataset_sha256" not in meta and "policyengine_bundle" not in meta:
+            if meta.get("country_model_version") != run_identity(main)[0]:
+                raise ValueError(f"{file}: country_model_version differs: not one run")
+            meta = None
+    if meta is None and file == "analysis/outputs/data_sensitivity.json":
+        if "policyengine_us" in document and document["policyengine_us"] != run_identity(main)[0]:
+            raise ValueError(f"{file}: policyengine_us differs: not one run")
+    if meta is None and file == "analysis/outputs/sep_sensitivity.json":
+        meta = {"country_model_version": document.get("policyengine_us"),
+                "dataset_sha256": document.get("source_sha256")}
+    if meta is None and file == CHARTS:
+        source = document.get("source") or {}
+        if ("dataset_sha256" in source or "certified_data_artifact_sha256" in source
+                or "runtime_dataset_sha256" in (source.get("policyengine_bundle") or {})):
+            meta = source
+    if "metadata" not in document and meta is None and file in NO_RECORD and not (new and file in JOINED):
+        return
+    meta = meta or {}
+    expected = run_identity(main)
+    if (file in BUILD_ONLY and meta.get("certified_data_build_id")
+            and not any(k in meta for k in ("dataset_sha256", "certified_data_artifact_sha256"))
+            and "runtime_dataset_sha256" not in (meta.get("policyengine_bundle") or {})
+            and meta["certified_data_build_id"] == data_source.certified_build_id(main["metadata"])):
+        meta = {**meta, "dataset_sha256": expected[1]}
+    if run_identity({"metadata": meta}, file) != expected:
+        raise ValueError(f"{file}: engine or dataset_sha256 differs: not one run")
 
 
 def check_same(found, expected, what):
@@ -159,6 +197,28 @@ def check_same(found, expected, what):
 
 def _is_number(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _finite(value, path):
+    if _is_number(value) and not math.isfinite(value):
+        raise ValueError(f"non-finite figure {show(path)}")
+    return value
+
+
+def _load_json(text, file):
+    def check(node, path):
+        if isinstance(node, dict):
+            for key, child in node.items():
+                check(child, (*path, key))
+        elif isinstance(node, list):
+            for i, child in enumerate(node):
+                check(child, (*path, i))
+        else:
+            _finite(node, path)
+
+    document = json.loads(text)
+    check(document, (file,))
+    return document
 
 
 def _member_of(item):
@@ -195,7 +255,7 @@ def flatten(node, path=()):
             member = _member_of(item) if isinstance(item, dict) else None
             yield from flatten(item, (*path, member or Member("position", str(index))))
     elif _is_number(node):
-        yield path, float(node)
+        yield path, float(_finite(node, path))
 
 
 def _changes_from(base, row, path):
@@ -210,7 +270,7 @@ def _changes_from(base, row, path):
 def own_payroll_taxes(payroll, row):
     """Each state's change in the payroll taxes it levies, at one shift.
 
-    The payroll file names no run, so its national total must equal the sweep's.
+    Check the national total even when the file carries a run record.
     """
     (states,) = [r["states"] for r in payroll["scenarios"] if r["shift_pct"] == row["shift_pct"]]
     employee = "employee_state_payroll_tax_change_b"
@@ -219,6 +279,45 @@ def own_payroll_taxes(payroll, row):
         f"{PAYROLL}'s employee tax at {row['shift_pct']:g}%",
     )
     return {code: sum(state[key] for key in STATE_PAYROLL) for code, state in states.items()}
+
+
+def _chart(row):
+    """Build the federal and state bands as sweepRevenue.js does."""
+    def amount(key):
+        return row.get(key + "_change_b") or 0
+
+    health = row.get("federal_health_change_b") is not None
+    federal = {
+        "rev_fed_income_tax_net": (
+            amount("fed_income_tax_before_refundable_credits") + amount("dependent_income_tax")
+            - (amount("refundable_credits") - amount("state_refundable_credits")
+               - amount("local_refundable_credits"))
+        ),
+        "rev_payroll_all": sum(amount(k) for k in (
+            "employer_payroll", "employee_ss_tax", "employee_medicare_tax", "self_employment_tax"
+        )),
+        "rev_fed_benefits": -(amount("benefits") - amount("state_benefits")
+                              - amount("local_benefits") - (amount("tanf") if health else 0)),
+    }
+    if health:
+        federal["rev_fed_health"] = -amount("federal_health")
+    federal["revenue"] = sum(federal.values())
+    yield from flatten(federal, (_member_of(row), "federal chart"))
+    for code, delta in (row.get("state_deltas") or {}).items():
+        def state(key):
+            return delta.get(key + "_change_b") or 0
+
+        bands = {
+            "rev_state_income_tax_net": state("state_tax_before_refundable_credits")
+            - state("state_refundable_credits"),
+            "rev_state_benefits": -state("state_benefits"),
+        }
+        if health:
+            bands["rev_state_benefits"] += state("tanf_in_state_benefits")
+            bands["rev_state_tanf"] = -state("tanf")
+            bands["rev_state_health"] = -state("state_health")
+        bands["revenue"] = sum(bands.values())
+        yield from flatten(bands, (_member_of(row), "state chart", Member("state", code)))
 
 
 def sweep_figures(sweep, place):
@@ -230,7 +329,10 @@ def sweep_figures(sweep, place):
         [{k: v for k, v in row.items() if k != "market_income_change_b"} for row in rows.values()]
     )
     payroll = place.read_optional(PAYROLL)
+    if payroll is not None:
+        check_record(PAYROLL, payroll, sweep)
     for p, row in rows.items():
+        yield from _chart(row)
         if p == 0:
             continue
         path = (_member_of(row),)
@@ -252,10 +354,29 @@ def sweep_figures(sweep, place):
             )
 
 
-def scenario_figures(run, place):
+def _tilt(rows):
+    """Compare shares fixed with the proportional tilt at full realization."""
+    fixed, tilted = {}, {}
+    for row in rows:
+        case = row["scenario"]
+        if case.get("realization_rate", 1) != 1:
+            continue
+        if case.get("hold_shares_fixed"):
+            fixed[case["name"]] = row
+        elif case.get("inequality") == "proportional":
+            tilted[case["name"]] = row
+    for name, row in tilted.items():
+        if name in fixed:
+            for field, cost in (("total_rev_change_b", "revenueCostB"),
+                                ("market_income_change_b", "marketIncomeCostB")):
+                yield ("tilt", Member("scenario", name), cost), fixed[name][field] - row[field]
+
+
+def scenario_figures(run):
     base = run["baseline"]
     yield from flatten(base, ("baseline",))
     yield from flatten(run["scenarios"])
+    yield from _tilt(run["scenarios"])
     for row in run["scenarios"]:
         yield from _changes_from(base, row, (_member_of(row),))
     for name, rows in (run.get("sensitivities") or {}).items():
@@ -274,10 +395,17 @@ def budget_lab_figures(run):
     if version not in grids:
         raise ValueError(f"no Budget Lab results for {version}")
     theirs = bridge.load_theirs(grids[version])
+    fixed, forecast = bridge.matched_totals(run, theirs, "Rapid")
+    if fixed:
+        yield ("rapidFederalKeptPct",), float(round(100 * forecast / fixed))
     for name in bridge.VARIANT:
         for case in bridge.CASES:
             sides = bridge.compare(run, theirs, name, case)
             ours, them = sides["ours"], sides["full_year"]
+            if name == "Rapid" and case == "proportional":
+                for label, side in (("oursFullYear", "ours"), ("budgetLabFullYear", "full_year"),
+                                    ("budgetLabPublishedFiscalYear", "fiscal_year")):
+                    yield ("rapidFederalTax", label), round(sides[side]["microsim_total"], 1)
             path = ("against the Budget Lab", Member("scenario", f"{name} / {case}"))
             for item in ("iit_net", "payroll", "microsim_total", "total"):
                 yield (*path, f"ours, {item}"), ours[item]
@@ -296,12 +424,14 @@ def parse_value(name, text):
     """Split one printed value into (suffix, number or text) parts."""
     if NAMES_A_VERSION.search(name):
         return [("", text)]
+    if re.search(r"(?<!\w)(?:nan|inf(?:inity)?)(?!\w)", text, re.I):
+        raise ValueError(f"non-finite figure {name}")
     plain = text.replace("−", "-").replace("{,}", ",")
     number = re.compile(r"[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)?(?:\.\d+)?")
 
     def value(token):
         ok = number.fullmatch(token) and any(c.isdigit() for c in token)
-        return float(token.replace(",", "")) if ok else None
+        return _finite(float(token.replace(",", "")), (name,)) if ok else None
 
     named = re.fullmatch(r"([A-Z]{2}) (\S+)", plain)
     if named and value(named[2]) is not None:
@@ -333,45 +463,94 @@ def yaml_figures(text, place):
             yield (name + suffix,), part
 
 
-def _json(figures):
-    return lambda text, place: figures(json.loads(text), place)
-
-
-def _all(doc, place):
-    return flatten(doc)
-
-
-def _summary(doc, place):
+def _summary(doc):
     for row in doc["table"]:
         for multiplier, value in zip(doc["multipliers"], row["values"], strict=True):
             yield (Member("field", row["field"]), Member("multiplier", f"{multiplier:.2f}")), value
 
 
-def _sampling(doc, place):
-    """The sampling interval. The file's other parts test other data files."""
-    keys = ("baseline_poverty_percent", "change_points", "standard_error_points")
+def _sampling(doc):
+    """Keep the interval endpoints under their printed names."""
     found = doc["sampling"]
-    yield from (((key,), float(found[key])) for key in keys)
+    yield from flatten({k: v for k, v in found.items() if k != "interval_95_points"})
+    for key in ("later_build", "dependents_income"):
+        if key in doc:
+            yield from flatten(doc[key], (key,))
     for name, value in zip(("low", "high"), found["interval_95_points"], strict=True):
         yield (f"interval_95_points {name}",), float(value)
+
+
+CHARTS = "src/data/incomeDistributionData.json"
+TRANSFER = "analysis/outputs/transfer_detail.json"
+PUBLISHED_TRANSFER = "analysis/outputs/transfer_detail_buildp_published.json"
+JOINED = {SWEEP, PAYROLL, CHARTS, SCENARIOS}
+# These files predate the run record.
+NO_RECORD = {
+    PAYROLL, CHARTS, "src/data/revenueLines.json", "analysis/outputs/esi_sensitivity/summary.json",
+    "analysis/outputs/data_sensitivity.json", "analysis/outputs/fix_sizes.json",
+}
+# These published companions identify the certified build by id.
+BUILD_ONLY = {PUBLISHED_TRANSFER, "src/data/stateExposureData.json",
+              "analysis/outputs/additional_medicare_tax.json"}
+NOT_COMPARED = {
+    "analysis/outputs/ai_scenarios_buildo.json":
+        "The paper records this earlier build O run in its generated values.",
+    "analysis/outputs/ai_scenarios_buildp_corrected.json":
+        "The paper records this historical build P correction in its generated values.",
+    "analysis/outputs/ai_scenarios_buildp_published.json":
+        "The paper records the original build P run in its generated values.",
+    "analysis/outputs/ai_scenarios_v1_0_0_inputs.json":
+        "The paper records the July input comparison in its generated values.",
+    "analysis/outputs/budget_lab_income_2030_v100.json":
+        "The Budget Lab comparison reads these July workbook inputs.",
+    "analysis/outputs/budget_lab_income_2030_v101.json":
+        "The Budget Lab comparison reads these October workbook inputs.",
+    "analysis/outputs/california_shift_pe6.16.0.json":
+        "This file archives a superseded California study.",
+    "analysis/outputs/shift_sep_test.json":
+        "The changelog records this separate SEP experiment on another engine.",
+    "analysis/outputs/windfall_scenarios.json":
+        "The windfall study runs a different experiment.",
+    "src/data/aiScenariosData.json":
+        "The page copies the scenario results and their federal comparison.",
+    "src/data/capitalDoublingData.json":
+        "The capital doubling study runs a different experiment.",
+    "src/data/policyengineUsSnapshot.json":
+        "This file identifies the model revision behind the documentation.",
+    "src/data/shiftResultsChangelog.json":
+        "The changelog records earlier sweep results.",
+    "src/data/ukShiftSweepData.json":
+        "The UK study uses a different model.",
+    "src/data/upratingFormulaLines.json":
+        "These lines document model formulas.",
+    "analysis/outputs/esi_sensitivity/sweep_10pct_esi_0.22.json":
+        "The sensitivity summary reports this multiplier’s 10% shift figures.",
+    "analysis/outputs/esi_sensitivity/sweep_10pct_esi_0.50.json":
+        "The sensitivity summary reports this multiplier’s 10% shift figures.",
+    "analysis/outputs/esi_sensitivity/sweep_10pct_esi_1.00.json":
+        "The sensitivity summary reports this multiplier’s 10% shift figures.",
+}
 
 
 #: (study, file, reader). Together they cover the pages, the memo and both papers.
 #: src/data/aiScenariosData.json isn't here: it copies ai_scenarios.json, and
 #: test_generated_files_in_sync holds the copy to it.
 SOURCES = (
-    ("shift", SWEEP, _json(sweep_figures)),
-    ("shift", "src/data/revenueLines.json", _json(_all)),
-    ("shift", PAYROLL, _json(_all)),
-    ("shift", "analysis/outputs/esi_sensitivity/summary.json", _json(_summary)),
-    ("shift", "analysis/outputs/esi_sensitivity/sweep_full_esi_1.00.json", _json(sweep_figures)),
+    ("shift", SWEEP, sweep_figures),
+    ("shift", "src/data/revenueLines.json", flatten),
+    ("shift", PAYROLL, flatten),
+    ("shift", "analysis/outputs/esi_sensitivity/summary.json", _summary),
+    ("shift", "analysis/outputs/esi_sensitivity/sweep_full_esi_1.00.json", sweep_figures),
     ("shift", "income-shift-paper/_values.yml", yaml_figures),
-    ("shift", "src/data/incomeDistributionData.json", _json(_all)),
-    ("scenarios", SCENARIOS, _json(scenario_figures)),
-    ("scenarios", "src/data/stateExposureData.json", _json(_all)),
-    ("scenarios", "analysis/outputs/transfer_detail.json", _json(_all)),
-    ("scenarios", "analysis/outputs/additional_medicare_tax.json", _json(_all)),
-    ("scenarios", "analysis/outputs/data_sensitivity.json", _json(_sampling)),
+    ("shift", "src/data/incomeDistributionData.json", flatten),
+    ("scenarios", SCENARIOS, scenario_figures),
+    ("scenarios", "src/data/stateExposureData.json", flatten),
+    ("scenarios", "analysis/outputs/transfer_detail.json", flatten),
+    ("scenarios", "analysis/outputs/additional_medicare_tax.json", flatten),
+    ("scenarios", "analysis/outputs/data_sensitivity.json", _sampling),
+    ("scenarios", PUBLISHED_TRANSFER, flatten),
+    ("scenarios", "analysis/outputs/sep_sensitivity.json", flatten),
+    ("scenarios", "analysis/outputs/fix_sizes.json", flatten),
     ("scenarios", "paper/values_generated.tex", tex_figures),
 )
 STUDIES = ("shift", "scenarios")
@@ -381,20 +560,40 @@ def show(path):
     return " / ".join(part.name if isinstance(part, Member) else str(part) for part in path)
 
 
-def read_figures(place, study):
+def read_figures(place, study, *, new=False):
     """({(file, path): value}, files this place lacks)."""
     figures, absent = {}, []
+    primary = SWEEP if study == "shift" else SCENARIOS
+    main = place.read_optional(primary)
+    if main is not None:
+        run_identity(main, primary)
     for owner, file, reader in SOURCES:
         if owner != study:
             continue
+        if file == PUBLISHED_TRANSFER:
+            continue
+        source = file
         text = place.text(file)
+        if file == TRANSFER and text is None:
+            source = PUBLISHED_TRANSFER
+            text = place.text(source)
         if text is None:
             absent.append(file)
             continue
-        for path, value in reader(text, place):
-            if (file, path) in figures:
-                raise ValueError(f"{place.where}: {file} gives {show(path)} twice")
-            figures[file, path] = value
+        try:
+            if file.endswith(".json"):
+                doc = main if file == primary else _load_json(text, source)
+                if main is not None and file != primary:
+                    check_record(source, doc, main, new)
+                values = reader(doc, place) if reader is sweep_figures else reader(doc)
+            else:
+                values = reader(text, place)
+            for path, value in values:
+                if (file, path) in figures:
+                    raise ValueError(f"{place.where}: {file} gives {show(path)} twice")
+                figures[file, path] = _finite(value, path)
+        except (ValueError, KeyError, TypeError, ZeroDivisionError) as error:
+            raise ValueError(f"{source}: {error}") from None
     return figures, absent
 
 
@@ -445,6 +644,9 @@ def compare(columns, *, partial=(), retired=None):
     Returns the table's rows, the changed signs, ranks and texts, and the errors.
     """
     retired = retired or {}
+    for pattern, reason in retired.items():
+        if not isinstance(reason, str) or not reason.strip():
+            raise ValueError(f"empty reason for retired figure {pattern}")
     names = [name for name, _, _ in columns]
     if len(names) < 2 or len(set(names)) != len(names):
         raise ValueError("name at least two columns, each once")
@@ -452,7 +654,7 @@ def compare(columns, *, partial=(), retired=None):
     if set(partial) - set(names[1:-1]):
         raise ValueError("only a middle column can be partial")
     errors, dropped, used = [], [], set()
-    published = list(dict.fromkeys(key for found in figures[:-1] for key in found))
+    published = dict.fromkeys(key for found in figures[:-1] for key in found)
     rows = []
     for key in published:
         full = f"{key[0]}: {show(key[1])}"
@@ -495,41 +697,40 @@ def compare(columns, *, partial=(), retired=None):
 
     ranks = []
     for (file, path), members in groups.items():
-        # Rank only members that every column with this group holds.
-        present = [i for i in range(len(names)) if any(v[i] is not None for v in members.values())]
-        common = {m: v for m, v in members.items() if all(v[i] is not None for i in present)}
-        if len(present) < 2 or len(common) < 2:
-            continue
-        by_column = {i: _ranks({m: v[i] for m, v in common.items()}) for i in present}
-        moved = {
-            m: [by_column[i][m] if i in by_column else None for i in range(len(names))]
-            for m in common
-            if len({by_column[i][m] for i in present}) > 1
-        }
-        if not moved:
-            continue
+        def pair(a, b):
+            shared = {m: v for m, v in members.items() if v[a] is not None and v[b] is not None}
+            return [_ranks({m: v[i] for m, v in shared.items()}) for i in (a, b)]
 
-        def ends(rank):
-            """The members at one end in each column, ties included."""
-            return {
-                names[i]: sorted(m for m, r in by_column[i].items() if r == rank(by_column[i].values()))
-                for i in present
-            }
+        last = len(names) - 1
+        first_ranks, last_ranks = pair(0, last)
+        lasts = first_ranks != last_ranks
+        steps, moved, highest, lowest = [], {}, {}, {}
 
-        steps = [
-            f"{names[a]} to {names[b]}" for a, b in zip(present, present[1:])
-            if by_column[a] != by_column[b]
-        ]
-        ranks.append({
-            "file": file, "figure": show(path), "steps": steps,
-            "lasts": by_column[present[0]] != by_column[present[-1]],
-            "highest": ends(min), "lowest": ends(max),
-            "moved": {m: dict(zip(names, r)) for m, r in sorted(moved.items())},
-        })
+        def record(a, b, left, right):
+            for i, ranks_here in ((a, left), (b, right)):
+                for m in left:
+                    if left[m] != right[m]:
+                        moved.setdefault(m, dict.fromkeys(names))[names[i]] = ranks_here[m]
+                for end, pick in ((highest, min), (lowest, max)):
+                    extreme = pick(ranks_here.values())
+                    end[names[i]] = sorted(m for m, rank in ranks_here.items() if rank == extreme)
+
+        for i in range(last):
+            left, right = pair(i, i + 1)
+            if left != right:
+                steps.append(f"{names[i]} to {names[i + 1]}")
+                record(i, i + 1, left, right)
+        if lasts:
+            record(0, last, first_ranks, last_ranks)
+        if lasts or steps:
+            ranks.append({
+                "file": file, "figure": show(path), "steps": steps, "lasts": lasts,
+                "highest": highest, "lowest": lowest, "moved": moved,
+            })
     return {
         "columns": names, "rows": rows, "errors": errors, "retired": dropped,
         "signs": _worst_first(signs), "ranks": _worst_first(ranks), "texts": _worst_first(texts),
-        "added": [f"{k[0]}: {show(k[1])}" for k in figures[-1] if k not in set(published)],
+        "added": [f"{k[0]}: {show(k[1])}" for k in figures[-1] if k not in published],
         "absent": {name: absent for name, _, absent in columns if absent},
     }
 
@@ -644,19 +845,27 @@ def main(argv=None):
     if not any(getattr(args, study) for study in STUDIES):
         parser.error("name a study's columns")
     retired = json.loads(Path(args.retired).read_text(encoding="utf-8")) if args.retired else {}
+    prefixes = tuple(f"{file}: " for _, file, _ in SOURCES)
+    for pattern in retired:
+        if not pattern.startswith(prefixes):
+            raise ValueError(f"unknown source in retired pattern: {pattern}")
     table, changes, failed = io.StringIO(), {}, False
     for study in STUDIES:
         given = getattr(args, study)
         if not given:
             continue
         places = [(name, Place(where)) for name, where in given]
-        columns = [(name, *read_figures(place, study)) for name, place in places]
+        columns = [(name, *read_figures(place, study, new=i == len(places) - 1))
+                   for i, (name, place) in enumerate(places)]
         files = tuple(f"{file}: " for owner, file, _ in SOURCES if owner == study)
         found = compare(
             columns, partial=[name for name in args.partial if name in dict(given)],
             retired={p: reason for p, reason in retired.items() if p.startswith(files)},
         )
         main_file = SWEEP if study == "shift" else SCENARIOS
+        for name, figures, absent in (columns[0], columns[-1]):
+            if main_file in absent or not any(file == main_file for file, _ in figures):
+                found["errors"].append(f"{name} needs {main_file} and at least one figure")
         stamps = {name: place.stamp(main_file) for name, place in places}
         for name, stamp in stamps.items():
             print(f"{name}: {stamp}")

@@ -376,10 +376,10 @@ def repo(tmp_path):
                        cwd=tmp_path, check=True, capture_output=True)
 
     git("init", "-q")
-    (tmp_path / "a.json").write_text('{"metadata": {"country_model_version": "2.0.0"}}')
+    (tmp_path / "a.json").write_text('{"metadata": {"country_model_version": "2.0.0", "dataset_sha256": "' + "a" * 64 + '"}}')
     git("add", "a.json")
     git("commit", "-q", "-m", "one")
-    (tmp_path / "a.json").write_text('{"metadata": {"country_model_version": "3.0.0"}}')
+    (tmp_path / "a.json").write_text('{"metadata": {"country_model_version": "3.0.0", "dataset_sha256": "' + "a" * 64 + '"}}')
     return tmp_path
 
 
@@ -398,6 +398,112 @@ def test_a_wrong_place_is_refused(repo):
         Place("git:nowhere", root=repo)
     with pytest.raises(ValueError, match="no such folder"):
         Place(repo / "nowhere")
+
+
+def _record(**changes):
+    return {"metadata": {"country_model_version": "1", "dataset_sha256": "a" * 64, **changes}}
+
+
+def test_current_run_identity_and_joined_stamp(tmp_path):
+    doc = _record(state_groups={"code_commit": "123456789"})
+    (tmp_path / "run.json").write_text(json.dumps(doc))
+    stamp = Place(tmp_path).stamp("run.json")
+    assert "aaaaaaaaaaaa" in stamp and "1234567" in stamp
+    assert runs.run_identity(doc) == ("1", "a" * 64)
+    with pytest.raises(ValueError, match="dataset_sha256"):
+        runs.run_identity(_record(policyengine_bundle={"runtime_dataset_sha256": "b" * 64}))
+    with pytest.raises(ValueError, match="engine"):
+        runs.run_identity(_record(country_model_version=" "))
+    meta = {"country_model_version": "1", "certified_data_artifact_sha256": "b" * 64}
+    with pytest.raises(ValueError, match="sha256"):
+        runs.run_identity({"metadata": meta})
+    meta["certified_data_build_id"] = "build"
+    assert runs.run_identity({"metadata": meta}) == ("1", "b" * 64)
+
+
+@pytest.mark.parametrize("file", [runs.PAYROLL, runs.CHARTS, "src/data/stateExposureData.json"])
+def test_companion_record(file):
+    for other in (_record(country_model_version="2"), _record(dataset_sha256="b" * 64)):
+        with pytest.raises(ValueError, match="not one run"):
+            runs.check_record(file, other, _record())
+    runs.check_record(file, _record(), _record(), new=True)
+    if file in runs.NO_RECORD:
+        runs.check_record(file, {}, _record())
+    with pytest.raises(ValueError, match="engine"):
+        runs.check_record(file, {}, _record(), new=True)
+
+
+def test_json_inventory_and_sampling(published):
+    sources = {file for _, file, _ in runs.SOURCES}
+    for folder in ("analysis/outputs", "src/data"):
+        for path in (ROOT / folder).rglob("*.json"):
+            name = str(path.relative_to(ROOT))
+            assert (name in sources) != (name in runs.NOT_COMPARED), name
+    figures = published["scenarios"][0]
+    assert any(file == runs.TRANSFER for file, _ in figures)
+    for key in ("clusters", "clusters_that_move"):
+        assert ("analysis/outputs/data_sensitivity.json", (key,)) in figures
+
+
+@pytest.mark.parametrize("health", [True, False])
+def test_page_bands(health):
+    row = {"shift_pct": 10, "fed_income_tax_before_refundable_credits_change_b": 20,
+           "dependent_income_tax_change_b": 1, "refundable_credits_change_b": 6,
+           "state_refundable_credits_change_b": 2, "local_refundable_credits_change_b": 1,
+           "benefits_change_b": 10, "state_benefits_change_b": 3, "local_benefits_change_b": 1,
+           "tanf_change_b": 2, "employer_payroll_change_b": 3, "employee_ss_tax_change_b": 1,
+           "employee_medicare_tax_change_b": 2, "self_employment_tax_change_b": 1,
+           "state_deltas": {"NY": {"state_tax_before_refundable_credits_change_b": 9,
+               "state_refundable_credits_change_b": 2, "state_benefits_change_b": 3,
+               "tanf_in_state_benefits_change_b": 1, "tanf_change_b": 2, "state_health_change_b": 4}}}
+    if health:
+        row["federal_health_change_b"] = 5
+    bands = list(runs._chart(row))
+    federal = {p[-1]: v for p, v in bands if p[1] == "federal chart"}
+    state = {p[-1]: v for p, v in bands if p[1] == "state chart"}
+    assert federal == {"rev_fed_income_tax_net": 18, "rev_payroll_all": 7,
+                       "rev_fed_benefits": -4 if health else -6, "revenue": 16 if health else 19,
+                       **({"rev_fed_health": -5} if health else {})}
+    assert state == {"rev_state_income_tax_net": 7, "rev_state_benefits": -2 if health else -3,
+                     "revenue": -1 if health else 4,
+                     **({"rev_state_tanf": -2, "rev_state_health": -4} if health else {})}
+
+
+def test_tilt_costs():
+    rows = [{"scenario": {"name": "X", "hold_shares_fixed": fixed, "inequality": "proportional"},
+             "total_rev_change_b": rev, "market_income_change_b": market}
+            for fixed, rev, market in [(True, 4, 10), (False, 6, 5)]]
+    assert {p[-1]: v for p, v in runs._tilt(rows)} == {"revenueCostB": -2, "marketIncomeCostB": 5}
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), -float("inf")])
+def test_nonfinite_names_file_and_figure(tmp_path, value):
+    with pytest.raises(ValueError, match="amount"):
+        list(runs.flatten({"amount": value}))
+    (tmp_path / "file.json").write_text(json.dumps({"amount": value}))
+    with pytest.raises(ValueError, match="file.json.*amount"):
+        Place(tmp_path).read("file.json")
+    with pytest.raises(ValueError, match="amount"):
+        runs.parse_value("amount", str(value))
+
+
+def test_partial_column_cannot_hide_a_rank_change():
+    a, b, c = map(_state, ("NY", "CA", "MA"))
+    result = _compare(("old", {a: 3., b: 2., c: 1.}), ("mid", {b: 1., c: 2.}),
+                      ("new", {a: 0., b: 2., c: 1.}), partial=["mid"])
+    rank, = result["ranks"]
+    assert rank["lasts"] and rank["moved"]["NY"]["new"] == 3
+    assert rank["steps"] == ["old to mid", "mid to new"]
+
+
+def test_empty_first_place_and_bad_retirements(tmp_path):
+    args = ["--shift", f"old={tmp_path}", "--shift", f"new={tmp_path}"]
+    assert runs.main(args) == 1
+    path = tmp_path / "retired.json"
+    for pattern, reason in [("unknown: a", "gone"), (runs.SWEEP + ": a", " ")]:
+        path.write_text(json.dumps({pattern: reason}))
+        with pytest.raises(ValueError, match="source|reason"):
+            runs.main([*args, "--retired", str(path)])
 
 
 def test_the_command_fails_on_a_missing_file(tmp_path, capsys):
