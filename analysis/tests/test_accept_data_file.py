@@ -489,6 +489,30 @@ def test_errors_name_only_the_column(field):
     assert "private" not in str(error.value)
 
 
+@pytest.mark.parametrize("rate", [0.105, 0.135])
+def test_both_poverty_limits_include_rounding(rate):
+    assert _changed("acceptance", "spm_poverty_rate_2026", rate)["accepted"]
+
+
+@pytest.mark.parametrize("key,base,limit", [
+    ("federal_income_tax_b", 100, 3), ("snap_b", 100, 5), ("medicaid_enrollment_m", 70, 5),
+])
+@pytest.mark.parametrize("side", [-1, 1])
+def test_both_engine_boundaries(key, base, limit, side):
+    for margin, passed in [(-2e-9, True), (0, True), (5e-10, True), (2e-9, False)]:
+        value = base * (1 + side * (limit + margin) / 100)
+        assert _changed("acceptance", "baseline_2024", key, value)["accepted"] is passed
+
+
+def test_missing_manifest_fields_and_invalid_estimates_do_not_pass():
+    inputs = _good()
+    del inputs["manifest"]["artifacts"]["file"]["sha256"]
+    del inputs["manifest"]["certification"]["code"]["git_dirty"]
+    del inputs["engine"]["variables"]
+    accept.find_target(inputs["diagnostics"], "wages")["final_estimate"] = float("nan")
+    assert accept.evaluate(**inputs)["not_run"] == [1, 3, 10]
+
+
 def test_the_command_applies_the_checks(tmp_path, capsys):
     arguments, inputs = ["check"], _good()
     calibration = json.dumps(inputs["diagnostics"])

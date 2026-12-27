@@ -176,7 +176,7 @@ def over(value, limit=0):
 def _numeric(column):
     try:
         values = pd.to_numeric(column, errors="raise").astype(float)
-        if values.abs().eq(math.inf).any():
+        if (column.notna() & values.isna()).any() or values.abs().eq(math.inf).any():
             raise ValueError
         return values
     except (TypeError, ValueError, OverflowError):
@@ -344,17 +344,18 @@ def _off(estimate, target):
 
 def _limit(number, name, value, passes, found, limit):
     """A check that stops the run. ``value`` None means its input is missing."""
-    if value is None:
+    if value is None or math.isnan(value):
         return Check(number, name, NOT_RUN, found or "no input", limit)
-    return Check(number, name, PASSES if passes(value) else FAILS, found, limit)
+    passed = math.isfinite(value) and passes(value)
+    return Check(number, name, PASSES if passed else FAILS, found, limit)
 
 
 def check_release(manifest, sha):
     name, limit = "Release is certified, from a clean commit, and matches the file", "exact"
-    if manifest is None or sha is None:
+    if manifest is None or not sha:
         return Check(1, name, NOT_RUN, "no manifest or no file sha256", limit)
     listed = [a.get("sha256") for a in (manifest.get("artifacts") or {}).values() if a.get("kind") == "microdata"]
-    if not listed or None in listed:
+    if not listed or not all(listed):
         return Check(1, name, NOT_RUN, "no microdata sha256", limit)
     found = {"sha256 matches": sha in listed}
     certification = manifest.get("certification")
@@ -380,7 +381,7 @@ def check_columns(columns, manifest, engine):
     listed = ((manifest or {}).get("stored_inputs") or {}).get("registered_non_variables")
     if not engine or engine.get("variables") is None or not engine.get("model_version"):
         engine = None
-    if not columns or engine is None or listed is None:
+    if not columns or None in columns.values() or engine is None or listed is None:
         missing = [what for what, held in (
             ("columns", columns), ("the model's variables", engine),
             ("the release's list", listed is not None)) if not held]
@@ -443,7 +444,8 @@ def check_totals_near_targets(diagnostics):
             off = None
             if diagnostics:
                 row = find_target(diagnostics, item)
-                if row.get("final_estimate") is not None and row.get("target"):
+                if (row.get("final_estimate") is not None and row.get("target")
+                        and math.isfinite(row["target"])):
                     off = _off(row["final_estimate"], row["target"])
             yield _limit(
                 number, f"{item[0].upper()}{item[1:]} against its target", off,
@@ -459,7 +461,7 @@ def check_engine(diagnostics, acceptance):
         off = None
         if diagnostics and totals.get(key) is not None:
             estimate = find_target(diagnostics, item).get("final_estimate")
-            if estimate:
+            if estimate and math.isfinite(estimate):
                 off = _off(totals[key] * unit, estimate)
         yield _limit(
             14, f"{item[0].upper()}{item[1:]}, this engine against the file's own", off,
@@ -530,7 +532,7 @@ def reports(totals, diagnostics, acceptance, september_totals):
     amounts = [(totals.get("self_employment_net_b") or {}).get(v) for v in SELF_EMPLOYMENT]
     target = find_target(diagnostics or {}, "self-employment income").get("target")
     found = None
-    if None not in amounts and target:
+    if None not in amounts and target and all(map(math.isfinite, (*amounts, target))):
         ratio = sum(amounts) * 1e9 / target
         found = f"{ratio:.2f} times the IRS total"
         if over(ratio, SELF_EMPLOYMENT_RATIO):
@@ -596,7 +598,7 @@ def reports(totals, diagnostics, acceptance, september_totals):
     if columns:
         gone = [
             c for table, names in SAMPLING_COLUMNS.items() for c in names
-            if c not in columns.get(table, ())
+            if c not in (columns.get(table) or ())
         ]
         found = (
             f"missing {', '.join(gone)}: rewrite the clusters before the sampling jobs"
@@ -618,6 +620,9 @@ def evaluate(*, totals=None, manifest=None, diagnostics=None, acceptance=None,
     households = (totals or {}).get("households")
     if households is None and diagnostics:
         households = diagnostics.get("n_records")
+    if households is not None and (type(households) not in (int, float)
+                                   or not math.isfinite(households) or households < 0):
+        raise ValueError("totals.households or calibration_diagnostics.n_records is invalid")
     checks = stopping_checks(
         totals, manifest, diagnostics, acceptance, september_acceptance, engine
     )
@@ -671,8 +676,12 @@ def refuse_unlisted(path, manifest):
     """The release's manifest lists the calibration file by its sha256."""
     with open(path, "rb") as handle:
         sha = hashlib.sha256(handle.read()).hexdigest()
-    if sha not in [artifact["sha256"] for artifact in manifest["artifacts"].values()]:
-        raise ValueError(f"the release manifest doesn't list {path}: another release's file?")
+    listed = [a.get("sha256") for a in (manifest.get("artifacts") or {}).values()]
+    if sha in listed:
+        return True
+    if not listed or not all(listed):
+        return False
+    raise ValueError(f"the release manifest doesn't list {path}: another release's file?")
 
 
 def main(argv=None):
@@ -694,11 +703,12 @@ def main(argv=None):
             json.dump(found, handle, indent=2)
         return 0
     manifest = _load(args.manifest)
-    if manifest and args.diagnostics:
-        refuse_unlisted(args.diagnostics, manifest)
+    diagnostics = _load(args.diagnostics)
+    if manifest and args.diagnostics and not refuse_unlisted(args.diagnostics, manifest):
+        diagnostics = None
     result = evaluate(
         totals=_load(args.totals), manifest=manifest,
-        diagnostics=_load(args.diagnostics), acceptance=_load(args.acceptance),
+        diagnostics=diagnostics, acceptance=_load(args.acceptance),
         september_totals=_load(args.september_totals),
         september_acceptance=_load(args.september_acceptance), engine=_load(args.engine),
     )
