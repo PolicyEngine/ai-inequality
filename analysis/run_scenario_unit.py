@@ -4,7 +4,7 @@
 steps: cut the file, simulate each group in a process of its own, add up dollars
 and people, pool a few columns per household for the Ginis and shares, and delete
 the household files. A unit here is the baseline or one entry of
-``compute_ai_scenarios.scenario_units``.
+``compute_ai_scenarios.scenario_units``, or of the file that ``--scenarios`` names.
 
     python -m analysis.national_constants --study ai_scenarios \\
         --dataset PATH.h5 --work-dir DIR --output OUT/constants.json
@@ -34,7 +34,7 @@ from . import compute_ai_scenarios as runner
 from . import compute_state_exposure as exposure
 from . import compute_transfer_detail as transfers
 from . import health_tanf, join_units, metrics, national_constants as national, run_unit as shared
-from . import sampling_interval, state_groups, upload
+from . import sampling_interval, scenario_list, state_groups, upload
 from .ai_scenarios import AIScenario, CAPITAL_INCOME_VARS, TARGET_YEAR as YEAR
 from .policyengine_runtime import parse_parameter_overrides, run_with_deep_stack, runtime_fingerprint
 from .run_record import run_record
@@ -300,22 +300,31 @@ def main(argv=None):
     national.add_group_options(parser, keep=False)
     runner.add_parameter_arg(parser)
     parser.add_argument("--constants", required=True)
-    parser.add_argument("--unit", required=True, choices=keys())
+    parser.add_argument("--scenarios", metavar="FILE.json")
+    parser.add_argument("--unit", required=True,
+                        help=f"baseline, or a key of --scenarios or of the list: {', '.join(keys())}")
     parser.add_argument("--output", required=True)
     parser.add_argument("--intervals", action="store_true")
     args = parser.parse_args(argv)
     overrides = parse_parameter_overrides(parser, args.parameter)
+    units = scenario_list.load(args.scenarios) if args.scenarios is not None else None
+    available = keys(units)
+    if args.unit not in available:
+        choices = ", ".join(available) if units is None else f"{len(available)} units"
+        parser.error(f"unknown --unit, choose from {choices}")
+    if args.intervals and args.unit == "baseline":
+        parser.error("baseline cannot take --intervals")
     with open(args.constants) as source:
         constants = json.load(source)
     upload.check(constants, upload.AI_CONSTANTS)
-    normalization(constants, keys()[args.unit][0])
+    normalization(constants, available[args.unit][0])
     if constants["dataset_end_year"] != national.end_year(args, "ai_scenarios"):
         parser.error("dataset end year differs from the first pass")
     work = state_groups.check_work_dir(args.work_dir, os.path.dirname(args.output))
     os.makedirs(work, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=work) as folder:
         plan = state_groups.cut(args.dataset, folder, args.groups)
-        unit = run_unit(plan, constants, args.unit, folder, parameter_overrides=overrides,
+        unit = run_unit(plan, constants, args.unit, folder, units, parameter_overrides=overrides,
                         intervals=args.intervals)
     upload.write(unit, args.output, upload.AI_UNIT)
     print(f"Saved to {args.output}")

@@ -244,6 +244,62 @@ def test_baseline_matches_scenarios(reports, tmp_path, monkeypatch, fault, messa
         assert build()["scope_note"] == exposure.scope_note(True)
 
 
+def test_join_filters_in_file_order(tmp_path, monkeypatch):
+    source = tmp_path / "cases.json"
+    scenario = dict(name="Example", annual_gdp_growth=0.03, target_labor_share=0.5)
+    source.write_text(json.dumps([dict(key=k, scenario=scenario) for k in ("c", "b", "a")]))
+    saved = tmp_path / "unit.json"
+    saved.write_text("{}")
+    selected = []
+
+    def collect(saved, units):
+        selected.extend(key for key, _, _ in units)
+        return {}
+
+    monkeypatch.setattr(joining, "join", collect)
+    joining.main([str(tmp_path / "out.json"), str(saved), "--scenarios", str(source),
+                  "--units", "baseline,a,c"])
+    assert selected == ["c", "a"]
+
+
+def test_file_options_before_data(tmp_path, capsys):
+    source = tmp_path / "cases.json"
+    source.write_text(json.dumps([dict(key="private", scenario=dict(
+        name="Example", annual_gdp_growth=0.03, target_labor_share=0.5))]))
+    custom = ["--scenarios", str(source)]
+    options = ["--dataset", "missing.h5", "--work-dir", str(tmp_path / "work"),
+               "--output", "result.json"]
+    run = [*options, "--constants", "missing.json", "--unit"]
+    for main, args, expected in (
+        (national.main, options + custom, "--study ai_scenarios"),
+        (unit.main, run + ["unknown"], "grid:Rapid / proportional"),
+        (unit.main, run + ["unknown", *custom], "2 units"),
+        (unit.main, run + ["baseline", "--intervals", *custom], "baseline"),
+        (joining.main, ["ai_scenarios.json", "missing", *custom], "published"),
+        (joining.main, ["out", "missing", *custom, "--intervals-output", "ai_scenarios.json"],
+         "published"),
+        (joining.main, ["ai_scenarios.json", "missing", "--units", "baseline"], "every unit"),
+        (joining.main, ["out", "missing", *custom, "--transfer-output", "extra"], "transfer"),
+        (joining.main, ["out", "missing", *custom, "--units", "baseline,unknown"], "known"),
+    ):
+        with pytest.raises(SystemExit) as error:
+            main(args)
+        assert error.value.code == 2
+        message = capsys.readouterr().err
+        assert expected in message and "private" not in message
+    source.write_text(json.dumps([dict(key="wide", scenario=dict(
+        name="Example", annual_gdp_growth=0.03, target_labor_share=0.5,
+        inequality="explicit", explicit_lambda=1.1))]))
+    constants = tmp_path / "constants.json"
+    constants.write_text(json.dumps({"study": "ai_scenarios", "year": 2030,
+                                     "dataset_end_year": 2030, "totals": {"spreads": {}}}))
+    with pytest.raises(ValueError, match="this lambda"):
+        unit.main([*options, *custom, "--constants", str(constants), "--unit", "wide"])
+    with pytest.raises(SystemExit):
+        unit.main(["--help"])
+    assert "grid:Rapid / proportional" in " ".join(capsys.readouterr().out.split())
+
+
 def test_baseline_key_and_options(reports, tmp_path):
     base, scenarios = reports
     with pytest.raises(ValueError, match="baseline key"):
