@@ -61,6 +61,10 @@ The intervals from ``join_units`` omit each state's own payroll taxes and can't 
 shape of ``ai_scenarios.json``. Every run at another multiplier must record it as
 the sweep does, in ``metadata.policyengine_bundle.parameter_overrides``.
 
+``ai_scenarios_intervals.json``: what ``join_scenario_units --intervals-output``
+writes. The poverty rule reads its interval for Rapid with the forecast shift. A
+run of the whole file gives that interval in ``data_sensitivity.json`` instead.
+
 ``large_gains_check.json``: each state's change at a 10% shift, with its own
 payroll taxes, once the few largest records' capital gains are spread over more
 records::
@@ -130,6 +134,7 @@ MULTIPLIER_RUNS = (
 DRIVERS = "analysis/outputs/shift_drivers.json"
 SAMPLING = "analysis/outputs/shift_sampling.json"
 SCENARIOS_MULTIPLIER = "analysis/outputs/ai_scenarios_esi_1.00.json"
+SCENARIO_INTERVALS = "analysis/outputs/ai_scenarios_intervals.json"
 SCENARIO_SAMPLING = "analysis/outputs/data_sensitivity.json"
 LARGE_GAINS = "analysis/outputs/large_gains_check.json"
 LARGE_GAINS_NOTE = (
@@ -691,6 +696,29 @@ def _check_settings(path, run, other, kind, published=None):
         raise ValueError(f"{kind} {path}: dataset_sha256 differs from the published run")
 
 
+def _poverty_interval(place, run, change):
+    """The interval of Rapid's poverty change with the forecast shift, if the run has one."""
+    grouped = "state_groups" in run["metadata"]
+    path = SCENARIO_INTERVALS if grouped else SCENARIO_SAMPLING
+    document = place.read_optional(path)
+    if document is None:
+        return None
+    if grouped:
+        # The join copies the run's record, so any difference means another run.
+        for name in ("year", "metadata"):
+            if document.get(name) != run[name]:
+                raise ValueError(f"{path}: {name} differs: not one run")
+        found = next((unit["poverty"] for unit in document["intervals"]
+                      if unit["key"] == "grid:Rapid / proportional"), None)
+    else:
+        check_record(path, document, run)
+        found = document.get("sampling")
+    if not found:
+        return None
+    check_same(found["change_points"], change, f"{path}'s poverty change")
+    return tuple(found["interval_95_points"])
+
+
 def scenario_numbers(place, bridge=None, published=None):
     """The numbers the 2030 rules read. ``bridge`` holds the earlier data file's run."""
     run = place.read(SCENARIOS)
@@ -708,17 +736,10 @@ def scenario_numbers(place, bridge=None, published=None):
         "revenue_b": {label: _revenue(row) for label, row in rows.items()},
         "unrealized_b": _revenue(unrealized),
         "poverty_points": points,
-        "poverty_interval": None,
+        "poverty_interval": _poverty_interval(place, run, points["Rapid / proportional"]),
         "spread_b": {},
         "budget_lab": budget_lab_numbers(run),
     }
-    sampling = (place.read_optional(SCENARIO_SAMPLING) or {}).get("sampling")
-    if sampling:
-        check_same(
-            sampling["change_points"], points["Rapid / proportional"],
-            f"{SCENARIO_SAMPLING}'s poverty change",
-        )
-        numbers["poverty_interval"] = tuple(sampling["interval_95_points"])
     for name, where, base in (("new", place, run), ("bridge", bridge, earlier)):
         if base:
             _check_multiplier(base, MULTIPLIERS[0], f"the {name} file's run")

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from analysis import conclusion_rules as rules
+from analysis import conclusion_rules as rules, join_scenario_units
 from analysis.compare_runs import PAYROLL, SCENARIOS, STATE_PAYROLL, SWEEP, Place
 from analysis.upload import STATES as ALL_STATES
 
@@ -533,6 +533,67 @@ def test_a_poverty_interval_from_another_run_is_refused(scenario_places):
     _write(Path(scenario_places["new"].where), {rules.SCENARIO_SAMPLING: sampling})
     with pytest.raises(ValueError, match="not one run"):
         rules.scenario_numbers(scenario_places["new"])
+
+
+@pytest.fixture
+def grouped(scenario_places):
+    """A run in groups of states, and what gives its interval file for some units."""
+    place = scenario_places["new"]
+    run = place.read(SCENARIOS)
+    change = rules.scenario_numbers(place)["poverty_points"]["Rapid / proportional"]
+    labels = ("Slow / proportional", "Rapid / compressive", "Rapid / proportional")
+    keys = [f"grid:{label}" for label in labels]
+    run["metadata"]["state_groups"] = {
+        "units": [{"key": key} for key in ("baseline", *keys)], "code_commit": "c" * 40}
+    _write(Path(place.where), {SCENARIOS: run})
+
+    def intervals(change=change, keys=keys):
+        saved = [{"key": key, "interval": {"poverty": {
+            "change_points": change, "interval_95_points": [change - n, change + n],
+        }}} for n, key in enumerate(keys, 1)]
+        return json.loads(json.dumps(join_scenario_units.interval_file(saved, run)))
+
+    return place, change, keys, intervals
+
+
+def _poverty_interval(place, document):
+    _write(Path(place.where), {rules.SCENARIO_INTERVALS: document})
+    return rules.scenario_numbers(place)["poverty_interval"]
+
+
+def test_a_run_in_groups_gives_its_poverty_interval(grouped):
+    place, change, keys, intervals = grouped
+    # The other file is there too, with a change that agrees.
+    assert place.read(rules.SCENARIO_SAMPLING)
+    assert rules.scenario_numbers(place)["poverty_interval"] is None
+    assert _poverty_interval(place, intervals()) == (change - 3, change + 3)
+    assert _poverty_interval(place, intervals(keys=keys[:2])) is None
+
+
+@pytest.mark.parametrize("edit, message", [
+    (lambda d: d["metadata"]["state_groups"].update(code_commit="d" * 40), "metadata differs"),
+    (lambda d: d["metadata"]["policyengine_bundle"].update(parameter_overrides={"a": 1}),
+     "metadata differs"),
+    (lambda d: d["metadata"].update(year=2031), "metadata differs"),
+    (lambda d: d["metadata"].pop("state_groups"), "metadata differs"),
+    (lambda d: d["metadata"].clear(), "metadata differs"),
+    (lambda d: d.pop("metadata"), "metadata differs"),
+    (lambda d: d.update(year=2031), "year differs"),
+    (lambda d: d["intervals"][2]["poverty"].update(change_points=9.0), "poverty change"),
+])
+def test_an_interval_file_of_another_run_is_refused(grouped, edit, message):
+    place, *_, intervals = grouped
+    document = intervals()
+    edit(document)
+    with pytest.raises(ValueError, match=f"ai_scenarios_intervals.json.*{message}.*not one run"):
+        _poverty_interval(place, document)
+
+
+def test_the_sampling_file_of_another_engine_is_refused(scenario_places):
+    place = scenario_places["new"]
+    _edited(Path(place.where), rules.SCENARIO_SAMPLING, lambda d: d.update(policyengine_us="2.0.0"))
+    with pytest.raises(ValueError, match="policyengine_us differs"):
+        rules.scenario_numbers(place)
 
 
 @pytest.mark.parametrize("edit", [
