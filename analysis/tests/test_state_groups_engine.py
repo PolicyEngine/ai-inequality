@@ -106,6 +106,23 @@ def test_groups_give_what_one_run_gives(runs):
     upload.check(runs["constants"], upload.CONSTANTS)
 
 
+def test_state_intervals_include_only_the_states_own_payroll(runs):
+    files = _assemble(runs)
+    interval = files["intervals"]["intervals"][0]
+    payroll = files["payroll"]["scenarios"][1]["states"]
+    sweep = files["sweep"]["scenarios"][1]["state_deltas"]
+    equal = set()
+    for code, state in interval["states_with_payroll"].items():
+        point = state["state_net_change_with_payroll_b"]
+        taxes = sum(payroll[code][f"{name}_change_b"] for name in run_unit.OWN_PAYROLL)
+        assert point == pytest.approx(sweep[code]["state_net_change_b"] + taxes, abs=1e-6)
+        if point == interval["states"][code]["state_net_change_b"]:
+            equal.add(code)
+    assert "CA" not in equal
+    assert "AL" in equal
+    assert all(payroll["AL"][f"{name}_change_b"] == 0 for name in run_unit.OWN_PAYROLL)
+
+
 def test_the_charts_are_what_their_own_script_builds(runs):
     grouped = _assemble(runs)["charts"]
     found, _ = _differences(runs["own_charts"], grouped)

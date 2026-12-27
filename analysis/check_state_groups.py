@@ -107,6 +107,8 @@ def whole_run(dataset, levels, folder, intervals=False, parameter_overrides=None
             charts.update(run_unit.chart_columns(sim))
         kept.append(run_unit.household_columns(sim, health_frame))
         payroll.append(state_payroll_by_state.totals_by_state(sim))
+        if intervals:
+            kept[-1]["payroll"] = run_unit.own_payroll(sim)
         return states
 
     exports = os.path.join(folder, "whole")
@@ -154,7 +156,7 @@ def whole_run(dataset, levels, folder, intervals=False, parameter_overrides=None
                             "survey_household": state_groups.survey_households(
                                 person, household, home
                             ),
-                            **run_unit.interval_columns(*kept),
+                            **run_unit.shift_interval_columns(*kept),
                         }
                     ),
                 }
