@@ -35,6 +35,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 
 import numpy as np
 
@@ -44,6 +45,7 @@ from . import (
     health_tanf,
     national_constants,
     sampling_interval,
+    shift_alternatives as alt,
     state_groups,
     upload,
 )
@@ -266,14 +268,7 @@ def _run_group(task):
     national = national_constants.NationalTotals(*task["national"])
 
     def simulate():
-        return refuse_cross_state_formulas(
-            national_constants.simulate(
-                task["file"],
-                task["dataset_end_year"],
-                task["parameter_overrides"],
-                sha256=task["sha256"],
-            )
-        )
+        return _simulation(task)
 
     saved = {"levels": {}}
     columns = {}
@@ -669,8 +664,194 @@ def run_unit(
                     os.remove(task[name])
 
 
+class AlternativeError(ValueError):
+    """A failure safe to print in a public log."""
+
+
+@contextlib.contextmanager
+def _guard(name, group, check):
+    try:
+        with open(os.devnull, "w") as sink, contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
+            yield
+    except AlternativeError:
+        raise
+    except Exception:
+        raise AlternativeError(f"{name}, group {group}: {check} failed") from None
+
+
+def _simulation(task):
+    return refuse_cross_state_formulas(
+        national_constants.simulate(
+            task["file"], task["dataset_end_year"], task["parameter_overrides"],
+            sha256=task["sha256"],
+        )
+    )
+
+
+def _alternative_group(task):
+    name, number = task["alternative"], task["number"]
+    with branch_arrays.sharing_where_ported():
+        with _guard(name, number, "simulation and income inputs"):
+            check_engine_list()
+            sim = _simulation(task)
+            branch, changes = alt.apply(sim, name, task["settings"])
+            totals = national_constants.shift_totals(sim)
+            if name in (alt.JOBS, alt.HIGH, alt.WAGES):
+                with _guard(name, number, "check_one_factor"):
+                    check_one_factor(
+                        10, national_constants.NationalTotals(*task["national"]),
+                        [totals["capital_income"]],
+                        [national_constants.positive_totals(branch, CAPITAL_INCOME_VARS, YEAR)],
+                    )
+        with _guard(name, number, "health_tanf and fiscal components"):
+            health_tanf.price_medicaid_at_baseline(
+                branch, health_tanf.medicaid_denominator(sim, YEAR), YEAR
+            )
+            frame = health_tanf.household_frame(branch, YEAR)
+            level = {
+                "shift_pct": 10,
+                "components": revenue_components(branch, health_frame=frame),
+                "states": state_revenue_components(branch, health_frame=frame),
+                "health_gaps": health_tanf.frame_gaps(frame),
+                "federal_match_check": (
+                    health_tanf.model_federal_match_check(branch, YEAR)
+                    if health_tanf.model_applies_federal_test(branch) else None
+                ),
+                "medicaid_relative_index_max_abs_diff": health_tanf.relative_index_drift(sim, branch, YEAR),
+            }
+        with _guard(name, number, "metadata and level fields"):
+            metadata = compute_shift_sweep._metadata(sim, facts={})
+            del metadata["description"], metadata["baseline_facts"]
+            upload.check(metadata, upload.ALTERNATIVE_UNIT["metadata"])
+            upload.check(level, upload.ALTERNATIVE_LEVEL)
+        return dict(metadata=metadata, totals=totals, level=level, changes=changes)
+
+
+def _alternative_process(task):
+    command = [sys.executable, "-m", "analysis.run_unit", "--alternative-group"]
+    payload = json.dumps(task)
+    for _ in range(2):
+        done = subprocess.run(command, input=payload, cwd=ROOT, capture_output=True, text=True)
+        if not done.returncode:
+            return json.loads(done.stdout)
+    # Only repeat a check name from the child's fixed vocabulary.
+    for check in ("check_one_factor", "health_tanf and fiscal components",
+                  "metadata and level fields", "simulation and income inputs"):
+        if f": {check} failed" in done.stderr:
+            raise AlternativeError(f"{task['alternative']}, group {task['number']}: {check} failed")
+    raise RuntimeError("group process failed")
+
+
+def _assemble_alternative(plan, constants, name, settings, parts):
+    add = national_constants.add_up
+    with _guard(name, "all", "record_problems and total_problems"):
+        metadata = _national_metadata([p["metadata"] for p in parts], plan["source"])
+        totals = add([p["totals"] for p in parts])
+        if national_constants.record_problems(constants, metadata, constants["dataset_end_year"]):
+            raise ValueError("record")
+        if national_constants.total_problems(totals, constants["totals"]):
+            raise ValueError("totals")
+    with _guard(name, "all", "labor and capital changes"):
+        changes = add([p["changes"] for p in parts])
+        alt.check_changes(changes, settings, national_constants.national_totals(constants["totals"]))
+    levels = [p["level"] for p in parts]
+    gaps = add([level["health_gaps"] for level in levels])
+    with _guard(name, "all", "health_tanf.check_national_gaps"):
+        health_tanf.check_national_gaps(gaps)
+    flags = [level["federal_match_check"] for level in levels]
+    return {
+        **{k: constants[k] for k in ("study", "year", "dataset_end_year")},
+        "metadata": metadata, "constants": constants, "alternative": name,
+        "groups": [
+            {key: group[key] for key in ("states", "households", "people")}
+            for group in plan["groups"]
+        ],
+        "labor_income_change_b": changes["labor"] / 1e9,
+        "capital_income_change_b": changes["capital"] / 1e9,
+        "levels": [{
+            "shift_pct": 10,
+            "components": add([level["components"] for level in levels]),
+            "states": _join_states([level["states"] for level in levels]),
+            "health_gaps": gaps,
+            "federal_match_check": None if all(f is None for f in flags) else add(flags),
+            "medicaid_relative_index_max_abs_diff": _largest_drift(
+                [level["medicaid_relative_index_max_abs_diff"] for level in levels]
+            ),
+        }],
+    }
+
+
+def run_alternative(plan, constants, name, overrides, base=None, run=_alternative_process):
+    from . import shift_drivers
+
+    savings = 0
+    if (name in alt.PAYROLL) != (base is not None):
+        raise AlternativeError(f"{name}, group all: wrong --base-unit option")
+    if base is not None:
+        with _guard(name, "all", "--base-unit record, levels and components"):
+            shift_drivers.validate("--base-unit", base)
+            before, after = shift_drivers.ordinary_levels(base)
+            savings = before["employer_payroll_tax"] - after["employer_payroll_tax"]
+    tasks = [
+        dict(file=group["file"], sha256=group["sha256"], alternative=name, number=number,
+             national=national_constants.national_totals(constants["totals"]),
+             dataset_end_year=constants["dataset_end_year"], parameter_overrides=overrides)
+        for number, group in enumerate(plan["groups"], 1)
+    ]
+    columns = []
+    if name in (alt.JOBS, alt.HIGH, alt.WIDE):
+        for number, task in enumerate(tasks, 1):
+            with _guard(name, number, "first pass person_id and income columns"):
+                columns.append(alt.collect(_simulation(task), name, task["file"]))
+                gc.collect()
+    with _guard(name, "all", "national settings"):
+        settings = alt.national_settings(name, constants["totals"], columns, savings)
+    del columns
+    parts = []
+    for number, task in enumerate(tasks, 1):
+        with _guard(name, number, "group process"):
+            parts.append(run(dict(task, settings=settings)))
+    with _guard(name, "all", "assembly"):
+        unit = _assemble_alternative(plan, constants, name, settings, parts)
+    if base is not None:
+        with _guard(name, "all", "--base-unit constants, metadata and parameters"):
+            shift_drivers.match(base, unit, "--base-unit")
+    return unit
+
+
+def _alternative_command(args, overrides):
+    from . import shift_drivers
+
+    name = args.alternative
+    with _guard(name, "all", "constants and dataset_end_year"):
+        constants = shift_drivers.read(args.constants)
+        upload.check(constants, upload.CONSTANTS)
+        national_constants.require_study(constants, "income_shift")
+        if constants["dataset_end_year"] != national_constants.end_year(args):
+            raise ValueError("horizon")
+    with _guard(name, "all", "--base-unit JSON"):
+        base = shift_drivers.read(args.base_unit) if args.base_unit else None
+    with _guard(name, "all", "work directory and state groups"):
+        work = state_groups.check_work_dir(args.work_dir, os.path.dirname(args.output))
+        os.makedirs(work, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=work) as folder:
+            plan = state_groups.cut(args.dataset, folder, args.groups)
+            unit = run_alternative(plan, constants, name, overrides, base)
+    with _guard(name, "all", "upload"):
+        upload.write(unit, args.output, upload.ALTERNATIVE_UNIT)
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
+    if argv == ["--alternative-group"]:
+        try:
+            task = json.load(sys.stdin)
+            with _guard(task["alternative"], task["number"], "group process"):
+                result = run_with_deep_stack(_alternative_group, task)
+            print(json.dumps(result))
+            return 0
+        except AlternativeError as error:
+            sys.exit(str(error))
     if argv[:1] == ["--one-group"]:
         with open(argv[1]) as source:
             run_group(json.load(source))
@@ -680,6 +861,8 @@ def main(argv=None):
     parser.add_argument("--constants", required=True, help="national_constants' output")
     parser.add_argument("--levels", required=True, help="comma-separated percentages, e.g. 0,10")
     parser.add_argument("--intervals", action="store_true")
+    parser.add_argument("--alternative", choices=alt.NAMES)
+    parser.add_argument("--base-unit")
     parser.add_argument(
         "--parameter",
         action="append",
@@ -690,7 +873,20 @@ def main(argv=None):
     parser.add_argument("--output", required=True)
     args = parser.parse_args(argv)
     overrides = parse_parameter_overrides(parser, args.parameter)
-    levels = [int(level) for level in args.levels.split(",")]
+    try:
+        levels = [int(level) for level in args.levels.split(",")]
+    except ValueError:
+        parser.error("--levels needs whole percentages")
+    if (args.alternative in alt.PAYROLL) != (args.base_unit is not None):
+        parser.error("--base-unit applies only to the two employer savings alternatives and is required there")
+    if args.alternative:
+        if levels != [10] or args.intervals or args.keep_groups:
+            parser.error("--alternative requires --levels 10 without --intervals or --keep-groups")
+        try:
+            _alternative_command(args, overrides)
+        except AlternativeError as error:
+            sys.exit(str(error))
+        return 0
     with open(args.constants) as source:
         constants = json.load(source)
     upload.check(constants, upload.CONSTANTS, "the constants file")
