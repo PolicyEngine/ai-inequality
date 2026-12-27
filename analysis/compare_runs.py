@@ -104,13 +104,16 @@ class Place:
         done = subprocess.run(["git", *args], cwd=self.root, capture_output=True)
         return done.stdout if done.returncode == 0 else None
 
-    def text(self, path):
-        """The file's text, or None if this place doesn't hold it."""
+    def data(self, path):
+        """The file's bytes, or None if this place doesn't hold it."""
         if self.ref is not None:
-            found = self._git("show", f"{self.ref}:{path}")
-            return None if found is None else found.decode("utf-8")
+            return self._git("show", f"{self.ref}:{path}")
         file = Path(self.where) / path
-        return file.read_text(encoding="utf-8") if file.is_file() else None
+        return file.read_bytes() if file.is_file() else None
+
+    def text(self, path):
+        found = self.data(path)
+        return None if found is None else found.decode("utf-8").replace("\r\n", "\n")
 
     def read_optional(self, path):
         found = self.text(path)
@@ -161,7 +164,7 @@ def check_record(file, document, main, new=False):
     meta = document.get("metadata")
     if main is None:
         raise ValueError(f"{file}: no main file to check the run record")
-    if meta is None and file == "src/data/revenueLines.json":
+    if meta is None and file == REVENUE_LINES:
         meta = document.get("provenance")
         fields = {"dataset_sha256", "policyengine_bundle", "certified_data_artifact_sha256"}
         if meta and fields.isdisjoint(meta):
@@ -490,12 +493,13 @@ def _sampling(doc):
 
 
 CHARTS = "src/data/incomeDistributionData.json"
+REVENUE_LINES = "src/data/revenueLines.json"
 TRANSFER = "analysis/outputs/transfer_detail.json"
 PUBLISHED_TRANSFER = "analysis/outputs/transfer_detail_buildp_published.json"
 JOINED = {SWEEP, PAYROLL, CHARTS, SCENARIOS}
 # These files predate the run record.
 NO_RECORD = {
-    PAYROLL, CHARTS, "src/data/revenueLines.json", "analysis/outputs/esi_sensitivity/summary.json",
+    PAYROLL, CHARTS, REVENUE_LINES, "analysis/outputs/esi_sensitivity/summary.json",
     "analysis/outputs/data_sensitivity.json", "analysis/outputs/fix_sizes.json",
 }
 # These published companions identify the certified build by id.
@@ -546,7 +550,7 @@ NOT_COMPARED = {
 #: test_generated_files_in_sync holds the copy to it.
 SOURCES = (
     ("shift", SWEEP, sweep_figures),
-    ("shift", "src/data/revenueLines.json", flatten),
+    ("shift", REVENUE_LINES, flatten),
     ("shift", PAYROLL, flatten),
     ("shift", "analysis/outputs/esi_sensitivity/summary.json", _summary),
     ("shift", "analysis/outputs/esi_sensitivity/sweep_full_esi_1.00.json", sweep_figures),
@@ -569,8 +573,12 @@ def show(path):
     return " / ".join(part.name if isinstance(part, Member) else str(part) for part in path)
 
 
-def read_figures(place, study, *, new=False):
-    """({(file, path): value}, files this place lacks)."""
+def read_figures(place, study, *, published=None):
+    """({(file, path): value}, files this place lacks).
+
+    ``published`` is the first column's place, given for the last one. A new run's
+    files must name their run. One that repeats the published run's needn't.
+    """
     figures, absent = {}, []
     primary = SWEEP if study == "shift" else SCENARIOS
     main = place.read_optional(primary)
@@ -592,11 +600,15 @@ def read_figures(place, study, *, new=False):
         try:
             if file.endswith(".json"):
                 doc = main if file == primary else _load_json(text, source)
+                new = published is not None and any(
+                    place.data(path) != published.data(path) for path in (primary, source)
+                )
                 if file != primary and (main is not None or "metadata" in doc or source not in NO_RECORD):
                     check_record(source, doc, main, new)
-                made_from = (doc.get("provenance") or {}).get("sweep_sha256")
-                if made_from and main and made_from != hashlib.sha256(place.text(SWEEP).encode()).hexdigest():
-                    raise ValueError("sweep_sha256 differs: not one run")
+                if file == REVENUE_LINES and main is not None:
+                    made_from = (doc.get("provenance") or {}).get("sweep_sha256")
+                    if (made_from or new) and made_from != hashlib.sha256(place.data(SWEEP)).hexdigest():
+                        raise ValueError("sweep_sha256 is missing or differs: not one run")
                 values = reader(doc, place) if reader is sweep_figures else reader(doc)
             else:
                 values = reader(text, place)
@@ -879,10 +891,9 @@ def main(argv=None):
             continue
         places = [(name, Place(where)) for name, where in given]
         main_file = SWEEP if study == "shift" else SCENARIOS
-        # A column that repeats the first one's run is no new run.
-        rerun = places[0][1].text(main_file) != places[-1][1].text(main_file)
-        columns = [(name, *read_figures(place, study, new=rerun and i == len(places) - 1))
-                   for i, (name, place) in enumerate(places)]
+        first, last = places[0][1], places[-1][1]
+        columns = [(name, *read_figures(place, study, published=first if place is last else None))
+                   for name, place in places]
         files = tuple(f"{file}: " for owner, file, _ in SOURCES if owner == study)
         found = compare(
             columns, partial=[name for name in args.partial if name in dict(given)],

@@ -764,14 +764,41 @@ def test_the_command_checks_each_companion_run(tmp_path, option, path):
         rules.main(["--run", str(tmp_path / "run"), option, str(tmp_path / "other")])
 
 
-def test_the_command_holds_the_bridge_to_the_published_data_file(tmp_path):
+@pytest.mark.parametrize("path", [SWEEP, SCENARIOS])
+def test_the_command_holds_the_bridge_to_the_published_data_file(tmp_path, path):
+    """Only ``path`` differs from the published run's data file."""
     for name in ("run", "bridge"):
         for file in (SWEEP, SCENARIOS):
             document = json.loads((ROOT / file).read_text())
-            document["metadata"]["dataset_sha256"] = ("a" if name == "run" else "b") * 64
-            document["metadata"]["policyengine_bundle"].pop("runtime_dataset_sha256", None)
+            if name == "run" or file == path:
+                document["metadata"]["dataset_sha256"] = ("a" if name == "run" else "b") * 64
+                document["metadata"]["policyengine_bundle"].pop("runtime_dataset_sha256", None)
             (tmp_path / name / file).parent.mkdir(parents=True, exist_ok=True)
             (tmp_path / name / file).write_text(json.dumps(document))
     with pytest.raises(ValueError, match="published run"):
         rules.main(["--run", str(tmp_path / "run"), "--bridge", str(tmp_path / "bridge"),
                     "--published", str(ROOT)])
+
+
+def test_a_partial_table_can_fail_a_conclusion_and_never_keep_one():
+    def without_wyoming(numbers, *path):
+        return _with(numbers, *path, "WY", ...)
+
+    spread, plain = ("states_gains_spread_b", "0.22"), ("states_b", "0.22")
+    for rule, code, wrong in ((rules.new_york_loses, "NY", 0.4),
+                              (rules.california_gains_most, "MA", 99.0)):
+        for table in (spread, plain):
+            assert rule(without_wyoming(SHIFT, *table)).verdict == "incomplete"
+            failed = without_wyoming(_with(SHIFT, *table, code, wrong), *table)
+            assert rule(failed).verdict == "change"
+    partial = _with(SHIFT, "deciles_pct", 1, ...)
+    assert rules.fifth_decile_loses_most(partial).verdict == "incomplete"
+    assert rules.fifth_decile_loses_most(_with(partial, "deciles_pct", 5, 1.0)).verdict == "change"
+
+
+def test_the_gains_check_holds_the_two_multipliers_only(tmp_path):
+    place = _complete_run(tmp_path)
+    _edited(tmp_path, rules.LARGE_GAINS,
+            lambda doc: doc["multipliers"].update({"0.50": doc["multipliers"]["0.22"]}))
+    with pytest.raises(ValueError, match="unexpected multiplier 0.50"):
+        rules.shift_numbers(place)

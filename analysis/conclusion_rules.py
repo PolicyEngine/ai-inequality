@@ -281,6 +281,8 @@ def shift_numbers(place):
     if spread:
         _check_ten(spread, LARGE_GAINS)
         for multiplier, found in spread["multipliers"].items():
+            if multiplier not in MULTIPLIERS:
+                raise ValueError(f"{LARGE_GAINS}: unexpected multiplier {multiplier}")
             as_run = found.get("as_run") or {}
             if set(as_run) != STATES:
                 numbers.setdefault("spread_errors", []).append(
@@ -395,6 +397,10 @@ def _state_result(n, multipliers, key, conclusion, keep_if, otherwise, met, **mo
 
 
 def _one_state(result, n, holds):
+    """``result``, once the state changes with the largest gains spread out pass too.
+
+    ``holds`` takes one table and gives True, False or, if the table can't say, None.
+    """
     spread = n["states_gains_spread_b"]
     missing = list(n.get("spread_errors", []))
     for m in MULTIPLIERS:
@@ -404,8 +410,8 @@ def _one_state(result, n, holds):
     result.missing.extend(missing)
     if not all(m in spread for m in MULTIPLIERS):
         result.missing.append("check with the largest gains spread out")
-    whole = [holds(found) for found in spread.values() if set(found) == STATES]
-    result.verdict = CHANGE if False in whole else _verdict(result.met, result.missing)
+    failed = any(holds(states) is False for states in spread.values())
+    result.verdict = CHANGE if failed else _verdict(result.met, result.missing)
     return result
 
 
@@ -496,13 +502,17 @@ def new_york_loses(n):
         every(tests), headline=changes.get("0.22"),
         numbers={"change_b": changes},
     )
-    return _one_state(result, n, lambda states: over(-LIMITS["state_change_b"], states["NY"]))
+    return _one_state(
+        result, n,
+        lambda states: over(-LIMITS["state_change_b"], states["NY"]) if "NY" in states else None,
+    )
 
 
 def california_gains_most(n):
     tests = [t for m in MULTIPLIERS for t in _states_are(n, m, ("CA",), "gains")]
+    # A lead over the states at hand can only shrink when the others arrive.
     leads = {m: leads_by(n["states_b"][m], "CA") for m in MULTIPLIERS
-             if set(n["states_b"].get(m, {})) == STATES}
+             if {"CA"} < set(n["states_b"].get(m, {}))}
     tests += [over(lead, LIMITS["california_lead_b"]) for lead in leads.values()]
     changes = {m: n["states_b"][m]["CA"] for m in leads}
     result = _state_result(
@@ -514,8 +524,9 @@ def california_gains_most(n):
     )
     return _one_state(
         result, n,
-        lambda states: over(states["CA"], LIMITS["state_change_b"])
-        and over(leads_by(states, "CA"), LIMITS["california_lead_b"]),
+        lambda states: (over(states["CA"], LIMITS["state_change_b"])
+                        and over(leads_by(states, "CA"), LIMITS["california_lead_b"]))
+        if {"CA"} < set(states) else None,
     )
 
 
@@ -539,7 +550,7 @@ def fifth_decile_loses_most(n):
     missing = list(n.get("decile_errors", []))
     if set(losses) != set(range(1, 11)):
         missing.append(f"decile table at a 10% shift: {sorted(set(range(1, 11)) ^ set(losses))}")
-    lead = None if missing else leads_by(losses, 5)
+    lead = leads_by(losses, 5) if {5} < set(losses) and not n.get("decile_errors") else None
     return _result(
         "fifth_decile_loses_most", "shift", "The fifth decile loses most, in percent",
         "below zero and ahead by 0.5 points or more", NEUTRAL,

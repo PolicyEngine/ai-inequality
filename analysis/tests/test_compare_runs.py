@@ -1,6 +1,7 @@
 """Every published figure beside a rerun's, with each changed sign and rank."""
 
 import csv
+import hashlib
 import io
 import json
 import subprocess
@@ -491,7 +492,7 @@ def test_joined_payroll_cannot_borrow_the_sweeps_total(tmp_path):
         path.parent.mkdir(parents=True)
         path.write_text(json.dumps(doc))
     with pytest.raises(ValueError, match="state_payroll_by_state.*not one run"):
-        runs.read_figures(Place(tmp_path), "shift", new=True)
+        runs.read_figures(Place(tmp_path), "shift")
 
 
 def test_tilt_costs():
@@ -568,8 +569,8 @@ def test_a_rank_step_skips_a_column_without_the_file():
 
 
 @pytest.mark.parametrize("study, file, document", [
-    ("scenarios", "src/data/stateExposureData.json", _record(dataset_sha256="b" * 64)),
-    ("scenarios", runs.TRANSFER, _record(country_model_version="2")),
+    ("scenarios", "src/data/stateExposureData.json", {"dataset_sha256": "b" * 64}),
+    ("scenarios", runs.TRANSFER, {"country_model_version": "2"}),
     ("scenarios", "src/data/stateExposureData.json", {"metadata": {
         "country_model_version": "1.764.6", "certified_data_build_id": "another"}}),
     ("scenarios", "analysis/outputs/data_sensitivity.json", {"policyengine_us": "2"}),
@@ -579,6 +580,10 @@ def test_a_rank_step_skips_a_column_without_the_file():
 ])
 def test_a_companion_of_another_run_stops_the_reader(tmp_path, study, file, document):
     main = runs.SWEEP if study == "shift" else runs.SCENARIOS
+    if len(document) == 1 and document.keys() <= {"dataset_sha256", "country_model_version"}:
+        engine, data = runs.run_identity(Place(ROOT).read(main))
+        document = {"metadata": {
+            "country_model_version": engine, "dataset_sha256": data, **document}}
     for path, text in ((main, (ROOT / main).read_text()), (file, json.dumps(document))):
         (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / path).write_text(text)
@@ -594,3 +599,39 @@ def test_the_command_holds_the_last_column_to_the_record(tmp_path):
         (tmp_path / path).write_text(json.dumps(doc))
     with pytest.raises(ValueError, match="incomeDistributionData"):
         runs.main(["--shift", f"old={ROOT}", "--shift", f"new={tmp_path}"])
+
+
+def _repeat(folder, **changed):
+    """A copy of the published sweep, with companions given as JSON."""
+    files = {runs.SWEEP: (ROOT / runs.SWEEP).read_bytes(),
+             **{getattr(runs, name): json.dumps(doc).encode() for name, doc in changed.items()}}
+    for path, data in files.items():
+        (folder / path).parent.mkdir(parents=True, exist_ok=True)
+        (folder / path).write_bytes(data)
+    return Place(folder)
+
+
+def test_a_changed_companion_beside_the_published_sweep_needs_a_record(tmp_path):
+    charts = json.loads((ROOT / runs.CHARTS).read_text())
+    charts["added"] = 1
+    place = _repeat(tmp_path, CHARTS=charts)
+    with pytest.raises(ValueError, match="incomeDistributionData"):
+        runs.read_figures(place, "shift", published=Place(ROOT))
+
+
+@pytest.mark.parametrize("made_from", [None, ""])
+def test_a_new_runs_revenue_lines_must_name_their_sweep(tmp_path, made_from):
+    lines = json.loads((ROOT / runs.REVENUE_LINES).read_text())
+    lines["provenance"]["sweep_sha256"] = made_from
+    place = _repeat(tmp_path, REVENUE_LINES=lines)
+    with pytest.raises(ValueError, match="sweep_sha256 is missing"):
+        runs.read_figures(place, "shift", published=Place(ROOT))
+
+
+def test_the_sweeps_hash_covers_its_own_bytes(tmp_path):
+    sweep = (ROOT / runs.SWEEP).read_bytes().replace(b"\n", b"\r\n")
+    lines = json.loads((ROOT / runs.REVENUE_LINES).read_text())
+    lines["provenance"]["sweep_sha256"] = hashlib.sha256(sweep).hexdigest()
+    place = _repeat(tmp_path, REVENUE_LINES=lines)
+    (tmp_path / runs.SWEEP).write_bytes(sweep)
+    assert runs.read_figures(place, "shift")[0]
