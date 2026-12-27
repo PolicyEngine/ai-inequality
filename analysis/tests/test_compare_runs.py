@@ -376,10 +376,10 @@ def repo(tmp_path):
                        cwd=tmp_path, check=True, capture_output=True)
 
     git("init", "-q")
-    (tmp_path / "a.json").write_text('{"metadata": {"country_model_version": "2.0.0", "dataset_sha256": "' + "a" * 64 + '"}}')
+    (tmp_path / "a.json").write_text(json.dumps(_record(country_model_version="2.0.0")))
     git("add", "a.json")
     git("commit", "-q", "-m", "one")
-    (tmp_path / "a.json").write_text('{"metadata": {"country_model_version": "3.0.0", "dataset_sha256": "' + "a" * 64 + '"}}')
+    (tmp_path / "a.json").write_text(json.dumps(_record(country_model_version="3.0.0")))
     return tmp_path
 
 
@@ -469,6 +469,31 @@ def test_page_bands(health):
                      **({"rev_state_tanf": -2, "rev_state_health": -4} if health else {})}
 
 
+def test_both_transfer_names_feed_one_figure(tmp_path):
+    for file in (runs.TRANSFER, runs.PUBLISHED_TRANSFER):
+        folder = tmp_path / Path(file).stem
+        path = folder / file
+        path.parent.mkdir(parents=True)
+        main = json.loads((ROOT / runs.SCENARIOS).read_text())
+        main["metadata"].update(_record()["metadata"])
+        (folder / runs.SCENARIOS).write_text(json.dumps(main))
+        path.write_text(json.dumps({**_record(), "baseline_totals": {"snap": 2}}))
+        figures, absent = runs.read_figures(Place(folder), "scenarios")
+        assert figures[runs.TRANSFER, ("baseline_totals", "snap")] == 2.0
+        assert runs.TRANSFER not in absent
+
+
+def test_joined_payroll_cannot_borrow_the_sweeps_total(tmp_path):
+    sweep = _record(baseline_facts={"positive_labor_income_t": 1})
+    sweep["scenarios"] = [{"shift_pct": 0}]
+    for file, doc in [(runs.SWEEP, sweep), (runs.PAYROLL, _record(dataset_sha256="b" * 64))]:
+        path = tmp_path / file
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps(doc))
+    with pytest.raises(ValueError, match="state_payroll_by_state.*not one run"):
+        runs.read_figures(Place(tmp_path), "shift", new=True)
+
+
 def test_tilt_costs():
     rows = [{"scenario": {"name": "X", "hold_shares_fixed": fixed, "inequality": "proportional"},
              "total_rev_change_b": rev, "market_income_change_b": market}
@@ -494,6 +519,8 @@ def test_partial_column_cannot_hide_a_rank_change():
     rank, = result["ranks"]
     assert rank["lasts"] and rank["moved"]["NY"]["new"] == 3
     assert rank["steps"] == ["old to mid", "mid to new"]
+    assert rank["pair_ranks"]["old to mid"]["CA"] == [1, 2]
+    assert rank["pair_ranks"]["old to new"]["CA"] == [2, 1]
 
 
 def test_empty_first_place_and_bad_retirements(tmp_path):

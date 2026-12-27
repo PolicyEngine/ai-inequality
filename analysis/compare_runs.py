@@ -156,9 +156,12 @@ def run_identity(document, file="result file"):
 def check_record(file, document, main, new=False):
     """Match a companion file to the study's main run."""
     meta = document.get("metadata")
+    if main is None:
+        raise ValueError(f"{file}: no main file to check the run record")
     if meta is None and file == "src/data/revenueLines.json":
         meta = document.get("provenance")
-        if meta and "dataset_sha256" not in meta and "policyengine_bundle" not in meta:
+        fields = {"dataset_sha256", "policyengine_bundle", "certified_data_artifact_sha256"}
+        if meta and fields.isdisjoint(meta):
             if meta.get("country_model_version") != run_identity(main)[0]:
                 raise ValueError(f"{file}: country_model_version differs: not one run")
             meta = None
@@ -173,7 +176,8 @@ def check_record(file, document, main, new=False):
         if ("dataset_sha256" in source or "certified_data_artifact_sha256" in source
                 or "runtime_dataset_sha256" in (source.get("policyengine_bundle") or {})):
             meta = source
-    if "metadata" not in document and meta is None and file in NO_RECORD and not (new and file in JOINED):
+    if ("metadata" not in document and meta is None and file in NO_RECORD
+            and not (new and file in JOINED)):
         return
     meta = meta or {}
     expected = run_identity(main)
@@ -422,10 +426,10 @@ def budget_lab_figures(run):
 
 def parse_value(name, text):
     """Split one printed value into (suffix, number or text) parts."""
-    if NAMES_A_VERSION.search(name):
-        return [("", text)]
     if re.search(r"(?<!\w)(?:nan|inf(?:inity)?)(?!\w)", text, re.I):
         raise ValueError(f"non-finite figure {name}")
+    if NAMES_A_VERSION.search(name):
+        return [("", text)]
     plain = text.replace("−", "-").replace("{,}", ",")
     number = re.compile(r"[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)?(?:\.\d+)?")
 
@@ -466,7 +470,8 @@ def yaml_figures(text, place):
 def _summary(doc):
     for row in doc["table"]:
         for multiplier, value in zip(doc["multipliers"], row["values"], strict=True):
-            yield (Member("field", row["field"]), Member("multiplier", f"{multiplier:.2f}")), value
+            path = (Member("field", row["field"]), Member("multiplier", f"{multiplier:.2f}"))
+            yield path, _finite(value, path)
 
 
 def _sampling(doc):
@@ -477,7 +482,8 @@ def _sampling(doc):
         if key in doc:
             yield from flatten(doc[key], (key,))
     for name, value in zip(("low", "high"), found["interval_95_points"], strict=True):
-        yield (f"interval_95_points {name}",), float(value)
+        path = (f"interval_95_points {name}",)
+        yield path, _finite(float(value), path)
 
 
 CHARTS = "src/data/incomeDistributionData.json"
@@ -542,10 +548,10 @@ SOURCES = (
     ("shift", "analysis/outputs/esi_sensitivity/summary.json", _summary),
     ("shift", "analysis/outputs/esi_sensitivity/sweep_full_esi_1.00.json", sweep_figures),
     ("shift", "income-shift-paper/_values.yml", yaml_figures),
-    ("shift", "src/data/incomeDistributionData.json", flatten),
+    ("shift", CHARTS, flatten),
     ("scenarios", SCENARIOS, scenario_figures),
     ("scenarios", "src/data/stateExposureData.json", flatten),
-    ("scenarios", "analysis/outputs/transfer_detail.json", flatten),
+    ("scenarios", TRANSFER, flatten),
     ("scenarios", "analysis/outputs/additional_medicare_tax.json", flatten),
     ("scenarios", "analysis/outputs/data_sensitivity.json", _sampling),
     ("scenarios", PUBLISHED_TRANSFER, flatten),
@@ -583,7 +589,7 @@ def read_figures(place, study, *, new=False):
         try:
             if file.endswith(".json"):
                 doc = main if file == primary else _load_json(text, source)
-                if main is not None and file != primary:
+                if file != primary and (main is not None or "metadata" in doc or source not in NO_RECORD):
                     check_record(source, doc, main, new)
                 values = reader(doc, place) if reader is sweep_figures else reader(doc)
             else:
@@ -638,15 +644,19 @@ def _worst_first(changes):
     )
 
 
+def _check_reasons(retired):
+    for pattern, reason in retired.items():
+        if not isinstance(reason, str) or not reason.strip():
+            raise ValueError(f"empty reason for retired figure {pattern}")
+
+
 def compare(columns, *, partial=(), retired=None):
     """Compare one study's runs. ``columns`` is [(name, figures, absent files), ...].
 
     Returns the table's rows, the changed signs, ranks and texts, and the errors.
     """
     retired = retired or {}
-    for pattern, reason in retired.items():
-        if not isinstance(reason, str) or not reason.strip():
-            raise ValueError(f"empty reason for retired figure {pattern}")
+    _check_reasons(retired)
     names = [name for name, _, _ in columns]
     if len(names) < 2 or len(set(names)) != len(names):
         raise ValueError("name at least two columns, each once")
@@ -704,9 +714,13 @@ def compare(columns, *, partial=(), retired=None):
         last = len(names) - 1
         first_ranks, last_ranks = pair(0, last)
         lasts = first_ranks != last_ranks
-        steps, moved, highest, lowest = [], {}, {}, {}
+        steps, moved, highest, lowest, pairs = [], {}, {}, {}, {}
 
         def record(a, b, left, right):
+            # A middle column can have different peers on either side.
+            pairs[f"{names[a]} to {names[b]}"] = {
+                m: [left[m], right[m]] for m in left if left[m] != right[m]
+            }
             for i, ranks_here in ((a, left), (b, right)):
                 for m in left:
                     if left[m] != right[m]:
@@ -725,7 +739,7 @@ def compare(columns, *, partial=(), retired=None):
         if lasts or steps:
             ranks.append({
                 "file": file, "figure": show(path), "steps": steps, "lasts": lasts,
-                "highest": highest, "lowest": lowest, "moved": moved,
+                "highest": highest, "lowest": lowest, "moved": moved, "pair_ranks": pairs,
             })
     return {
         "columns": names, "rows": rows, "errors": errors, "retired": dropped,
@@ -846,6 +860,7 @@ def main(argv=None):
         parser.error("name a study's columns")
     retired = json.loads(Path(args.retired).read_text(encoding="utf-8")) if args.retired else {}
     prefixes = tuple(f"{file}: " for _, file, _ in SOURCES)
+    _check_reasons(retired)
     for pattern in retired:
         if not pattern.startswith(prefixes):
             raise ValueError(f"unknown source in retired pattern: {pattern}")
