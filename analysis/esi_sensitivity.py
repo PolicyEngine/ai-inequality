@@ -60,6 +60,7 @@ independent 10% run at 1.0::
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -639,7 +640,11 @@ def main(argv=None) -> int:
         print(__doc__)
         return 2
     published_path, control_path, *run_paths = args
-    published, control = (json.load(open(path)) for path in (published_path, control_path))
+    with open(published_path, "rb") as source:
+        sweep = source.read()
+    published = json.loads(sweep)
+    with open(control_path) as source:
+        control = json.load(source)
     runs = [json.load(open(path)) for path in run_paths]
 
     problems = check_control(published, control)
@@ -655,6 +660,7 @@ def main(argv=None) -> int:
 
     try:
         summary = summarize(published, [control, *runs])
+        summary["sweep_sha256"] = hashlib.sha256(sweep).hexdigest()
     except ValueError as error:
         print(f"SUMMARY FAIL: {error}")
         return 1

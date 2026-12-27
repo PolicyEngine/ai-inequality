@@ -951,3 +951,14 @@ def test_full_sweep_cli(tmp_path, capsys, full_run):
     (tmp_path / "ten.json").write_text(json.dumps(bad_ten))
     assert esi.main(args) == 1
     assert "health_change_b is on one side only" in capsys.readouterr().out
+
+
+def test_summary_hashes_input_bytes(tmp_path):
+    import hashlib
+
+    paths = [tmp_path / str(i) for i in range(4)]
+    for path, doc in zip(paths, [published(), result(0.22), result(0.5), result(1.0)]):
+        path.write_bytes(json.dumps(doc).encode() + b"\r\n")
+    out = tmp_path / "summary"
+    assert esi.main([*map(str, paths), "--out", str(out)]) == 0
+    assert json.loads(out.read_text())["sweep_sha256"] == hashlib.sha256(paths[0].read_bytes()).hexdigest()

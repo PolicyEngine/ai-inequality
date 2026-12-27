@@ -606,8 +606,9 @@ def read_figures(place, study, *, published=None):
                 )
                 if file != primary and (main is not None or "metadata" in doc or source not in NO_RECORD):
                     check_record(source, doc, main, new)
-                if file == REVENUE_LINES and main is not None:
-                    made_from = (doc.get("provenance") or {}).get("sweep_sha256")
+                if file in (REVENUE_LINES, ESI_SUMMARY) and main is not None:
+                    record = doc if file == ESI_SUMMARY else doc.get("provenance") or {}
+                    made_from = record.get("sweep_sha256")
                     if (made_from or new) and made_from != hashlib.sha256(place.data(SWEEP)).hexdigest():
                         raise ValueError("sweep_sha256 is missing or differs: not one run")
                 if file == ESI_SUMMARY and main is not None:
