@@ -547,3 +547,50 @@ def test_the_command_fails_on_a_missing_file(tmp_path, capsys):
     assert len(out.read_text().splitlines()) > 1000
     (after / runs.SWEEP).unlink()
     assert runs.main(arguments) == 1
+
+
+def test_the_published_files_match_themselves(capsys):
+    for study in runs.STUDIES:
+        assert runs.main([f"--{study}", f"a={ROOT}", f"--{study}", f"b={ROOT}"]) == 0
+
+
+def test_the_rank_line_names_the_leaders_in_the_columns_order():
+    a, b = _state("CA"), _state("MA")
+    found = _compare(("published", {a: 3., b: 2.}), ("bridge", {a: 3., b: 2.}), ("new", {a: 1., b: 2.}))
+    assert "highest: CA, then CA, then MA" in runs.report("shift", found)
+
+
+def test_a_rank_step_skips_a_column_without_the_file():
+    a, b = _state("CA"), _state("MA")
+    found = _compare(("live", {a: 3., b: 2.}), ("paper", {}), ("bridge", {a: 1., b: 2.}),
+                     ("new", {a: 1., b: 2.}), partial=["paper"])
+    assert found["ranks"][0]["steps"] == ["live to bridge"]
+
+
+@pytest.mark.parametrize("study, file, document", [
+    ("scenarios", "src/data/stateExposureData.json", _record(dataset_sha256="b" * 64)),
+    ("scenarios", runs.TRANSFER, _record(country_model_version="2")),
+    ("scenarios", "src/data/stateExposureData.json", {"metadata": {
+        "country_model_version": "1.764.6", "certified_data_build_id": "another"}}),
+    ("scenarios", "analysis/outputs/data_sensitivity.json", {"policyengine_us": "2"}),
+    ("shift", "src/data/revenueLines.json", {"provenance": {"country_model_version": "2"}}),
+    ("shift", "src/data/revenueLines.json", {"provenance": {
+        "country_model_version": "2.201.4", "sweep_sha256": "b" * 64}}),
+])
+def test_a_companion_of_another_run_stops_the_reader(tmp_path, study, file, document):
+    main = runs.SWEEP if study == "shift" else runs.SCENARIOS
+    for path, text in ((main, (ROOT / main).read_text()), (file, json.dumps(document))):
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text(text)
+    with pytest.raises(ValueError, match="not one run|data sha256"):
+        runs.read_figures(Place(tmp_path), study)
+
+
+def test_the_command_holds_the_last_column_to_the_record(tmp_path):
+    sweep = json.loads((ROOT / runs.SWEEP).read_text())
+    sweep["metadata"]["run_date"] = "2030-01-01"
+    for path, doc in ((runs.SWEEP, sweep), (runs.CHARTS, json.loads((ROOT / runs.CHARTS).read_text()))):
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text(json.dumps(doc))
+    with pytest.raises(ValueError, match="incomeDistributionData"):
+        runs.main(["--shift", f"old={ROOT}", "--shift", f"new={tmp_path}"])

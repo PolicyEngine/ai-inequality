@@ -23,12 +23,14 @@ The live page's sweep takes an extra column between published and bridge.
 The table has one row for each published figure and one column for each run. A
 figure that a later column lacks is an error, never a blank. If a figure is gone
 on purpose, name it in ``--retired``, a JSON object of name pattern to reason.
+Every file of a new run must name the engine and data file of its study's main file.
 ``--partial`` names a middle column that needn't hold every file.
 
 The figures come from every number in the result files, plus the ones the pages
 and papers derive from them: changes in each distribution measure, cents lost
-for each dollar moved, each state's change with the payroll taxes it levies, and
-the comparison with the Budget Lab. ``SKIPPED`` lists the fields left out, which
+for each dollar moved, each state's change with the payroll taxes it levies, the
+charts' bands, what the shift costs in each scenario, and the comparison with
+the Budget Lab. ``SKIPPED`` lists the fields left out, which
 check the arithmetic and aren't published. The papers' own value files print
 amounts, often without a sign, so sign changes show in the result files' rows.
 """
@@ -38,6 +40,7 @@ from __future__ import annotations
 import argparse
 import csv
 import fnmatch
+import hashlib
 import io
 import json
 import math
@@ -530,11 +533,11 @@ NOT_COMPARED = {
     "src/data/upratingFormulaLines.json":
         "These lines document model formulas.",
     "analysis/outputs/esi_sensitivity/sweep_10pct_esi_0.22.json":
-        "The sensitivity summary reports this multiplier’s 10% shift figures.",
+        "The sensitivity summary holds the figures that we compare from this run.",
     "analysis/outputs/esi_sensitivity/sweep_10pct_esi_0.50.json":
-        "The sensitivity summary reports this multiplier’s 10% shift figures.",
+        "The sensitivity summary holds the figures that we compare from this run.",
     "analysis/outputs/esi_sensitivity/sweep_10pct_esi_1.00.json":
-        "The sensitivity summary reports this multiplier’s 10% shift figures.",
+        "The sensitivity summary holds the figures that we compare from this run.",
 }
 
 
@@ -591,6 +594,9 @@ def read_figures(place, study, *, new=False):
                 doc = main if file == primary else _load_json(text, source)
                 if file != primary and (main is not None or "metadata" in doc or source not in NO_RECORD):
                     check_record(source, doc, main, new)
+                made_from = (doc.get("provenance") or {}).get("sweep_sha256")
+                if made_from and main and made_from != hashlib.sha256(place.text(SWEEP).encode()).hexdigest():
+                    raise ValueError("sweep_sha256 differs: not one run")
                 values = reader(doc, place) if reader is sweep_figures else reader(doc)
             else:
                 values = reader(text, place)
@@ -729,11 +735,12 @@ def compare(columns, *, partial=(), retired=None):
                     extreme = pick(ranks_here.values())
                     end[names[i]] = sorted(m for m, rank in ranks_here.items() if rank == extreme)
 
-        for i in range(last):
-            left, right = pair(i, i + 1)
+        held = [i for i in range(last + 1) if any(v[i] is not None for v in members.values())]
+        for i, j in zip(held, held[1:]):
+            left, right = pair(i, j)
             if left != right:
-                steps.append(f"{names[i]} to {names[i + 1]}")
-                record(i, i + 1, left, right)
+                steps.append(f"{names[i]} to {names[j]}")
+                record(i, j, left, right)
         if lasts:
             record(0, last, first_ranks, last_ranks)
         if lasts or steps:
@@ -817,7 +824,8 @@ def report(study, found, limit=60):
 
     def rank_line(c):
         ends = [
-            f"{end}: " + ", then ".join("/".join(m) for m in c[end].values())
+            f"{end}: " + ", then ".join(
+                "/".join(c[end][name]) for name in found["columns"] if name in c[end])
             for end in ("highest", "lowest") if len({tuple(m) for m in c[end].values()}) > 1
         ]
         return (
@@ -870,14 +878,16 @@ def main(argv=None):
         if not given:
             continue
         places = [(name, Place(where)) for name, where in given]
-        columns = [(name, *read_figures(place, study, new=i == len(places) - 1))
+        main_file = SWEEP if study == "shift" else SCENARIOS
+        # A column that repeats the first one's run is no new run.
+        rerun = places[0][1].text(main_file) != places[-1][1].text(main_file)
+        columns = [(name, *read_figures(place, study, new=rerun and i == len(places) - 1))
                    for i, (name, place) in enumerate(places)]
         files = tuple(f"{file}: " for owner, file, _ in SOURCES if owner == study)
         found = compare(
             columns, partial=[name for name in args.partial if name in dict(given)],
             retired={p: reason for p, reason in retired.items() if p.startswith(files)},
         )
-        main_file = SWEEP if study == "shift" else SCENARIOS
         for name, figures, absent in (columns[0], columns[-1]):
             if main_file in absent or not any(file == main_file for file, _ in figures):
                 found["errors"].append(f"{name} needs {main_file} and at least one figure")

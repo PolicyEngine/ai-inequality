@@ -732,3 +732,46 @@ def test_the_command_reports_and_flags_missing_results(tmp_path, capsys):
     assert len(saved["results"]) == 22
     assert saved["depends_on_self_employment"] == []
     assert saved["limits"]["wage_spread_revenue_b"] == 20.0
+
+
+def test_a_known_failure_shows_before_the_other_files_arrive():
+    alone = {"intervals_b": {}, "alternatives_b": {}, "states_gains_spread_b": {}}
+    gains = _with(SHIFT, "states_b", "0.22", "NY", 0.4)
+    for key, numbers in (("governments_lose", _with(SHIFT, "total_b", 10, 5.0)),
+                         ("new_york_loses", gains)):
+        test = rules.shift_results({**numbers, **alone})
+        assert next(r for r in test if r.key == key).verdict == "change"
+        listed = rules.depends_on_self_employment(rules.shift_results(SHIFT), test)
+        assert key in {rule["key"] for rule in listed}
+    partial = _with(gains, "intervals_b", "1.00", "WY", ...)
+    assert rules.new_york_loses(partial).verdict == "change"
+
+
+@pytest.mark.parametrize("option", ["--bridge", "--self-employment"])
+@pytest.mark.parametrize("path", [SWEEP, SCENARIOS])
+def test_the_command_checks_each_companion_run(tmp_path, option, path):
+    for name in ("run", "other"):
+        for file in (SWEEP, SCENARIOS):
+            document = json.loads((ROOT / file).read_text())
+            if name == "other":
+                document["metadata"]["dataset_sha256"] = "b" * 64
+                document["metadata"]["policyengine_bundle"].pop("runtime_dataset_sha256", None)
+                if file == path:
+                    document["metadata"]["country_model_version"] = "0"
+            (tmp_path / name / file).parent.mkdir(parents=True, exist_ok=True)
+            (tmp_path / name / file).write_text(json.dumps(document))
+    with pytest.raises(ValueError, match="country_model_version"):
+        rules.main(["--run", str(tmp_path / "run"), option, str(tmp_path / "other")])
+
+
+def test_the_command_holds_the_bridge_to_the_published_data_file(tmp_path):
+    for name in ("run", "bridge"):
+        for file in (SWEEP, SCENARIOS):
+            document = json.loads((ROOT / file).read_text())
+            document["metadata"]["dataset_sha256"] = ("a" if name == "run" else "b") * 64
+            document["metadata"]["policyengine_bundle"].pop("runtime_dataset_sha256", None)
+            (tmp_path / name / file).parent.mkdir(parents=True, exist_ok=True)
+            (tmp_path / name / file).write_text(json.dumps(document))
+    with pytest.raises(ValueError, match="published run"):
+        rules.main(["--run", str(tmp_path / "run"), "--bridge", str(tmp_path / "bridge"),
+                    "--published", str(ROOT)])

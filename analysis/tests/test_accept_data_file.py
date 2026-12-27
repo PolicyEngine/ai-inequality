@@ -35,9 +35,9 @@ def _good():
         "self_employment_net_b": {"self_employment_income": 60.0,
                                   "sstb_self_employment_income": 40.0},
         "positive_capital_b": dict.fromkeys(accept.CAPITAL, 10.0),
-        "largest_household_share_pct": {"taken": 0.2, "given": 3.0},
-        "largest_record_share_pct": {"taken": 0.1, "given": 2.0},
-        "large_gains": {"records": 1234, "share_of_gains_pct": 40.0},
+        "largest_household_share_pct": {"taken": 0, "given": 3},
+        "largest_record_share_pct": {"taken": 0, "given": 2},
+        "large_gains": {"records": 1234, "share_of_gains_pct": 40},
     }
     acceptance = {
         "model_version": "9.9.9", "dataset_sha256": "abc",
@@ -290,7 +290,7 @@ def test_reports_never_stop_a_run():
     )
     assert _said(result, "Returns above") == "1; the IRS counts 30,382 for 2023"
     assert _said(result, "Positive capital") == "rental_income +200%; s_corp_income in one file only"
-    assert "7.0% of the income given, over the mark" in _said(result, "Largest household")
+    assert "7% of the income given, over the mark" in _said(result, "Largest household")
     assert _said(result, "Baseline Medicaid") == "2030: $981B, -20% against CMS's $1,226B"
     assert _said(result, "Farm rent") == "$9.0B; the IRS total for 2023 is $6.3B"
     assert "source_year, household_source_id" in _said(result, "Columns the sampling")
@@ -299,9 +299,9 @@ def test_reports_never_stop_a_run():
 def test_the_reports_describe_the_largest_gains():
     result = accept.evaluate(**_good())
     assert _said(result, "Records with net capital gains above $2 million") == (
-        "1,234 hold 40.0% of all gains"
+        "1,234 hold 40% of all gains"
     )
-    assert _said(result, "Largest record") == "0.1% of the income taken; 2.0% of the income given"
+    assert _said(result, "Largest record") == "0% of the income taken; 2% of the income given"
 
 
 def test_one_self_employment_column_is_not_both():
@@ -357,7 +357,7 @@ def test_large_gains_count_records_over_the_mark():
     totals = accept.file_totals(household, person)
     # Weighted by 1, 1, 2 and 2 million: 2, 2, 0 and 8 trillion dollars.
     assert totals["large_gains"]["records"] == 2
-    assert totals["large_gains"]["share_of_gains_pct"] == pytest.approx(100 * 10 / 12, abs=1e-4)
+    assert totals["large_gains"]["share_of_gains_pct"] == round(100 * 10 / 12)
     # Four records in two households, on positive amounts of each type.
     assert totals["largest_record_share_pct"]["given"] == 71
     household["household_weight"] = [0.0, 2e6]

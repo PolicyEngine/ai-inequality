@@ -10,11 +10,11 @@ From the repository root:
         --september-totals september_totals.json
         --september-acceptance september_acceptance.json [--json OUT.json]
 
-``totals`` runs on the machine that holds the household file. It writes national
-totals and counts, and no record's amounts, so its output can leave that machine.
-``engine`` lists the variables of the policyengine-us installed beside it.
-``check`` applies the limits and exits 0 only if the file is accepted. It prints
-the file's results, so run it on your own machine and not in a public job.
+``totals`` reads the household file. It writes national totals, counts and rounded
+shares, and no record's amounts. ``engine`` lists the variables of the
+policyengine-us installed beside it. ``check`` applies the limits and exits 0 only
+if the file is accepted. ``totals`` and ``check`` describe the file's results, so
+run both on your own machine and not in a public job.
 
 Fifteen checks have limits, set on 24 December 2026, before the file existed.
 Change one only before the file is opened, and write the date and the reason
@@ -262,7 +262,7 @@ def file_totals(household, person):
         totals["large_gains"] = {
             "records": int(large.sum()),
             "share_of_gains_pct":
-                float(100 * dollars[large].sum() / dollars.sum()) if dollars.sum() > 0 else 0.0,
+                round(100 * dollars[large].sum() / dollars.sum()) if dollars.sum() > 0 else 0,
         }
     return totals
 
@@ -566,7 +566,7 @@ def reports(totals, diagnostics, acceptance, september_totals):
     for name in ("household", "record"):
         shares = totals.get(f"largest_{name}_share_pct") or {}
         found = "; ".join(
-            f"{share:.1f}% of the income {side}"
+            f"{share:.0f}% of the income {side}"
             + (", over the mark" if over(share, ONE_HOUSEHOLD_SHARE_PCT) else "")
             for side, share in shares.items() if share is not None
         )
@@ -576,7 +576,7 @@ def reports(totals, diagnostics, acceptance, september_totals):
     yield _reported(
         f"Records with net capital gains above ${LARGE_GAIN / 1e6:g} million",
         None if not large or large.get("records") is None or large.get("share_of_gains_pct") is None
-        else f"{large['records']:,} hold {large['share_of_gains_pct']:.1f}% of all gains",
+        else f"{large['records']:,} hold {large['share_of_gains_pct']:.0f}% of all gains",
     )
 
     spending = acceptance.get("medicaid_spending_b") or {}

@@ -390,12 +390,8 @@ def _missing_states(numbers, multipliers):
 
 
 def _state_result(n, multipliers, key, conclusion, keep_if, otherwise, met, **more):
-    missing = _missing_states(n, multipliers)
-    if missing and (n["intervals_b"] or any(
-        set(n["states_b"].get(m, {})) != STATES for m in multipliers
-    )):
-        met = None
-    return _result(key, "shift", conclusion, keep_if, otherwise, met, missing=missing, **more)
+    return _result(key, "shift", conclusion, keep_if, otherwise, met,
+                   missing=_missing_states(n, multipliers), **more)
 
 
 def _one_state(result, n, holds):
@@ -408,10 +404,8 @@ def _one_state(result, n, holds):
     result.missing.extend(missing)
     if not all(m in spread for m in MULTIPLIERS):
         result.missing.append("check with the largest gains spread out")
-    if result.missing:
-        result.verdict = INCOMPLETE
-    elif not all(holds(spread[m]) for m in MULTIPLIERS):
-        result.verdict = CHANGE
+    whole = [holds(found) for found in spread.values() if set(found) == STATES]
+    result.verdict = CHANGE if False in whole else _verdict(result.met, result.missing)
     return result
 
 
@@ -421,10 +415,12 @@ def governments_lose(n):
     absent = [name for name in (*ALTERNATIVES, MULTIPLIER_ALTERNATIVE) if name not in alternatives]
     above = sorted(name for name, total in alternatives.items() if over(total))
     missing = [f"national sampling interval at {m}" for m, v in intervals.items() if v is None]
-    met = None if missing or absent else (
-        over(0, base) and all(over(0, total) for total in alternatives.values())
-        and all(clear_direction(v) == "falls" for v in intervals.values())
-    )
+    met = every([
+        over(0, base),
+        all(over(0, total) for total in alternatives.values()),
+        None if absent else True,
+        *(None if v is None else clear_direction(v) == "falls" for v in intervals.values()),
+    ])
     return _result(
         "governments_lose", "shift", "Governments lose at a 10% shift",
         "below zero in the base case and every alternative, with both intervals below zero",
@@ -942,10 +938,10 @@ def report(found, signs=(), depends=()):
             lines.append(f"           missing: {'; '.join(result.missing)}")
         if result.note:
             lines.append(f"           note: {result.note}")
-    for sign in signs:
+    for moved in signs:
         lines.append(
-            f"SIGN       {sign['key']}: {_short(sign['published'])} published, "
-            f"{_short(sign['bridge'])} bridge, {_short(sign['new'])} new; step: {sign['step']}"
+            f"SIGN       {moved['key']}: {_short(moved['published'])} published, "
+            f"{_short(moved['bridge'])} bridge, {_short(moved['new'])} new; step: {moved['step']}"
         )
     for rule in depends:
         lines.append(
