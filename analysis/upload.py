@@ -344,6 +344,9 @@ INTERVAL = {
         "interval_95_points": RANGE,
     },
     "revenue": {**_numbers("total_rev_change_b standard_error_b"), "interval_95_b": RANGE},
+    "states_with_payroll": By(
+        STATES, {**_numbers("state_net_change_with_payroll_b standard_error_b"), "interval_95_b": RANGE}
+    ),
     "states": By(
         STATES, {**_numbers("state_net_change_b standard_error_b"), "interval_95_b": RANGE}
     ),
@@ -633,7 +636,7 @@ BASE_OTHER = {**COMMON_OTHER, **PROGRAM_LISTS}
 AI_KEYS = _texts("key checkpoint_key")
 #: A scenario's sampling interval, on the revenue that counts health coverage and TANF.
 AI_INTERVAL = {
-    **{k: v for k, v in INTERVAL.items() if k != "shift_pct"},
+    **{k: v for k, v in INTERVAL.items() if k not in ("shift_pct", "states_with_payroll")},
     "revenue": _numbers("total_rev_change_with_health_b standard_error_b") | {"interval_95_b": RANGE},
     "states": By(STATES, _numbers("state_net_change_with_health_and_tanf_b standard_error_b")
                  | {"interval_95_b": RANGE}),

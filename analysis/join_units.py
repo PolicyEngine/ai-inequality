@@ -14,7 +14,8 @@ engine and no data file.
 - ``--payroll-output`` has ``state_payroll_by_state``'s format.
 - ``--charts-output`` has ``income_distribution_breakdown``'s, less the record
   of a household export, which a run in groups doesn't keep.
-- ``--intervals-output`` holds the sampling intervals of the unit that has them.
+- ``--intervals-output`` holds sampling intervals, including each state's change
+  with and without its own payroll taxes.
 
 It writes nothing unless the units hold one run: the same data file, engine,
 settings, code commit, horizon and national constants, from committed code,

@@ -32,10 +32,14 @@ from .labor_capital_shift import _apply_shift
 from .policyengine_runtime import managed_us_microsimulation, policyengine_bundle
 from .run_record import require_same_source, run_record, run_source
 
-VARIABLES = (
+OWN_PAYROLL = (
     "employee_state_payroll_tax",
     "employer_state_payroll_tax",
     "employer_local_payroll_tax",
+)
+
+VARIABLES = (
+    *OWN_PAYROLL,
     "employer_federal_unemployment_tax",
     "additional_medicare_tax",
 )
