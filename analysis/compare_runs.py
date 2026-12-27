@@ -507,6 +507,12 @@ NO_RECORD = {
 BUILD_ONLY = {PUBLISHED_TRANSFER, "src/data/stateExposureData.json",
               "analysis/outputs/additional_medicare_tax.json"}
 NOT_COMPARED = {
+    "analysis/outputs/shift_sampling.json":
+        "The shift conclusion rules read the paired sampling intervals.",
+    "analysis/outputs/ai_scenarios_intervals.json":
+        "The scenario rules read these intervals. Data sensitivity repeats the poverty interval.",
+    "analysis/outputs/ai_scenarios_esi_1.00.json":
+        "The scenario rules compare spreads at the higher Medicaid multiplier.",
     "analysis/outputs/ai_scenarios_buildo.json":
         "The paper records this earlier build O run in its generated values.",
     "analysis/outputs/ai_scenarios_buildp_corrected.json":

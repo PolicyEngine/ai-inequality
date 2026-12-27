@@ -1,0 +1,358 @@
+"""Build complete result folders from synthetic units."""
+
+import json
+from copy import deepcopy
+from pathlib import Path
+
+import pytest
+
+from analysis import compare_runs as runs, conclusion_rules as rules, esi_sensitivity as esi
+from analysis import finish_rerun as finish, join_scenario_units as ai
+from analysis import compute_state_exposure as exposure, reconcile_budget_lab as lab
+from analysis import compute_ai_scenarios, run_scenario_unit as runner, upload
+from analysis.tests import test_state_groups as shift
+
+
+def bundle(record, price):
+    return {
+        "model_version": record["policyengine_us_version"],
+        "policyengine_version": record["policyengine_version"],
+        "runtime_dataset_sha256": record["dataset_sha256"],
+        "runtime_dataset_uri": "made.h5",
+        "parameter_overrides": {} if price is None else {esi.PARAMETER: price},
+    }
+
+
+def shift_units():
+    pair = shift._unit([0, 10])
+    rest = shift._unit(range(20, 101, 10))
+    for price, full in [(None, True), (1.0, True), (0.22, False), (0.50, False), (1.0, False)]:
+        for template in ([pair, rest] if full else [pair]):
+            unit = deepcopy(template)
+            meta = unit["metadata"]
+            meta.update(country_model_version=meta["policyengine_us_version"],
+                        policyengine_bundle=bundle(meta, price))
+            for level in unit["levels"]:
+                level["medicaid_relative_index_max_abs_diff"] = 0
+                change = level["shift_pct"] * (price or 0.22) * 1e6
+                for name in ("federal_health", "federal_health_split", "health_total", "health_value"):
+                    level["components"][name] += change
+                    level["states"]["CA"][name] += change
+            if "income_charts" in unit:
+                unit["income_charts"]["source"] = meta
+                if full:
+                    unit = shift._with_an_interval(unit)
+            yield unit
+
+
+def scenario_units():
+    complete = shift._complete
+    level = shift._level(0)
+    record = shift._metadata(dataset_sha256="b" * 64, dataset_name="made", dataset_uri="made.h5")
+    totals = complete({k: v for k, v in upload.AI_TOTALS.items() if k != "spreads"})
+    totals["spreads"] = {repr(s.inequality_lambda): {"base": 1, "change": 0}
+                         for _, s, _ in compute_ai_scenarios.scenario_units()}
+    constants = dict(study="ai_scenarios", year=2030, dataset_end_year=2030, groups=1,
+                     metadata=record, totals=totals)
+    counted = {"parameter": "gov.example", "programs_removed": []}
+    grid_units = compute_ai_scenarios.scenario_units()
+    rapid = [u for u in grid_units if u[0] in {f"grid:Rapid / {s}" for s in lab.CASES[1:]}]
+    for price, grid in [(None, grid_units), (1.0, rapid)]:
+        model = bundle(record, price)
+        fingerprint = dict(dataset_sha256=record["dataset_sha256"], digest="b" * 16,
+                           parameter_overrides=model["parameter_overrides"], runtime_revision=1,
+                           legacy_input_renames={}, net_income_excluded_benefits=[],
+                           packages=dict.fromkeys(upload.FINGERPRINT["packages"], "1.0"))
+        meta = {k: "text" for k, v in upload.AI_METADATA.items() if v == upload.TEXT}
+        meta.update(record)
+        meta.update(year=2030, capital_income_vars=list(runner.CAPITAL_INCOME_VARS),
+                    country_model_version=record["policyengine_us_version"],
+                    policyengine_bundle=model, runtime_fingerprint=fingerprint,
+                    certified_data_artifact_sha256=None, certified_data_build_id=None,
+                    legacy_input_renames={}, net_income_excluded_benefits=[], branch_arrays={},
+                    health_programs=complete(upload.HEALTH_PROGRAMS), tanf_counted_once=counted)
+        for index, (key, (scenario, scope)) in enumerate(runner.keys(grid).items()):
+            revenue = dict(level["components"], additional_medicare_tax=123456789 * index)
+            revenue["employee_medicare_tax"] = 4e9 - revenue["additional_medicare_tax"]
+            programs = {k: revenue.get(k, 1) for k in [*ai.transfers.AGGREGATES, "snap", "chip"]}
+            sums = dict(program_totals=programs, metrics=level["results"], revenue=revenue,
+                        removed_b=0, flags=complete(upload.MATCH_GROUPS))
+            other = dict(states=level["states"], cap=1, drift=0,
+                         distribution=level["distribution"], local_lines=True)
+            if scenario:
+                sums.update(shock=complete(upload.AI_SUMS["shock"]), factors=complete(upload.FACTORS),
+                            wages=complete(upload.WAGES))
+                if compute_ai_scenarios.PASSTHROUGH_VAR not in scope:
+                    del sums["shock"]["passthrough_parts"]
+                other.update(counted_once=counted, settings=complete(upload.SETTINGS))
+            else:
+                sums["context"] = complete(upload.BASE_SUMS["context"])
+                other.update(benefit_programs=["snap"], health_programs=["chip"])
+            unit = dict(study="ai_scenarios", year=2030, dataset_end_year=2030, constants=constants,
+                        metadata=meta, key=key, checkpoint_key=runner.checkpoint(key, scenario, scope),
+                        groups=[dict(states=sorted(shift.state_groups.STATES), households=510, people=510)],
+                        sums=sums, other=other)
+            if price is None and key == "grid:Rapid / proportional":
+                interval = complete(upload.AI_INTERVAL)
+                interval["poverty"].update(baseline_poverty_percent=100, change_points=0)
+                interval["revenue"]["total_rev_change_with_health_b"] = 0
+                for state in interval["states"].values():
+                    state["state_net_change_with_health_and_tanf_b"] = 0
+                unit["interval"] = interval
+            yield unit
+
+
+@pytest.fixture(scope="module")
+def files():
+    return [json.dumps(unit) for unit in (*shift_units(), *scenario_units())]
+
+
+@pytest.fixture
+def folder(tmp_path, files):
+    root = tmp_path / "units"
+    for i, data in enumerate(files):
+        path = root / str(i % 3) / f"x{i:02}"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(data)
+    return root
+
+
+def contents(root):
+    return {str(p.relative_to(root)): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+
+
+def test_both_studies(folder, tmp_path, capsys):
+    def checkout():
+        return [p.read_bytes() if p.exists() else None for p in
+                map(Path, (exposure.OUTPUT_PATH, exposure.WEBSITE_OUTPUT_PATH))]
+
+    before = checkout()
+    out = tmp_path / "out"
+    other = tmp_path / "other"
+    other.mkdir()
+    for destination in (out, other):
+        assert finish.main([str(folder), str(destination)]) == 0
+        assert checkout() == before
+    made = contents(out)
+    assert len(made) == 17
+    assert made == contents(other)
+    captured = capsys.readouterr()
+    assert not captured.err
+    assert "0.123456789" not in captured.out
+    assert all(f"{file} from " in captured.out for file in made)
+    assert all(str(path) in captured.out for path in folder.rglob("x*"))
+    assert all(s in captured.out for s in ("a" * 64, "b" * 64, "c" * 40, "2.247.2"))
+    assert set(made) <= {path for _, path, _ in runs.SOURCES} | runs.NOT_COMPARED.keys()
+    place, published = runs.Place(out), runs.Place(runs.ROOT)
+    for study in runs.STUDIES:
+        figures, absent = runs.read_figures(place, study, published=published)
+        assert figures
+        assert set(absent) <= {"income-shift-paper/_values.yml", "paper/values_generated.tex",
+                               "analysis/outputs/sep_sensitivity.json", "analysis/outputs/fix_sizes.json"}
+    assert rules.shift_numbers(place)["intervals_b"]
+    assert rules.scenario_numbers(place)["poverty_interval"]
+    assert rules.main(["--run", str(out)]) == 1
+    joined = place.read(runs.SCENARIOS)
+    field = "additional_medicare_tax_change_b"
+    expected = {r["scenario"]["label"]: r[field] for r in joined["scenarios"]
+                if r["scenario"]["name"] == "Rapid"}
+    assert len(expected) == 4
+    assert lab.load_additional_medicare(joined, out / finish.MEDICARE) == expected
+    data = place.read(rules.SCENARIO_SAMPLING)
+    assert data["metadata"] == joined["metadata"]
+    sampling = data["sampling"]
+    assert sampling.keys() == published.read(rules.SCENARIO_SAMPLING)["sampling"].keys() - {"run"}
+    interval, = place.read(rules.SCENARIO_INTERVALS)["intervals"]
+    assert sampling == {**interval["poverty"], **{k: interval[k] for k in finish.shift_sampling.SAMPLING},
+                        "scenario": "Rapid / proportional", "analysis_commit": shift.COMMIT}
+    raised = place.read(rules.SCENARIOS_MULTIPLIER)
+    assert {r["scenario"]["label"] for r in raised["scenarios"]} == {
+        f"Rapid / {spread}" for spread in rules.SPREADS}
+
+
+def refuse(folder, out, capsys, *options):
+    if not out.exists():
+        out.mkdir()
+    before = contents(out)
+    with pytest.raises(SystemExit) as exc:
+        finish.main([str(folder), str(out), *options])
+    assert exc.value.code == 1
+    assert out.is_dir() and contents(out) == before
+    captured = capsys.readouterr()
+    assert not captured.out
+    assert "Traceback" not in captured.err and "987654" not in captured.err
+    return captured.err
+
+
+@pytest.mark.parametrize("fault,match", [
+    ("array", "expected a unit with a study"),
+    ("alternative", "analysis.shift_drivers"), ("constants", "national constants"),
+    ("unknown", "study"), ("duplicate", "duplicate shift"), ("scenario-copy", "duplicate scenarios"),
+    ("excluded", "excluded by --study"), ("occupied", "empty output"),
+    ("missing", "missing units"), ("empty", "no study units"), ("json", "unit JSON"),
+    ("schema", "unit schema"), ("level", "levels.shift_pct"), ("empty-levels", "levels.shift_pct"),
+    ("no-interval", "share one interval"), ("extra-interval", "share one interval"),
+    ("no-control", "share one interval"), ("extra-override", "unexpected parameter_overrides"),
+    ("wrong-price", "independent"), ("null-price", "unexpected parameter_overrides"),
+    ("scenario-price", "scenario parameter_overrides"), ("fingerprint", "runtime_fingerprint"),
+    ("scenario-key", "unexpected scenarios full key"), ("scenario-interval", "wrong interval"),
+    ("lost-interval", "wrong interval"), ("commit", "code_commit"), ("engine", "engine"),
+    ("bundle", "policyengine_us_version"), ("data", "dataset_sha256"),
+    ("date", "run_date"), ("chart", "source engine"), ("control", "check_control"),
+    ("half", "summarize"), ("full", "check_full_sweep"), ("sampling", "shift_sampling"),
+    ("scenario-sums", "join_scenario_units"), ("checkpoint", "join_scenario_units"),
+])
+def test_refusal(tmp_path, files, capsys, fault, match):
+    units = list(map(json.loads, files))
+    ordinary, rest, raised, high, control, half, independent, base, *others = units
+    last = others[-1]
+    out, folder = tmp_path / "out", tmp_path / "units"
+    folder.mkdir()
+    options = []
+    if fault == "array":
+        units.append([])
+    if fault == "alternative":
+        units.append({"alternative": None, "levels": 987654})
+    elif fault == "constants":
+        units.append(base["constants"])
+    elif fault == "unknown":
+        units.append({"study": "other"})
+    elif fault == "duplicate":
+        units.append(rest)
+    elif fault == "scenario-copy":
+        units.append(base)
+    elif fault == "excluded":
+        options = ["--study", "shift"]
+    elif fault == "occupied":
+        out.mkdir()
+        (out / "keep").write_text("keep")
+    elif fault == "missing":
+        units.remove(rest)
+        units.remove(independent)
+        units.remove(base)
+        units.remove(last)
+    elif fault == "empty":
+        units.clear()
+    elif fault == "json":
+        (folder / "broken").write_text("{")
+    elif fault == "schema":
+        rest["levels"][0]["results"]["households"] = "987654"
+    elif fault == "level":
+        rest["levels"][0]["shift_pct"] = 21
+    elif fault == "empty-levels":
+        rest["levels"] = []
+    elif fault == "no-interval":
+        del ordinary["interval"]
+    elif fault == "extra-interval":
+        high["interval"] = raised["interval"]
+    elif fault == "no-control":
+        control["metadata"]["policyengine_bundle"]["parameter_overrides"] = {}
+    elif fault == "extra-override":
+        half["metadata"]["policyengine_bundle"]["parameter_overrides"]["gov.other"] = 1
+    elif fault in ("wrong-price", "null-price"):
+        price = None if fault == "null-price" else 0.6
+        half["metadata"]["policyengine_bundle"]["parameter_overrides"][esi.PARAMETER] = price
+    elif fault == "scenario-price":
+        for name in ("policyengine_bundle", "runtime_fingerprint"):
+            last["metadata"][name]["parameter_overrides"][esi.PARAMETER] = 0.5
+    elif fault == "fingerprint":
+        last["metadata"]["runtime_fingerprint"]["parameter_overrides"] = {}
+    elif fault == "scenario-key":
+        last["key"] = "grid:Rapid / shares fixed"
+    elif fault == "scenario-interval":
+        last["interval"] = next(u["interval"] for u in others if "interval" in u)
+    elif fault == "lost-interval":
+        del next(u for u in others if "interval" in u)["interval"]
+    elif fault == "commit":
+        last["metadata"]["code_commit"] = "d" * 40
+    elif fault == "engine":
+        meta = independent["metadata"]
+        meta["country_model_version"] = meta["policyengine_us_version"] = "3.0"
+        meta["policyengine_bundle"]["model_version"] = "3.0"
+    elif fault == "bundle":
+        half["metadata"]["policyengine_bundle"]["model_version"] = "3.0"
+    elif fault == "data":
+        meta = last["metadata"]
+        meta["dataset_sha256"] = meta["policyengine_bundle"]["runtime_dataset_sha256"] = "d" * 64
+    elif fault == "date":
+        rest["constants"]["metadata"]["run_date"] = "2027-01-23"
+    elif fault == "chart":
+        ordinary["income_charts"]["source"] = {}
+    elif fault in ("control", "half", "full"):
+        unit = {"control": control, "half": half, "full": high}[fault]
+        unit["levels"][-1]["medicaid_relative_index_max_abs_diff"] = 987654
+    elif fault == "sampling":
+        raised["interval"]["seed"] += 1
+    elif fault == "scenario-sums":
+        last["sums"]["revenue"]["household_benefits"] += 987654
+    elif fault == "checkpoint":
+        base["checkpoint_key"] = "987654"
+    for i, unit in enumerate(units):
+        (folder / f"x{i:02}").write_text(json.dumps(unit))
+    error = refuse(folder, out, capsys, *options)
+    assert match in error
+    if fault == "missing":
+        assert all(key in error for key in ("ordinary 20", "ordinary 100", "ten 1.00",
+                                             "ordinary baseline", last["key"]))
+    if fault in ("control", "half", "full"):
+        assert "medicaid_relative_index_max_abs_diff" in error
+    assert sorted(tmp_path.iterdir()) == [out, folder]
+
+
+@pytest.mark.parametrize("study", runs.STUDIES)
+def test_one_study(tmp_path, files, study):
+    folder = tmp_path / "units"
+    folder.mkdir()
+    out = tmp_path / "out"
+    for i, data in enumerate(files):
+        if (i < 7) == (study == "shift"):
+            (folder / str(i)).write_text(data)
+    assert finish.main([str(folder), str(out), "--study", study]) == 0
+    assert runs.read_figures(runs.Place(out), study, published=runs.Place(runs.ROOT))[0]
+    assert (out / runs.SWEEP).exists() == (study == "shift")
+    assert (out / runs.SCENARIOS).exists() == (study == "scenarios")
+
+
+def test_late_failure_leaves_no_folder(folder, tmp_path, capsys):
+    path = next(folder.rglob("x07"))
+    base = json.loads(path.read_text())
+    base["checkpoint_key"] = "987654"
+    path.write_text(json.dumps(base))
+    out = tmp_path / "out"
+    with pytest.raises(SystemExit):
+        finish.main([str(folder), str(out)])
+    assert not out.exists()
+    assert list(tmp_path.iterdir()) == [folder]
+    assert "checkpoint" in capsys.readouterr().err
+
+
+def test_unknown_study_precedes_unit_checks(folder, tmp_path, capsys):
+    path = folder / "extra"
+    path.write_text(json.dumps({"study": "other"}))
+    assert f"{path}: study failed" in refuse(folder, tmp_path / "out", capsys)
+
+
+@pytest.mark.parametrize("field", ["engine", "dataset_sha256", "code_commit", "runtime_fingerprint"])
+def test_consistent_group_from_another_run(folder, tmp_path, capsys, field):
+    for path in folder.rglob("x*"):
+        unit = json.loads(path.read_text())
+        if unit["study"] != "ai_scenarios" or not esi.overrides_of(unit):
+            continue
+        meta = unit["metadata"]
+        constants = unit["constants"]["metadata"]
+        model = meta["policyengine_bundle"]
+        fingerprint = meta["runtime_fingerprint"]
+        if field == "engine":
+            constants["policyengine_us_version"] = meta["policyengine_us_version"] = "3.0"
+            model["model_version"] = meta["country_model_version"] = "3.0"
+            fingerprint["packages"]["policyengine-us"] = "3.0"
+        elif field == "code_commit":
+            constants[field] = meta[field] = "e" * 40
+        elif field == "dataset_sha256":
+            constants[field] = meta[field] = model["runtime_dataset_sha256"] = "e" * 64
+            fingerprint[field] = meta[field]
+        else:
+            fingerprint["parameter_overrides"] = {}
+        path.write_text(json.dumps(unit))
+    error = refuse(folder, tmp_path / "out", capsys)
+    assert f": scenarios {field} differs" in error or ": runtime_fingerprint parameter_overrides differ" in error
