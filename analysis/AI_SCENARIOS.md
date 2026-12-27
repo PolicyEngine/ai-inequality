@@ -583,9 +583,9 @@ reserves `ai_scenarios.json` and `--transfer-output` for the published study.
 
 The joined file keeps the published study's description and Budget Lab version.
 Describe the scenarios you ran in your own text. The website cannot read this
-file. Don't pass it to `compute_state_exposure`, which reads any scenario named
-`Rapid` as the published one. Running on this repository's GitHub publishes the
-file's keys and numbers.
+file. Don't pass it to `compute_state_exposure`, which picks the published rows by
+label, such as `Rapid / proportional`, and doesn't check their inputs. Running on
+this repository's GitHub publishes the file's keys and numbers.
 
 The unit tests need no PolicyEngine install:
 
