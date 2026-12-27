@@ -276,6 +276,9 @@ def test_file_options_before_data(tmp_path, capsys):
         (unit.main, run + ["unknown", *custom], "2 units"),
         (unit.main, run + ["baseline", "--intervals", *custom], "baseline"),
         (joining.main, ["ai_scenarios.json", "missing", *custom], "published"),
+        (joining.main, ["out", "missing", *custom, "--intervals-output", "ai_scenarios.json"],
+         "published"),
+        (joining.main, ["ai_scenarios.json", "missing", "--units", "baseline"], "every unit"),
         (joining.main, ["out", "missing", *custom, "--transfer-output", "extra"], "transfer"),
         (joining.main, ["out", "missing", *custom, "--units", "baseline,unknown"], "known"),
     ):
@@ -284,6 +287,17 @@ def test_file_options_before_data(tmp_path, capsys):
         assert error.value.code == 2
         message = capsys.readouterr().err
         assert expected in message and "private" not in message
+    source.write_text(json.dumps([dict(key="wide", scenario=dict(
+        name="Example", annual_gdp_growth=0.03, target_labor_share=0.5,
+        inequality="explicit", explicit_lambda=1.1))]))
+    constants = tmp_path / "constants.json"
+    constants.write_text(json.dumps({"study": "ai_scenarios", "year": 2030,
+                                     "dataset_end_year": 2030, "totals": {"spreads": {}}}))
+    with pytest.raises(ValueError, match="this lambda"):
+        unit.main([*options, *custom, "--constants", str(constants), "--unit", "wide"])
+    with pytest.raises(SystemExit):
+        unit.main(["--help"])
+    assert "grid:Rapid / proportional" in " ".join(capsys.readouterr().out.split())
 
 
 def test_baseline_key_and_options(reports, tmp_path):

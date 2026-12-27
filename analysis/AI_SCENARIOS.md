@@ -555,14 +555,15 @@ Save a JSON list of 1 to 59 scenarios as `cases.json`. The baseline runs separat
   "capital_income_vars": ["long_term_capital_gains", "taxable_interest_income"]}]
 ```
 
-Each entry needs a unique key and an `AIScenario` with `name`, `annual_gdp_growth`
-and `target_labor_share`. Other scenario fields take their model defaults.
+Each entry needs a unique key and a scenario with `name`, `annual_gdp_growth` and
+`target_labor_share`. You can set any other field of `AIScenario`, such as
+`baseline_labor_share`. A field you leave out takes its default.
 Omit `capital_income_vars` for all of `CAPITAL_INCOME_VARS`, or list a nonempty
 subset once each. The model uses its own variable order.
 
 Keys and names take 1 to 80 letters, digits, spaces or `_ - . / : %`. Avoid
-leading or trailing spaces and runs of five or more digits. Reserve `baseline`
-and the prefixes `realization:` and `capital_scope:` for the published commands.
+leading or trailing spaces and runs of five or more digits, decimals included. A key
+can't be `baseline` or start with `realization:` or `capital_scope:`.
 
 ```bash
 python -m analysis.national_constants --study ai_scenarios --scenarios cases.json \
@@ -582,7 +583,9 @@ reserves `ai_scenarios.json` and `--transfer-output` for the published study.
 
 The joined file keeps the published study's description and Budget Lab version.
 Describe the scenarios you ran in your own text. The website cannot read this
-file. Running on this repository's GitHub publishes the file's keys and numbers.
+file. Don't pass it to `compute_state_exposure`, which reads any scenario named
+`Rapid` as the published one. Running on this repository's GitHub publishes the
+file's keys and numbers.
 
 The unit tests need no PolicyEngine install:
 

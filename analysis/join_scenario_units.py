@@ -81,6 +81,9 @@ def check_unit(unit, scenario, scope, committed, flags, repays):
     sums = dict(upload.AI_SUMS if scenario else upload.BASE_SUMS)
     if not flags:
         del sums["flags"]
+    if scenario and runner.PASSTHROUGH_VAR not in scope:
+        # A unit splits partnership income only when the scenario moves it.
+        sums["shock"] = {k: v for k, v in sums["shock"].items() if k != "passthrough_parts"}
     other = upload.AI_OTHER if scenario else upload.BASE_OTHER
     for name, fields in (("sums", sums), ("other", other), ("groups", upload.UNIT["groups"])):
         upload.check(unit[name], fields)

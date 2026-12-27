@@ -55,6 +55,8 @@ def refused(tmp_path, entries, field):
         read(tmp_path, entries)
     message = str(error.value)
     assert field in message
+    # A traceback would print the first error, which can repeat a value.
+    assert error.value.__suppress_context__ or error.value.__context__ is None
     for value in ("private", "Fast growth", "fast growth", "0.03", "0.5", "12345", *CAPITAL):
         assert value not in message
     assert message.partition(": ")[2] in {
@@ -66,7 +68,9 @@ def refused(tmp_path, entries, field):
 
 
 @pytest.mark.parametrize("entries", [
-    {}, None, [], "private", [dict(ENTRY, key=f"private {i}") for i in range(60)],
+    {}, None, [], "private",
+    pytest.param("[" * 100_000, id="nested"),
+    [dict(ENTRY, key=f"private {i}") for i in range(60)],
 ])
 def test_file(tmp_path, entries):
     refused(tmp_path, entries, "JSON" if isinstance(entries, str) else "list")
@@ -80,7 +84,7 @@ def test_file(tmp_path, entries):
     *((dict(ENTRY, scenario={k: v for k, v in SCENARIO.items() if k != name}), name)
       for name in SCENARIO),
     *((dict(ENTRY, capital_income_vars=names), "capital_income_vars")
-      for names in ([], {}, "private", ["private"], [True], [[]], CAPITAL * 2)),
+      for names in ([], {}, 10, "private", ["private"], [True], [[]], CAPITAL * 2)),
 ])
 def test_fields(tmp_path, entry, field):
     assert field in refused(tmp_path, [entry], "Entry 1")
@@ -112,7 +116,7 @@ def test_labels(tmp_path, value, field):
 
 @pytest.mark.parametrize("changes,field", [
     *[(dict(annual_gdp_growth=x), "annual_gdp_growth")
-      for x in (True, "private", None, float("nan"), float("inf"), -float("inf"))],
+      for x in (True, "private", None, 10**400, float("nan"), float("inf"), -float("inf"))],
     (dict(target_labor_share=False), "target_labor_share"),
     (dict(horizon_years=True), "horizon_years"), (dict(horizon_years=1.5), "horizon_years"),
     (dict(horizon_years=0), "horizon_years"), (dict(hold_shares_fixed=1), "hold_shares_fixed"),
@@ -122,6 +126,7 @@ def test_labels(tmp_path, value, field):
     (dict(inequality="compressive", annual_gdp_growth=0), "inequality"),
     (dict(realization_rate=10), "realization_rate"), (dict(target_labor_share=10), "target_labor_share"),
     (dict(cbo_growth_factor=0), "gdp_growth"), (dict(annual_gdp_growth=1e100), "gdp_growth"),
+    (dict(inequality="compressive", cbo_growth_factor=0), "gdp_growth"),
     (dict(baseline_labor_share=0), "labor_growth"), (dict(target_labor_share=0), "labor_growth"),
     (dict(baseline_labor_share=1), "effective_capital_growth"),
     (dict(target_labor_share=1), "effective_capital_growth"),

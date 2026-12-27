@@ -4,7 +4,7 @@
 steps: cut the file, simulate each group in a process of its own, add up dollars
 and people, pool a few columns per household for the Ginis and shares, and delete
 the household files. A unit here is the baseline or one entry of
-``compute_ai_scenarios.scenario_units``.
+``compute_ai_scenarios.scenario_units``, or of the file that ``--scenarios`` names.
 
     python -m analysis.national_constants --study ai_scenarios \\
         --dataset PATH.h5 --work-dir DIR --output OUT/constants.json
@@ -301,7 +301,8 @@ def main(argv=None):
     runner.add_parameter_arg(parser)
     parser.add_argument("--constants", required=True)
     parser.add_argument("--scenarios", metavar="FILE.json")
-    parser.add_argument("--unit", required=True)
+    parser.add_argument("--unit", required=True,
+                        help=f"baseline, or a key of --scenarios or of the list: {', '.join(keys())}")
     parser.add_argument("--output", required=True)
     parser.add_argument("--intervals", action="store_true")
     args = parser.parse_args(argv)
