@@ -705,9 +705,8 @@ def _poverty_interval(place, run, change):
         return None
     if grouped:
         # The join copies the run's record, so any difference means another run.
-        record = {**run["metadata"], "year": run["year"]}
-        for name, value in {**document["metadata"], "year": document["year"]}.items():
-            if name not in record or record[name] != value:
+        for name in ("year", "metadata"):
+            if document.get(name) != run[name]:
                 raise ValueError(f"{path}: {name} differs: not one run")
         found = next((unit["poverty"] for unit in document["intervals"]
                       if unit["key"] == "grid:Rapid / proportional"), None)

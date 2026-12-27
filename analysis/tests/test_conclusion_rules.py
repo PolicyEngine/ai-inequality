@@ -571,10 +571,13 @@ def test_a_run_in_groups_gives_its_poverty_interval(grouped):
 
 
 @pytest.mark.parametrize("edit, message", [
-    (lambda d: d["metadata"]["state_groups"].update(code_commit="d" * 40), "state_groups differs"),
+    (lambda d: d["metadata"]["state_groups"].update(code_commit="d" * 40), "metadata differs"),
     (lambda d: d["metadata"]["policyengine_bundle"].update(parameter_overrides={"a": 1}),
-     "policyengine_bundle differs"),
-    (lambda d: d["metadata"].update(another=1), "another differs"),
+     "metadata differs"),
+    (lambda d: d["metadata"].update(year=2031), "metadata differs"),
+    (lambda d: d["metadata"].pop("state_groups"), "metadata differs"),
+    (lambda d: d["metadata"].clear(), "metadata differs"),
+    (lambda d: d.pop("metadata"), "metadata differs"),
     (lambda d: d.update(year=2031), "year differs"),
     (lambda d: d["intervals"][2]["poverty"].update(change_points=9.0), "poverty change"),
 ])
