@@ -168,23 +168,44 @@ def stored_name(columns, variable):
     return next((name for name in names if name in columns), None)
 
 
+def over(value, limit=0):
+    """Treat differences within a billionth of the limit's unit as ties."""
+    return value > limit + 1e-9
+
+
+def _numeric(column):
+    try:
+        values = pd.to_numeric(column, errors="raise").astype(float)
+        if values.abs().eq(math.inf).any():
+            raise ValueError
+        return values
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError(f"Expected numbers in {column.name}") from None
+
+
 def _amounts(person, variable):
     name = stored_name(person.columns, variable)
-    return None if name is None else person[name].astype(float).fillna(0.0)
+    return None if name is None else _numeric(person[name]).fillna(0.0)
 
 
 def _copies(person):
     """People on tax-record copies of a survey household, or None if unmarked."""
-    if "person_support_clone_index" in person:
-        return person["person_support_clone_index"].astype(float).fillna(0) > 0
-    if "person_support_channel" in person:
-        return person["person_support_channel"].astype(str) == "puf_tax_detail"
-    return None
+    key = "person_support_clone_index"
+    clone = _numeric(person[key]) if key in person else pd.Series(index=person.index, dtype=float)
+    channel = _marker(person, "person_support_channel")
+    return ((clone > 0) | channel.eq("puf_tax_detail").fillna(False)).mask(
+        clone.isna() & channel.isna()
+    )
+
+
+def _marker(person, key):
+    column = person.get(key, pd.Series(index=person.index, dtype="string"))
+    return column.astype("string").str.strip().replace("", pd.NA)
 
 
 def file_totals(household, person):
     """National totals, counts and shares from the two tables. No record's own amounts."""
-    weights = household.set_index("household_id")["household_weight"].astype(float)
+    weights = _numeric(household.set_index("household_id")["household_weight"])
     if not weights.index.is_unique:
         raise ValueError("a household id appears twice")
     weight = person["person_household_id"].map(weights).astype(float)
@@ -212,11 +233,14 @@ def file_totals(household, person):
 
     copies = _copies(person)
     held = [_amounts(person, v) for v in FILERS_ONLY]
-    if copies is not None and "tax_unit_role_input" in person and not any(a is None for a in held):
-        there = copies & (person["tax_unit_role_input"].astype(str) == "DEPENDENT")
+    if not any(a is None for a in held):
+        role = _marker(person, "tax_unit_role_input")
+        there = copies & role.eq("DEPENDENT")
         # Losses count too, so that they can't cancel gains.
         gross = sum(amount.abs() for amount in held)
-        totals["copied_dependents_business_b"] = float((gross * weight)[there].sum() / 1e9)
+        unknown = copies.isna() | (copies & role.isna())
+        if not (unknown & gross.ne(0)).any():
+            totals["copied_dependents_business_b"] = float((gross * weight)[there].sum() / 1e9)
 
     # At any shift, a household gives in proportion to its positive labor income
     # and receives in proportion to its positive capital income.
@@ -228,12 +252,13 @@ def file_totals(household, person):
         by_household = by_record.groupby(person["person_household_id"].to_numpy()).sum()
         if by_record.sum() > 0:
             for name, by in (("household", by_household), ("record", by_record)):
-                totals[f"largest_{name}_share_pct"][side] = float(100 * by.max() / by.sum())
+                # A precise public share and the total reveal one weighted amount.
+                totals[f"largest_{name}_share_pct"][side] = round(100 * by.max() / by.sum())
 
     gains = [_amounts(person, v) for v in GAINS]
     if not any(a is None for a in gains):
         net = sum(gains)
-        large, dollars = (net > LARGE_GAIN) & (weight > 0), positive(net) * weight
+        large, dollars = (over(net, LARGE_GAIN)) & (weight > 0), positive(net) * weight
         totals["large_gains"] = {
             "records": int(large.sum()),
             "share_of_gains_pct":
@@ -303,13 +328,14 @@ def find_target(diagnostics, item):
     """The one calibration row for ``item``, whatever year it targets."""
 
     def any_year(name):
-        return re.sub(r"\.(ty|fy|cy|month)\d{4}(_\d{2})?\.", r".\1.", name.split("@")[0])
+        return re.sub(r"\.(ty|fy|cy|month)\d{4}(_\d{2})?\.", r".\1.", name)
 
-    wanted = any_year(TARGETS[item])
-    found = [row for row in diagnostics["targets"] if any_year(row["name"]) == wanted]
-    if len(found) != 1:
+    wanted = any_year(TARGETS[item]) + "@2024"
+    found = [row for row in diagnostics.get("targets") or []
+             if any_year(row.get("name") or "") == wanted]
+    if len(found) > 1:
         raise ValueError(f"{item}: {len(found)} calibration rows match {TARGETS[item]}")
-    return found[0]
+    return found[0] if found else {}
 
 
 def _off(estimate, target):
@@ -327,27 +353,33 @@ def check_release(manifest, sha):
     name, limit = "Release is certified, from a clean commit, and matches the file", "exact"
     if manifest is None or sha is None:
         return Check(1, name, NOT_RUN, "no manifest or no file sha256", limit)
-    listed = [a["sha256"] for a in manifest["artifacts"].values() if a.get("kind") == "microdata"]
+    listed = [a.get("sha256") for a in (manifest.get("artifacts") or {}).values() if a.get("kind") == "microdata"]
+    if not listed or None in listed:
+        return Check(1, name, NOT_RUN, "no microdata sha256", limit)
     found = {"sha256 matches": sha in listed}
     certification = manifest.get("certification")
-    if certification is not None:
+    if certification and certification.get("tier") is not None and (
+        certification.get("code") or {}
+    ).get("git_dirty") is not None:
         found["certified"] = certification.get("tier") == "certified"
         found["clean commit"] = (certification.get("code") or {}).get("git_dirty") is False
     detail = ", ".join(f"{what}: {'yes' if ok else 'no'}" for what, ok in found.items())
     if not all(found.values()):
         return Check(1, name, FAILS, detail, limit)
-    if certification is None:
+    if "certified" not in found:
         return Check(1, name, NOT_RUN, f"{detail}; the manifest has no certification", limit)
     return Check(1, name, PASSES, detail, limit)
 
 
 def route(households):
-    return WHOLE_FILE if households <= ONE_MACHINE_HOUSEHOLDS else STATE_GROUPS
+    return WHOLE_FILE if not over(households, ONE_MACHINE_HOUSEHOLDS) else STATE_GROUPS
 
 
 def check_columns(columns, manifest, engine):
     name = "Every stored column is a model input or on the release's list of others"
     listed = ((manifest or {}).get("stored_inputs") or {}).get("registered_non_variables")
+    if not engine or engine.get("variables") is None or not engine.get("model_version"):
+        engine = None
     if not columns or engine is None or listed is None:
         missing = [what for what, held in (
             ("columns", columns), ("the model's variables", engine),
@@ -368,22 +400,39 @@ def check_dependents_tax(acceptance):
     tax = (acceptance or {}).get("dependents_own_tax_2026")
     ratio = share = None
     if tax:
-        per_head = {
-            half: 1000 * tax[half]["tax_b"] / tax[half]["people_m"] for half in ("survey", "copies")
-        }
+        def number(record, key, prefix=""):
+            value = (record or {}).get(key)
+            if value is not None and (
+                type(value) not in (int, float) or not math.isfinite(value)
+                or (key == "people_m" and value <= 0)
+            ):
+                raise ValueError(f"acceptance.json: invalid dependents_own_tax_2026.{prefix}{key}")
+            return value
+
+        halves = ("survey", "copies")
+        amounts = {h: number(tax.get(h), "tax_b", h + ".") for h in halves}
+        people = {h: number(tax.get(h), "people_m", h + ".") for h in halves}
+        largest, total = number(tax, "largest_record_b"), number(tax, "total_b")
+        if None in (*amounts.values(), *people.values(), largest, total):
+            tax = None
+        elif not math.isclose(total, sum(amounts.values()), rel_tol=1e-6):
+            raise ValueError("acceptance.json: total_b differs from survey plus copies")
+        elif not 0 <= largest <= max(amounts.values()):
+            raise ValueError("acceptance.json: largest_record_b outside the halves")
+    if tax:
+        per_head = {h: 1000 * amounts[h] / people[h] for h in halves}
         ratio = per_head["copies"] / per_head["survey"] if per_head["survey"] > 0 else math.inf
-        largest, total = tax["largest_record_b"], tax["total_b"]
         share = 100 * largest / total if total > 0 else math.inf if largest > 0 else 0.0
     return [
         _limit(
             6, "Dependents' own federal tax per head, tax-record copies against survey records",
-            ratio, lambda v: v <= DEPENDENT_TAX_RATIO,
+            ratio, lambda v: not over(v, DEPENDENT_TAX_RATIO),
             tax and f"{ratio:.1f} times (${per_head['copies']:,.0f} against "
             f"${per_head['survey']:,.0f})", "2 times or less",
         ),
         _limit(
             7, "One record's share of dependents' own federal tax", share,
-            lambda v: v <= ONE_RECORD_SHARE_PCT, tax and f"{share:.0f}%", "10% or less",
+            lambda v: not over(v, ONE_RECORD_SHARE_PCT), tax and f"{share:.0f}%", "10% or less",
         ),
     ]
 
@@ -394,10 +443,11 @@ def check_totals_near_targets(diagnostics):
             off = None
             if diagnostics:
                 row = find_target(diagnostics, item)
-                off = _off(row["final_estimate"], row["target"])
+                if row.get("final_estimate") is not None and row.get("target"):
+                    off = _off(row["final_estimate"], row["target"])
             yield _limit(
                 number, f"{item[0].upper()}{item[1:]} against its target", off,
-                lambda v, limit=limit: abs(v) <= limit,
+                lambda v, limit=limit: not over(abs(v), limit),
                 None if off is None else f"{off:+.1f}%", f"within {limit:g}%",
             )
 
@@ -408,10 +458,12 @@ def check_engine(diagnostics, acceptance):
     for key, item, unit, limit in ENGINE_TOTALS:
         off = None
         if diagnostics and totals.get(key) is not None:
-            off = _off(totals[key] * unit, find_target(diagnostics, item)["final_estimate"])
+            estimate = find_target(diagnostics, item).get("final_estimate")
+            if estimate:
+                off = _off(totals[key] * unit, estimate)
         yield _limit(
             14, f"{item[0].upper()}{item[1:]}, this engine against the file's own", off,
-            lambda v, limit=limit: abs(v) <= limit,
+            lambda v, limit=limit: not over(abs(v), limit),
             None if off is None else f"{off:+.1f}%", f"within {limit:g}%",
         )
 
@@ -421,25 +473,28 @@ def check_poverty(acceptance, september):
     rates = [(job or {}).get("spm_poverty_rate_2026") for job in (acceptance, september)]
     if None in rates:
         return Check(15, name, NOT_RUN, "needs the acceptance job on both files", limit)
-    engines = [job["model_version"] for job in (acceptance, september)]
+    engines = [job.get("model_version") for job in (acceptance, september)]
+    if not all(engines):
+        return Check(15, name, NOT_RUN, "missing model_version", limit)
     if engines[0] != engines[1]:
         return Check(15, name, NOT_RUN, f"two engines: {' and '.join(engines)}", limit)
     change = 100 * (rates[0] - rates[1])
     return _limit(
-        15, name, change, lambda v: abs(v) <= POVERTY_POINTS,
+        15, name, change, lambda v: not over(abs(v), POVERTY_POINTS),
         f"{100 * rates[0]:.1f}% against {100 * rates[1]:.1f}% ({change:+.2f} points)", limit,
     )
 
 
 def refuse_mixed_inputs(totals, acceptance, september_totals, september, engine):
     """Each input must name the file and engine it describes. A missing name fails."""
-    if totals and acceptance and acceptance.get("dataset_sha256") != totals["sha256"]:
+    if totals and totals.get("sha256") and acceptance and acceptance.get("dataset_sha256") != totals["sha256"]:
         raise ValueError("the acceptance job ran on another file, or doesn't name its file")
     if september and september.get("dataset_sha256") != SEPTEMBER_SHA256:
         raise ValueError("the September acceptance job ran on another file, or doesn't name it")
     if september_totals and september_totals.get("sha256") != SEPTEMBER_SHA256:
         raise ValueError("the September totals are another file's, or don't name it")
-    if engine and acceptance and acceptance.get("model_version") != engine["model_version"]:
+    if (engine and engine.get("model_version") and acceptance and acceptance.get("model_version")
+            and acceptance["model_version"] != engine["model_version"]):
         raise ValueError("the acceptance job ran on another engine than the list of variables")
 
 
@@ -450,11 +505,11 @@ def stopping_checks(totals, manifest, diagnostics, acceptance, september, engine
     return [
         check_release(manifest, totals.get("sha256")),
         check_columns(totals.get("columns"), manifest, engine),
-        _limit(4, "Taxable SEP withdrawals", sep, lambda v: low <= v <= high,
+        _limit(4, "Taxable SEP withdrawals", sep, lambda v: not (over(low, v) or over(v, high)),
                None if sep is None else f"${sep:,.1f}B", "$1B to $5B"),
         # Under $1,000 is rounding.
         _limit(5, "Partnership and S corporation income on copied dependents", misplaced,
-               lambda v: v < 1e-6, None if misplaced is None else f"${misplaced:,.1f}B", "$0"),
+               lambda v: over(1e-6, v), None if misplaced is None else f"${misplaced:,.1f}B", "$0"),
         *check_dependents_tax(acceptance),
         *check_totals_near_targets(diagnostics),
         *check_engine(diagnostics, acceptance),
@@ -472,12 +527,13 @@ def _reported(name, found, limit=""):
 def reports(totals, diagnostics, acceptance, september_totals):
     totals, acceptance, earlier = totals or {}, acceptance or {}, september_totals or {}
 
-    amounts = list((totals.get("self_employment_net_b") or {}).values())
+    amounts = [(totals.get("self_employment_net_b") or {}).get(v) for v in SELF_EMPLOYMENT]
+    target = find_target(diagnostics or {}, "self-employment income").get("target")
     found = None
-    if amounts and None not in amounts and diagnostics:
-        ratio = sum(amounts) * 1e9 / find_target(diagnostics, "self-employment income")["target"]
+    if None not in amounts and target:
+        ratio = sum(amounts) * 1e9 / target
         found = f"{ratio:.2f} times the IRS total"
-        if ratio > SELF_EMPLOYMENT_RATIO:
+        if over(ratio, SELF_EMPLOYMENT_RATIO):
             found += ": run the self-employment test"
     yield _reported("Self-employment income, both columns", found, "1.25 times")
 
@@ -496,7 +552,7 @@ def reports(totals, diagnostics, acceptance, september_totals):
                 continue
             if not a or b is None:
                 moved.append(f"{variable} in one file only")
-            elif abs(_off(b, a)) > BASE_CHANGE_PCT:
+            elif over(abs(_off(b, a)), BASE_CHANGE_PCT):
                 moved.append(f"{variable} {_off(b, a):+.0f}%")
         found = "; ".join(moved) or "none"
     else:
@@ -509,15 +565,16 @@ def reports(totals, diagnostics, acceptance, september_totals):
         shares = totals.get(f"largest_{name}_share_pct") or {}
         found = "; ".join(
             f"{share:.1f}% of the income {side}"
-            + (", over the mark" if share > ONE_HOUSEHOLD_SHARE_PCT else "")
-            for side, share in shares.items()
+            + (", over the mark" if over(share, ONE_HOUSEHOLD_SHARE_PCT) else "")
+            for side, share in shares.items() if share is not None
         )
         yield _reported(f"Largest {name}'s share of the income a shift moves", found, "5%")
 
     large = totals.get("large_gains")
     yield _reported(
         f"Records with net capital gains above ${LARGE_GAIN / 1e6:g} million",
-        large and f"{large['records']:,} hold {large['share_of_gains_pct']:.1f}% of all gains",
+        None if not large or large.get("records") is None or large.get("share_of_gains_pct") is None
+        else f"{large['records']:,} hold {large['share_of_gains_pct']:.1f}% of all gains",
     )
 
     spending = acceptance.get("medicaid_spending_b") or {}
@@ -560,7 +617,7 @@ def evaluate(*, totals=None, manifest=None, diagnostics=None, acceptance=None,
     refuse_mixed_inputs(totals, acceptance, september_totals, september_acceptance, engine)
     households = (totals or {}).get("households")
     if households is None and diagnostics:
-        households = diagnostics["n_records"]
+        households = diagnostics.get("n_records")
     checks = stopping_checks(
         totals, manifest, diagnostics, acceptance, september_acceptance, engine
     )
@@ -591,7 +648,9 @@ def evaluate(*, totals=None, manifest=None, diagnostics=None, acceptance=None,
 
 def report(result):
     lines = []
-    if result["route"]:
+    if not result["route"]:
+        lines.append("not run  2. No household count")
+    else:
         lines.append(f"ROUTE    2. {result['households']:,} households: {result['route']}")
     for check in (*result["checks"], *result["reports"]):
         number = f"{check.number:>2}. " if check.number else "    "

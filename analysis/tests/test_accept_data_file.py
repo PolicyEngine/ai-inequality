@@ -75,6 +75,9 @@ def _changed(*path_and_value):
     for key in path:
         node = node[key]
     node[last] = value
+    if last == "tax_b":
+        tax = inputs["acceptance"]["dependents_own_tax_2026"]
+        tax["total_b"] = tax["survey"]["tax_b"] + tax["copies"]["tax_b"]
     return accept.evaluate(**inputs)
 
 
@@ -98,8 +101,7 @@ def test_a_row_is_found_whatever_year_it_targets_and_never_guessed():
     assert ".ty2023." in rental["name"]
     with pytest.raises(ValueError, match="2 calibration rows"):
         accept.find_target({"targets": [rental, rental]}, "rental and royalty income")
-    with pytest.raises(ValueError, match="0 calibration rows"):
-        accept.find_target({"targets": []}, "wages")
+    assert not accept.find_target({"targets": []}, "wages")
 
 
 def test_a_file_that_passes_every_check_is_accepted():
@@ -150,15 +152,37 @@ def test_a_result_on_its_limit_passes(change):
     assert _changed(*change)["accepted"]
 
 
-@pytest.mark.parametrize("number, limit, items", accept.WITHIN)
+CALIBRATION = (
+    (8, 25, ("rental and royalty income",)),
+    (9, 10, ("net capital gains", "partnership and S corporation income",
+             "qualified dividends", "taxable pensions", "taxable IRA withdrawals")),
+    (10, 3, ("wages",)),
+    (11, 4, ("adjusted gross income",)),
+    (12, 5, ("federal income tax",)),
+    (13, 10, ("SNAP benefits",)),
+)
+
+
+@pytest.mark.parametrize("number, limit, items", CALIBRATION)
 def test_each_total_fails_past_its_limit_on_either_side(number, limit, items):
     for item in items:
         for side in (-1, 1):
             assert _off_target(item, side * (limit + 0.1))["failed"] == [number], item
+            assert _off_target(item, side * limit)["accepted"], item
             assert _off_target(item, side * (limit - 0.1))["accepted"], item
 
 
 def test_the_limits_are_the_ones_fixed_before_the_file():
+    assert accept.WITHIN == CALIBRATION
+    assert accept.ENGINE_TOTALS == (
+        ("federal_income_tax_b", "federal income tax", 1e9, 3),
+        ("snap_b", "SNAP benefits", 1e9, 5),
+        ("medicaid_enrollment_m", "Medicaid enrollment", 1e6, 5),
+    )
+    assert set(accept.TARGETS) == {
+        *(item for _, _, items in CALIBRATION for item in items),
+        "Medicaid enrollment", "self-employment income",
+    }
     assert {number: limit for number, limit, _ in accept.WITHIN} == {
         8: 25, 9: 10, 10: 3, 11: 4, 12: 5, 13: 10,
     }
@@ -234,9 +258,12 @@ def test_the_september_file_is_the_one_behind_the_shift_page():
     assert bundle["runtime_dataset_sha256"] == accept.SEPTEMBER_SHA256
 
 
-def test_one_record_with_all_the_tax_fails_even_if_the_total_is_zero():
-    result = _changed("acceptance", "dependents_own_tax_2026", "total_b", 0.0)
-    assert result["failed"] == [7]
+def test_zero_tax_has_no_record_share_or_positive_survey_rate():
+    inputs = _good()
+    tax = inputs["acceptance"]["dependents_own_tax_2026"]
+    tax["survey"]["tax_b"] = tax["copies"]["tax_b"] = 0
+    tax.update(total_b=0, largest_record_b=0)
+    assert accept.evaluate(**inputs)["failed"] == [6]
 
 
 # -------------------------------------------------------------------- reports
@@ -332,7 +359,7 @@ def test_large_gains_count_records_over_the_mark():
     assert totals["large_gains"]["records"] == 2
     assert totals["large_gains"]["share_of_gains_pct"] == pytest.approx(100 * 10 / 12, abs=1e-4)
     # Four records in two households, on positive amounts of each type.
-    assert totals["largest_record_share_pct"]["given"] == pytest.approx(100 * 10 / 14.006, abs=1e-3)
+    assert totals["largest_record_share_pct"]["given"] == 71
     household["household_weight"] = [0.0, 2e6]
     assert accept.file_totals(household, person)["large_gains"]["records"] == 1
     without = person.drop(columns="short_term_capital_gains")
@@ -350,7 +377,7 @@ def test_every_copy_counts_where_the_file_numbers_them():
     household, person = _tables()
     person["person_support_clone_index"] = [0, 1, 0, 0]
     found = accept.file_totals(household, person)["copied_dependents_business_b"]
-    assert found == pytest.approx(7.0)
+    assert found == pytest.approx(8.2)
 
 
 @pytest.mark.parametrize("column", ["person_support_channel", "tax_unit_role_input",
@@ -383,6 +410,83 @@ def test_reading_a_file_gives_the_tables_totals(tmp_path, format):
     with pd.HDFStore(path, "r") as store:
         pieces = accept._read_table(store, "/person", accept._wanted_columns(), chunk=3)
     assert accept.file_totals(household, pieces) == expected
+
+
+@pytest.mark.parametrize("field", ["person_support_channel", "tax_unit_role_input"])
+def test_only_business_income_needs_classification(field):
+    h, p = _tables()
+    p.loc[3, field] = None
+    assert accept.file_totals(h, p)["copied_dependents_business_b"] is None
+    p.loc[3, list(accept.FILERS_ONLY)] = 0
+    assert accept.file_totals(h, p)["copied_dependents_business_b"] == 0
+
+
+@pytest.mark.parametrize("key,value", [
+    ("total_b", 18.00002), ("largest_record_b", -0.1), ("largest_record_b", 10.1),
+    ("people_m", 0), ("people_m", -1), ("tax_b", float("inf")), ("total_b", float("nan")),
+])
+def test_dependent_tax_validation(key, value):
+    job = _good()["acceptance"]
+    tax = job["dependents_own_tax_2026"]
+    record = tax if key in tax else tax["survey"]
+    record[key] = value
+    with pytest.raises(ValueError, match=key):
+        accept.check_dependents_tax(job)
+    del record[key]
+    assert all(c.status == "not run" for c in accept.check_dependents_tax(job))
+
+
+def test_tax_per_head_uses_each_population():
+    job = _good()["acceptance"]
+    tax = job["dependents_own_tax_2026"]
+    tax["total_b"] = 18.000017
+    for population, expected in [(24, "FAILS"), (25, "passes"), (26, "passes")]:
+        tax["copies"]["people_m"] = population
+        assert accept.check_dependents_tax(job)[0].status == expected
+
+
+@pytest.mark.parametrize("suffix", ["", "@2023", "@2025", "@2024@2024"])
+def test_only_the_estimate_for_2024_counts(suffix):
+    inputs = _good()
+    row = accept.find_target(inputs["diagnostics"], "SNAP benefits")
+    row["name"] = row["name"].replace("@2024", suffix)
+    assert accept.evaluate(**inputs)["not_run"] == [13, 14]
+
+
+def test_missing_fields_affect_only_their_checks():
+    inputs = _good()
+    del inputs["totals"]["households"], inputs["diagnostics"]["n_records"]
+    del inputs["totals"]["large_gains"]["records"]
+    del inputs["totals"]["self_employment_net_b"]["self_employment_income"]
+    del accept.find_target(inputs["diagnostics"], "wages")["target"]
+    result = accept.evaluate(**inputs)
+    assert result["not_run"] == [10] and result["route"] is None
+    assert _said(result, "Records with") == _said(result, "Self-employment") == "no input"
+
+
+@pytest.mark.parametrize("delta,passed", [(-2e-9, True), (-5e-10, False), (2e-9, False)])
+def test_strict_business_limit(delta, passed):
+    assert _changed("totals", "copied_dependents_business_b", 1e-6 + delta)["accepted"] is passed
+
+
+@pytest.mark.parametrize("amount,rounded", [(54, 5), (56, 6)])
+def test_public_shares_and_warning_use_whole_percent(amount, rounded):
+    h = pd.DataFrame({"household_id": range(21), "household_weight": 1})
+    p = pd.DataFrame({"person_household_id": range(21),
+                      "employment_income": [amount] + [(1000 - amount) / 20] * 20})
+    totals = accept.file_totals(h, p)
+    for kind in ("record", "household"):
+        assert totals[f"largest_{kind}_share_pct"]["taken"] == rounded
+        assert ("over the mark" in _said(accept.evaluate(totals=totals), "Largest " + kind)) == (rounded > 5)
+
+
+@pytest.mark.parametrize("field", ["household_weight", "s_corp_income", "person_support_clone_index"])
+def test_errors_name_only_the_column(field):
+    h, p = _tables()
+    (h if field in h else p)[field] = "private"
+    with pytest.raises(ValueError, match=field) as error:
+        accept.file_totals(h, p)
+    assert "private" not in str(error.value)
 
 
 def test_the_command_applies_the_checks(tmp_path, capsys):
