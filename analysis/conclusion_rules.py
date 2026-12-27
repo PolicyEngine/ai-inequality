@@ -410,7 +410,10 @@ def _one_state(result, n, holds):
     result.missing.extend(missing)
     if not all(m in spread for m in MULTIPLIERS):
         result.missing.append("check with the largest gains spread out")
-    failed = any(holds(states) is False for states in spread.values())
+    failed = any(
+        holds({code: v for code, v in states.items() if code in STATES}) is False
+        for states in spread.values()
+    )
     result.verdict = CHANGE if failed else _verdict(result.met, result.missing)
     return result
 
@@ -508,13 +511,21 @@ def new_york_loses(n):
     )
 
 
+def _california_lead(states):
+    """California's lead over the states at hand, or None with nothing to compare.
+
+    It can only shrink when the others arrive.
+    """
+    known = {code: change for code, change in states.items() if code in STATES}
+    return leads_by(known, "CA") if {"CA"} < set(known) else None
+
+
 def california_gains_most(n):
     tests = [t for m in MULTIPLIERS for t in _states_are(n, m, ("CA",), "gains")]
-    # A lead over the states at hand can only shrink when the others arrive.
-    leads = {m: leads_by(n["states_b"][m], "CA") for m in MULTIPLIERS
-             if {"CA"} < set(n["states_b"].get(m, {}))}
-    tests += [over(lead, LIMITS["california_lead_b"]) for lead in leads.values()]
-    changes = {m: n["states_b"][m]["CA"] for m in leads}
+    leads = {m: _california_lead(n["states_b"].get(m, {})) for m in MULTIPLIERS}
+    tests += [None if lead is None else over(lead, LIMITS["california_lead_b"])
+              for lead in leads.values()]
+    changes = {m: n["states_b"][m]["CA"] for m in MULTIPLIERS if "CA" in n["states_b"].get(m, {})}
     result = _state_result(
         n, MULTIPLIERS, "california_gains_most", "California gains most",
         "a clear gainer at both multipliers, and ahead of the next state by over $0.5B",
@@ -522,12 +533,15 @@ def california_gains_most(n):
         every(tests), headline=changes.get("0.22"),
         numbers={"change_b": changes, "lead_b": leads},
     )
-    return _one_state(
-        result, n,
-        lambda states: (over(states["CA"], LIMITS["state_change_b"])
-                        and over(leads_by(states, "CA"), LIMITS["california_lead_b"]))
-        if {"CA"} < set(states) else None,
-    )
+
+    def holds(states):
+        lead = _california_lead(states)
+        return every([
+            over(states["CA"], LIMITS["state_change_b"]) if "CA" in states else None,
+            None if lead is None else over(lead, LIMITS["california_lead_b"]),
+        ])
+
+    return _one_state(result, n, holds)
 
 
 def states_without_income_tax_lose(n):
@@ -550,11 +564,15 @@ def fifth_decile_loses_most(n):
     missing = list(n.get("decile_errors", []))
     if set(losses) != set(range(1, 11)):
         missing.append(f"decile table at a 10% shift: {sorted(set(range(1, 11)) ^ set(losses))}")
-    lead = leads_by(losses, 5) if {5} < set(losses) and not n.get("decile_errors") else None
+    known = 5 in losses and not n.get("decile_errors")
+    lead = leads_by(losses, 5) if known and len(losses) > 1 else None
     return _result(
         "fifth_decile_loses_most", "shift", "The fifth decile loses most, in percent",
         "below zero and ahead by 0.5 points or more", NEUTRAL,
-        None if lead is None else over(losses[5]) and not over(LIMITS["decile_lead_points"], lead),
+        every([
+            over(losses[5]) if known else None,
+            None if lead is None else not over(LIMITS["decile_lead_points"], lead),
+        ]),
         numbers={"change_pct": n["deciles_pct"], "lead_points": lead},
         missing=missing,
     )

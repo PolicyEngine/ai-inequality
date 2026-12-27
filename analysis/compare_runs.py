@@ -183,7 +183,7 @@ def check_record(file, document, main, new=False):
                 or "runtime_dataset_sha256" in (source.get("policyengine_bundle") or {})):
             meta = source
     if ("metadata" not in document and meta is None and file in NO_RECORD
-            and not (new and file in JOINED)):
+            and (not new or file in (REVENUE_LINES, ESI_SUMMARY))):
         return
     meta = meta or {}
     expected = run_identity(main)
@@ -496,10 +496,11 @@ CHARTS = "src/data/incomeDistributionData.json"
 REVENUE_LINES = "src/data/revenueLines.json"
 TRANSFER = "analysis/outputs/transfer_detail.json"
 PUBLISHED_TRANSFER = "analysis/outputs/transfer_detail_buildp_published.json"
-JOINED = {SWEEP, PAYROLL, CHARTS, SCENARIOS}
-# These files predate the run record.
+ESI_SUMMARY = "analysis/outputs/esi_sensitivity/summary.json"
+# These files predate the run record. A new run's must have one, apart from the
+# two that ``read_figures`` holds to the sweep they were made from.
 NO_RECORD = {
-    PAYROLL, CHARTS, REVENUE_LINES, "analysis/outputs/esi_sensitivity/summary.json",
+    PAYROLL, CHARTS, REVENUE_LINES, ESI_SUMMARY,
     "analysis/outputs/data_sensitivity.json", "analysis/outputs/fix_sizes.json",
 }
 # These published companions identify the certified build by id.
@@ -552,7 +553,7 @@ SOURCES = (
     ("shift", SWEEP, sweep_figures),
     ("shift", REVENUE_LINES, flatten),
     ("shift", PAYROLL, flatten),
-    ("shift", "analysis/outputs/esi_sensitivity/summary.json", _summary),
+    ("shift", ESI_SUMMARY, _summary),
     ("shift", "analysis/outputs/esi_sensitivity/sweep_full_esi_1.00.json", sweep_figures),
     ("shift", "income-shift-paper/_values.yml", yaml_figures),
     ("shift", CHARTS, flatten),
@@ -609,6 +610,10 @@ def read_figures(place, study, *, published=None):
                     made_from = (doc.get("provenance") or {}).get("sweep_sha256")
                     if (made_from or new) and made_from != hashlib.sha256(place.data(SWEEP)).hexdigest():
                         raise ValueError("sweep_sha256 is missing or differs: not one run")
+                if file == ESI_SUMMARY and main is not None:
+                    row = next(r for r in main["scenarios"] if r["shift_pct"] == doc["shift_pct"])
+                    for field, value in doc["published"].items():
+                        check_same(value, row[field], f"the sweep's {field} in the summary")
                 values = reader(doc, place) if reader is sweep_figures else reader(doc)
             else:
                 values = reader(text, place)

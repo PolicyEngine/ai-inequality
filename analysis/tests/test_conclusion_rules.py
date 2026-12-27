@@ -794,6 +794,15 @@ def test_a_partial_table_can_fail_a_conclusion_and_never_keep_one():
     partial = _with(SHIFT, "deciles_pct", 1, ...)
     assert rules.fifth_decile_loses_most(partial).verdict == "incomplete"
     assert rules.fifth_decile_loses_most(_with(partial, "deciles_pct", 5, 1.0)).verdict == "change"
+    assert rules.fifth_decile_loses_most(_with(SHIFT, "deciles_pct", {5: 1.0})).verdict == "change"
+    for alone, verdict in (({"CA": -0.4}, "change"), ({"CA": 9.0}, "incomplete"), ({}, "incomplete")):
+        assert rules.california_gains_most(_with(SHIFT, *spread, alone)).verdict == verdict
+
+
+@pytest.mark.parametrize("table", ["states_gains_spread_b", "states_b"])
+def test_an_unknown_state_takes_no_lead(table):
+    found = rules.california_gains_most(_with(SHIFT, table, "0.22", "ZZ", 99.0))
+    assert found.verdict == "incomplete" and "ZZ" in str(found.missing)
 
 
 def test_the_gains_check_holds_the_two_multipliers_only(tmp_path):

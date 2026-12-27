@@ -422,7 +422,10 @@ def test_current_run_identity_and_joined_stamp(tmp_path):
     assert runs.run_identity({"metadata": meta}) == ("1", "b" * 64)
 
 
-@pytest.mark.parametrize("file", [runs.PAYROLL, runs.CHARTS, "src/data/stateExposureData.json"])
+@pytest.mark.parametrize("file", [
+    runs.PAYROLL, runs.CHARTS, "src/data/stateExposureData.json",
+    "analysis/outputs/data_sensitivity.json", "analysis/outputs/fix_sizes.json",
+])
 def test_companion_record(file):
     for other in (_record(country_model_version="2"), _record(dataset_sha256="b" * 64)):
         with pytest.raises(ValueError, match="not one run"):
@@ -594,9 +597,10 @@ def test_a_companion_of_another_run_stops_the_reader(tmp_path, study, file, docu
 def test_the_command_holds_the_last_column_to_the_record(tmp_path):
     sweep = json.loads((ROOT / runs.SWEEP).read_text())
     sweep["metadata"]["run_date"] = "2030-01-01"
-    for path, doc in ((runs.SWEEP, sweep), (runs.CHARTS, json.loads((ROOT / runs.CHARTS).read_text()))):
+    for path, data in ((runs.SWEEP, json.dumps(sweep).encode()),
+                       (runs.CHARTS, (ROOT / runs.CHARTS).read_bytes())):
         (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
-        (tmp_path / path).write_text(json.dumps(doc))
+        (tmp_path / path).write_bytes(data)
     with pytest.raises(ValueError, match="incomeDistributionData"):
         runs.main(["--shift", f"old={ROOT}", "--shift", f"new={tmp_path}"])
 
@@ -635,3 +639,11 @@ def test_the_sweeps_hash_covers_its_own_bytes(tmp_path):
     place = _repeat(tmp_path, REVENUE_LINES=lines)
     (tmp_path / runs.SWEEP).write_bytes(sweep)
     assert runs.read_figures(place, "shift")[0]
+
+
+def test_the_multiplier_summary_must_repeat_its_sweep(tmp_path):
+    summary = json.loads((ROOT / runs.ESI_SUMMARY).read_text())
+    summary["published"]["total_rev_change_b"] += 1
+    place = _repeat(tmp_path, ESI_SUMMARY=summary)
+    with pytest.raises(ValueError, match="summary.json: the sweep's total_rev_change_b"):
+        runs.read_figures(place, "shift")
