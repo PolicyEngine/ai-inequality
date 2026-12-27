@@ -506,15 +506,16 @@ labor income landed on its target.
 A data file too large for one machine's memory runs in groups of whole states, on
 an engine that prices Medicaid at the baseline itself (policyengine-us 2.180.1 or
 later). A first pass adds up the national totals. The second command runs one
-unit, so repeat it with another `--output` for `baseline` and for each of the 20
-scenarios (`--help` lists their names). The last command joins the 21 files:
+unit, so repeat it with another `--output` for each of the 20 scenarios (`--help`
+lists their names) and for `baseline`, which goes to `OUT/units/baseline.json`.
+The last command joins the 21 files:
 
 ```bash
 python -m analysis.national_constants --study ai_scenarios \
   --dataset PATH.h5 --work-dir DIR --output OUT/constants.json
 python -m analysis.run_scenario_unit --dataset PATH.h5 --constants OUT/constants.json \
-  --unit "grid:Rapid / proportional" --work-dir DIR --output OUT/unit.json
-python -m analysis.join_scenario_units OUT/ai_scenarios.json UNIT.json ...
+  --unit "grid:Rapid / proportional" --work-dir DIR --output OUT/units/rapid-proportional.json
+python -m analysis.join_scenario_units OUT/ai_scenarios.json OUT/units/*.json
 ```
 
 To get sampling intervals, add `--intervals` to any scenario unit command.
@@ -525,7 +526,7 @@ alone. The draws stay in memory.
 
 For transfer detail, include the baseline and all three Rapid spreads. To
 produce both reports and state exposure from saved units on a machine without
-the engine, use the following commands. Keep the baseline in the units folder.
+the engine, use the following commands.
 
 ```bash
 python -m analysis.join_scenario_units OUT/ai_scenarios.json OUT/units/*.json \

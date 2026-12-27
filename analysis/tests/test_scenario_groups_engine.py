@@ -6,6 +6,7 @@ import resource
 import subprocess
 import tempfile
 import time
+import weakref
 from copy import deepcopy
 from functools import partial
 from pathlib import Path
@@ -50,6 +51,13 @@ def runs(tmp_path_factory):
                 if task["intervals"]:
                     original = unit.shared.household_columns
                     stages = iter(("scenario", "baseline"))
+                    simulate, made = unit._simulation, []
+
+                    def one_at_a_time(task):
+                        assert all(sim() is None for sim in made), "two simulations in memory"
+                        sim = simulate(task)
+                        made.append(weakref.ref(sim))
+                        return sim
 
                     def measure(*args):
                         data = original(*args)
@@ -57,8 +65,10 @@ def runs(tmp_path_factory):
                         print(f"after {next(stages)} peak KiB {peak}")
                         return data
 
-                    with patch.object(unit.shared, "household_columns", measure):
+                    with (patch.object(unit, "_simulation", one_at_a_time),
+                          patch.object(unit.shared, "household_columns", measure)):
                         unit.run_group(task)
+                    assert len(made) == 2
                 else:
                     unit.run_group(task)
                 print(f"{key} group seconds {time.monotonic() - start:.2f}, "
@@ -135,6 +145,50 @@ def test_join_checks_even_without_extra_outputs(runs, fault, field):
         joining.join(saved, UNITS, committed=False)
 
 
+@pytest.mark.parametrize("fault, message", [
+    ("scenario", "baseline key"), ("state", "CA is missing"), ("dirty", "uncommitted"),
+    ("listed", "program_totals"), ("null", "program_totals"),
+    ("credits", "household_refundable_tax_credits"),
+])
+def test_state_exposure_refuses_a_bad_baseline(runs, tmp_path, fault, message):
+    saved = runs[4]
+    joined = joining.join(saved, UNITS, committed=False)
+    base = deepcopy(saved[1] if fault == "scenario" else saved[0])
+    totals = base["sums"]["program_totals"]
+    if fault == "state":
+        del base["other"]["states"]["CA"]
+    elif fault == "dirty":
+        base["metadata"]["code_commit"] = "a" * 40 + "-dirty"
+    elif fault == "listed":
+        del totals["snap"]
+    elif fault == "null":
+        totals["snap"] = None
+    elif fault == "credits":
+        totals["household_refundable_tax_credits"] += 1e9
+    (tmp_path / "base.json").write_text(json.dumps(base))
+    (tmp_path / "scenarios.json").write_text(json.dumps(joined))
+    with pytest.raises(ValueError, match=message):
+        exposure.build(
+            scenarios_path=tmp_path / "scenarios.json", baseline_unit=tmp_path / "base.json",
+            output_path=tmp_path / "states.json", website_output_path="none",
+            verbose=False, committed=fault == "dirty",
+        )
+    assert not (tmp_path / "states.json").exists()
+
+
+@pytest.mark.parametrize("name", ["_verify_narrow_tax_states", "_verify_scope_note"])
+def test_the_baseline_checks_what_state_exposure_says(runs, tmp_path, monkeypatch, name):
+    def refuse(*args):
+        raise RuntimeError(name)
+
+    monkeypatch.setattr(exposure, name, refuse)
+    with tempfile.TemporaryDirectory(dir=tmp_path) as folder:
+        task = dict(runs[7][0], key="baseline", scenario=None, normalization=None,
+                    sums=folder + "/base.json", columns=folder + "/base.npz")
+        with pytest.raises(RuntimeError, match=name):
+            unit.run_group(task)
+
+
 def test_local_normalization_fails(runs, tmp_path):
     _, _, plan, constants, _, _, parts, tasks = runs
     with tempfile.TemporaryDirectory(dir=tmp_path) as folder:
@@ -176,19 +230,28 @@ def test_the_commands_run_each_group_in_its_own_process(tmp_path, monkeypatch):
     assert national_constants.main(
         [*options, "--study", "ai_scenarios", "--output", constants]
     ) == 0
-    key = "grid:Rapid / compressive"
+    key = "grid:Rapid / proportional"
     files = []
     for i, name in enumerate(("baseline", key)):
         files.append(str(out / f"{i}.json"))
+        extra = [] if name == "baseline" else ["--intervals"]
         assert unit.main([*options, "--constants", constants, "--unit", name,
-                          "--output", files[-1]]) == 0
+                          "--output", files[-1], *extra]) == 0
     # Two groups for each unit, each from a task of its own.
     assert len({command[-1] for command in started}) == len(started) == 4
     assert all(command[:2] == ["-m", "analysis.run_scenario_unit"] for command in started)
     assert list(work.iterdir()) == []
-    assert joining.main([str(out / "part.json"), *files, "--units", f"baseline,{key}"]) == 0
+    intervals = out / "intervals.json"
+    assert joining.main([str(out / "part.json"), *files, "--units", f"baseline,{key}",
+                         "--intervals-output", str(intervals)]) == 0
     joined = json.loads((out / "part.json").read_text())
-    assert [row["scenario"]["label"] for row in joined["scenarios"]] == ["Rapid / compressive"]
+    assert [row["scenario"]["label"] for row in joined["scenarios"]] == ["Rapid / proportional"]
+    assert [row["key"] for row in json.loads(intervals.read_text())["intervals"]] == [key]
+    check_unit = joining.check_baseline
+    monkeypatch.setattr(joining, "check_baseline", lambda base, committed: check_unit(base, False))
+    exposure.main(["--scenarios", str(out / "part.json"), "--baseline-unit", files[0],
+                   "--output", str(out / "states.json"), "--website-output", "none"])
+    assert len(json.loads((out / "states.json").read_text())["states"]) == 51
 
 
 def test_wrong_order(runs):

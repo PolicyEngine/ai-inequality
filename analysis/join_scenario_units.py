@@ -4,6 +4,10 @@
     python -m analysis.join_scenario_units OUT/part.json UNIT.json ... \\
         --units "baseline,grid:Rapid / proportional"
 
+``--transfer-output`` also writes ``compute_transfer_detail``'s file, from the
+baseline and the three Rapid spreads. ``--intervals-output`` writes the sampling
+intervals of the units that have one.
+
 Without ``--units`` it needs the baseline and every scenario once. It refuses
 units from different files, engines, commits, settings or constants, a unit that
 lacks a part, and states that don't add up to the nation. It needs no engine.
@@ -287,6 +291,7 @@ def main(argv=None):
     for path in args.files:
         with open(path) as source:
             saved.append(json.load(source))
+        upload.check(saved[-1], upload.AI_UNIT, path)
     joined = join(saved, units)
     outputs = [(joined, args.output, upload.AI_SCENARIOS)]
     if args.intervals_output:

@@ -12,6 +12,10 @@ the household files. A unit here is the baseline or one entry of
         --constants OUT/constants.json --unit "grid:Rapid / proportional" \\
         --work-dir DIR --output OUT/unit.json
 
+With ``--intervals`` a scenario's unit also gets a sampling interval. Each group
+then lets go of its scenario, simulates the baseline again and pools each
+household's change in revenue and poverty. The draws stay in memory.
+
 ``join_scenario_units`` turns the units into ``ai_scenarios.json``.
 """
 

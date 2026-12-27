@@ -607,10 +607,12 @@ SETTINGS = {
     **dict.fromkeys(("labor_income_vars", "capital_income_vars", "labor_stored_inputs_set",
                      "related_inputs_set"), INCOME_VARIABLES),
 }
-#: The sums of ``compute_ai_scenarios.baseline_sums``, then ``scenario_sums``.
+#: ``compute_transfer_detail.program_totals``: national sums under the engine's names.
 PROGRAM_NAME = Match(r"(?!.*\d{5})[a-z][a-z0-9_]{0,150}", "a program name")
 PROGRAM_TOTALS = Map(PROGRAM_NAME, NUMBER, 120)
 PROGRAM_LISTS = dict.fromkeys(("benefit_programs", "health_programs"), Rows(PROGRAM_NAME, 60, 1))
+#: The sums of ``compute_ai_scenarios.baseline_sums``, then ``scenario_sums``, each with
+#: the program totals that ``run_scenario_unit`` adds.
 BASE_SUMS = {
     "program_totals": PROGRAM_TOTALS,
     "metrics": LEVEL["results"], "revenue": COMPONENTS, "removed_b": NUMBER,
@@ -621,12 +623,14 @@ AI_SUMS = {
     "shock": {**SHOCK, "labor_power_change": NUMBER},
     "factors": FACTORS, "wages": WAGES,
 }
-#: What those two return beside their sums, once the groups are joined.
+#: What those two return beside their sums, once the groups are joined. For the baseline,
+#: ``run_scenario_unit`` adds ``local_lines`` and the two lists of programs.
 COMMON_OTHER = {"states": LEVEL["states"], "cap": NUMBER, "drift": NUMBER,
                 "distribution": LEVEL["distribution"], "local_lines": FLAG}
 AI_OTHER = {**COMMON_OTHER, "counted_once": COUNTED, "settings": SETTINGS}
 BASE_OTHER = {**COMMON_OTHER, **PROGRAM_LISTS}
 AI_KEYS = _texts("key checkpoint_key")
+#: A scenario's sampling interval, on the revenue that counts health coverage and TANF.
 AI_INTERVAL = {
     **{k: v for k, v in INTERVAL.items() if k != "shift_pct"},
     "revenue": _numbers("total_rev_change_with_health_b standard_error_b") | {"interval_95_b": RANGE},
@@ -717,10 +721,12 @@ AI_SCENARIOS = {
 }
 
 
+#: What ``join_scenario_units --intervals-output`` writes.
 AI_INTERVALS = {
     "year": NUMBER, "metadata": AI_SCENARIOS["metadata"],
     "intervals": Rows({"key": TEXT, **AI_INTERVAL}, 60, 1),
 }
+#: What ``join_scenario_units --transfer-output`` writes, as ``compute_transfer_detail`` does.
 AI_TRANSFERS = {
     "year": NUMBER,
     "metadata": {

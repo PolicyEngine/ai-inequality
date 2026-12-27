@@ -3,7 +3,9 @@
 The scenario run already stores per-state deltas; what it does not store is the
 2030 per-state baseline those deltas should be measured against. This script
 runs one baseline simulation to get those levels, joins them to the deltas in
-`ai_scenarios.json`, and writes a normalized exposure ranking.
+`ai_scenarios.json`, and writes a normalized exposure ranking. With
+`--baseline-unit` it reads the levels from `run_scenario_unit`'s baseline file
+instead, and needs no engine.
 
 SCOPE, and it decides how the ranking may be read
 -------------------------------------------------
@@ -486,7 +488,10 @@ def main(argv=None):
         default=None,
         help="Baseline cache; 'none' disables it.",
     )
-    parser.add_argument("--baseline-unit")
+    parser.add_argument(
+        "--baseline-unit",
+        help="run_scenario_unit's baseline file: take the levels from it and simulate nothing.",
+    )
     add_dataset_args(parser)
     args = parser.parse_args(argv)
     build(
