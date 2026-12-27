@@ -1,0 +1,84 @@
+name: Rerun
+
+# Both US studies on one data file, in groups of whole states. Start it by hand
+# once a data file is in .github/rerun/data.json. A push to a branch whose name
+# begins with rerun-test runs the probe on September's file.
+#
+# Results leave a runner encrypted: .github/rerun/rerun.py says why and how to
+# open them. Add no step that prints or uploads a result in the clear.
+on:
+  workflow_dispatch:
+    inputs:
+      data:
+        description: A name in .github/rerun/data.json
+        required: true
+        default: september
+      jobs:
+        description: Which jobs to run
+        type: choice
+        options: [probe, shift, scenarios, all]
+        default: probe
+  push:
+    branches:
+      - "rerun-test**"
+
+permissions:
+  contents: read
+
+# One run at a time on a data file: the next one waits, and a newer one takes the
+# place of a run that waits. Nothing cancels a run in progress.
+concurrency:
+  group: rerun-${{ inputs.data || 'september' }}
+  cancel-in-progress: false
+
+env:
+  DATA: ${{ inputs.data || 'september' }}
+  JOBS: ${{ inputs.jobs || 'probe' }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v6
+      - id: plan
+        run: echo "matrix=$(python3 .github/rerun/rerun.py matrix "$JOBS")" >> "$GITHUB_OUTPUT"
+
+  units:
+    name: ${{ matrix.job }}
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      JOB: ${{ matrix.job }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install the engine
+        run: |
+          python -m pip install --quiet --upgrade pip
+          python -m pip install --quiet -r analysis/requirements-shift-sweep-next.txt
+      - name: Download the data file
+        run: python .github/rerun/rerun.py fetch "$DATA" "$RUNNER_TEMP/data"
+      - name: Run the job
+        run: >
+          python .github/rerun/rerun.py run "$JOB"
+          "$RUNNER_TEMP/data" "$RUNNER_TEMP/out" "$RUNNER_TEMP/work"
+      # A failed job's messages are worth reading too.
+      - name: Seal what the job made
+        if: always()
+        run: python .github/rerun/rerun.py seal "$RUNNER_TEMP/out" "$RUNNER_TEMP/sealed.cms"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: sealed-${{ matrix.job }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/sealed.cms
+          if-no-files-found: error
+          retention-days: 30
