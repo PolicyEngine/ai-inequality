@@ -184,7 +184,7 @@ def test_the_baseline_checks_what_state_exposure_says(runs, tmp_path, monkeypatc
     monkeypatch.setattr(exposure, name, refuse)
     with tempfile.TemporaryDirectory(dir=tmp_path) as folder:
         task = dict(runs[7][0], key="baseline", scenario=None, normalization=None,
-                    sums=folder + "/base.json", columns=folder + "/base.npz")
+                    intervals=False, sums=folder + "/base.json", columns=folder + "/base.npz")
         with pytest.raises(RuntimeError, match=name):
             unit.run_group(task)
 

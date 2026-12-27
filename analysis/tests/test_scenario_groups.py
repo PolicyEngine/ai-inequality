@@ -298,3 +298,11 @@ def test_missing_report_leaves_no_output(tmp_path, monkeypatch, reports):
         with pytest.raises(ValueError, match="Rapid|interval"):
             joining.main([str(output), str(source), option, str(tmp_path / "extra.json")])
         assert not output.exists()
+
+
+def test_a_refused_unit_names_its_file_and_no_amount(tmp_path):
+    path = tmp_path / "rapid.json"
+    path.write_text(json.dumps({"year": "12345.678"}))
+    with pytest.raises(ValueError, match="rapid.json") as error:
+        joining.main([str(tmp_path / "ai_scenarios.json"), str(path)])
+    assert "12345" not in str(error.value)

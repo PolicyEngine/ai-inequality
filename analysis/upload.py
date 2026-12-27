@@ -607,7 +607,8 @@ SETTINGS = {
     **dict.fromkeys(("labor_income_vars", "capital_income_vars", "labor_stored_inputs_set",
                      "related_inputs_set"), INCOME_VARIABLES),
 }
-#: ``compute_transfer_detail.program_totals``: national sums under the engine's names.
+#: ``compute_transfer_detail.program_totals``: national sums of the engine's programs and
+#: aggregates, and the credit totals as that function defines them.
 PROGRAM_NAME = Match(r"(?!.*\d{5})[a-z][a-z0-9_]{0,150}", "a program name")
 PROGRAM_TOTALS = Map(PROGRAM_NAME, NUMBER, 120)
 PROGRAM_LISTS = dict.fromkeys(("benefit_programs", "health_programs"), Rows(PROGRAM_NAME, 60, 1))
