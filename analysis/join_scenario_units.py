@@ -19,6 +19,7 @@ import os
 
 from . import compute_ai_scenarios as runner
 from . import compute_transfer_detail as transfers
+from . import scenario_list
 from . import join_units, national_constants, run_scenario_unit, state_groups, upload
 from .run_record import DIRTY, without_location
 from .run_unit import compare_interval
@@ -276,16 +277,26 @@ def main(argv=None):
     parser.add_argument("output")
     parser.add_argument("files", nargs="+")
     parser.add_argument("--units")
+    parser.add_argument("--scenarios", metavar="FILE.json")
     parser.add_argument("--transfer-output")
     parser.add_argument("--intervals-output")
     args = parser.parse_args(argv)
-    units = runner.scenario_units()
+    if args.scenarios is not None:
+        if args.transfer_output is not None:
+            parser.error("--transfer-output cannot use --scenarios")
+        if any(os.path.basename(p) == "ai_scenarios.json"
+               for p in (args.output, args.intervals_output) if p):
+            parser.error("ai_scenarios.json requires the published scenarios")
+        units = scenario_list.load(args.scenarios)
+    else:
+        units = runner.scenario_units()
+    count = len(units)
     if args.units is not None:
         wanted = args.units.split(",")
         units = [item for item in units if item[0] in wanted]
         if sorted(wanted) != sorted(run_scenario_unit.keys(units)):
             parser.error("include baseline and known keys once each")
-        if len(units) != len(runner.scenario_units()) and os.path.basename(args.output) == "ai_scenarios.json":
+        if len(units) != count and os.path.basename(args.output) == "ai_scenarios.json":
             parser.error("ai_scenarios.json requires every unit")
     saved = []
     for path in args.files:

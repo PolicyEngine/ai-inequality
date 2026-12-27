@@ -36,7 +36,7 @@ from typing import Callable, NamedTuple
 
 import numpy as np
 
-from . import ai_scenarios as ai, state_groups, upload
+from . import ai_scenarios as ai, scenario_list, state_groups, upload
 from .constants import CAPITAL_INCOME_VARS, YEAR
 from .labor_inputs import LABOR_VARS
 from .run_record import run_record, run_source
@@ -277,15 +277,19 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     add_group_options(parser)
     parser.add_argument("--study", choices=sorted(STUDIES), default="income_shift")
+    parser.add_argument("--scenarios", metavar="FILE.json")
     parser.add_argument("--output", required=True)
     args = parser.parse_args(argv)
     scenarios = args.study == "ai_scenarios"
     if scenarios and args.keep_groups:
         parser.error("--keep-groups applies only to income_shift")
+    if args.scenarios is not None and not scenarios:
+        parser.error("--scenarios requires --study ai_scenarios")
+    units = scenario_list.load(args.scenarios) if args.scenarios is not None else None
     args.work_dir = state_groups.check_work_dir(args.work_dir, os.path.dirname(args.output))
     plan = state_groups.cut(args.dataset, args.work_dir, args.groups)
     try:
-        constants = first_pass(plan, args.study, end_year(args, args.study))
+        constants = first_pass(plan, args.study, end_year(args, args.study), units)
     finally:
         if not args.keep_groups:
             state_groups.delete(plan)

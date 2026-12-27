@@ -544,6 +544,46 @@ the record of the groups. `--units` joins a smaller set under another file name.
 `python -m analysis.check_scenario_groups` compares the two routes on one file.
 The July inputs run on the whole file only.
 
+### Run your own scenarios in groups
+
+Save a JSON list of 1 to 59 scenarios as `cases.json`. The baseline runs separately.
+
+```json
+[{"key": "fast growth", "scenario": {"name": "Fast growth", "annual_gdp_growth": 0.03,
+                                     "target_labor_share": 0.5, "inequality": "explicit",
+                                     "explicit_lambda": 1.1},
+  "capital_income_vars": ["long_term_capital_gains", "taxable_interest_income"]}]
+```
+
+Each entry needs a unique key and an `AIScenario` with `name`, `annual_gdp_growth`
+and `target_labor_share`. Other scenario fields take their model defaults.
+Omit `capital_income_vars` for all of `CAPITAL_INCOME_VARS`, or list a nonempty
+subset once each. The model uses its own variable order.
+
+Keys and names take 1 to 80 letters, digits, spaces or `_ - . / : %`. Avoid
+leading or trailing spaces and runs of five or more digits. Reserve `baseline`
+and the prefixes `realization:` and `capital_scope:` for the published commands.
+
+```bash
+python -m analysis.national_constants --study ai_scenarios --scenarios cases.json \
+    --dataset PATH.h5 --work-dir DIR --output OUT/constants.json
+python -m analysis.run_scenario_unit --scenarios cases.json --unit baseline \
+    --dataset PATH.h5 --work-dir DIR --constants OUT/constants.json --output OUT/base.json
+python -m analysis.run_scenario_unit --scenarios cases.json --unit "fast growth" \
+    --dataset PATH.h5 --work-dir DIR --constants OUT/constants.json --output OUT/fast.json
+python -m analysis.join_scenario_units OUT/results.json OUT/base.json OUT/fast.json \
+    --scenarios cases.json
+```
+
+Run one unit per key. The join keeps file order. To select a subset, pass
+`--units` with the baseline and selected keys separated by commas. You can use
+`--intervals` on scenario units and `--intervals-output` on the join. The join
+reserves `ai_scenarios.json` and `--transfer-output` for the published study.
+
+The joined file keeps the published study's description and Budget Lab version.
+Describe the scenarios you ran in your own text. The website cannot read this
+file. Running on this repository's GitHub publishes the file's keys and numbers.
+
 The unit tests need no PolicyEngine install:
 
 ```bash
