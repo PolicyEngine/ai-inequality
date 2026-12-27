@@ -72,7 +72,7 @@ def test_sizes_in_the_published_scenarios(scenarios):
 
 # -------------------------------------------------------------- made-up results
 
-STATES = {code: -0.5 for code in rules.NO_INCOME_TAX} | {"NY": -0.4, "CA": 3.0, "MA": 0.4}
+STATES = {code: -0.5 for code in ALL_STATES} | {"NY": -0.4, "CA": 3.0, "MA": 0.4}
 
 
 def _intervals(states, total):
@@ -326,7 +326,7 @@ def test_what_to_write_depends_on_which_side_failed():
         "new file, 0.22": {"compressive": _both(260.0), "expansive": _both(200.0)}})
     for numbers in (mixed, lacking):
         result = _all_results(numbers)["wider_wages_raise_more"]
-        assert result.verdict == "change" and "changes revenue little" in result.otherwise
+        assert result.verdict == "change" and result.otherwise == "Give the figures, with no direction"
 
 
 @pytest.mark.parametrize("change, interval, expected", [
@@ -371,7 +371,7 @@ def _made_up_run():
     def metadata(**overrides):
         return {
             "country_model_version": "9.9.9", "run_date": "2030-01-01", "code_commit": "abc",
-            "policyengine_bundle": {"runtime_dataset_sha256": "abc", **overrides},
+            "policyengine_bundle": {"runtime_dataset_sha256": "a" * 64, **overrides},
         }
 
     return {
@@ -459,7 +459,7 @@ def test_the_files_that_later_runs_add_complete_the_shift_rules(tmp_path):
         employee_state_payroll_tax_change_b=-0.2)),
     (rules.MULTIPLIER_RUNS[1], lambda d: d["metadata"].update(country_model_version="2.0.0")),
     (rules.MULTIPLIER_RUNS[1], lambda d: d["metadata"]["policyengine_bundle"].update(
-        runtime_dataset_sha256="0")),
+        runtime_dataset_sha256="0" * 64)),
 ])
 def test_files_from_another_run_are_refused(tmp_path, path, edit):
     place = _complete_run(tmp_path)
@@ -508,7 +508,7 @@ def scenario_places(tmp_path):
     sampling = json.loads((ROOT / rules.SCENARIO_SAMPLING).read_text())
     places = {}
     for name in ("bridge", "new"):
-        run["metadata"]["policyengine_bundle"]["runtime_dataset_sha256"] = name
+        run["metadata"]["policyengine_bundle"]["runtime_dataset_sha256"] = ("b" if name == "bridge" else "a") * 64
         raised = copy.deepcopy(run)
         raised["metadata"]["policyengine_bundle"]["parameter_overrides"] = RAISED
         places[name] = _write(tmp_path / name, {
@@ -536,7 +536,7 @@ def test_a_poverty_interval_from_another_run_is_refused(scenario_places):
 
 
 @pytest.mark.parametrize("edit", [
-    lambda m: m["policyengine_bundle"].update(runtime_dataset_sha256="new"),
+    lambda m: m["policyengine_bundle"].update(runtime_dataset_sha256="a" * 64),
     lambda m: m.update(country_model_version="2.0.0"),
 ])
 def test_the_bridge_is_the_same_engine_on_another_file(scenario_places, edit):
@@ -590,6 +590,133 @@ def test_a_conclusion_that_the_self_employment_test_changes_is_listed():
     assert rules.depends_on_self_employment(found, found) == []
 
 
+@pytest.mark.parametrize("m", rules.MULTIPLIERS)
+@pytest.mark.parametrize("upper,verdict", [
+    (-2e-9, "keep"), (-5e-10, "change"), (0, "change"), (2e-9, "change"), (None, "incomplete"),
+])
+def test_both_national_intervals(m, upper, verdict):
+    interval = ... if upper is None else (-1, upper)
+    result = rules.governments_lose(_with(SHIFT, "intervals_b", m, "US", interval))
+    assert result.verdict == verdict
+    if upper is None:
+        assert m in str(result.missing)
+    elif verdict == "change":
+        assert result.otherwise == "Give the figures, with no direction"
+
+
+@pytest.mark.parametrize("name", [rules.MULTIPLIER_ALTERNATIVE, "other"])
+def test_driver_names_are_reserved(tmp_path, name):
+    _complete_run(tmp_path)
+    place = _edited(tmp_path, rules.DRIVERS, lambda doc: doc["alternatives"].update(
+        {name: {"total_rev_change_b": -100}}))
+    with pytest.raises(ValueError, match=name):
+        rules.shift_numbers(place)
+
+
+@pytest.mark.parametrize("field", ["states_b", "intervals_b", "states_gains_spread_b"])
+@pytest.mark.parametrize("code", ["DC", "NY", "CA", "ZZ"])
+def test_state_tables_have_exact_membership(field, code):
+    n = _with(SHIFT, field, "0.22", code,
+              ... if code != "ZZ" else ((-2, -1) if field == "intervals_b" else -1))
+    checks = [rules.new_york_loses, rules.california_gains_most]
+    if field != "states_gains_spread_b":
+        checks.extend([rules.states_without_income_tax_lose, rules.states_lose_or_gain])
+    for check in checks:
+        result = check(n)
+        assert result.verdict == "incomplete" and code in str(result.missing)
+
+
+@pytest.mark.parametrize("decile", [0, 1, 5, 10, 11])
+def test_deciles_each_once(tmp_path, decile):
+    files = _made_up_run()
+    rows = files[SWEEP]["metadata"]["baseline_facts"]["decile_impacts"]["scenarios"][0]["deciles"]
+    rows.append({"decile": decile, "pct_change": -4 if decile == 5 else -1})
+    result = rules.fifth_decile_loses_most(rules.shift_numbers(_write(tmp_path, files)))
+    assert result.verdict == "incomplete" and str(decile) in str(result.missing)
+    if decile in (1, 5, 10):
+        result = rules.fifth_decile_loses_most(_with(SHIFT, "deciles_pct", decile, ...))
+        assert result.verdict == "incomplete" and str(decile) in str(result.missing)
+
+
+@pytest.mark.parametrize("value", [-2e-9, 0, 5e-10, 2e-9])
+def test_claimed_directions(value):
+    n = _with(SHIFT, "deciles_pct", dict.fromkeys(range(1, 11), 2) | {5: -value})
+    assert rules.fifth_decile_loses_most(n).met is (value > 1e-9)
+    n = _with(SHIFT, "gini_rise", 10, {"market": value + .002 - 5e-10, "net": value})
+    assert rules.taxes_and_benefits_dampen(n, 10).met is (value > 1e-9)
+    for cell in SCENARIO["spread_b"]:
+        n = _with(SCENARIO, "spread_b", cell, "compressive", "with", value)
+        assert rules.wider_wages_raise_more(n).met is (value > 1e-9)
+
+
+@pytest.mark.parametrize("total", [-100, 0, 100])
+def test_fallback_does_not_claim_a_combined_loss(total):
+    n = _with(SHIFT, "states_b", "0.22", "TX", total + 3.5)
+    result = rules.states_without_income_tax_lose(n)
+    if total >= 0:
+        assert result.verdict == "change" and result.otherwise == "Give the figures, with no direction"
+    else:
+        assert result.verdict == "keep"
+
+
+@pytest.mark.parametrize("kind", ["bridge", "self-employment"])
+@pytest.mark.parametrize("path", [SWEEP, SCENARIOS])
+def test_companion_settings(tmp_path, kind, path):
+    def doc(letter):
+        return {"metadata": {"dataset_sha256": letter * 64, "country_model_version": "1",
+                             "budget_lab_version": "v1", "shock_revision": 2}}
+
+    run = doc("a")
+    other = doc("b")
+    published = _write(tmp_path, {path: doc("b")}) if kind == "bridge" else None
+    rules._check_settings(path, run, other, kind, published)
+    fields = ["country_model_version"]
+    if path == SCENARIOS:
+        fields.extend(["budget_lab_version", "shock_revision"])
+    for field in fields:
+        for value in ("other", ...):
+            with pytest.raises(ValueError, match=field):
+                rules._check_settings(path, run, _with(other, "metadata", field, value), kind, published)
+    if published:
+        with pytest.raises(ValueError, match="dataset_sha256"):
+            rules._check_settings(path, run, doc("c"), kind, published)
+
+
+@pytest.mark.parametrize("field", ["budget_lab_version", "shock_revision"])
+def test_bridge_rejects_other_scenario_inputs(scenario_places, field):
+    bridge = scenario_places["bridge"]
+    _edited(Path(bridge.where), SCENARIOS, lambda d: d["metadata"].update({field: "other"}))
+    with pytest.raises(ValueError, match=field):
+        rules.scenario_numbers(scenario_places["new"], bridge)
+
+
+def test_spread_requires_the_whole_as_run_table(tmp_path):
+    _complete_run(tmp_path)
+    place = _edited(tmp_path, rules.LARGE_GAINS,
+                    lambda doc: doc["multipliers"]["1.00"]["as_run"].pop("DC"))
+    result = rules.california_gains_most(rules.shift_numbers(place))
+    assert result.verdict == "incomplete" and "DC" in str(result.missing)
+
+
+def test_zero_is_its_own_sign():
+    def column(value):
+        return [rules.rapid_raises_revenue(
+            _with(SCENARIO, "revenue_b", "Rapid / proportional", "with", value))]
+
+    assert rules.changed_signs(column(-1), column(0), column(0))[0]["step"] == "model"
+    assert not rules.changed_signs(column(-5e-7), [], column(5e-7))
+
+
+def test_spread_check_can_change_the_verdict_alone():
+    keep = rules.new_york_loses(SHIFT)
+    change = rules.new_york_loses(_with(SHIFT, "states_gains_spread_b", "1.00", "NY", 1))
+    incomplete = rules.new_york_loses(_with(SHIFT, "states_gains_spread_b", {}))
+    assert keep.met and change.met
+    assert rules.depends_on_self_employment([keep], [change])[0]["key"] == keep.key
+    assert not rules.depends_on_self_employment([incomplete], [change])
+    assert not rules.depends_on_self_employment([change], [incomplete])
+
+
 def test_the_command_reports_and_flags_missing_results(tmp_path, capsys):
     run = tmp_path / "run"
     files = _made_up_run()
@@ -600,7 +727,7 @@ def test_the_command_reports_and_flags_missing_results(tmp_path, capsys):
     assert rules.main(["--run", str(run), "--self-employment", str(run), "--json", str(out)]) == 1
     printed = capsys.readouterr().out
     assert "policyengine-us 9.9.9" in printed and "policyengine-us 1.764.6" in printed
-    assert 'instead: "The middle deciles"' in printed
+    assert "instead: Give the figures, with no direction" in printed
     saved = json.loads(out.read_text())
     assert len(saved["results"]) == 22
     assert saved["depends_on_self_employment"] == []

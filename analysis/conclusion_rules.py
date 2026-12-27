@@ -55,6 +55,8 @@ own payroll taxes in its change::
         "states": {"AL": {"change_b": ..., "interval_95_b": [low, high]}, ...}},
      "1.00": {...}}}
 
+The intervals from ``join_units`` omit each state's own payroll taxes and can't stand in for this file.
+
 ``ai_scenarios_esi_1.00.json``: Rapid at a Medicaid multiplier of 1.0, in the
 shape of ``ai_scenarios.json``. Every run at another multiplier must record it as
 the sweep does, in ``metadata.policyengine_bundle.parameter_overrides``.
@@ -77,11 +79,14 @@ import json
 import math
 from dataclasses import asdict, dataclass, field
 
+from .accept_data_file import over
+from .upload import STATES
 from .compare_runs import (
-    PAYROLL, SCENARIOS, SWEEP, Place, check_same, own_payroll_taxes, run_identity,
+    PAYROLL, SCENARIOS, SWEEP, Place, check_record, check_same, own_payroll_taxes, run_identity, sign,
 )
 from .esi_sensitivity import DEFAULT_MULTIPLIER, PARAMETER
 
+NEUTRAL = "Give the figures, with no direction"
 KEEP, CHANGE, INCOMPLETE = "keep", "change", "incomplete"
 
 #: Amounts in $ billion, shares in percent, poverty in percentage points.
@@ -165,9 +170,9 @@ def clear_direction(interval):
     low, high = interval
     if not (math.isfinite(low) and math.isfinite(high) and low <= high):
         raise ValueError(f"not an interval: {interval}")
-    if low > 0:
+    if over(low):
         return "rises"
-    return "falls" if high < 0 else None
+    return "falls" if over(0, high) else None
 
 
 def leads_by(values, name):
@@ -202,7 +207,7 @@ def _read_multiplier(place, path, run):
     found = place.read_optional(path)
     if found is not None:
         _check_multiplier(found, MULTIPLIERS[1], path)
-        if run_identity(found) != run_identity(run):
+        if run_identity(found, path) != run_identity(run):
             raise ValueError(f"{path} has another engine or data file: not one run")
     return found
 
@@ -212,19 +217,6 @@ def _check_ten(document, what):
         raise ValueError(f"{what} must be at a 10% shift")
 
 
-def _with_check(result, checked, what, note):
-    """``result``, once a separate check has applied the same limit again.
-
-    ``checked`` is None if the check hasn't run. It can stop a keep, and it can't
-    rescue a sentence that already fails.
-    """
-    result.note = note
-    if checked is None:
-        result.missing.append(what)
-    result.verdict = CHANGE if checked is False else _verdict(result.met, result.missing)
-    return result
-
-
 # ----------------------------------------------------------------- income shift
 
 
@@ -232,13 +224,14 @@ def _state_nets(row, payroll):
     own = own_payroll_taxes(payroll, row)
     return {
         code: state["state_net_change_b"] + own[code]
-        for code, state in row["state_deltas"].items()
+        for code, state in row.get("state_deltas", {}).items() if code in own
     }
 
 
 def shift_numbers(place):
     """The numbers the income-shift rules read, from one run's files."""
     sweep = place.read(SWEEP)
+    run_identity(sweep, SWEEP)
     _check_multiplier(sweep, MULTIPLIERS[0], SWEEP)
     rows = {row["shift_pct"]: row for row in sweep["scenarios"]}
     facts = sweep["metadata"]["baseline_facts"]
@@ -261,18 +254,26 @@ def shift_numbers(place):
         "intervals_b": {},
         "alternatives_b": {},
     }
+    seen = set()
     for scenario in (facts.get("decile_impacts") or {}).get("scenarios", []):
         if scenario["shift_pct"] == 10:
-            numbers["deciles_pct"] = {
-                d["decile"]: d["pct_change"] for d in scenario["deciles"]
-            }
+            for row in scenario.get("deciles", []):
+                decile = row.get("decile")
+                if decile in seen:
+                    numbers.setdefault("decile_errors", []).append(f"duplicate decile {decile}")
+                seen.add(decile)
+                if type(decile) is not int or decile not in range(1, 11):
+                    numbers.setdefault("decile_errors", []).append(f"unexpected decile {decile}")
+                elif row.get("pct_change") is not None:
+                    numbers["deciles_pct"][decile] = row["pct_change"]
 
     raised = next(
         (r for r in (_read_multiplier(place, path, sweep) for path in MULTIPLIER_RUNS) if r), None
     )
-    raised = raised and next(r for r in raised["scenarios"] if r["shift_pct"] == 10)
+    raised = raised and next((r for r in raised["scenarios"] if r["shift_pct"] == 10), None)
     payroll = place.read_optional(PAYROLL)
-    if payroll:
+    if payroll is not None:
+        check_record(PAYROLL, payroll, sweep)
         numbers["states_b"]["0.22"] = _state_nets(ten, payroll)
         if raised:
             numbers["states_b"]["1.00"] = _state_nets(raised, payroll)
@@ -280,11 +281,18 @@ def shift_numbers(place):
     if spread:
         _check_ten(spread, LARGE_GAINS)
         for multiplier, found in spread["multipliers"].items():
-            for code, change in numbers["states_b"].get(multiplier, {}).items():
-                check_same(
-                    found["as_run"][code], change, f"{LARGE_GAINS}'s {code} change at {multiplier}"
+            as_run = found.get("as_run") or {}
+            if set(as_run) != STATES:
+                numbers.setdefault("spread_errors", []).append(
+                    f"as_run at {multiplier}: {sorted(STATES ^ set(as_run))}"
                 )
-            numbers["states_gains_spread_b"][multiplier] = found["states"]
+            for code, change in numbers["states_b"].get(multiplier, {}).items():
+                if code not in as_run:
+                    continue
+                check_same(
+                    as_run[code], change, f"{LARGE_GAINS}'s {code} change at {multiplier}"
+                )
+            numbers["states_gains_spread_b"][multiplier] = found.get("states") or {}
 
     if raised:
         numbers["alternatives_b"][MULTIPLIER_ALTERNATIVE] = raised["total_rev_change_b"]
@@ -295,6 +303,8 @@ def shift_numbers(place):
             drivers["base_total_rev_change_b"], ten["total_rev_change_b"], f"{DRIVERS}'s base case"
         )
         for name, row in drivers["alternatives"].items():
+            if name not in ALTERNATIVES:
+                raise ValueError(f"{DRIVERS}: unexpected alternative {name}")
             numbers["alternatives_b"][name] = row["total_rev_change_b"]
 
     sampling = place.read_optional(SAMPLING)
@@ -305,14 +315,23 @@ def shift_numbers(place):
             "1.00": raised["total_rev_change_b"] if raised else None,
         }
         for multiplier, found in sampling["multipliers"].items():
-            intervals = {"US": tuple(found["nation"]["interval_95_b"])}
-            if points[multiplier] is not None:
+            intervals = {}
+            nation = found.get("nation") or {}
+            if multiplier not in points:
+                raise ValueError(f"{SAMPLING}: unexpected multiplier {multiplier}")
+            if (nation.get("interval_95_b") is not None and nation.get("change_b") is not None
+                    and points[multiplier] is not None):
+                intervals["US"] = tuple(nation["interval_95_b"])
                 check_same(
                     found["nation"]["change_b"], points[multiplier],
                     f"{SAMPLING}'s national change at {multiplier}",
                 )
             nets = numbers["states_b"].get(multiplier, {})
-            for code, state in found["states"].items():
+            for code, state in (found.get("states") or {}).items():
+                if code == "US":
+                    raise ValueError(f"{SAMPLING}: US is not a state")
+                if state.get("interval_95_b") is None or state.get("change_b") is None:
+                    continue
                 if code in nets:
                     check_same(
                         state["change_b"], nets[code], f"{SAMPLING}'s {code} change at {multiplier}"
@@ -324,14 +343,14 @@ def shift_numbers(place):
 
 def classify_state(change, interval):
     """"loses", "gains" or "unclear"; None if only the interval is missing."""
-    if abs(change) <= LIMITS["state_change_b"]:
+    if not over(abs(change), LIMITS["state_change_b"]):
         return "unclear"
     if interval is None:
         return None
     direction = clear_direction(interval)
-    if direction != ("rises" if change > 0 else "falls"):
+    if direction != ("rises" if over(change) else "falls"):
         return "unclear"
-    return "gains" if change > 0 else "loses"
+    return "gains" if over(change) else "loses"
 
 
 def state_classes(numbers, multiplier):
@@ -352,58 +371,70 @@ def _states_are(numbers, multiplier, codes, wanted):
     for code in codes:
         if code not in nets:
             yield None
-        elif sign * nets[code] <= 0:
+        elif not over(sign * nets[code]):
             yield False
         else:
             yield None if classes[code] is None else classes[code] == wanted
 
 
 def _missing_states(numbers, multipliers):
-    return [
-        what
-        for multiplier in multipliers
-        for what, held in (
-            (f"state changes at a multiplier of {multiplier}", numbers["states_b"]),
-            (f"state sampling intervals at a multiplier of {multiplier}", numbers["intervals_b"]),
-        )
-        if not held.get(multiplier)
-    ]
+    missing = []
+    for m in multipliers:
+        for name, key in (("changes", "states_b"), ("sampling intervals", "intervals_b")):
+            codes = set(numbers[key].get(m, {}))
+            if key == "intervals_b":
+                codes.discard("US")
+            if codes != STATES:
+                missing.append(f"state {name} at {m}: {sorted(STATES ^ codes)}")
+    return missing
 
 
-def _holds_with_gains_spread(n, holds):
-    """Whether ``holds`` is true of the state changes with the largest gains spread out."""
-    spread = n["states_gains_spread_b"]
-    return every(holds(spread[m]) if m in spread else None for m in MULTIPLIERS)
+def _state_result(n, multipliers, key, conclusion, keep_if, otherwise, met, **more):
+    missing = _missing_states(n, multipliers)
+    if missing and (n["intervals_b"] or any(
+        set(n["states_b"].get(m, {})) != STATES for m in multipliers
+    )):
+        met = None
+    return _result(key, "shift", conclusion, keep_if, otherwise, met, missing=missing, **more)
 
 
 def _one_state(result, n, holds):
-    return _with_check(
-        result, _holds_with_gains_spread(n, holds), "check with the largest gains spread out",
-        LARGE_GAINS_NOTE,
-    )
+    spread = n["states_gains_spread_b"]
+    missing = list(n.get("spread_errors", []))
+    for m in MULTIPLIERS:
+        if m in spread and set(spread[m]) != STATES:
+            missing.append(f"gains spread at {m}: {sorted(STATES ^ set(spread[m]))}")
+    result.note = LARGE_GAINS_NOTE
+    result.missing.extend(missing)
+    if not all(m in spread for m in MULTIPLIERS):
+        result.missing.append("check with the largest gains spread out")
+    if result.missing:
+        result.verdict = INCOMPLETE
+    elif not all(holds(spread[m]) for m in MULTIPLIERS):
+        result.verdict = CHANGE
+    return result
 
 
 def governments_lose(n):
     base, alternatives = n["total_b"][10], n["alternatives_b"]
-    interval = n["intervals_b"].get("0.22", {}).get("US")
+    intervals = {m: n["intervals_b"].get(m, {}).get("US") for m in MULTIPLIERS}
     absent = [name for name in (*ALTERNATIVES, MULTIPLIER_ALTERNATIVE) if name not in alternatives]
-    above = sorted(name for name, total in alternatives.items() if total >= 0)
-    met = every([
-        base < 0,
-        not above,
-        None if absent else True,
-        None if interval is None else clear_direction(interval) == "falls",
-    ])
+    above = sorted(name for name, total in alternatives.items() if over(total))
+    missing = [f"national sampling interval at {m}" for m, v in intervals.items() if v is None]
+    met = None if missing or absent else (
+        over(0, base) and all(over(0, total) for total in alternatives.values())
+        and all(clear_direction(v) == "falls" for v in intervals.values())
+    )
     return _result(
         "governments_lose", "shift", "Governments lose at a 10% shift",
-        "below zero in the base case and every alternative",
-        "Rewrite the paper around a base case above zero" if base >= 0
-        else "Put the alternative above zero in the abstract",
+        "below zero in the base case and every alternative, with both intervals below zero",
+        "Rewrite the paper around a base case above zero" if over(base)
+        else "Put the alternative above zero in the abstract" if above else NEUTRAL,
         met, headline=base,
         numbers={"base_b": base, "alternatives_b": alternatives, "above_zero": above,
-                 "interval_95_b": interval},
+                 "interval_95_b": intervals},
         missing=[f"alternative: {name}" for name in absent]
-        + ([] if interval else ["national sampling interval"]),
+        + missing,
     )
 
 
@@ -414,29 +445,29 @@ def cost_changes_slowly(n):
     return _result(
         "cost_changes_slowly", "shift", "The cost per dollar changes slowly up to 50%",
         "the 10% and 50% rates differ by under 2 cents", 'Give both rates and drop "slowly"',
-        abs(cents[10] - cents[50]) < LIMITS["cost_rates_differ_cents"] if 50 in cents else None,
+        over(LIMITS["cost_rates_differ_cents"], abs(cents[10] - cents[50])) if 50 in cents else None,
         numbers={"cents_per_dollar": cents}, missing=[] if 50 in cents else ["the 50% shift"],
     )
 
 
 def lower_taxes_cost_more(n):
     total, taxes = n["total_b"][10], n["taxes_b"]
-    share = 100 * taxes / total if total < 0 else None
+    share = 100 * taxes / total if over(0, total) else None
     return _result(
         "lower_taxes_cost_more", "shift", "Lower taxes cost more than higher spending",
-        "taxes are over 55% of the loss", '"About equally", or the reverse',
-        share is not None and share > LIMITS["tax_share_of_loss_pct"],
+        "taxes are over 55% of the loss", NEUTRAL,
+        share is not None and over(share, LIMITS["tax_share_of_loss_pct"]),
         numbers={"taxes_b": taxes, "spending_b": taxes - total, "tax_share_pct": share},
     )
 
 
 def health_is_a_fifth(n):
     total = n["total_b"][10]
-    share = 100 * n["health_b"] / -total if total < 0 else None
+    share = 100 * n["health_b"] / -total if over(0, total) else None
     low, high = LIMITS["health_share_of_loss_pct"]
     return _result(
         "health_is_a_fifth", "shift", "Health is about a fifth of the loss",
-        "18% to 22%", "Print the share", share is not None and low <= share <= high,
+        "18% to 22%", NEUTRAL, share is not None and not (over(low, share) or over(share, high)),
         numbers={"health_b": n["health_b"], "health_share_pct": share},
     )
 
@@ -447,76 +478,78 @@ def states_lose_or_gain(n):
         kind: sorted(code for code, found in classes.items() if found == kind)
         for kind in ("loses", "gains", "unclear")
     }
-    small = [code for code in nets if abs(nets[code]) <= LIMITS["state_change_b"]]
+    small = [code for code in nets if not over(abs(nets[code]), LIMITS["state_change_b"])]
     tests = [None if found is None else found != "unclear" for found in classes.values()]
-    return _result(
-        "states_lose_or_gain", "shift", "Every state loses or gains",
+    return _state_result(
+        n, ("0.22",), "states_lose_or_gain", "Every state loses or gains",
         "each state's interval excludes zero and its change is over $20M",
         "Report clear losers, clear gainers and unclear, never one count of 51",
         every(tests) if tests else None,
         numbers={"below_zero": sum(v < 0 for v in nets.values()),
                  "above_zero": sum(v > 0 for v in nets.values()),
                  "within_20m": sorted(small), "clear": groups},
-        missing=_missing_states(n, ("0.22",)),
     )
 
 
 def new_york_loses(n):
     tests = [t for m in MULTIPLIERS for t in _states_are(n, m, ("NY",), "loses")]
-    changes = {m: n["states_b"][m]["NY"] for m in MULTIPLIERS if m in n["states_b"]}
-    result = _result(
-        "new_york_loses", "shift", "New York loses",
-        "a clear loser at multipliers 0.22 and 1.0", '"Close to break-even", with the range',
+    changes = {m: n["states_b"][m]["NY"] for m in MULTIPLIERS if "NY" in n["states_b"].get(m, {})}
+    result = _state_result(
+        n, MULTIPLIERS, "new_york_loses", "New York loses",
+        "a clear loser at multipliers 0.22 and 1.0", NEUTRAL,
         every(tests), headline=changes.get("0.22"),
-        numbers={"change_b": changes}, missing=_missing_states(n, MULTIPLIERS),
+        numbers={"change_b": changes},
     )
-    return _one_state(result, n, lambda states: states["NY"] < -LIMITS["state_change_b"])
+    return _one_state(result, n, lambda states: over(-LIMITS["state_change_b"], states["NY"]))
 
 
 def california_gains_most(n):
     tests = [t for m in MULTIPLIERS for t in _states_are(n, m, ("CA",), "gains")]
-    leads = {m: leads_by(n["states_b"][m], "CA") for m in MULTIPLIERS if m in n["states_b"]}
-    tests += [lead > LIMITS["california_lead_b"] for lead in leads.values()]
+    leads = {m: leads_by(n["states_b"][m], "CA") for m in MULTIPLIERS
+             if set(n["states_b"].get(m, {})) == STATES}
+    tests += [over(lead, LIMITS["california_lead_b"]) for lead in leads.values()]
     changes = {m: n["states_b"][m]["CA"] for m in leads}
-    result = _result(
-        "california_gains_most", "shift", "California gains most",
+    result = _state_result(
+        n, MULTIPLIERS, "california_gains_most", "California gains most",
         "a clear gainer at both multipliers, and ahead of the next state by over $0.5B",
-        '"Among the largest gainers"',
+        NEUTRAL,
         every(tests), headline=changes.get("0.22"),
-        numbers={"change_b": changes, "lead_b": leads}, missing=_missing_states(n, MULTIPLIERS),
+        numbers={"change_b": changes, "lead_b": leads},
     )
     return _one_state(
         result, n,
-        lambda states: states["CA"] > LIMITS["state_change_b"]
-        and leads_by(states, "CA") > LIMITS["california_lead_b"],
+        lambda states: over(states["CA"], LIMITS["state_change_b"])
+        and over(leads_by(states, "CA"), LIMITS["california_lead_b"]),
     )
 
 
 def states_without_income_tax_lose(n):
     nets = n["states_b"].get("0.22", {})
     changes = {code: nets[code] for code in NO_INCOME_TAX if code in nets}
-    return _result(
-        "states_without_income_tax_lose", "shift",
+    return _state_result(
+        n, ("0.22",), "states_without_income_tax_lose",
         "The eight states without a broad income tax lose",
-        "each is a clear loser", '"Together they lose"',
+        "each is a clear loser", NEUTRAL,
         every(_states_are(n, "0.22", NO_INCOME_TAX, "loses")),
         headline=sum(changes.values()) if changes else None,
         numbers={"change_b": changes,
                  "within_20m": sorted(c for c, v in changes.items()
-                                      if abs(v) <= LIMITS["state_change_b"])},
-        missing=_missing_states(n, ("0.22",)),
+                                      if not over(abs(v), LIMITS["state_change_b"]))},
     )
 
 
 def fifth_decile_loses_most(n):
     losses = {decile: -change for decile, change in n["deciles_pct"].items()}
-    lead = leads_by(losses, 5) if losses else None
+    missing = list(n.get("decile_errors", []))
+    if set(losses) != set(range(1, 11)):
+        missing.append(f"decile table at a 10% shift: {sorted(set(range(1, 11)) ^ set(losses))}")
+    lead = None if missing else leads_by(losses, 5)
     return _result(
         "fifth_decile_loses_most", "shift", "The fifth decile loses most, in percent",
-        "ahead by 0.5 points or more", '"The middle deciles"',
-        None if lead is None else lead >= LIMITS["decile_lead_points"],
+        "below zero and ahead by 0.5 points or more", NEUTRAL,
+        None if lead is None else over(losses[5]) and not over(LIMITS["decile_lead_points"], lead),
         numbers={"change_pct": n["deciles_pct"], "lead_points": lead},
-        missing=[] if losses else ["decile table at a 10% shift"],
+        missing=missing,
     )
 
 
@@ -526,9 +559,11 @@ def taxes_and_benefits_dampen(n, shift):
     return _result(
         f"taxes_and_benefits_dampen_{shift}", "shift",
         f"Taxes and benefits dampen the rise in inequality at a {shift}% shift",
-        "the net Gini rises by at least 0.002 less than the market Gini",
-        '"Rises about as much"',
-        None if rise is None else gap >= LIMITS["gini_gap"], headline=gap,
+        "both Ginis rise and the net Gini rises by at least 0.002 less",
+        NEUTRAL,
+        None if rise is None else (
+            over(rise["market"]) and over(rise["net"]) and not over(LIMITS["gini_gap"], gap)
+        ), headline=gap,
         numbers={"gap": gap}, missing=[] if rise else [f"the {shift}% shift"],
     )
 
@@ -541,7 +576,7 @@ def one_assumption_matters_most(n):
     if not absent:
         first = max(effects, key=effects.get)
         lead = leads_by(effects, first)
-        met = lead > LIMITS["driver_lead_b"]
+        met = over(lead, LIMITS["driver_lead_b"])
     return _result(
         "one_assumption_matters_most", "shift", "One assumption matters most",
         "its effect leads the next by over $5B", "List them", met,
@@ -614,9 +649,30 @@ def budget_lab_numbers(run):
     }
 
 
-def scenario_numbers(place, bridge=None):
+def _check_settings(path, run, other, kind, published=None):
+    engine, data = run_identity(run, path)
+    other_engine, other_data = run_identity(other, f"{kind} {path}")
+    if kind == "bridge" and (engine != other_engine or data == other_data):
+        field = "country_model_version" if engine != other_engine else "dataset_sha256"
+        raise ValueError(f"{path}: {field}: the bridge must be the same engine on another data file")
+    if engine != other_engine:
+        raise ValueError(f"{kind} {path}: country_model_version differs")
+    if path == SCENARIOS:
+        for key in ("budget_lab_version", "shock_revision"):
+            expected = run["metadata"].get(key)
+            if expected in (None, "") or other["metadata"].get(key) != expected:
+                raise ValueError(f"{kind} {path}: {key} missing or different")
+    if published and other_data != run_identity(published.read(path), path)[1]:
+        raise ValueError(f"{kind} {path}: dataset_sha256 differs from the published run")
+
+
+def scenario_numbers(place, bridge=None, published=None):
     """The numbers the 2030 rules read. ``bridge`` holds the earlier data file's run."""
     run = place.read(SCENARIOS)
+    run_identity(run, SCENARIOS)
+    earlier = bridge and bridge.read(SCENARIOS)
+    if earlier is not None:
+        _check_settings(SCENARIOS, run, earlier, "bridge", published)
     rows, baseline = _by_label(run), run["baseline"]["spm_poverty_rate"]
     points = {label: 100 * (row["spm_poverty_rate"] - baseline) for label, row in rows.items()}
     (unrealized,) = [
@@ -638,11 +694,6 @@ def scenario_numbers(place, bridge=None):
             f"{SCENARIO_SAMPLING}'s poverty change",
         )
         numbers["poverty_interval"] = tuple(sampling["interval_95_points"])
-    earlier = bridge and bridge.read(SCENARIOS)
-    if earlier:
-        (engine, data), (new_engine, new_data) = run_identity(earlier), run_identity(run)
-        if engine != new_engine or data == new_data:
-            raise ValueError("the bridge must be the same engine on another data file")
     for name, where, base in (("new", place, run), ("bridge", bridge, earlier)):
         if base:
             _check_multiplier(base, MULTIPLIERS[0], f"the {name} file's run")
@@ -662,7 +713,7 @@ def rapid_raises_revenue(n):
     main = revenue.get("with")
     return _result(
         "rapid_raises_revenue", "scenarios", "Rapid with the forecast shift raises net revenue",
-        "above zero", "New first finding", None if main is None else main > 0, headline=main,
+        "above zero", "New first finding", None if main is None else over(main), headline=main,
         numbers={"revenue_b": revenue}, missing=[] if main is not None else [NO_HEALTH],
     )
 
@@ -672,19 +723,23 @@ def _share_kept(n, measure):
     fixed = n["revenue_b"]["Rapid / shares fixed"].get(measure)
     if kept is None or fixed is None:
         return None
-    return 100 * kept / fixed if fixed > 0 else math.nan
+    return 100 * kept / fixed if over(fixed) else None
 
 
 def shift_takes_half(n):
     share = {m: _share_kept(n, m) for m in MEASURES}
     low, high = LIMITS["revenue_gain_kept_pct"]
     main = share["with"]
+    fixed = n["revenue_b"]["Rapid / shares fixed"].get("with")
     return _result(
         "shift_takes_half", "scenarios",
         "The shift takes back about half of Rapid's revenue gain",
-        "40% to 60% kept", "Print the share",
-        None if main is None else low <= main <= high,
-        numbers={"kept_pct": share}, missing=[] if main is not None else [NO_HEALTH],
+        "40% to 60% kept", NEUTRAL,
+        False if fixed is not None and not over(fixed) else (
+            None if main is None else not (over(low, main) or over(main, high))
+        ),
+        numbers={"kept_pct": share},
+        missing=[NO_HEALTH] if fixed is None or "with" not in n["revenue_b"]["Rapid / proportional"] else [],
     )
 
 
@@ -692,8 +747,8 @@ def poverty_falls_slightly(n):
     interval, change = n["poverty_interval"], n["poverty_points"]["Rapid / proportional"]
     return _result(
         "poverty_falls_slightly", "scenarios", "Poverty falls slightly with the shift",
-        "the interval excludes zero", '"Changes little", and out of the opening',
-        change < 0 and (None if interval is None else clear_direction(interval) == "falls"),
+        "the interval excludes zero", NEUTRAL,
+        over(0, change) and (None if interval is None else clear_direction(interval) == "falls"),
         headline=change,
         numbers={"change_points": change, "interval_95_points": interval},
         missing=[] if interval else ["poverty sampling interval"],
@@ -707,7 +762,7 @@ def poverty_follows_wage_spread(n):
         "poverty_follows_wage_spread", "scenarios",
         "Poverty falls if wages narrow and rises if they widen",
         "opposite signs, each at least 0.5 points", "Rewrite the finding",
-        changes["compressive"] <= -limit and changes["expansive"] >= limit,
+        not over(changes["compressive"], -limit) and not over(limit, changes["expansive"]),
         numbers={"change_points": changes},
     )
 
@@ -729,18 +784,25 @@ def wider_wages_raise_more(n):
         for measure in MEASURES
     }
     main = leads["with"]
-    met = every(None if cell not in main else main[cell] > limit for cell in wanted)
+
+    def both_rise(cell):
+        return all(over(n["spread_b"][cell][case]["with"]) for case in ("compressive", "expansive"))
+
+    met = every(None if cell not in main else both_rise(cell) and over(main[cell], limit)
+                for cell in wanted)
     opposite = sorted(
         cell for cell, lead in main.items()
         if cell in leads["without"] and lead * leads["without"][cell] < 0
     )
-    reversed_everywhere = len(main) == len(wanted) and all(v < -limit for v in main.values())
+    reversed_everywhere = all(
+        cell in main and both_rise(cell) and over(-limit, main[cell]) for cell in wanted
+    )
     return _result(
         "wider_wages_raise_more", "scenarios", "Revenue rises more if wages widen",
-        "the two differ by over $20B, in the same order, on both files and at "
+        "both rise and the wider case leads by over $20B on both files and at "
         "multipliers 0.22 and 1.0",
         "Revenue rises more if wages narrow" if reversed_everywhere
-        else '"The spread of wages changes revenue little"',
+        else NEUTRAL,
         met, headline=main.get("new file, 0.22"),
         numbers={"wider_less_narrower_b": leads, "measures_disagree": opposite},
         missing=[f"{cell}, {NO_HEALTH}" for cell in wanted if cell not in main],
@@ -755,8 +817,8 @@ def revenue_rises_unrealized(n):
         "revenue_rises_unrealized", "scenarios",
         "Revenue still rises if no new capital income is realized",
         "over $10B",
-        '"Falls"' if main is not None and main < -limit else '"Close to zero"',
-        None if main is None else main > limit, headline=main,
+        '"Falls"' if main is not None and over(-limit, main) else '"Close to zero"',
+        None if main is None else over(main, limit), headline=main,
         numbers={"revenue_b": n["unrealized_b"]}, missing=[] if main is not None else [NO_HEALTH],
     )
 
@@ -768,8 +830,8 @@ def slow_has_a_direction(n):
     return _result(
         "slow_has_a_direction", "scenarios",
         "Revenue rises or falls in the Slow scenarios with the shift",
-        "over $10B from zero", '"Close to zero", with no direction',
-        every(None if v is None else abs(v) > limit for v in main.values()),
+        "over $10B from zero", NEUTRAL,
+        every(None if v is None else over(abs(v), limit) for v in main.values()),
         numbers={"revenue_b": revenue},
         missing=[] if None not in main.values() else [NO_HEALTH],
     )
@@ -780,7 +842,7 @@ def totals_exceed_budget_lab(n):
     return _result(
         "totals_exceed_budget_lab", "scenarios", "Our totals exceed the Budget Lab's",
         "all three above zero", "State each",
-        excess and all(v > 0 for v in excess.values()),
+        excess and all(over(v) for v in excess.values()),
         numbers={"excess_pct": excess}, missing=[] if excess else [NO_BUDGET_LAB],
     )
 
@@ -789,8 +851,8 @@ def gap_is_tax_on_capital(n):
     found, gap, share, met = n["budget_lab"], None, None, None
     if found:
         gap = found["gap_b"]
-        share = 100 * found["capital_tax_gap_b"] / gap if gap > 0 else None
-        met = share is not None and share >= LIMITS["capital_tax_share_of_gap_pct"]
+        share = 100 * found["capital_tax_gap_b"] / gap if over(gap) else None
+        met = share is not None and not over(LIMITS["capital_tax_share_of_gap_pct"], share)
     return _result(
         "gap_is_tax_on_capital", "scenarios",
         "Nearly all of that gap is tax on capital income, with the wage spread unchanged",
@@ -817,10 +879,12 @@ def scenario_results(numbers):
 # ---------------------------------------------------------------------- output
 
 
-def results(place, bridge=None):
+def results(place, bridge=None, published=None):
+    if bridge:
+        _check_settings(SWEEP, place.read(SWEEP), bridge.read(SWEEP), "bridge", published)
     return [
         *shift_results(shift_numbers(place)),
-        *scenario_results(scenario_numbers(place, bridge)),
+        *scenario_results(scenario_numbers(place, bridge, published)),
     ]
 
 
@@ -830,24 +894,25 @@ def changed_signs(published, bridge, new):
     found = []
     for key, now in columns[2].items():
         before, between = columns[0].get(key), columns[1].get(key)
-        if before is None or now is None or (before > 0) == (now > 0):
+        if before is None or now is None or sign(before) == sign(now):
             continue
         step = "unknown: no bridge figure"
         if between is not None:
-            step = "data" if (between > 0) == (before > 0) else "model"
+            step = "data" if sign(between) == sign(before) else "model"
         found.append({"key": key, "published": before, "bridge": between, "new": now, "step": step})
     return found
 
 
 def depends_on_self_employment(found, test):
-    """Rules whose limit is met in the run and not in the test, or the other way round.
+    """Rules whose complete verdicts differ between the run and the test.
 
     The test holds fewer files than the run, so rules it can't answer are left out.
     """
-    met = {result.key: result.met for result in test}
+    verdicts = {r.key: r.verdict for r in test if r.verdict != INCOMPLETE}
     return [
-        {"key": r.key, "conclusion": r.conclusion, "met": r.met, "met_in_test": met[r.key]}
-        for r in found if None not in (r.met, met[r.key]) and r.met != met[r.key]
+        {"key": r.key, "conclusion": r.conclusion, "met": r.verdict == KEEP,
+         "met_in_test": verdicts[r.key] == KEEP}
+        for r in found if r.verdict != INCOMPLETE and verdicts.get(r.key, r.verdict) != r.verdict
     ]
 
 
@@ -900,13 +965,17 @@ def main(argv=None):
     parser.add_argument("--json")
     args = parser.parse_args(argv)
     run, bridge = Place(args.run), args.bridge and Place(args.bridge)
-    found = results(run, bridge)
+    published = args.published and Place(args.published)
+    found = results(run, bridge, published)
     signs, depends = [], []
     if args.self_employment:
-        depends = depends_on_self_employment(found, results(Place(args.self_employment)))
+        test = Place(args.self_employment)
+        for path in (SWEEP, SCENARIOS):
+            _check_settings(path, run.read(path), test.read(path), "self-employment")
+        depends = depends_on_self_employment(found, results(test))
     if args.published:
         signs = changed_signs(
-            results(Place(args.published)), results(bridge) if bridge else [], found
+            results(published), results(bridge) if bridge else [], found
         )
     print(f"{run.stamp(SWEEP)}\n{run.stamp(SCENARIOS)}\n")
     print(report(found, signs, depends))
