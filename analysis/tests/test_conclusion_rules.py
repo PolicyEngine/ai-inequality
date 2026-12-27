@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from analysis import conclusion_rules as rules
+from analysis import conclusion_rules as rules, join_scenario_units
 from analysis.compare_runs import PAYROLL, SCENARIOS, STATE_PAYROLL, SWEEP, Place
 from analysis.upload import STATES as ALL_STATES
 
@@ -533,6 +533,37 @@ def test_a_poverty_interval_from_another_run_is_refused(scenario_places):
     _write(Path(scenario_places["new"].where), {rules.SCENARIO_SAMPLING: sampling})
     with pytest.raises(ValueError, match="not one run"):
         rules.scenario_numbers(scenario_places["new"])
+
+
+def _joined_intervals(run, change, keys=("Rapid / compressive", "Rapid / proportional")):
+    """What ``join_scenario_units`` writes for a run in groups of states."""
+    keys = [f"grid:{label}" for label in keys]
+    joined = copy.deepcopy(run)
+    joined["metadata"]["state_groups"] = {"units": [{"key": key} for key in ("baseline", *keys)]}
+    saved = [{"key": key, "interval": {"poverty": {
+        "change_points": change, "interval_95_points": [change - n, change + n],
+    }}} for n, key in enumerate(keys, 1)]
+    return json.loads(json.dumps(join_scenario_units.interval_file(saved, joined)))
+
+
+def test_a_run_in_groups_gives_its_poverty_interval(scenario_places):
+    """Its own file comes first, and the older one can't stand in for a missing unit."""
+    place = scenario_places["new"]
+    run = place.read(SCENARIOS)
+    change = rules.scenario_numbers(place)["poverty_points"]["Rapid / proportional"]
+
+    def interval(document):
+        _write(Path(place.where), {rules.SCENARIO_INTERVALS: document})
+        return rules.scenario_numbers(place)["poverty_interval"]
+
+    assert interval(_joined_intervals(run, change)) == (change - 2, change + 2)
+    assert interval(_joined_intervals(run, change, ["Rapid / compressive"])) is None
+    with pytest.raises(ValueError, match="ai_scenarios_intervals.json's poverty change"):
+        interval(_joined_intervals(run, change + 0.1))
+    other = _joined_intervals(run, change)
+    other["metadata"]["policyengine_bundle"]["runtime_dataset_sha256"] = "0" * 64
+    with pytest.raises(ValueError, match="ai_scenarios_intervals.json: .*not one run"):
+        interval(other)
 
 
 @pytest.mark.parametrize("edit", [

@@ -530,7 +530,7 @@ the engine, use the following commands.
 
 ```bash
 python -m analysis.join_scenario_units OUT/ai_scenarios.json OUT/units/*.json \
-  --transfer-output OUT/transfer_detail.json --intervals-output OUT/intervals.json
+  --transfer-output OUT/transfer_detail.json --intervals-output OUT/ai_scenarios_intervals.json
 python -m analysis.compute_state_exposure --scenarios OUT/ai_scenarios.json \
   --baseline-unit OUT/units/baseline.json --output OUT/state_exposure.json --website-output none
 ```
