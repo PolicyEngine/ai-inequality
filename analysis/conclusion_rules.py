@@ -63,7 +63,7 @@ the sweep does, in ``metadata.policyengine_bundle.parameter_overrides``.
 
 ``ai_scenarios_intervals.json``: what ``join_scenario_units --intervals-output``
 writes. The poverty rule reads its interval for Rapid with the forecast shift. A
-run without the file can give that interval in ``data_sensitivity.json``.
+run of the whole file gives that interval in ``data_sensitivity.json`` instead.
 
 ``large_gains_check.json``: each state's change at a 10% shift, with its own
 payroll taxes, once the few largest records' capital gains are spread over more
@@ -698,14 +698,22 @@ def _check_settings(path, run, other, kind, published=None):
 
 def _poverty_interval(place, run, change):
     """The interval of Rapid's poverty change with the forecast shift, if the run has one."""
-    path, joined = SCENARIO_INTERVALS, place.read_optional(SCENARIO_INTERVALS)
-    if joined is not None:
-        check_record(path, joined, run, new=True)
-        found = next((unit["poverty"] for unit in joined["intervals"]
+    grouped = "state_groups" in run["metadata"]
+    path = SCENARIO_INTERVALS if grouped else SCENARIO_SAMPLING
+    document = place.read_optional(path)
+    if document is None:
+        return None
+    if grouped:
+        # The join copies the run's record, so any difference means another run.
+        record = {**run["metadata"], "year": run["year"]}
+        for name, value in {**document["metadata"], "year": document["year"]}.items():
+            if name not in record or record[name] != value:
+                raise ValueError(f"{path}: {name} differs: not one run")
+        found = next((unit["poverty"] for unit in document["intervals"]
                       if unit["key"] == "grid:Rapid / proportional"), None)
     else:
-        path = SCENARIO_SAMPLING
-        found = (place.read_optional(path) or {}).get("sampling")
+        check_record(path, document, run)
+        found = document.get("sampling")
     if not found:
         return None
     check_same(found["change_points"], change, f"{path}'s poverty change")
