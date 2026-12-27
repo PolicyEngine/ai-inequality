@@ -306,3 +306,12 @@ def test_a_refused_unit_names_its_file_and_no_amount(tmp_path):
     with pytest.raises(ValueError, match="rapid.json") as error:
         joining.main([str(tmp_path / "ai_scenarios.json"), str(path)])
     assert "12345" not in str(error.value)
+
+
+def test_a_scenario_s_interval_needs_no_payroll_block():
+    codes = sorted(upload.STATES)
+    columns = {name: np.ones(len(codes)) for name in unit.shared.INTERVAL_COLUMNS}
+    columns |= {"survey_household": np.arange(len(codes)), "state": codes}
+    interval = unit.interval_summary(columns)
+    upload.check(interval, upload.AI_INTERVAL)
+    assert upload.missing(interval, upload.AI_INTERVAL, "interval") == []

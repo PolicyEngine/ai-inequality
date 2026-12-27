@@ -666,16 +666,25 @@ def _interval_and_levels():
         "results": {"people_in_poverty": 10.0, "people": 100.0},
         "components": components,
         "states": {"CA": state, "NY": state},
+        "payroll_states": {code: dict.fromkeys(run_unit.OWN_PAYROLL, 0.0) for code in ("CA", "NY")},
     }
     after = {
         "results": {"people_in_poverty": 12.0, "people": 100.0},
         "components": {**components, "employer_payroll_tax": 5e9},
+        "payroll_states": {
+            "CA": dict.fromkeys(run_unit.OWN_PAYROLL, 1e9),
+            "NY": before["payroll_states"]["NY"],
+        },
         "states": {
             "CA": {**state, "household_state_tax_before_refundable_credits": 2e9},
             "NY": state,
         },
     }
     interval = {
+        "states_with_payroll": {
+            "CA": {"state_net_change_with_payroll_b": 5.0},
+            "NY": {"state_net_change_with_payroll_b": 0.0},
+        },
         "revenue": {"total_rev_change_b": 5.0},
         "poverty": {"baseline_poverty_percent": 10.0, "change_points": 2.0},
         "states": {"CA": {"state_net_change_b": 2.0}, "NY": {"state_net_change_b": 0.0}},
@@ -716,6 +725,8 @@ def test_a_household_s_net_revenue_counts_each_program_once(credit_in_lines, mon
     [
         (lambda i: i["revenue"].update(total_rev_change_b=5.00001), "revenue change: the house"),
         (lambda i: i["states"]["CA"].update(state_net_change_b=1.9), "CA change: the house"),
+        (lambda i: i["states_with_payroll"]["CA"].update(state_net_change_with_payroll_b=2.0),
+         "CA change with payroll"),
         (lambda i: i["states"].pop("NY"), "covers other states"),
         (lambda i: i["poverty"].update(baseline_poverty_percent=10.1), "poverty rate"),
         (lambda i: i["poverty"].update(change_points=-2.0), "poverty change"),
@@ -818,7 +829,8 @@ def test_a_field_the_lists_lack_stops_the_first_group_at_its_first_level(
 ):
     levels = []
 
-    def simulate_level(simulate, level, national):
+    def simulate_level(simulate, level, national, intervals):
+        assert not intervals
         levels.append(level)
         sums = {"components": {"snap": 1.0}, "states": {"CA": {"snap": 1.0}}}
         (sums[part] if part == "components" else sums[part]["CA"])["new_credit"] = 1.0
@@ -887,6 +899,32 @@ def _interval_columns(n=400, seed=1):
         "revenue_change": r.normal(-1e6, 5e6, n),
         "state_net_change": r.normal(-1e5, 1e6, n),
     }
+
+
+def test_payroll_uses_the_same_survey_households_and_preserves_every_other_field():
+    columns = _interval_columns()
+    original = sampling_interval.summary(columns, draws=200, seed=7)
+    assert "states_with_payroll" not in original
+    columns["payroll_change"] = np.random.default_rng(3).normal(0, 1e6, 400)
+    found = sampling_interval.summary(columns, draws=200, seed=7)
+    states = found.pop("states_with_payroll")
+    assert found == original
+
+    frame = pd.DataFrame(columns)
+    people = frame.groupby("survey_household").people.sum()
+    total = frame.state_net_change + frame.payroll_change
+    by_state = total.groupby([frame.survey_household, frame.state]).sum().unstack(fill_value=0)
+    assert set(states) == set(by_state)
+    rng = np.random.default_rng(7)
+    samples = []
+    for _ in range(200):
+        rows = rng.integers(0, len(people), len(people))
+        samples.append(by_state.iloc[rows].sum() / people.iloc[rows].sum() * people.sum() / 1e9)
+    for code, row in states.items():
+        values = pd.DataFrame(samples)[code]
+        assert row["state_net_change_with_payroll_b"] == pytest.approx(by_state[code].sum() / 1e9)
+        assert row["standard_error_b"] == pytest.approx(values.std())
+        assert row["interval_95_b"] == pytest.approx(np.percentile(values, [2.5, 97.5]))
 
 
 def test_the_interval_repeats_a_plain_resampling():
@@ -1011,6 +1049,8 @@ def _with_an_interval(unit):
     interval["poverty"].update(baseline_poverty_percent=100.0, change_points=0.0)
     for state in interval["states"].values():
         state["state_net_change_b"] = 0.0
+    for state in interval["states_with_payroll"].values():
+        state["state_net_change_with_payroll_b"] = 0.0
     return {**unit, "interval": interval}
 
 
@@ -1187,6 +1227,9 @@ def _with(value, *path):
             _with(3.0, "interval", "revenue", "total_rev_change_b"),
             "interval: revenue change: the households add up to another amount",
         ),
+        (_without("interval", "states_with_payroll"), "interval: states_with_payroll is missing"),
+        (_with(3.0, "interval", "states_with_payroll", "CA", "state_net_change_with_payroll_b"),
+         "interval: CA change with payroll"),
         (_with(3.0, "interval", "states", "CA", "state_net_change_b"), "interval: CA change"),
         (_without("income_charts", "net", "components", 3), "net.components (rows) isn't"),
         (_with("Wages", "income_charts", "market", "components", 0, "label"), "[0].label isn't"),

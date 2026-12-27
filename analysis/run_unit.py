@@ -13,7 +13,8 @@ JSON file of totals. ``join_units`` turns the units into the sweep's files.
 
 ``--constants`` is ``national_constants``'s output for the same file, engine,
 code and horizon. ``--intervals`` needs level 0 and one shift in the unit,
-because it compares each person in the two.
+because it compares each person in the two. It reports state intervals both
+with and without the state's own payroll taxes.
 
 It refuses to write a file if the groups' income misses the first pass's, if a
 household is missing or repeated, if a formula ranked households or chose its
@@ -58,7 +59,7 @@ from .labor_capital_shift import _apply_shift
 from .metrics import distribution_measures, result_series, result_sums, weighted_series
 from .policyengine_runtime import parse_parameter_overrides, run_with_deep_stack
 from .run_record import ROOT
-from .state_payroll_by_state import totals_by_state
+from .state_payroll_by_state import OWN_PAYROLL, totals_by_state
 
 #: Formulas in policyengine-us that add up or rank across households, as its own
 #: ``POPULATION_AGGREGATE_VARIABLES`` lists them. The Medicaid ones add up
@@ -187,6 +188,22 @@ def interval_columns(before, after):
     }
 
 
+def own_payroll(sim):
+    """Each household's payroll taxes that its state and locality levy, in dollars."""
+    return sum(
+        np.asarray(sim.calculate(name, map_to="household", period=YEAR), dtype=float)
+        for name in OWN_PAYROLL
+    )
+
+
+def shift_interval_columns(before, after):
+    """``interval_columns``, with the change in the state's own payroll taxes."""
+    return {
+        **interval_columns(before, after),
+        "payroll_change": (after["payroll"] - before["payroll"]) * before["weight"],
+    }
+
+
 def chart_columns(sim):
     """The baseline income charts' columns, one entry per household."""
     from .income_distribution_breakdown import _net_component_frame
@@ -197,7 +214,7 @@ def chart_columns(sim):
     return {f"chart_{name}": frame[name].to_numpy() for name in frame.columns}
 
 
-def _simulate_level(simulate, level, national):
+def _simulate_level(simulate, level, national, intervals):
     """One level's sums and columns from one group, in the order the sweep calculates them.
 
     Returns ``(unshifted simulation, sums, columns)``. ``level`` is a whole percent.
@@ -229,7 +246,10 @@ def _simulate_level(simulate, level, national):
         "medicaid_relative_index_max_abs_diff": drift,
         "capital_income": national_constants.positive_totals(branch, CAPITAL_INCOME_VARS, YEAR),
     }
-    return sim, sums, household_columns(branch, frame)
+    columns = household_columns(branch, frame)
+    if intervals:
+        columns["payroll"] = own_payroll(branch)
+    return sim, sums, columns
 
 
 def run_group(task):
@@ -260,7 +280,7 @@ def _run_group(task):
     kept = {}
     with branch_arrays.sharing_where_ported():
         for level in task["levels"]:
-            sim, sums, own = _simulate_level(simulate, level, national)
+            sim, sums, own = _simulate_level(simulate, level, national, task["intervals"])
             saved["levels"][str(level)] = sums
             if "metadata" not in saved:
                 saved["metadata"] = compute_shift_sweep._metadata(sim, facts={})
@@ -284,7 +304,7 @@ def _run_group(task):
             del sim, own
             gc.collect()
     if task["intervals"]:
-        columns.update(interval_columns(*(kept[level] for level in task["levels"])))
+        columns.update(shift_interval_columns(*(kept[level] for level in task["levels"])))
     np.savez(task["columns"], **columns)
     with open(task["sums"], "w") as out:
         json.dump(saved, out)
@@ -424,6 +444,13 @@ def check_interval_measures_the_line(interval, before, after):
         after["states"], before["states"]
     ).items():
         expected[f"{code} change"] = row["state_net_change_b"]
+        payroll = sum(
+            (after["payroll_states"][code][name] - before["payroll_states"][code][name]) / 1e9
+            for name in OWN_PAYROLL
+        )
+        expected[f"{code} change with payroll"] = row["state_net_change_b"] + payroll
+    for code, state in interval.get("states_with_payroll", {}).items():
+        measured[f"{code} change with payroll"] = state["state_net_change_with_payroll_b"]
     for code, state in interval["states"].items():
         measured[f"{code} change"] = state["state_net_change_b"]
     compare_interval(expected, measured)
@@ -592,7 +619,10 @@ def assemble(plan, constants, levels, groups, intervals=False, keep_pooled=None)
         unit["interval"] = {
             "shift_pct": max(levels),
             **sampling_interval.summary(
-                {name: columns[name] for name in ("survey_household", *INTERVAL_COLUMNS)}
+                {
+                    name: columns[name]
+                    for name in ("survey_household", *INTERVAL_COLUMNS, "payroll_change")
+                }
             ),
         }
         check_interval_measures_the_line(unit["interval"], *unit["levels"])
