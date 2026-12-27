@@ -607,8 +607,15 @@ SETTINGS = {
     **dict.fromkeys(("labor_income_vars", "capital_income_vars", "labor_stored_inputs_set",
                      "related_inputs_set"), INCOME_VARIABLES),
 }
-#: The sums of ``compute_ai_scenarios.baseline_sums``, then ``scenario_sums``.
+#: ``compute_transfer_detail.program_totals``: national sums of the engine's programs and
+#: aggregates, and the credit totals as that function defines them.
+PROGRAM_NAME = Match(r"(?!.*\d{5})[a-z][a-z0-9_]{0,150}", "a program name")
+PROGRAM_TOTALS = Map(PROGRAM_NAME, NUMBER, 120)
+PROGRAM_LISTS = dict.fromkeys(("benefit_programs", "health_programs"), Rows(PROGRAM_NAME, 60, 1))
+#: The sums of ``compute_ai_scenarios.baseline_sums``, then ``scenario_sums``, each with
+#: the program totals that ``run_scenario_unit`` adds.
 BASE_SUMS = {
+    "program_totals": PROGRAM_TOTALS,
     "metrics": LEVEL["results"], "revenue": COMPONENTS, "removed_b": NUMBER,
     "flags": MATCH_GROUPS, "context": {"factors": FACTORS, "wages": WAGES},
 }
@@ -617,16 +624,26 @@ AI_SUMS = {
     "shock": {**SHOCK, "labor_power_change": NUMBER},
     "factors": FACTORS, "wages": WAGES,
 }
-#: What those two return beside their sums, once the groups are joined.
-BASE_OTHER = {"states": LEVEL["states"], "cap": NUMBER, "drift": NUMBER,
-              "distribution": LEVEL["distribution"]}
-AI_OTHER = {**BASE_OTHER, "local_lines": FLAG, "counted_once": COUNTED, "settings": SETTINGS}
+#: What those two return beside their sums, once the groups are joined. For the baseline,
+#: ``run_scenario_unit`` adds ``local_lines`` and the two lists of programs.
+COMMON_OTHER = {"states": LEVEL["states"], "cap": NUMBER, "drift": NUMBER,
+                "distribution": LEVEL["distribution"], "local_lines": FLAG}
+AI_OTHER = {**COMMON_OTHER, "counted_once": COUNTED, "settings": SETTINGS}
+BASE_OTHER = {**COMMON_OTHER, **PROGRAM_LISTS}
 AI_KEYS = _texts("key checkpoint_key")
+#: A scenario's sampling interval, on the revenue that counts health coverage and TANF.
+AI_INTERVAL = {
+    **{k: v for k, v in INTERVAL.items() if k != "shift_pct"},
+    "revenue": _numbers("total_rev_change_with_health_b standard_error_b") | {"interval_95_b": RANGE},
+    "states": By(STATES, _numbers("state_net_change_with_health_and_tanf_b standard_error_b")
+                 | {"interval_95_b": RANGE}),
+}
 #: ``run_scenario_unit``'s file, for the baseline or a scenario.
 AI_UNIT = {
     **AI_KEYS, "study": TEXT, **_numbers("year dataset_end_year"),
+    "interval": AI_INTERVAL,
     "groups": UNIT["groups"], "metadata": AI_METADATA, "constants": AI_CONSTANTS,
-    "sums": {**BASE_SUMS, **AI_SUMS}, "other": AI_OTHER,
+    "sums": {**BASE_SUMS, **AI_SUMS}, "other": {**BASE_OTHER, **AI_OTHER},
 }
 #: What one group's process leaves for ``run_scenario_unit``, beside its households.
 AI_GROUP = {k: AI_UNIT[k] for k in ("metadata", "sums", "other")}
@@ -702,6 +719,29 @@ AI_SCENARIOS = {
         "realization": Rows(AI_ROW, 60),
         "capital_scope_excluding_retirement": Rows(AI_ROW, 60),
     },
+}
+
+
+#: What ``join_scenario_units --intervals-output`` writes.
+AI_INTERVALS = {
+    "year": NUMBER, "metadata": AI_SCENARIOS["metadata"],
+    "intervals": Rows({"key": TEXT, **AI_INTERVAL}, 60, 1),
+}
+#: What ``join_scenario_units --transfer-output`` writes, as ``compute_transfer_detail`` does.
+AI_TRANSFERS = {
+    "year": NUMBER,
+    "metadata": {
+        **{k: AI_SCENARIOS["metadata"][k] for k in (
+            "run_date", "budget_lab_version", "shock_revision", "policyengine_version",
+            "country_model_version", "dataset_uri", "dataset_sha256", "certified_data_build_id",
+            "certified_data_artifact_sha256", "legacy_input_renames", "net_income_excluded_benefits",
+            "branch_arrays", "runtime_fingerprint", "state_groups",
+        )},
+        **PROGRAM_LISTS, "benefit_programs_sum_residual_b": NUMBER, "note": TEXT,
+    },
+    "baseline_totals": PROGRAM_TOTALS,
+    "scenarios": dict.fromkeys(("compressive", "proportional", "expansive"),
+                               {"totals": PROGRAM_TOTALS, "deltas_b": PROGRAM_TOTALS}),
 }
 
 

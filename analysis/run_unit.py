@@ -138,13 +138,13 @@ def refuse_cross_state_formulas(sim):
     return sim
 
 
-def household_columns(sim, frame):
+def household_columns(sim, frame, year=YEAR):
     """What the interval and the pooled measures need from each household, as arrays."""
-    series = result_series(sim, YEAR)
+    series = result_series(sim, year)
     poor = np.asarray(series["in_poverty"], dtype=float)
-    everyone, state = household_net_revenue(sim, YEAR, frame)
+    everyone, state = household_net_revenue(sim, year, frame)
     return {
-        "household_id": np.asarray(sim.calculate("household_id", period=YEAR)),
+        "household_id": np.asarray(sim.calculate("household_id", period=year)),
         "weight": np.asarray(series["net_income"].weights, dtype=float),
         "state": np.asarray(frame["state"]).astype("U2"),
         "market_income": np.asarray(series["market_income"]),
@@ -156,7 +156,7 @@ def household_columns(sim, frame):
         "person_poor": poor,
         "person_weight": np.asarray(series["in_poverty"].weights, dtype=float),
         "person_household": np.asarray(
-            sim.calculate("household_id", map_to="person", period=YEAR)
+            sim.calculate("household_id", map_to="person", period=year)
         ),
     }
 
@@ -426,6 +426,11 @@ def check_interval_measures_the_line(interval, before, after):
         expected[f"{code} change"] = row["state_net_change_b"]
     for code, state in interval["states"].items():
         measured[f"{code} change"] = state["state_net_change_b"]
+    compare_interval(expected, measured)
+
+
+def compare_interval(expected, measured):
+    """Check the interval's point estimates without logging the estimates."""
     if measured.keys() != expected.keys():
         raise ValueError(
             f"the interval covers other states: {sorted(measured.keys() ^ expected.keys())}"

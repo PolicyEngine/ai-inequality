@@ -1036,6 +1036,12 @@ def _unit(shifts, **changes):
     }
 
 
+def test_null_state_reports_the_missing_state():
+    unit = _unit([0, 10])
+    unit["levels"][0]["states"]["CA"] = None
+    assert any("CA is missing" in error for error in join_units._incomplete(unit))
+
+
 def test_units_of_one_run_join():
     units = {"a": _unit([0, 10]), "b": _unit([20], metadata=_metadata(run_date="2027-01-23"))}
     assert join_units.problems_in(units, [0, 10, 20]) == []

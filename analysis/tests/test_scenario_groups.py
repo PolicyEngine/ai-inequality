@@ -1,5 +1,6 @@
 """Check the national transform and the rules for combining state groups."""
 
+import json
 from copy import deepcopy
 from pathlib import Path
 
@@ -8,6 +9,7 @@ import pytest
 
 from analysis import ai_scenarios as ai, check_scenario_groups as check
 from analysis import national_constants as national, run_scenario_unit as unit
+from analysis import compute_state_exposure as exposure, join_scenario_units as joining, upload
 
 
 @pytest.mark.parametrize("lam", [0.5, 0.8, 0.999999999, 1.00001, 1.3, 2.0])
@@ -151,3 +153,156 @@ def test_household_gap_allows_rounding_only():
     assert check.household_gap(whole, incomes(20_000, 5_000_000.5)) == 0
     assert check.household_gap(whole, incomes(20_000.05, 5_000_000)) > 0.01
     assert check.household_gap(whole, incomes(20_000, 5_000_010)) > 0.01
+
+
+def _no_engine(*args, **kwargs):
+    raise AssertionError("consulted the local engine")
+
+
+@pytest.fixture
+def reports(monkeypatch):
+    monkeypatch.setattr(exposure.branch_arrays, "metadata", _no_engine)
+    monkeypatch.setattr(exposure, "reports_local_lines", _no_engine)
+    monkeypatch.setattr(exposure, "managed_us_run", _no_engine)
+    digest = "a" * 64
+    fingerprint = {"digest": "a" * 16, "dataset_sha256": digest}
+    metadata = {
+        "run_date": "2030-01-02", "runtime_fingerprint": fingerprint,
+        "branch_arrays": {}, "dataset_sha256": digest, "year": 2030,
+        "policyengine_bundle": {"model_version": "2.247.2", "policyengine_version": "6.31.4",
+                                "runtime_dataset_uri": "whole.h5"},
+        "code_commit": "b" * 40,
+    }
+    base = {
+        "key": "baseline", "checkpoint_key": "base", "year": 2030, "dataset_end_year": 2030,
+        "metadata": metadata, "sums": {"program_totals": {"snap": 1.0}},
+        "other": {"states": {}, "local_lines": True, "benefit_programs": ["snap"],
+                  "health_programs": ["chip"]},
+    }
+    groups = {"units": [{"key": "baseline", "checkpoint_key": "base"}],
+              "code_commit": metadata["code_commit"], "dataset_end_year": 2030}
+    scenarios = {
+        "year": 2030, "scenarios": [],
+        "metadata": {**deepcopy(metadata), "shock_revision": exposure.SHOCK_REVISION,
+                     "state_groups": groups},
+    }
+    return base, scenarios
+
+
+def test_transfer_metadata_without_engine(reports):
+    base, scenarios = reports
+    rapid = [dict(base, key=f"grid:Rapid / {v}") for v in reversed(joining.transfers.VARIANTS)]
+    rapid[0]["metadata"] = dict(base["metadata"], run_date="2030-01-01")
+    result = joining.transfer_file([base, *rapid], scenarios)
+    upload.check(result, upload.AI_TRANSFERS)
+    assert list(result["scenarios"]) == joining.transfers.VARIANTS
+    assert result["metadata"]["dataset_uri"] == "whole.h5"
+    assert result["metadata"]["run_date"] == "2030-01-01"
+    with pytest.raises(ValueError, match="Rapid"):
+        joining.transfer_file([base], scenarios)
+    with pytest.raises(ValueError, match="no unit"):
+        joining.interval_file([base], scenarios)
+
+
+@pytest.mark.parametrize("fault, message", [
+    (None, None), ("dataset_sha256", "dataset_sha256"), ("parameter", "runtime"),
+    ("engine", "runtime"), ("shock_revision", "shock_revision"), ("year", "year"),
+    ("checkpoint_key", "checkpoint_key"), ("code_commit", "code_commit"),
+    ("dataset_end_year", "dataset_end_year"),
+])
+def test_baseline_matches_scenarios(reports, tmp_path, monkeypatch, fault, message):
+    base, scenarios = reports
+    monkeypatch.setattr(joining, "check_baseline", lambda unit, committed: None)
+    meta = scenarios["metadata"]
+    if fault == "parameter":
+        base["metadata"]["runtime_fingerprint"] = unit.runtime_fingerprint(
+            meta["dataset_sha256"], {"gov.example": 2}
+        )
+    elif fault == "engine":
+        meta["runtime_fingerprint"]["digest"] = "b" * 16
+    elif fault == "dataset_sha256":
+        base["metadata"][fault] = "b" * 64
+    elif fault == "checkpoint_key":
+        meta["state_groups"]["units"][0][fault] = "other"
+    elif fault in ("code_commit", "dataset_end_year"):
+        del meta["state_groups"][fault]
+    elif fault:
+        meta[fault] += 1
+    path = tmp_path / "base.json"
+    source = tmp_path / "scenarios.json"
+    path.write_text(json.dumps(base))
+    source.write_text(json.dumps(scenarios))
+
+    def build():
+        return exposure.build(scenarios_path=source, baseline_unit=path, verbose=False,
+                              output_path=tmp_path / "states.json", website_output_path="none")
+
+    if message:
+        with pytest.raises(ValueError, match=message):
+            build()
+    else:
+        assert build()["scope_note"] == exposure.scope_note(True)
+
+
+def test_baseline_key_and_options(reports, tmp_path):
+    base, scenarios = reports
+    with pytest.raises(ValueError, match="baseline key"):
+        joining.check_baseline(dict(base, key="grid:Rapid / expansive"))
+    source = tmp_path / "scenarios.json"
+    source.write_text(json.dumps(scenarios))
+    for options in ({"dataset": "x"}, {"allow_unmanaged": True}, {"cache_path": ""}):
+        with pytest.raises(ValueError, match="--baseline-unit"):
+            exposure.build(scenarios_path=source, baseline_unit="unused", **options)
+
+
+def test_intervals_refuse_no_pair_before_simulation(tmp_path):
+    constants = {"study": "ai_scenarios", "year": 2030}
+    for key, message in (("baseline", "baseline"), ("grid:Rapid / proportional", "survey")):
+        with pytest.raises(ValueError, match=message):
+            unit.run_unit({"survey_households": None}, constants, key, tmp_path,
+                          intervals=True, run=_no_engine)
+
+
+def test_program_limits():
+    upload.check({f"program_{i}": 1 for i in range(120)}, upload.PROGRAM_TOTALS)
+    with pytest.raises(ValueError, match="120"):
+        upload.check({f"program_{i}": 1 for i in range(121)}, upload.PROGRAM_TOTALS)
+    with pytest.raises(ValueError, match="program name"):
+        upload.check({"SNAP": 1}, upload.PROGRAM_TOTALS)
+    with pytest.raises(ValueError, match="60"):
+        upload.check(["snap"] * 61, upload.PROGRAM_LISTS["benefit_programs"])
+
+
+@pytest.mark.parametrize("field", ["baseline_poverty_percent", "change_points"])
+def test_interval_refusal_names_only_the_measure(field):
+    interval = {
+        "poverty": {"baseline_poverty_percent": 10, "change_points": 1},
+        "revenue": {"total_rev_change_with_health_b": 2},
+        "states": {},
+    }
+    row = {"spm_poverty_rate": 0.11, "total_rev_change_with_health_b": 2, "state_deltas": {}}
+    baseline = {"spm_poverty_rate": 0.1}
+    joining.check_interval(interval, baseline, row)
+    interval["poverty"][field] = 12.345
+    with pytest.raises(ValueError, match="poverty") as error:
+        joining.check_interval(interval, baseline, row)
+    assert "12.345" not in str(error.value)
+
+
+def test_missing_report_leaves_no_output(tmp_path, monkeypatch, reports):
+    base, scenarios = reports
+    source, output = tmp_path / "unit.json", tmp_path / "part.json"
+    source.write_text(json.dumps(base))
+    monkeypatch.setattr(joining, "join", lambda *args: scenarios)
+    for option in ("--transfer-output", "--intervals-output"):
+        with pytest.raises(ValueError, match="Rapid|interval"):
+            joining.main([str(output), str(source), option, str(tmp_path / "extra.json")])
+        assert not output.exists()
+
+
+def test_a_refused_unit_names_its_file_and_no_amount(tmp_path):
+    path = tmp_path / "rapid.json"
+    path.write_text(json.dumps({"year": "12345.678"}))
+    with pytest.raises(ValueError, match="rapid.json") as error:
+        joining.main([str(tmp_path / "ai_scenarios.json"), str(path)])
+    assert "12345" not in str(error.value)

@@ -12,10 +12,15 @@ the household files. A unit here is the baseline or one entry of
         --constants OUT/constants.json --unit "grid:Rapid / proportional" \\
         --work-dir DIR --output OUT/unit.json
 
+With ``--intervals`` a scenario's unit also gets a sampling interval. Each group
+then lets go of its scenario, simulates the baseline again and pools each
+household's change in revenue and poverty. The draws stay in memory.
+
 ``join_scenario_units`` turns the units into ``ai_scenarios.json``.
 """
 
 import argparse
+import gc
 import json
 import os
 import sys
@@ -26,8 +31,10 @@ from importlib.metadata import version
 import numpy as np
 
 from . import compute_ai_scenarios as runner
+from . import compute_state_exposure as exposure
+from . import compute_transfer_detail as transfers
 from . import health_tanf, join_units, metrics, national_constants as national, run_unit as shared
-from . import state_groups, upload
+from . import sampling_interval, state_groups, upload
 from .ai_scenarios import AIScenario, CAPITAL_INCOME_VARS, TARGET_YEAR as YEAR
 from .policyengine_runtime import parse_parameter_overrides, run_with_deep_stack, runtime_fingerprint
 from .run_record import run_record
@@ -100,14 +107,23 @@ def run_group(task):
     run_with_deep_stack(_run_group, task)
 
 
-def _run_group(task):
+def _simulation(task):
     sim = shared.refuse_cross_state_formulas(national.simulate(
         task["file"], task["dataset_end_year"], task["overrides"], sha256=task["sha256"]
     ))
     national.require_medicaid_pricing(sim)
+    return sim
+
+
+def _run_group(task):
+    sim = _simulation(task)
     fingerprint = task["fingerprint"]
     if task["scenario"] is None:
+        local = runner.reports_local_lines()
+        exposure._verify_narrow_tax_states(sim)
+        exposure._verify_scope_note(sim, YEAR, local)
         sums, other = runner.baseline_sums(sim, YEAR, CAPITAL_INCOME_VARS, fingerprint)
+        other["local_lines"] = local
         metadata = other.pop("metadata")
         if other.pop("medicaid_denominator_by_state") is not None:
             raise ValueError("unexpected Medicaid denominators")
@@ -138,10 +154,22 @@ def _run_group(task):
             "policyengine_core_version": version("policyengine-core"),
         },
     }
-    upload.check(saved, upload.AI_GROUP)
-    np.savez(task["columns"], **household_columns(branch))
-    with open(task["sums"], "w") as out:
-        json.dump(saved, out)
+    columns = household_columns(branch)
+    programs = transfers.benefit_programs(branch, YEAR)
+    health = transfers.health_programs(branch, YEAR)
+    sums["program_totals"] = transfers.program_totals(branch, YEAR, programs, health)
+    if task["scenario"] is None:
+        other.update(benefit_programs=programs, health_programs=health)
+    upload.write(saved, task["sums"], upload.AI_GROUP)
+    if task["intervals"]:
+        after = shared.household_columns(branch, runner._health_frame(branch, YEAR), YEAR)
+        del branch, sim
+        gc.collect()
+        baseline = _simulation(task)
+        runner.count_tanf_once(baseline, YEAR)
+        before = shared.household_columns(baseline, runner._health_frame(baseline, YEAR), YEAR)
+        columns.update(shared.interval_columns(before, after))
+    np.savez(task["columns"], **columns)
 
 
 def _refuse_differences(records, what):
@@ -177,6 +205,18 @@ def combine(parts):
     }
 
 
+def interval_summary(columns):
+    """Name the health-inclusive measures as the scenario rows do."""
+    interval = sampling_interval.summary({
+        k: columns[k] for k in ("survey_household", *shared.INTERVAL_COLUMNS)
+    })
+    revenue = interval["revenue"]
+    revenue["total_rev_change_with_health_b"] = revenue.pop("total_rev_change_b")
+    for state in interval["states"].values():
+        state["state_net_change_with_health_and_tanf_b"] = state.pop("state_net_change_b")
+    return interval
+
+
 def assemble(plan, constants, key, groups, units=None, keep_pooled=None):
     """The unit's file from its groups' results (``run_unit.load_groups``).
 
@@ -196,6 +236,8 @@ def assemble(plan, constants, key, groups, units=None, keep_pooled=None):
     if problems:
         raise ValueError("; ".join(problems))
     pooled = shared.pool(columns, plan["households"])
+    if "revenue_change" in pooled:
+        data["interval"] = interval_summary(pooled)
     if keep_pooled is not None:
         keep_pooled.update(pooled)
     data["other"]["distribution"] = metrics.distribution_measures(*(
@@ -211,7 +253,7 @@ def assemble(plan, constants, key, groups, units=None, keep_pooled=None):
 
 
 def run_unit(plan, constants, key, folder, units=None, parameter_overrides=None,
-             keep_pooled=None, run=None):
+             keep_pooled=None, run=None, intervals=False):
     """The unit's results.
 
     The household columns' files stay in ``folder`` and go when the call ends.
@@ -219,6 +261,10 @@ def run_unit(plan, constants, key, folder, units=None, parameter_overrides=None,
     """
     scenario, scope = keys(units)[key]
     norm = normalization(constants, scenario)
+    if intervals and scenario is None:
+        raise ValueError("baseline cannot take --intervals")
+    if intervals and plan["survey_households"] is None:
+        raise ValueError(f"{key}: --intervals needs survey households")
     source = plan["source"]
     overrides = parameter_overrides or {}
     fingerprint = runtime_fingerprint(source["sha256"], overrides)
@@ -232,6 +278,7 @@ def run_unit(plan, constants, key, folder, units=None, parameter_overrides=None,
                 "normalization": norm, "overrides": overrides, "fingerprint": fingerprint,
                 "lambdas": list(map(float, constants["totals"]["spreads"])),
                 "dataset_end_year": constants["dataset_end_year"],
+                "intervals": intervals,
                 "sums": stem + ".json", "columns": stem + ".npz",
             }
             tasks.append(task)
@@ -255,6 +302,7 @@ def main(argv=None):
     parser.add_argument("--constants", required=True)
     parser.add_argument("--unit", required=True, choices=keys())
     parser.add_argument("--output", required=True)
+    parser.add_argument("--intervals", action="store_true")
     args = parser.parse_args(argv)
     overrides = parse_parameter_overrides(parser, args.parameter)
     with open(args.constants) as source:
@@ -267,7 +315,8 @@ def main(argv=None):
     os.makedirs(work, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=work) as folder:
         plan = state_groups.cut(args.dataset, folder, args.groups)
-        unit = run_unit(plan, constants, args.unit, folder, parameter_overrides=overrides)
+        unit = run_unit(plan, constants, args.unit, folder, parameter_overrides=overrides,
+                        intervals=args.intervals)
     upload.write(unit, args.output, upload.AI_UNIT)
     print(f"Saved to {args.output}")
     return 0

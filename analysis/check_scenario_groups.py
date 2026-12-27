@@ -17,6 +17,7 @@ from unittest.mock import patch
 import numpy as np
 
 from . import compute_ai_scenarios as runner
+from . import compute_state_exposure as exposure, compute_transfer_detail as transfers, run_unit
 from . import join_scenario_units, national_constants, run_scenario_unit, state_groups, upload
 from .check_state_groups import HOUSEHOLD_TOLERANCE, INCOMES, TOLERANCE, TRILLIONS_TOLERANCE
 from .join_sweep import leaves
@@ -55,22 +56,82 @@ def differences(whole, grouped):
     return sorted(problems), largest
 
 
-def whole_run(dataset, **options):
-    """Keep incomes from each simulation in run order."""
+INTERVAL_KEY = "grid:Rapid / expansive"
+
+
+def whole_run(dataset, parameter_overrides=None, **options):
+    """Capture all four comparisons without repeating a simulation."""
+    import pandas as pd
+
+    with pd.HDFStore(dataset, mode="r") as store:
+        person, household = store["person"], store["household"]
+    home = pd.Index(household["household_id"]).get_indexer(person["person_household_id"])
+    survey = state_groups.survey_households(person, household, home)
+    if survey is None:
+        raise ValueError(f"{dataset}: interval comparison needs survey households")
+    names = list(run_scenario_unit.keys(runner.scenario_units(**options)))
     columns = []
+    pair, totals, levels = {}, {}, {}
     original = runner._metric_parts
 
     def keep(sim, year):
         result = original(sim, year)
+        key = names[len(columns)]
         columns.append(run_scenario_unit.household_columns(sim))
+        if key == "baseline":
+            levels.update(exposure.state_revenue_components(sim, year))
+        if key in ("baseline", INTERVAL_KEY):
+            pair[key] = run_unit.household_columns(sim, runner._health_frame(sim, year), year)
+        if key == "baseline" or key.startswith("grid:Rapid / "):
+            totals[key] = transfers.program_totals(
+                sim, year, transfers.benefit_programs(sim, year), transfers.health_programs(sim, year)
+            )
         return result
 
     with patch.object(runner, "_metric_parts", keep):
         result = runner.run_ai_scenarios(
             dataset=dataset, allow_unmanaged=True, checkpoint_path=None,
-            verbose=False, **options
+            verbose=False, parameter_overrides=parameter_overrides, **options
         )
-    return result, columns
+    interval = run_scenario_unit.interval_summary({
+        "survey_household": survey, **run_unit.interval_columns(pair["baseline"], pair[INTERVAL_KEY])
+    })
+    return result, columns, (levels, totals, interval)
+
+
+def compare_details(reference, saved, joined):
+    """Compare the state inputs, transfer amounts in billions and one interval."""
+    levels, totals, interval = reference
+    baseline = totals["baseline"]
+    expected = {"baseline_totals": baseline, "scenarios": {}}
+    for variant in transfers.VARIANTS:
+        amounts = totals[f"grid:Rapid / {variant}"]
+        expected["scenarios"][variant] = {
+            "totals": amounts, "deltas_b": transfers._deltas(amounts, baseline),
+        }
+    detail = join_scenario_units.transfer_file(saved, joined)
+    upload.check(detail, upload.AI_TRANSFERS)
+    intervals = join_scenario_units.interval_file(saved, joined)
+    upload.check(intervals, upload.AI_INTERVALS)
+
+    def billions(data):
+        return {path: value if ".deltas_b." in path else value / 1e9
+                for k in expected for path, value in leaves(data[k], k)}
+
+    states = next(u for u in saved if u["key"] == "baseline")["other"]["states"]
+    actual = {code: {k: row[k] for k in levels[code]} for code, row in states.items()}
+    failed = False
+    for name, left, right in (
+        ("State levels", levels, actual),
+        ("Transfers ($B)", billions(expected), billions(detail)),
+        ("Interval", [{"key": INTERVAL_KEY, **interval}], intervals["intervals"]),
+    ):
+        problems, gap = differences(left, right)
+        print(f"{name}: largest passing gap {gap:.9g}")
+        for problem in problems:
+            print(problem)
+        failed |= bool(problems)
+    return int(failed)
 
 
 def household_gap(whole, pooled):
@@ -105,7 +166,7 @@ def main(argv=None):
     work = state_groups.check_work_dir(args.work_dir, args.output_dir)
     os.makedirs(work, exist_ok=True)
     dataset = os.path.abspath(args.dataset)
-    whole, columns = whole_run(dataset, parameter_overrides=overrides)
+    whole, columns, reference_details = whole_run(dataset, parameter_overrides=overrides)
     upload.write(whole, os.path.join(args.output_dir, "whole.json"), upload.AI_SCENARIOS)
     saved, gaps = [], []
     with tempfile.TemporaryDirectory(dir=work) as folder:
@@ -116,12 +177,13 @@ def main(argv=None):
         for key, reference in zip(run_scenario_unit.keys(), columns, strict=True):
             pooled = {}
             saved.append(run_scenario_unit.run_unit(
-                plan, constants, key, folder, parameter_overrides=overrides, keep_pooled=pooled
+                plan, constants, key, folder, parameter_overrides=overrides, keep_pooled=pooled,
+                intervals=key == INTERVAL_KEY,
             ))
             gaps.append(household_gap(reference, pooled))
     grouped = join_scenario_units.join(saved, committed=False)
     upload.write(grouped, os.path.join(args.output_dir, "grouped.json"), upload.AI_SCENARIOS)
-    return report(whole, grouped, np.max(gaps))
+    return report(whole, grouped, np.max(gaps)) | compare_details(reference_details, saved, grouped)
 
 
 if __name__ == "__main__":

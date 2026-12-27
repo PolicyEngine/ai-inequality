@@ -3,7 +3,9 @@
 The scenario run already stores per-state deltas; what it does not store is the
 2030 per-state baseline those deltas should be measured against. This script
 runs one baseline simulation to get those levels, joins them to the deltas in
-`ai_scenarios.json`, and writes a normalized exposure ranking.
+`ai_scenarios.json`, and writes a normalized exposure ranking. With
+`--baseline-unit` it reads the levels from `run_scenario_unit`'s baseline file
+instead, and needs no engine.
 
 SCOPE, and it decides how the ranking may be read
 -------------------------------------------------
@@ -238,6 +240,35 @@ def _baseline_net(state_totals):
     ) / 1e9
 
 
+def checked_baseline(path, scenarios, committed=True):
+    """Match the baseline to the scenarios before using its denominators."""
+    from . import join_scenario_units
+
+    with open(path) as handle:
+        unit = json.load(handle)
+    join_scenario_units.check_baseline(unit, committed)
+    meta = scenarios.get("metadata") or {}
+    expected = {
+        "dataset_sha256": unit["metadata"]["dataset_sha256"],
+        "shock_revision": SHOCK_REVISION,
+        "year": unit["year"],
+    }
+    for name, value in expected.items():
+        if meta.get(name) != value:
+            raise ValueError(f"scenarios metadata.{name} differs from baseline")
+    if "state_groups" in meta:
+        groups = meta["state_groups"] or {}
+        for name, value in (("code_commit", unit["metadata"]["code_commit"]),
+                            ("dataset_end_year", unit["dataset_end_year"])):
+            if groups.get(name) != value:
+                raise ValueError(f"scenarios state_groups.{name} differs from baseline")
+        keys = [u.get("checkpoint_key") for u in groups.get("units", [])
+                if u.get("key") == "baseline"]
+        if keys != [unit["checkpoint_key"]]:
+            raise ValueError("scenarios baseline checkpoint_key differs")
+    return unit
+
+
 @branch_arrays.sharing_where_ported()
 def build(
     year=TARGET_YEAR,
@@ -248,6 +279,8 @@ def build(
     cache_path=None,
     dataset=None,
     allow_unmanaged=False,
+    baseline_unit=None,
+    committed=True,
 ):
     with open(scenarios_path or SCENARIOS_PATH) as handle:
         scenarios = json.load(handle)
@@ -255,9 +288,15 @@ def build(
     # The deltas come from the scenarios file and the denominators from this
     # runtime's baseline; both must come from the same runtime and data file or
     # the percentages mix vintages.
-    microsim_factory, fingerprint = managed_us_run(
-        dataset=dataset, allow_unmanaged=allow_unmanaged
-    )
+    if baseline_unit is not None:
+        if dataset is not None or allow_unmanaged or cache_path is not None:
+            raise ValueError("--baseline-unit excludes --dataset, --allow-unmanaged and --cache")
+        unit = checked_baseline(baseline_unit, scenarios, committed)
+        fingerprint = unit["metadata"]["runtime_fingerprint"]
+    else:
+        microsim_factory, fingerprint = managed_us_run(
+            dataset=dataset, allow_unmanaged=allow_unmanaged
+        )
     scenario_fingerprint = (
         scenarios.get("metadata", {}).get("runtime_fingerprint") or {}
     ).get("digest")
@@ -280,13 +319,16 @@ def build(
         )
 
     rows_by_label = {r["scenario"]["label"]: r for r in scenarios["scenarios"]}
-    baseline = baseline_state_levels(
-        microsim_factory,
-        fingerprint,
-        year=year,
-        verbose=verbose,
-        cache_path=cache_path,
-    )
+    if baseline_unit is not None:
+        baseline = unit["other"]["states"]
+        local = unit["other"]["local_lines"]
+        arrays = unit["metadata"]["branch_arrays"]
+    else:
+        baseline = baseline_state_levels(
+            microsim_factory, fingerprint, year=year, verbose=verbose, cache_path=cache_path
+        )
+        local = reports_local_lines()
+        arrays = branch_arrays.metadata()
 
     states = {}
     for variant in VARIANTS:
@@ -354,7 +396,7 @@ def build(
 
     payload = {
         "year": year,
-        "scope_note": scope_note(reports_local_lines()),
+        "scope_note": scope_note(local),
         "metadata": {
             k: scenarios["metadata"].get(k)
             for k in (
@@ -368,7 +410,7 @@ def build(
             )
         }
         # The baseline's setting; its cache is reused only when it matches.
-        | {"branch_arrays": branch_arrays.metadata()},
+        | {"branch_arrays": arrays},
         "states": ranked,
     }
 
@@ -443,13 +485,18 @@ def main(argv=None):
     )
     parser.add_argument(
         "--cache",
-        default=BASELINE_CACHE,
+        default=None,
         help="Baseline cache; 'none' disables it.",
+    )
+    parser.add_argument(
+        "--baseline-unit",
+        help="run_scenario_unit's baseline file: take the levels from it and simulate nothing.",
     )
     add_dataset_args(parser)
     args = parser.parse_args(argv)
     build(
         scenarios_path=args.scenarios,
+        baseline_unit=args.baseline_unit,
         output_path=args.output,
         website_output_path=args.website_output,
         cache_path="" if args.cache == "none" else args.cache,

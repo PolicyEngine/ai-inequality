@@ -169,6 +169,8 @@ def program_totals(sim, year, programs, health):
     the premium tax credit, `household_refundable_tax_credits` here leaves it
     out, because a health program counts it. It also leaves out any repaid
     advance credit, which cancels a repayment inside income tax.
+    Each term is a weighted sum, so subtracting within each state group
+    and adding the differences gives the same national credit total.
     `household_refundable_tax_credits_model` is the model's total.
     `fiscal.revenue_components` uses the same names. Raises, naming every one,
     if the engine can't calculate a total or gives one that isn't finite.
@@ -334,10 +336,26 @@ def _run(
         del branch, sim
         gc.collect()
 
-    payload = {
+    payload = transfer_payload(
+        year, datetime.now(timezone.utc).date().isoformat(), bundle, fingerprint,
+        branch_arrays.metadata(), programs, health, baseline_totals, rows,
+    )
+    os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
+    with open(output_path, "w") as handle:
+        json.dump(payload, handle, indent=2, default=float)
+
+    if verbose:
+        _report(payload)
+    return payload
+
+
+def transfer_payload(year, run_date, bundle, fingerprint, arrays, programs, health,
+                     baseline_totals, rows):
+    """Describe the simulations that supplied the totals."""
+    return {
         "year": year,
         "metadata": {
-            "run_date": datetime.now(timezone.utc).date().isoformat(),
+            "run_date": run_date,
             "budget_lab_version": "v1.0.1",
             "shock_revision": SHOCK_REVISION,
             "policyengine_version": (
@@ -351,7 +369,7 @@ def _run(
             "net_income_excluded_benefits": bundle.get(
                 "net_income_excluded_benefits", []
             ),
-            "branch_arrays": branch_arrays.metadata(),
+            "branch_arrays": arrays,
             "runtime_fingerprint": fingerprint,
             "benefit_programs": programs,
             "health_programs": health,
@@ -374,14 +392,6 @@ def _run(
             for variant, totals in rows.items()
         },
     }
-
-    os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
-    with open(output_path, "w") as handle:
-        json.dump(payload, handle, indent=2, default=float)
-
-    if verbose:
-        _report(payload)
-    return payload
 
 
 def _sum_residual_b(totals, programs):

@@ -4,6 +4,10 @@
     python -m analysis.join_scenario_units OUT/part.json UNIT.json ... \\
         --units "baseline,grid:Rapid / proportional"
 
+``--transfer-output`` also writes ``compute_transfer_detail``'s file, from the
+baseline and the three Rapid spreads. ``--intervals-output`` writes the sampling
+intervals of the units that have one.
+
 Without ``--units`` it needs the baseline and every scenario once. It refuses
 units from different files, engines, commits, settings or constants, a unit that
 lacks a part, and states that don't add up to the nation. It needs no engine.
@@ -14,8 +18,10 @@ import json
 import os
 
 from . import compute_ai_scenarios as runner
+from . import compute_transfer_detail as transfers
 from . import join_units, national_constants, run_scenario_unit, state_groups, upload
 from .run_record import DIRTY, without_location
+from .run_unit import compare_interval
 
 
 def check_states(sums, states, repays):
@@ -79,6 +85,10 @@ def check_unit(unit, scenario, scope, committed, flags, repays):
         upload.check(unit[name], fields)
         problems += upload.missing(unit[name], fields, name)
     problems += upload.missing(constants["totals"], upload.AI_TOTALS, "constants")
+    if "interval" in unit:
+        if scenario is None:
+            raise ValueError("baseline cannot hold an interval")
+        problems += upload.missing(unit["interval"], upload.AI_INTERVAL, "interval")
     for pair in constants["totals"]["spreads"].values():
         problems += upload.missing(pair, upload.AI_TOTALS["spreads"].each, "spread")
     if problems:
@@ -86,6 +96,34 @@ def check_unit(unit, scenario, scope, committed, flags, repays):
     if sorted(s for g in unit["groups"] for s in g["states"]) != sorted(state_groups.STATES):
         raise ValueError("groups must cover each state once")
     check_states(unit["sums"], unit["other"]["states"], repays)
+    totals = unit["sums"]["program_totals"]
+    if scenario is None:
+        required = set(transfers.AGGREGATES)
+        for name in upload.PROGRAM_LISTS:
+            required.update(unit["other"][name])
+        if not required <= totals.keys():
+            raise ValueError("program_totals lacks a program or aggregate")
+    if any(value is None for value in totals.values()):
+        raise ValueError("program_totals holds a null amount")
+    for name in ("household_benefits", "household_refundable_tax_credits"):
+        amount = unit["sums"]["revenue"][name]
+        if name not in totals or abs(totals[name] - amount) > max(1000, abs(amount) * 1e-6):
+            raise ValueError(f"program_totals.{name} differs from revenue")
+
+
+def check_baseline(base, committed=True):
+    """Check the baseline on its own and identify the engine's optional fields."""
+    try:
+        upload.check(base, upload.AI_UNIT)
+        if base["key"] != "baseline":
+            raise ValueError("expected baseline key")
+        health = base["metadata"]["health_programs"]
+        flags = health["federal_immigration_test"] != "state_only_accounting"
+        repays = bool(upload.REPAID_CREDIT.keys() & base["sums"]["revenue"].keys())
+        check_unit(base, None, run_scenario_unit.CAPITAL_INCOME_VARS, committed, flags, repays)
+        return flags, repays
+    except (KeyError, TypeError, AttributeError, ValueError) as error:
+        raise ValueError(f"baseline: {error}") from None
 
 
 def shared(unit):
@@ -127,12 +165,15 @@ def _join(saved, units, committed):
         )
     base = by_key["baseline"]
     meta = base["metadata"]
-    flags = meta["health_programs"]["federal_immigration_test"] != "state_only_accounting"
-    repays = bool(upload.REPAID_CREDIT.keys() & base["sums"]["revenue"].keys())
+    flags, repays = check_baseline(base, committed)
     records = {}
     for key, (scenario, scope) in expected.items():
         try:
-            check_unit(by_key[key], scenario, scope, committed, flags, repays)
+            if scenario:
+                check_unit(by_key[key], scenario, scope, committed, flags, repays)
+                totals = by_key[key]["sums"]["program_totals"]
+                if totals.keys() != base["sums"]["program_totals"].keys():
+                    raise ValueError("program_totals names differ from baseline")
         except ValueError as error:
             raise ValueError(f"{key}: {error}") from None
         records[key] = shared(by_key[key])
@@ -162,8 +203,14 @@ def _join(saved, units, committed):
 
     def row_for(key, scenario, scope):
         unit = by_key[key]
-        return runner.scenario_row(scenario, unit["sums"], unit["other"],
-                                   baseline["revenue"], baseline["states"])
+        row = runner.scenario_row(scenario, unit["sums"], unit["other"],
+                                  baseline["revenue"], baseline["states"])
+        if "interval" in unit:
+            try:
+                check_interval(unit["interval"], baseline["row"], row)
+            except ValueError as error:
+                raise ValueError(f"{key} interval: {error}") from None
+        return row
 
     return runner.scenario_file(
         base["year"], baseline["row"], baseline["metadata"], units, row_for,
@@ -171,11 +218,66 @@ def _join(saved, units, committed):
     )
 
 
+def check_interval(interval, baseline, row):
+    """Compare against the lines that include health and TANF."""
+    national = "total_rev_change_with_health_b"
+    state = "state_net_change_with_health_and_tanf_b"
+    rate = baseline["spm_poverty_rate"]
+    expected = {
+        national: row[national],
+        "poverty rate": 100 * rate,
+        "poverty change": 100 * (row["spm_poverty_rate"] - rate),
+        **{f"{code} {state}": s[state] for code, s in row["state_deltas"].items()},
+    }
+    measured = {
+        national: interval["revenue"][national],
+        "poverty rate": interval["poverty"]["baseline_poverty_percent"],
+        "poverty change": interval["poverty"]["change_points"],
+        **{f"{code} {state}": s[state] for code, s in interval["states"].items()},
+    }
+    compare_interval(expected, measured)
+
+
+def interval_file(saved, joined):
+    """Keep summaries separate from the scenario rows."""
+    by_key = {u["key"]: u["interval"] for u in saved if "interval" in u}
+    if not by_key:
+        raise ValueError("no unit holds an interval")
+    order = joined["metadata"]["state_groups"]["units"]
+    return {
+        "year": joined["year"], "metadata": joined["metadata"],
+        "intervals": [{"key": u["key"], **by_key[u["key"]]} for u in order if u["key"] in by_key],
+    }
+
+
+def transfer_file(saved, joined):
+    """Use the four checked units in the transfer report's order."""
+    units = {u["key"]: u for u in saved}
+    base = units["baseline"]
+    meta, other = base["metadata"], base["other"]
+    rapid = {}
+    for variant in transfers.VARIANTS:
+        key = f"grid:Rapid / {variant}"
+        if key not in units:
+            raise ValueError(f"transfer detail needs {key}")
+        rapid[variant] = units[key]
+    result = transfers.transfer_payload(
+        base["year"], min(u["metadata"]["run_date"] for u in [base, *rapid.values()]),
+        meta["policyengine_bundle"], meta["runtime_fingerprint"], meta["branch_arrays"],
+        other["benefit_programs"], other["health_programs"], base["sums"]["program_totals"],
+        {variant: u["sums"]["program_totals"] for variant, u in rapid.items()},
+    )
+    result["metadata"]["state_groups"] = joined["metadata"]["state_groups"]
+    return result
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("output")
     parser.add_argument("files", nargs="+")
     parser.add_argument("--units")
+    parser.add_argument("--transfer-output")
+    parser.add_argument("--intervals-output")
     args = parser.parse_args(argv)
     units = runner.scenario_units()
     if args.units is not None:
@@ -189,8 +291,18 @@ def main(argv=None):
     for path in args.files:
         with open(path) as source:
             saved.append(json.load(source))
-    upload.write(join(saved, units), args.output, upload.AI_SCENARIOS)
-    print(f"Saved to {args.output}")
+        upload.check(saved[-1], upload.AI_UNIT, path)
+    joined = join(saved, units)
+    outputs = [(joined, args.output, upload.AI_SCENARIOS)]
+    if args.intervals_output:
+        outputs.append((interval_file(saved, joined), args.intervals_output, upload.AI_INTERVALS))
+    if args.transfer_output:
+        outputs.append((transfer_file(saved, joined), args.transfer_output, upload.AI_TRANSFERS))
+    for value, path, fields in outputs:
+        upload.check(value, fields, path)
+    for value, path, fields in outputs:
+        upload.write(value, path, fields)
+        print(f"Saved to {path}")
     return 0
 
 

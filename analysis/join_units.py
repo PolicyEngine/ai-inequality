@@ -113,7 +113,7 @@ def _incomplete(unit):
         # In the nation's amounts, in every state's and in every level, or in none.
         needed = upload.REPAID_CREDIT.keys() if _repays(unit["levels"][0]) else set()
         parts = [(level.get("components") or {}, needed)] + [
-            (state, needed & upload.STATE_COMPONENTS.keys())
+            (state or {}, needed & upload.STATE_COMPONENTS.keys())
             for state in (level.get("states") or {}).values()
         ]
         if any(upload.REPAID_CREDIT.keys() & part.keys() != names for part, names in parts):
