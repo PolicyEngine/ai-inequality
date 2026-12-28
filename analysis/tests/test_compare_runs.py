@@ -647,3 +647,18 @@ def test_the_multiplier_summary_must_repeat_its_sweep(tmp_path):
     place = _repeat(tmp_path, ESI_SUMMARY=summary)
     with pytest.raises(ValueError, match="summary.json: the sweep's total_rev_change_b"):
         runs.read_figures(place, "shift")
+
+
+@pytest.mark.parametrize("fault", ["missing", "different", "whitespace"])
+def test_summary_sweep_bytes(tmp_path, fault):
+    summary = Place(ROOT).read(runs.ESI_SUMMARY)
+    sweep = (ROOT / runs.SWEEP).read_bytes()
+    if fault != "missing":
+        summary["sweep_sha256"] = hashlib.sha256(sweep).hexdigest()
+    if fault == "different":
+        summary["sweep_sha256"] = "a" * 64
+    place = _repeat(tmp_path, ESI_SUMMARY=summary)
+    if fault == "whitespace":
+        (tmp_path / runs.SWEEP).write_bytes(sweep + b" ")
+    with pytest.raises(ValueError, match="summary.json: sweep_sha256"):
+        runs.read_figures(place, "shift", published=Place(ROOT))

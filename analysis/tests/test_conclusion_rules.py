@@ -872,3 +872,29 @@ def test_the_gains_check_holds_the_two_multipliers_only(tmp_path):
             lambda doc: doc["multipliers"].update({"0.50": doc["multipliers"]["0.22"]}))
     with pytest.raises(ValueError, match="unexpected multiplier 0.50"):
         rules.shift_numbers(place)
+
+
+@pytest.mark.parametrize("path,original,bridge", [
+    (SCENARIOS, "july", "september"),
+    (SCENARIOS, "september", "july"),
+    (SCENARIOS, "july", "other"),
+    (SCENARIOS, "other", "september"),
+    (SWEEP, "july", "september"),
+])
+def test_bridge_data_pair(tmp_path, path, original, bridge):
+    from analysis.accept_data_file import SEPTEMBER_SHA256
+    from analysis.ingest_rerun import JULY_SHA256
+
+    hashes = {"july": JULY_SHA256, "september": SEPTEMBER_SHA256, "other": "b" * 64}
+
+    def record(digest):
+        return {"metadata": {"country_model_version": "2", "dataset_sha256": digest,
+                             "budget_lab_version": "v1", "shock_revision": 2}}
+
+    published = _write(tmp_path, {path: record(hashes[original])})
+    args = path, record("a" * 64), record(hashes[bridge]), "bridge", published
+    if path == SCENARIOS and (original, bridge) == ("july", "september"):
+        rules._check_settings(*args)
+    else:
+        with pytest.raises(ValueError, match="published run"):
+            rules._check_settings(*args)

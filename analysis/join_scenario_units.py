@@ -89,6 +89,11 @@ def check_unit(unit, scenario, scope, committed, flags, repays):
         upload.check(unit[name], fields)
         problems += upload.missing(unit[name], fields, name)
     problems += upload.missing(constants["totals"], upload.AI_TOTALS, "constants")
+    settings = (unit["other"] or {}).get("settings")
+    if scenario and settings:
+        moved = {"labor_income_vars": runner.LABOR_INCOME_VARS, "capital_income_vars": scope}
+        problems += [f"settings {k} differ" for k, names in moved.items()
+                     if settings.get(k) != list(names)]
     if "interval" in unit:
         if scenario is None:
             raise ValueError("baseline cannot hold an interval")
@@ -134,12 +139,14 @@ def shared(unit):
     """The parts of a unit that every unit of one run holds alike.
 
     One data file may sit at another path on each machine: its sha256 is compared.
+    Each job may work out the national constants itself, so their date and number of
+    groups may differ.
     """
     record = {k: unit[k] for k in join_units.SHARED}
-    record["constants"] = dict(record["constants"])
-    record["metadata"] = {k: v for k, v in unit["metadata"].items() if k != "run_date"}
+    record["constants"] = {k: v for k, v in record["constants"].items() if k != "groups"}
+    record["metadata"] = unit["metadata"]
     for part in (record, record["constants"]):
-        meta = part["metadata"]
+        meta = {k: v for k, v in part["metadata"].items() if k != "run_date"}
         part["metadata"] = without_location(meta, meta["dataset_sha256"])
     return record
 
@@ -229,14 +236,14 @@ def check_interval(interval, baseline, row):
     rate = baseline["spm_poverty_rate"]
     expected = {
         national: row[national],
-        "poverty rate": 100 * rate,
-        "poverty change": 100 * (row["spm_poverty_rate"] - rate),
+        "poverty baseline_poverty_percent": 100 * rate,
+        "poverty change_points": 100 * (row["spm_poverty_rate"] - rate),
         **{f"{code} {state}": s[state] for code, s in row["state_deltas"].items()},
     }
     measured = {
         national: interval["revenue"][national],
-        "poverty rate": interval["poverty"]["baseline_poverty_percent"],
-        "poverty change": interval["poverty"]["change_points"],
+        **{f"poverty {k}": interval["poverty"][k]
+           for k in ("baseline_poverty_percent", "change_points")},
         **{f"{code} {state}": s[state] for code, s in interval["states"].items()},
     }
     compare_interval(expected, measured)

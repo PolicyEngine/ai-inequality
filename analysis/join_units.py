@@ -21,13 +21,15 @@ It writes nothing unless the units hold one run: the same data file, engine,
 settings, code commit, horizon and national constants, from committed code,
 with one baseline and each level once. Each unit must hold every part, and its
 states, deciles, charts and interval must add up to its own totals. Units may
-use different numbers of groups.
+use different numbers of groups. Jobs that each work out the constants may do so
+on different days, and their totals may differ by one part in a billion.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 
 from . import compute_shift_sweep as sweep
@@ -38,7 +40,7 @@ from .fiscal import net_fiscal_impact
 from .income_distribution_breakdown import payload_problems
 from .join_sweep import leaves
 from .metrics import results
-from .national_constants import record_problems
+from .national_constants import RELATIVE_TOLERANCE, record_problems
 from .run_record import DIRTY, is_sha256, without_location
 from .run_unit import check_interval_measures_the_line, check_levels
 from .state_groups import STATES
@@ -58,11 +60,22 @@ SHARED = ("study", "year", "dataset_end_year", "constants")
 
 
 def _differences(ours, theirs):
+    """Paths that only one side has, or whose values differ.
+
+    Jobs may each add up the national totals, on processors that round differently:
+    only those may differ, by ``RELATIVE_TOLERANCE``.
+    """
+
+    def same(path, a, b):
+        if path.startswith("constants.totals.") and type(a) is type(b) is float:
+            return math.isclose(a, b, rel_tol=RELATIVE_TOLERANCE, abs_tol=0)
+        return a == b
+
     left, right = dict(leaves(ours)), dict(leaves(theirs))
     return sorted(
         path
         for path in left.keys() | right.keys()
-        if path not in left or path not in right or left[path] != right[path]
+        if path not in left or path not in right or not same(path, left[path], right[path])
     )
 
 
@@ -70,17 +83,18 @@ def _shared(unit):
     """The parts of a unit that every unit of one run holds alike.
 
     One data file may sit at another path on each machine: its sha256 is compared.
+    Each job may work out the national constants itself, so their date and number of
+    groups may differ.
     """
     shared = {
         "repays_credit": bool(unit["levels"]) and _repays(unit["levels"][0]),
-        "metadata": {k: v for k, v in unit["metadata"].items() if k != "run_date"},
+        "metadata": unit["metadata"],
         **{key: unit.get(key) for key in SHARED},
     }
-    constants = dict(shared["constants"])
+    constants = {k: v for k, v in shared["constants"].items() if k != "groups"}
     for part in (shared, constants):
-        part["metadata"] = without_location(
-            part["metadata"], part["metadata"].get("dataset_sha256")
-        )
+        record = {k: v for k, v in part["metadata"].items() if k != "run_date"}
+        part["metadata"] = without_location(record, record.get("dataset_sha256"))
     return {**shared, "constants": constants}
 
 
@@ -225,6 +239,8 @@ def unit_problems(name, unit, committed=True, alternative=False):
         found.append(f"metadata.dataset_sha256 is {digest!r}, not a sha256")
     if committed and str(metadata.get("code_commit") or "").endswith(DIRTY):
         found.append("the code had uncommitted changes")
+    if not unit["constants"]["metadata"].get("run_date"):
+        found.append("constants.metadata.run_date is missing")
     found += record_problems(unit["constants"], metadata, unit["dataset_end_year"])
     found += _incomplete(unit, alternative)
     return [f"{name}: {problem}" for problem in found]
