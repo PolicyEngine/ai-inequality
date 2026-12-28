@@ -228,3 +228,191 @@ def test_the_command_runs_each_group_in_its_own_process(tmp_path, capfd):
     assert {file.name for file in out.iterdir()} == {"whole.json", "unit.json", "grouped.json"}
     # No group's household columns outlive the run.
     assert list(work.iterdir()) == []
+
+
+@pytest.fixture(scope="module")
+def alternatives(tmp_path_factory, request):
+    """Read branch incomes during each run and keep the resulting units."""
+    import gc
+    import time
+    from unittest.mock import patch
+
+    from analysis import shift_alternatives as alt, shift_drivers as drivers
+    from analysis.tests.test_shift_alternatives import ALL, reference
+
+    root = tmp_path_factory.mktemp("alternatives")
+    path = made_up_states.write(root / "states.h5", made_up_states.tables(102, seed=1))
+    one = state_groups.cut(path, root / "one", 1)
+    two = state_groups.cut(path, root / "two", 2)
+    constants = national_constants.first_pass(one, dataset_end_year=YEAR)
+    base = run_unit.run_unit(one, constants, [0, 10], root, run=run_unit.run_group)
+    before, after = drivers.ordinary_levels(base)
+    savings = before["employer_payroll_tax"] - after["employer_payroll_tax"]
+    apply = alt.apply
+    expected = {}
+    reporter = request.config.pluginmanager.getplugin("terminalreporter")
+
+    def inspect(sim, name, settings):
+        branch, changes = apply(sim, name, settings)
+        data = {key: alt.amounts(sim, key) for key in (*ALL, "person_id")}
+        ids = data["person_id"].astype(int) - 1
+        if name not in expected:
+            weights = np.asarray(sim.calculate(alt.WAGE, period=YEAR).weights, dtype=float)
+            expected[name] = reference(data, weights, name, savings)
+        values = expected[name]
+        for key in (alt.WAGE, alt.GAINS, alt.PARTNERS):
+            np.testing.assert_allclose(alt.amounts(branch, key), values[key][ids], rtol=1e-6)
+        delta = sum(values[k][ids] - data[k] for k in ALL)
+        homes = np.asarray(sim.calculate("household_id", period=YEAR, map_to="person"))
+        rows = np.searchsorted(alt.amounts(sim, "household_id"), homes)
+        market = "household_market_income"
+        np.testing.assert_allclose(
+            alt.amounts(branch, market), alt.amounts(sim, market) + np.bincount(rows, delta),
+            rtol=2e-6, atol=0.1,
+        )
+        payroll.append(float(branch.calculate("employer_payroll_tax", period=YEAR).sum()))
+        return branch, changes
+
+    def run(task):
+        gc.collect()
+        return run_unit.run_with_deep_stack(run_unit._alternative_group, task)
+
+    def comparable(unit):
+        unit = copy.deepcopy(unit)
+        del unit["groups"], unit["metadata"]["run_date"]
+
+        def billions(value):
+            if isinstance(value, dict):
+                return {k: billions(v) for k, v in value.items()}
+            return value / 1e9 if isinstance(value, (int, float)) else value
+
+        level = unit["levels"][0]
+        for key in ("components", "states", "health_gaps", "federal_match_check"):
+            level[key] = billions(level[key])
+        return unit
+
+    units = {"base": base}
+    with patch.object(alt, "apply", inspect):
+        for name in alt.NAMES:
+            pair, payroll = [], []
+            for plan in (one, two):
+                start = time.monotonic()
+                unit = run_unit.run_alternative(
+                    plan, constants, name, {}, base if name in alt.PAYROLL else None, run
+                )
+                if plan is one:
+                    elapsed = time.monotonic() - start
+                upload.check(unit, upload.ALTERNATIVE_UNIT)
+                pair.append(comparable(unit))
+            found, gap = check_state_groups.differences(*pair)
+            reporter.write_line(f"{name} one group {elapsed:.2f}s, largest gap {gap:.4g}")
+            assert found == []
+            # The unit reports the branch's taxes, not the baseline's.
+            reported = unit["levels"][0]["components"]["employer_payroll_tax"]
+            assert reported == pytest.approx(payroll[0], rel=1e-6)
+            assert abs(reported - before["employer_payroll_tax"]) > 1e-4 * reported
+            units[name] = unit
+    return units
+
+
+def test_drivers_and_conclusions(alternatives, tmp_path):
+    from analysis import conclusion_rules as rules, join_units, shift_drivers
+
+    paths = []
+    for name, unit in alternatives.items():
+        path = tmp_path / (name + ".json")
+        upload.write(unit, path, upload.UNIT if name == "base" else upload.ALTERNATIVE_UNIT)
+        paths.append(str(path))
+    shift_drivers.main([str(tmp_path / rules.DRIVERS), *reversed(paths)])
+    sweep = join_units.sweep_file({"base": alternatives["base"]})
+    upload.write(sweep, tmp_path / rules.SWEEP, upload.SWEEP)
+    place = rules.Place(tmp_path)
+    result = place.read(rules.DRIVERS)
+    assert rules.shift_numbers(place)["alternatives_b"] == {
+        name: result["alternatives"][name]["total_rev_change_b"] for name in rules.ALTERNATIVES
+    }
+    assert result["base_total_rev_change_b"] == sweep["scenarios"][1]["total_rev_change_b"]
+
+
+def test_private_failures(tmp_path, monkeypatch, capfd):
+    """Observe the actual pipes, retries and temporary files before cleanup."""
+    from pathlib import Path
+    from analysis import shift_alternatives as alt
+
+    marker = "81726354"
+    data = made_up_states.tables(102, seed=1)
+    data["person"].loc[0, "employment_income_before_lsr"] = float(marker)
+    path = made_up_states.write(tmp_path / "synthetic.h5", data)
+    work = tmp_path / "work"
+    out = tmp_path / "out" / "unit.json"
+    plan = state_groups.cut(path, tmp_path / "source", 1)
+    constants = national_constants.first_pass(plan, dataset_end_year=YEAR)
+    state_groups.delete(plan)
+    record = tmp_path / "constants.json"
+    upload.write(constants, record, upload.CONSTANTS)
+    args = ["--dataset", path, "--constants", str(record), "--groups", "1",
+            "--work-dir", str(work), "--output", str(out), "--levels", "10",
+            "--alternative", alt.HIGH]
+    actual = run_unit.subprocess.run
+    cleanup = run_unit.tempfile.TemporaryDirectory.cleanup
+    attempts, seen, leaks = [], set(), []
+
+    def scan():
+        for file in work.rglob("*"):
+            if not file.is_file():
+                continue
+            seen.add(file.name)
+            content = file.read_bytes()
+            if file.suffix not in (".npz", ".h5") and marker.encode() in content:
+                leaks.append(file.name)
+
+    def observe(command, **kwargs):
+        if "--alternative-group" not in command:
+            return actual(command, **kwargs)
+        scan()
+        attempts.append(kwargs["input"])
+        if marker in str(command) or marker in str(kwargs.get("env")):
+            leaks.append("command")
+        result = actual(command, **kwargs)
+        scan()
+        if marker in result.stderr or "Traceback" in result.stderr or marker in result.stdout:
+            leaks.append("child")
+        return result
+
+    def inspect(folder):
+        if Path(folder.name).parent == work:
+            scan()
+        cleanup(folder)
+
+    def fail(*args, **kwargs):
+        print(marker)
+        raise ValueError(marker)
+
+    original = alt.national_settings
+
+    def settings(*args):
+        values = original(*args)
+        values["line"] = float(marker)
+        del values["rate"]
+        return values
+
+    monkeypatch.setattr(run_unit.subprocess, "run", observe)
+    monkeypatch.setattr(run_unit.tempfile.TemporaryDirectory, "cleanup", inspect)
+    for owner, field, replacement, check in (
+        (alt, "collect", fail, "first pass"),
+        (alt, "national_settings", settings, "income inputs"),
+        (national_constants, "total_problems", fail, "total_problems"),
+        (upload, "write", fail, "upload"),
+    ):
+        with monkeypatch.context() as patch:
+            patch.setattr(owner, field, replacement)
+            with pytest.raises(SystemExit) as error:
+                run_unit.main(args)
+        message = str(error.value)
+        assert check in message and alt.HIGH in message and "group" in message
+        captured = capfd.readouterr()
+        assert marker not in message + captured.out + captured.err
+        assert not out.exists() and not list(work.iterdir())
+    assert len(attempts) == 4 and attempts[0] == attempts[1] and marker in attempts[0]
+    assert seen == {"plan.json", "group_00.h5", "group_00.npz"}
+    assert not leaks
