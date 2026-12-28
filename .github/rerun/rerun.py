@@ -3,7 +3,7 @@
     python .github/rerun/rerun.py matrix SET            the jobs of a set, as a matrix
     python .github/rerun/rerun.py fetch DATA FOLDER     download a data file and check it
     python .github/rerun/rerun.py run JOB FOLDER OUT WORK
-    python .github/rerun/rerun.py seal OUT FILE
+    python .github/rerun/rerun.py seal JOB OUT FILE
 
 This repository's runs are public, and result files hold figures that aren't
 published yet. So a job seals everything it makes, messages included, and only
@@ -82,8 +82,6 @@ JOBS = {
     "scenarios-medicaid-1.00-b": [
         scenario(f"grid:Rapid / {case}", "1.0") for case in ("compressive", "expansive")],
 }
-#: What a job seals, of all that it makes.
-RESULTS = ("constants.json", "units", "log.txt")
 SETS = {
     "probe": ["shift-00-10", "scenarios-baseline-rapid"],
     "shift": [name for name in JOBS if name.startswith("shift")],
@@ -153,6 +151,12 @@ def quietly(label, command, log):
     return code == 0
 
 
+def results(job):
+    """What a job seals, of all that it makes."""
+    units = [f"units/{job}-{i}.json" for i in range(1, len(JOBS[job]) + 1)]
+    return ["constants.json", *units, "log.txt"]
+
+
 def run(job, data, out, work, python=sys.executable):
     """One job: the constants of its study, then its units. False if a command failed."""
     (dataset,) = Path(data).rglob("*.h5")
@@ -176,12 +180,12 @@ def run(job, data, out, work, python=sys.executable):
     ])
 
 
-def seal(out, target, certificate=HERE / "public.pem"):
+def seal(job, out, target, certificate=HERE / "public.pem"):
     """Encrypt a job's results for the holder of the private key.
 
     ``target`` appears only when all of it is sealed.
     """
-    names = [name for name in RESULTS if (Path(out) / name).exists()]
+    names = [name for name in results(job) if (Path(out) / name).is_file()]
     part = f"{target}.part"
     tar = subprocess.Popen(["tar", "-C", str(out), "-cf", "-", *names], stdout=subprocess.PIPE)
     subprocess.run(

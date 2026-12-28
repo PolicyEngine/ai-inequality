@@ -60,7 +60,7 @@ def test_a_job_runs_one_study_and_every_set_names_jobs():
         assert len({study for study, _ in units}) == 1, name
     assert sorted(jobs.SETS["shift"] + jobs.SETS["scenarios"]) == sorted(jobs.JOBS)
     assert set(jobs.SETS["probe"]) <= set(jobs.JOBS)
-    assert jobs.SETS["all"] == list(jobs.JOBS)
+    assert jobs.SETS["probe"] and jobs.SETS["all"] == list(jobs.JOBS)
 
 
 def test_the_workflow_uploads_the_sealed_file_only():
@@ -68,7 +68,7 @@ def test_the_workflow_uploads_the_sealed_file_only():
     assert text.count("upload-artifact") == 1
     assert [line.split(": ")[1] for line in text.splitlines() if line.strip().startswith("path:")] == [
         "${{ runner.temp }}/sealed.cms"]
-    assert 'seal "$RUNNER_TEMP/out" "$RUNNER_TEMP/sealed.cms"' in text
+    assert 'seal "$JOB" "$RUNNER_TEMP/out" "$RUNNER_TEMP/sealed.cms"' in text
     assert text.index("rerun.py fetch") < text.index("rerun.py run") < text.index("rerun.py seal")
     for public in ("pull_request", "actions/cache", "GITHUB_STEP_SUMMARY"):
         assert public not in text
@@ -141,10 +141,13 @@ def test_a_sealed_folder_opens_only_with_its_key(tmp_path):
     for name in ("ours", "theirs", "out", "opened"):
         (tmp_path / name).mkdir()
     (key, certificate), (other, _) = _certificate(tmp_path / "ours"), _certificate(tmp_path / "theirs")
-    (tmp_path / "out" / "log.txt").write_text("amount 12345.67")
-    (tmp_path / "out" / "group_00.npz").write_text("household 777")
+    job = "scenarios-baseline-rapid"
+    made = ["constants.json", "log.txt", f"units/{job}-1.json", f"units/{job}-2.json"]
+    (tmp_path / "out" / "units").mkdir()
+    for name in (*made, "group_00.npz", "units/group_00.npz"):
+        (tmp_path / "out" / name).write_text("amount 12345.67")
     sealed = tmp_path / "sealed.cms"
-    jobs.seal(tmp_path / "out", sealed, certificate)
+    jobs.seal(job, tmp_path / "out", sealed, certificate)
     assert b"12345" not in sealed.read_bytes() and b"log.txt" not in sealed.read_bytes()
 
     def opened(with_key):
@@ -154,7 +157,8 @@ def test_a_sealed_folder_opens_only_with_its_key(tmp_path):
     assert b"12345" not in opened(other).stdout
     subprocess.run(["tar", "-xf", "-", "-C", tmp_path / "opened"], input=opened(key).stdout, check=True)
     # Nothing that isn't on the list of results goes in.
-    assert [path.name for path in (tmp_path / "opened").iterdir()] == ["log.txt"]
+    opened_files = [path for path in (tmp_path / "opened").rglob("*") if path.is_file()]
+    assert sorted(str(path.relative_to(tmp_path / "opened")) for path in opened_files) == made
     assert (tmp_path / "opened" / "log.txt").read_text() == "amount 12345.67"
 
 
@@ -165,7 +169,7 @@ def test_a_failed_seal_leaves_no_file(tmp_path):
     _, certificate = _certificate(tmp_path)
     log.chmod(0)  # tar fails, while openssl seals what little it gets
     with pytest.raises(SystemExit, match="tar failed"):
-        jobs.seal(tmp_path / "out", tmp_path / "sealed.cms", certificate)
+        jobs.seal("shift-100", tmp_path / "out", tmp_path / "sealed.cms", certificate)
     assert not (tmp_path / "sealed.cms").exists()
 
 
