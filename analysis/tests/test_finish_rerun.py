@@ -75,6 +75,7 @@ def scenario_units():
             revenue = dict(level["components"], additional_medicare_tax=123456789 * index)
             revenue["employee_medicare_tax"] = 4e9 - revenue["additional_medicare_tax"]
             programs = {k: revenue.get(k, 1) for k in [*ai.transfers.AGGREGATES, "snap", "chip"]}
+            programs["chip"] = 1e9 * (price or 0.22)
             sums = dict(program_totals=programs, metrics=level["results"], revenue=revenue,
                         removed_b=0, flags=complete(upload.MATCH_GROUPS))
             other = dict(states=level["states"], cap=1, drift=0,
@@ -121,7 +122,7 @@ def contents(root):
     return {str(p.relative_to(root)): p.read_bytes() for p in root.rglob("*") if p.is_file()}
 
 
-def test_both_studies(folder, tmp_path, capsys):
+def test_both_studies(files, folder, tmp_path, capsys):
     def checkout():
         return [p.read_bytes() if p.exists() else None for p in
                 map(Path, (exposure.OUTPUT_PATH, exposure.WEBSITE_OUTPUT_PATH))]
@@ -161,6 +162,10 @@ def test_both_studies(folder, tmp_path, capsys):
                         **{sensitivity.format(p): float(p) for p in ("0.22", "0.50", "1.00")}}.items():
         assert esi.multiplier_of(place.read(name)) == price, name
     joined = place.read(runs.SCENARIOS)
+    saved = [u for u in map(json.loads, files) if u["study"] == "ai_scenarios"]
+    detail, raised_detail = (json.loads(json.dumps(ai.transfer_file(units, joined))) for units in (
+        [u for u in saved if not esi.overrides_of(u)], [u for u in saved if esi.overrides_of(u)]))
+    assert place.read(runs.TRANSFER) == detail != raised_detail
     field = "additional_medicare_tax_change_b"
     expected = {r["scenario"]["label"]: r[field] for r in joined["scenarios"]
                 if r["scenario"]["name"] == "Rapid"}
@@ -189,7 +194,8 @@ def refuse(folder, out, capsys, *options):
     captured = capsys.readouterr()
     assert not captured.out
     assert "Traceback" not in captured.err and "987654" not in captured.err
-    return captured.err
+    # pytest puts the case's name in the folder's name.
+    return captured.err.replace(str(folder.parent), "")
 
 
 @pytest.mark.parametrize("fault,match", [
@@ -357,7 +363,12 @@ def test_late_failure_leaves_no_folder(folder, tmp_path, capsys):
 def test_unknown_study_precedes_unit_checks(folder, tmp_path, capsys):
     path = folder / "extra"
     path.write_text(json.dumps({"study": "other"}))
-    assert f"{path}: study failed" in refuse(folder, tmp_path / "out", capsys)
+    assert "/units/extra: study failed" in refuse(folder, tmp_path / "out", capsys)
+
+
+def test_a_linked_folder_is_refused(folder, tmp_path, capsys):
+    (folder / "more").symlink_to(tmp_path)
+    assert "/units/more: a link to a folder" in refuse(folder, tmp_path / "out", capsys)
 
 
 @pytest.mark.parametrize("field", ["engine", "dataset_sha256", "code_commit", "runtime_fingerprint"])

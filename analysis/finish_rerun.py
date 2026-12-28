@@ -75,6 +75,8 @@ def inventory(folder, study):
     records, settings = {}, {}
     slots = {}
     for path in sorted(folder.rglob("*")):
+        if path.is_symlink() and path.is_dir():
+            raise Refusal(f"{path}: a link to a folder, which this script doesn't follow")
         if path.is_dir():
             continue
         with checking(path, "unit JSON"):

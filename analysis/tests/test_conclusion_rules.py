@@ -878,6 +878,7 @@ def test_the_gains_check_holds_the_two_multipliers_only(tmp_path):
     (SCENARIOS, "july", "september"),
     (SCENARIOS, "september", "july"),
     (SCENARIOS, "july", "other"),
+    (SCENARIOS, "other", "september"),
     (SWEEP, "july", "september"),
 ])
 def test_bridge_data_pair(tmp_path, path, original, bridge):
