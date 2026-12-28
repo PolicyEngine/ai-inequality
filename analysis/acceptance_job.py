@@ -210,7 +210,9 @@ def main(argv=None):
     args = parser.parse_args(argv)
     # Links and ".." in the folders are followed. A cached download is itself a link,
     # and its own name is the release's, so the name stays.
-    dataset, output = (path.parent.resolve() / path.name for path in (Path(args.dataset), args.output))
+    dataset = Path(args.dataset)
+    dataset = dataset.parent.resolve(strict=True) / dataset.name
+    output = args.output.parent.resolve() / args.output.name
     work = state_groups.check_work_dir(args.work_dir, output.parent)
     if output.exists() and output.samefile(dataset):
         parser.error("--output would replace --dataset")

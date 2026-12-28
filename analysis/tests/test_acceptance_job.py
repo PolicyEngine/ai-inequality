@@ -207,6 +207,10 @@ def test_the_cut_reads_the_file_that_the_path_names(command, tmp_path, monkeypat
     with pytest.raises(ValueError, match="enough"):
         job.main(command + ["--dataset", str(tmp_path / "current" / ".." / "made.h5")])
     assert seen == [str(release.resolve() / "made.h5")]
+    # The system finds no file here, though one of that name is a folder up.
+    with pytest.raises(FileNotFoundError):
+        job.main(command + ["--dataset", str(tmp_path / "missing" / ".." / "made.h5")])
+    assert len(seen) == 1
 
 
 def test_a_file_that_the_checks_would_refuse_stays_off_disk(national, tmp_path):
