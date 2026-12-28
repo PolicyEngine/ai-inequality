@@ -137,14 +137,14 @@ def test_both_studies(files, folder, tmp_path, capsys):
         assert finish.main([str(folder), str(destination)]) == 0
         assert checkout() == before
     made = contents(out)
-    assert len(made) == 17
+    assert len(made) == 18
     assert made == contents(other)
     captured = capsys.readouterr()
     assert not captured.err
     assert "0.123456789" not in captured.out
     assert all(f"{file} from " in captured.out for file in made)
     # Two runs, each with a line for each study and file, and nothing else.
-    assert len(captured.out.splitlines()) == 2 * (2 + 17)
+    assert len(captured.out.splitlines()) == 2 * (2 + 18)
     assert all(str(path) in captured.out for path in folder.rglob("x*"))
     assert all(s in captured.out for s in ("a" * 64, "b" * 64, "c" * 40, "2.247.2"))
     assert set(made) <= {path for _, path, _ in runs.SOURCES} | runs.NOT_COMPARED.keys()
@@ -164,6 +164,9 @@ def test_both_studies(files, folder, tmp_path, capsys):
                         **{sensitivity.format(p): float(p) for p in ("0.22", "0.50", "1.00")}}.items():
         assert esi.multiplier_of(place.read(name)) == price, name
     joined = place.read(runs.SCENARIOS)
+    site = place.read(finish.SITE_SCENARIOS)
+    assert site == json.loads(json.dumps(finish.ai_scenarios_website_payload(joined)))
+    assert len(site["scenarios"]) == len(joined["scenarios"])
     saved = [u for u in map(json.loads, files) if u["study"] == "ai_scenarios"]
     detail, raised_detail = (json.loads(json.dumps(ai.transfer_file(units, joined))) for units in (
         [u for u in saved if not esi.overrides_of(u)], [u for u in saved if esi.overrides_of(u)]))

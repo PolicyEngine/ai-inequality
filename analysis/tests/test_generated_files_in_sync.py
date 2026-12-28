@@ -89,8 +89,12 @@ def test_state_fields_sum_to_the_national_field_of_the_same_name(name):
     for row in rows:
         states = row["state_deltas"].values()
         assert len(states) == 51
-        # These two have no national field.
-        fields = set(next(iter(states))) - {"state_net_change_b", "household_weight"}
+        # These have no national field.
+        fields = set(next(iter(states))) - {
+            "state_net_change_b",
+            "state_net_change_with_health_and_tanf_b",
+            "household_weight",
+        }
         assert "household_tax_change_b" in fields and fields <= row.keys()
         for field in fields:
             total = math.fsum(state[field] for state in states)
