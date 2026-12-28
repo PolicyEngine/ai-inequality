@@ -1,0 +1,8 @@
+{
+  "september": {
+    "repository": "policyengine/populace-us",
+    "revision": "931efd6c3015bc8a5b24480608fde9c47ce5d003",
+    "path": "releases/microcosm-us-2024-national/populace-us-2024-spm-20260915/populace_us_2024.h5",
+    "sha256": "6496cc4393d4d3c6574f76eca231de5898c803b9067645591fd5c4d3e65aee84"
+  }
+}
