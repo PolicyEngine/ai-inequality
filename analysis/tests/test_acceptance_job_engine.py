@@ -14,7 +14,10 @@ from analysis.tests import made_up_states
 def test_groups_match_each_other_and_level_zero(tmp_path):
     made = made_up_states.tables(110, seed=1)
     person = made["person"]
-    person["person_support_clone_index"] = person.person_household_id % 2
+    # Half the households carry one kind of marker, and half the other.
+    home = person.person_household_id
+    person["person_support_clone_index"] = (home % 2).where(home % 4 > 1)
+    person["person_support_channel"] = home.map(lambda h: {0: "survey", 1: "puf_tax_detail"}.get(h % 4))
     person.loc[person.age < 16, "taxable_interest_income"] = 20_000
     path = made_up_states.write(tmp_path / "made.h5", made)
     work = tmp_path / "work"

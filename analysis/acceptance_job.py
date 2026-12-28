@@ -6,6 +6,7 @@ Keep acceptance.json private. It includes one person's weighted tax.
 import argparse
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -192,10 +193,11 @@ def _national(source, parts):
 def _write(result, output):
     upload.check(result, FIELDS, "acceptance.json")
     output.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=output.parent, mode="w", delete_on_close=False) as out:
-        json.dump(result, out, indent=2)
-        out.close()
-        os.replace(out.name, output)
+    with tempfile.TemporaryDirectory(dir=output.parent) as folder:
+        part = Path(folder) / output.name
+        part.touch(mode=0o600)
+        part.write_text(json.dumps(result, indent=2))
+        os.replace(part, output)
 
 
 def main(argv=None):
@@ -223,6 +225,8 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    # A stopped run removes its household files too.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     try:
         sys.exit(main())
     except (RuntimeError, ValueError, OSError) as error:

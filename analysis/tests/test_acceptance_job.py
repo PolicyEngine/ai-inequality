@@ -18,6 +18,7 @@ class Simulation:
         self.values = values
 
     def calculate(self, name, period):
+        assert period == (2026 if "person_id" in self.values else 2024)
         result = pd.Series(self.values[name])
         result.weights = self.weights
         return result
@@ -146,11 +147,12 @@ def command(tmp_path, monkeypatch):
 
     def cut(path, folder, groups):
         assert Path(folder).parent == work
-        group = Path(folder) / "group_00.h5"
-        group.touch()
+        files = [Path(folder) / f"group_{i:02d}.h5" for i in range(groups)]
+        for file in files:
+            file.touch()
         return {
-            "source": {"path": path, "sha256": job.state_groups.sha256(path)},
-            "groups": [{"file": str(group), "sha256": "b" * 64}],
+            "source": {"name": "made", "path": path, "sha256": job.state_groups.sha256(path)},
+            "groups": [{"file": str(file), "sha256": "b" * 64} for file in files],
         }
 
     monkeypatch.setattr(job.state_groups, "cut", cut)
@@ -223,7 +225,7 @@ def test_no_population(command, monkeypatch):
 
 def test_zero_weight_and_channel_markers():
     sim = Simulation(
-        [1, 2, 0], person_id=[1, 2, 3], dependent_income_tax=[1, 2, 0],
+        [4, 2, 0], person_id=[1, 2, 3], dependent_income_tax=[7, 10, 0],
         is_tax_unit_dependent=[True, True, True],
     )
     person = pd.DataFrame({
@@ -231,6 +233,36 @@ def test_zero_weight_and_channel_markers():
     })
     split = job._dependents(sim, person)
     assert not split["missing"]
-    assert split["copies"] == {"tax": 4, "people": 2}
+    assert split["copies"] == {"tax": 20, "people": 2}
+    assert split["largest"] == 28
     sim.values["dependent_income_tax"][-1] = 1
     assert job._dependents(sim, person)["missing"]
+
+
+def test_adds_up_every_group_and_prints_nothing(command, monkeypatch, capfd):
+    monkeypatch.setattr(job, "version", lambda package: "9.9.9" if package == "policyengine-us" else "1.1.1")
+    half = {"tax": 4e9, "people": 1e6}
+    sums = {
+        2024: {"tax": 1e9, "returns": 1, "snap": 1e9, "enrolled": 1e6},
+        2026: {"people": 2, "poor": 1, "medicaid": 1e9, "missing": False, "largest": 1e9,
+               "survey": half, "copies": half},
+        2030: {"medicaid": 1e9},
+    }
+    monkeypatch.setattr(job, "_run", lambda group, year: sums[year])
+    assert job.main(command + ["--groups", "3"]) == 0
+    data = json.loads(Path(command[-1]).read_text())
+    assert data["model_version"] == "9.9.9"
+    assert data["medicaid_spending_b"] == {"2026": 3, "2030": 3}
+    assert capfd.readouterr() == ("", "")
+
+
+def test_medicaid_year(monkeypatch):
+    class Costs:
+        def calculate(self, *args, **options):
+            assert (args, options) == (("medicaid_cost",), {"period": 2030, "map_to": "household"})
+            return pd.Series([3, 4])
+
+    monkeypatch.setattr(job.run_unit, "check_engine_list", lambda: None)
+    monkeypatch.setattr(job.national_constants, "simulate", lambda *args, **options: Costs())
+    monkeypatch.setattr(job.run_unit, "refuse_cross_state_formulas", lambda sim: sim)
+    assert job._simulate("group.h5", "digest", 2030) == {"medicaid": 7}
