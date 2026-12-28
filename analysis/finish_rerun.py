@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 
 from . import compare_runs as runs, compute_ai_scenarios, compute_state_exposure
 from . import conclusion_rules as rules, esi_sensitivity as esi, join_scenario_units as ai
-from . import join_units, national_constants, reconcile_budget_lab, revenue_lines, shift_sampling, upload
+from . import join_units, reconcile_budget_lab, revenue_lines, shift_sampling, upload
 from .run_record import DIRTY
 
 STUDIES = {"income_shift": "shift", "ai_scenarios": "scenarios"}
@@ -110,11 +110,14 @@ def inventory(folder, study):
                 raise Refusal(f"{path}: code_commit has uncommitted changes")
             # The joins compare each set on its own. The sets must share these too.
             alike = join_units._shared if owner == "shift" else ai.shared
-            shared = {"constants": alike(unit)["constants"],
-                      "dataset_end_year": unit["dataset_end_year"],
-                      "capital_income_vars": meta.get("capital_income_vars")}
-            differs = join_units._differences(
-                settings.setdefault(owner, shared), shared, national_constants.RELATIVE_TOLERANCE)
+            shared = {k: v for k, v in alike(unit).items()
+                      if k in ("constants", "dataset_end_year")}
+            shared["capital_income_vars"] = meta.get("capital_income_vars")
+            # A run's own multiplier is in these two, and in the fingerprint's digest.
+            for name in ("policyengine_bundle", "runtime_fingerprint"):
+                shared[name] = {k: v for k, v in (alike(unit)["metadata"].get(name) or {}).items()
+                                if k not in ("parameter_overrides", "digest")}
+            differs = join_units._differences(settings.setdefault(owner, shared), shared)
             if differs:
                 raise Refusal(f"{path}: {owner} {', '.join(differs[:5])} differs")
         overrides = esi.overrides_of(unit)

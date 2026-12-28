@@ -89,6 +89,10 @@ def check_unit(unit, scenario, scope, committed, flags, repays):
         upload.check(unit[name], fields)
         problems += upload.missing(unit[name], fields, name)
     problems += upload.missing(constants["totals"], upload.AI_TOTALS, "constants")
+    if scenario:
+        moved = {"labor_income_vars": runner.LABOR_INCOME_VARS, "capital_income_vars": scope}
+        problems += [f"settings {k} differ" for k, names in moved.items()
+                     if unit["other"]["settings"].get(k) != list(names)]
     if "interval" in unit:
         if scenario is None:
             raise ValueError("baseline cannot hold an interval")
@@ -134,9 +138,11 @@ def shared(unit):
     """The parts of a unit that every unit of one run holds alike.
 
     One data file may sit at another path on each machine: its sha256 is compared.
+    Each job may work out the national constants itself, so their date and number of
+    groups may differ.
     """
     record = {k: unit[k] for k in join_units.SHARED}
-    record["constants"] = dict(record["constants"])
+    record["constants"] = {k: v for k, v in record["constants"].items() if k != "groups"}
     record["metadata"] = unit["metadata"]
     for part in (record, record["constants"]):
         meta = {k: v for k, v in part["metadata"].items() if k != "run_date"}
@@ -184,9 +190,7 @@ def _join(saved, units, committed):
     common = set.intersection(*(set(record["metadata"]) for record in records.values()))
     for key, record in records.items():
         record["metadata"] = {k: record["metadata"][k] for k in common}
-        differs = join_units._differences(
-            records["baseline"], record, national_constants.RELATIVE_TOLERANCE
-        )
+        differs = join_units._differences(records["baseline"], record)
         if differs:
             raise ValueError(f"baseline and {key} differ in {', '.join(differs[:5])}")
 

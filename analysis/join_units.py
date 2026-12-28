@@ -59,19 +59,23 @@ REQUIRED = (
 SHARED = ("study", "year", "dataset_end_year", "constants")
 
 
-def _differences(ours, theirs, tolerance=0):
-    """Paths that only one side has, or whose values differ, numbers by more than ``tolerance``."""
+def _differences(ours, theirs):
+    """Paths that only one side has, or whose values differ.
 
-    def same(a, b):
-        if type(a) is type(b) is float:
-            return math.isclose(a, b, rel_tol=tolerance, abs_tol=0)
+    Jobs may each add up the national totals, on processors that round differently:
+    only those may differ, by ``RELATIVE_TOLERANCE``.
+    """
+
+    def same(path, a, b):
+        if path.startswith("constants.totals.") and type(a) is type(b) is float:
+            return math.isclose(a, b, rel_tol=RELATIVE_TOLERANCE, abs_tol=0)
         return a == b
 
     left, right = dict(leaves(ours)), dict(leaves(theirs))
     return sorted(
         path
         for path in left.keys() | right.keys()
-        if path not in left or path not in right or not same(left[path], right[path])
+        if path not in left or path not in right or not same(path, left[path], right[path])
     )
 
 
@@ -79,14 +83,15 @@ def _shared(unit):
     """The parts of a unit that every unit of one run holds alike.
 
     One data file may sit at another path on each machine: its sha256 is compared.
-    Each job may work out the national constants itself, so their date may differ.
+    Each job may work out the national constants itself, so their date and number of
+    groups may differ.
     """
     shared = {
         "repays_credit": bool(unit["levels"]) and _repays(unit["levels"][0]),
         "metadata": unit["metadata"],
         **{key: unit.get(key) for key in SHARED},
     }
-    constants = dict(shared["constants"])
+    constants = {k: v for k, v in shared["constants"].items() if k != "groups"}
     for part in (shared, constants):
         record = {k: v for k, v in part["metadata"].items() if k != "run_date"}
         part["metadata"] = without_location(record, record.get("dataset_sha256"))
@@ -234,6 +239,8 @@ def unit_problems(name, unit, committed=True, alternative=False):
         found.append(f"metadata.dataset_sha256 is {digest!r}, not a sha256")
     if committed and str(metadata.get("code_commit") or "").endswith(DIRTY):
         found.append("the code had uncommitted changes")
+    if not unit["constants"]["metadata"].get("run_date"):
+        found.append("constants.metadata.run_date is missing")
     found += record_problems(unit["constants"], metadata, unit["dataset_end_year"])
     found += _incomplete(unit, alternative)
     return [f"{name}: {problem}" for problem in found]
@@ -251,7 +258,7 @@ def problems_in(units, levels, committed=True):
         found += unit_problems(name, unit, committed)
     (first_name, first), *others = units.items()
     for name, unit in others:
-        differs = _differences(_shared(first), _shared(unit), RELATIVE_TOLERANCE)
+        differs = _differences(_shared(first), _shared(unit))
         if differs:
             found.append(f"{first_name} and {name} differ in {', '.join(differs[:5])}")
     try:

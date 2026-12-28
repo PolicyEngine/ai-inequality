@@ -85,7 +85,9 @@ def scenario_units():
                             wages=complete(upload.WAGES))
                 if compute_ai_scenarios.PASSTHROUGH_VAR not in scope:
                     del sums["shock"]["passthrough_parts"]
-                other.update(counted_once=counted, settings=complete(upload.SETTINGS))
+                other.update(counted_once=counted, settings={
+                    **complete(upload.SETTINGS), "capital_income_vars": list(scope),
+                    "labor_income_vars": list(compute_ai_scenarios.LABOR_INCOME_VARS)})
             else:
                 sums["context"] = complete(upload.BASE_SUMS["context"])
                 other.update(benefit_programs=["snap"], health_programs=["chip"])
@@ -413,6 +415,7 @@ def test_each_job_may_work_out_the_constants_itself(folder, tmp_path):
     def change(number, unit):
         constants = unit["constants"]
         constants["metadata"]["run_date"] = f"2027-01-{number % 3 + 20}"
+        constants["groups"] = 20 + number % 3
         for kind in ("labor_income", "capital_income"):
             for key, total in constants["totals"].get(kind, {}).items():
                 constants["totals"][kind][key] = total * (1 + number * 1e-12)
@@ -421,8 +424,46 @@ def test_each_job_may_work_out_the_constants_itself(folder, tmp_path):
     assert finish.main([str(folder), str(tmp_path / "out")]) == 0
 
 
+def test_a_companion_run_shares_the_fingerprint(folder, tmp_path, capsys):
+    def change(number, unit):
+        if unit["study"] == "ai_scenarios" and esi.overrides_of(unit):
+            unit["metadata"]["runtime_fingerprint"]["packages"]["spm-calculator"] = "9.9"
+
+    rewrite(folder, change)
+    error = refuse(folder, tmp_path / "out", capsys)
+    assert "scenarios runtime_fingerprint.packages.spm-calculator differs" in error
+
+
+def test_a_companion_run_has_its_own_digest(folder, tmp_path):
+    def change(number, unit):
+        if unit["study"] == "ai_scenarios" and esi.overrides_of(unit):
+            unit["metadata"]["runtime_fingerprint"]["digest"] = "c" * 16
+
+    rewrite(folder, change)
+    assert finish.main([str(folder), str(tmp_path / "out")]) == 0
+
+
+@pytest.mark.parametrize("change, message", [
+    (lambda unit: unit["other"]["settings"].update(labor_income_vars=["employment_income"]),
+     "labor_income_vars"),
+    (lambda unit: unit["other"]["settings"]["capital_income_vars"].pop(), "capital_income_vars"),
+    (lambda unit: unit["interval"]["poverty"].update(change_points=1), "poverty"),
+])
+def test_a_scenario_that_contradicts_itself(folder, tmp_path, capsys, change, message):
+    names = []
+
+    def spoil(number, unit):
+        if unit.get("key") == "grid:Rapid / proportional" and "interval" in unit:
+            change(unit)
+            names.append(f"x{number:02}: ")
+
+    rewrite(folder, spoil)
+    error = refuse(folder, tmp_path / "out", capsys)
+    assert len(names) == 1 and names[0] in error and message in error
+
+
 @pytest.mark.parametrize("field", ["dataset_end_year", "policyengine_core_version", "totals",
-                                   "labor_income_vars", "capital_income_vars"])
+                                   "labor_income_vars", "capital_income_vars", "runtime_packages"])
 @pytest.mark.parametrize("study", ["income_shift", "ai_scenarios"])
 def test_a_companion_run_shares_the_settings(folder, tmp_path, capsys, study, field):
     """Every unit with an override differs from the ordinary ones, and they agree with each other."""
@@ -437,6 +478,8 @@ def test_a_companion_run_shares_the_settings(folder, tmp_path, capsys, study, fi
             unit[field] = constants[field] = 2035
         elif field == "totals":
             constants["totals"]["labor_income"]["employment_income"] *= 1.001
+        elif field == "runtime_packages":
+            unit["metadata"]["policyengine_bundle"].setdefault(field, {})["spm-calculator"] = "9.9"
         elif field == "capital_income_vars":
             unit["metadata"][field] = unit["metadata"][field][:-1]
         else:

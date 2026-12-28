@@ -337,13 +337,16 @@ def test_wide_checks_before_moving(check, monkeypatch):
         alt.apply(people(), alt.WIDE, {"rate": .2})
 
 
-@pytest.mark.parametrize("field", ["constants", "parameter_overrides", "branch_arrays"])
+@pytest.mark.parametrize("field", ["constants", "parameter_overrides", "rounding", "branch_arrays"])
 def test_payroll_base_must_match(inputs, field, monkeypatch):
     base, shifted = inputs[0][1], inputs[-1][1]
     if field == "constants":
         shifted[field]["totals"]["labor_income"][alt.WAGE] *= 1.001
     elif field == "parameter_overrides":
         shifted["metadata"]["policyengine_bundle"] = {field: {PARAMETER: 0.22}}
+    elif field == "rounding":
+        for unit, price in ((base, 0.22), (shifted, 0.22 * (1 + 1e-12))):
+            unit["metadata"]["policyengine_bundle"] = {"parameter_overrides": {PARAMETER: price}}
     else:
         shifted["metadata"][field] = {"shared_until_first_read": False}
     monkeypatch.setattr(run_unit, "_assemble_alternative", lambda *args: shifted)
