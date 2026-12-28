@@ -11,7 +11,8 @@ from tempfile import TemporaryDirectory
 
 from . import compare_runs as runs, compute_ai_scenarios, compute_state_exposure
 from . import conclusion_rules as rules, esi_sensitivity as esi, join_scenario_units as ai
-from . import join_units, reconcile_budget_lab, revenue_lines, shift_sampling, upload
+from . import join_units, national_constants, reconcile_budget_lab, revenue_lines, shift_sampling, upload
+from .run_record import DIRTY
 
 STUDIES = {"income_shift": "shift", "ai_scenarios": "scenarios"}
 GRID = compute_ai_scenarios.scenario_units()
@@ -68,7 +69,7 @@ def inventory(folder, study):
                       "full": ["baseline", *(k for k, *_ in RAPID)]},
     }
     groups = defaultdict(lambda: defaultdict(dict))
-    records = {}
+    records, settings = {}, {}
     slots = {}
     for path in sorted(folder.rglob("*")):
         if path.is_dir():
@@ -100,6 +101,16 @@ def inventory(folder, study):
             for field, before, now in zip(("engine", "dataset_sha256", "code_commit"), previous, record):
                 if before != now:
                     raise Refusal(f"{path}: {owner} {field} differs")
+            if meta["code_commit"].endswith(DIRTY):
+                raise Refusal(f"{path}: code_commit has uncommitted changes")
+            # The joins compare each set on its own. The sets must share these too.
+            shared = {"constants": join_units._shared(unit)["constants"],
+                      "dataset_end_year": unit["dataset_end_year"],
+                      "capital_income_vars": meta.get("capital_income_vars")}
+            differs = join_units._differences(
+                settings.setdefault(owner, shared), shared, national_constants.RELATIVE_TOLERANCE)
+            if differs:
+                raise Refusal(f"{path}: {owner} {', '.join(differs[:5])} differs")
         overrides = esi.overrides_of(unit)
         price = overrides.get(esi.PARAMETER)
         if overrides and (price is None or set(overrides) != {esi.PARAMETER}):

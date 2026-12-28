@@ -137,9 +137,9 @@ def shared(unit):
     """
     record = {k: unit[k] for k in join_units.SHARED}
     record["constants"] = dict(record["constants"])
-    record["metadata"] = {k: v for k, v in unit["metadata"].items() if k != "run_date"}
+    record["metadata"] = unit["metadata"]
     for part in (record, record["constants"]):
-        meta = part["metadata"]
+        meta = {k: v for k, v in part["metadata"].items() if k != "run_date"}
         part["metadata"] = without_location(meta, meta["dataset_sha256"])
     return record
 
@@ -184,7 +184,9 @@ def _join(saved, units, committed):
     common = set.intersection(*(set(record["metadata"]) for record in records.values()))
     for key, record in records.items():
         record["metadata"] = {k: record["metadata"][k] for k in common}
-        differs = join_units._differences(records["baseline"], record)
+        differs = join_units._differences(
+            records["baseline"], record, national_constants.RELATIVE_TOLERANCE
+        )
         if differs:
             raise ValueError(f"baseline and {key} differ in {', '.join(differs[:5])}")
 

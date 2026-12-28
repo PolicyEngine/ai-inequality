@@ -198,7 +198,7 @@ def refuse(folder, out, capsys, *options):
     ("scenario-key", "unexpected scenarios full key"), ("scenario-interval", "wrong interval"),
     ("lost-interval", "wrong interval"), ("commit", "code_commit"), ("engine", "engine"),
     ("bundle", "policyengine_us_version"), ("data", "dataset_sha256"),
-    ("date", "run_date"), ("chart", "source engine"), ("control", "check_control"),
+    ("dirty", "code_commit has uncommitted changes"), ("chart", "source engine"), ("control", "check_control"),
     ("half", "summarize"), ("full", "check_full_sweep"), ("sampling", "shift_sampling"),
     ("scenario-sums", "join_scenario_units"), ("checkpoint", "join_scenario_units"),
 ])
@@ -274,8 +274,10 @@ def test_refusal(tmp_path, files, capsys, fault, match):
     elif fault == "data":
         meta = last["metadata"]
         meta["dataset_sha256"] = meta["policyengine_bundle"]["runtime_dataset_sha256"] = "d" * 64
-    elif fault == "date":
-        rest["constants"]["metadata"]["run_date"] = "2027-01-23"
+    elif fault == "dirty":
+        for unit in units:
+            for record in (unit, unit["constants"]):
+                record["metadata"]["code_commit"] = shift.COMMIT + "-dirty"
     elif fault == "chart":
         ordinary["income_charts"]["source"] = {}
     elif fault in ("control", "half", "full"):
@@ -356,3 +358,50 @@ def test_consistent_group_from_another_run(folder, tmp_path, capsys, field):
         path.write_text(json.dumps(unit))
     error = refuse(folder, tmp_path / "out", capsys)
     assert f": scenarios {field} differs" in error or ": runtime_fingerprint parameter_overrides differ" in error
+
+
+def rewrite(folder, change):
+    """Apply ``change`` to each unit, given its number."""
+    for path in sorted(folder.rglob("x*"), key=lambda path: path.name):
+        unit = json.loads(path.read_text())
+        change(int(path.name[1:]), unit)
+        path.write_text(json.dumps(unit))
+
+
+def test_each_job_may_work_out_the_constants_itself(folder, tmp_path):
+    def change(number, unit):
+        constants = unit["constants"]
+        constants["metadata"]["run_date"] = f"2027-01-{number % 3 + 20}"
+        for kind in ("labor_income", "capital_income"):
+            for key, total in constants["totals"].get(kind, {}).items():
+                constants["totals"][kind][key] = total * (1 + number * 1e-12)
+
+    rewrite(folder, change)
+    assert finish.main([str(folder), str(tmp_path / "out")]) == 0
+
+
+@pytest.mark.parametrize("field", ["dataset_end_year", "policyengine_core_version", "totals",
+                                   "labor_income_vars", "capital_income_vars"])
+@pytest.mark.parametrize("study", ["income_shift", "ai_scenarios"])
+def test_a_companion_run_shares_the_settings(folder, tmp_path, capsys, study, field):
+    """Every unit with an override differs from the ordinary ones, and they agree with each other."""
+    if (study, field) == ("income_shift", "capital_income_vars"):
+        pytest.skip("the income shift doesn't record it")
+
+    def change(number, unit):
+        if unit["study"] != study or not esi.overrides_of(unit):
+            return
+        constants = unit["constants"]
+        if field == "dataset_end_year":
+            unit[field] = constants[field] = 2035
+        elif field == "totals":
+            constants["totals"]["labor_income"]["employment_income"] *= 1.001
+        elif field == "capital_income_vars":
+            unit["metadata"][field] = unit["metadata"][field][:-1]
+        else:
+            value = "9.9" if field == "policyengine_core_version" else ["employment_income"]
+            unit["metadata"][field] = constants["metadata"][field] = value
+
+    rewrite(folder, change)
+    error = refuse(folder, tmp_path / "out", capsys)
+    assert study.split("_")[-1] in error and field in error and error.rstrip().endswith("differs")
