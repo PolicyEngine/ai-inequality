@@ -203,6 +203,19 @@ def test_only_a_whole_job_is_marked_complete(tmp_path, stand_in, capfd, when, fa
         assert not path.exists() or f"--base-unit {units[0]}" in path.read_text()
 
 
+def test_targets_beside_the_data_mean_a_scaled_copy(tmp_path, stand_in, capfd):
+    (tmp_path / "data" / jobs.TARGETS).write_text("{}")
+    out, copy = tmp_path / "out", tmp_path / "work" / "scaled" / "made_up.h5"
+    assert jobs.run("alternatives-savings", tmp_path / "data", out, tmp_path / "work", stand_in)
+    assert "scaled copy of the data file: exit 0" in capfd.readouterr().out
+    assert f"--dataset {tmp_path / 'data' / 'made_up.h5'} --targets" in copy.read_text()
+    for path in (out / "constants.json", *(out / "units").iterdir()):
+        assert f"--dataset {copy} " in path.read_text()
+    (tmp_path / "fail").write_text("scale_self_employment")
+    assert not jobs.run("shift-100", tmp_path / "data", tmp_path / "failed", tmp_path / "work", stand_in)
+    assert not (tmp_path / "failed" / "constants.json").exists()
+
+
 def test_a_command_that_makes_nothing_fails_its_job(tmp_path, stand_in, monkeypatch, capfd):
     monkeypatch.setattr(jobs, "quietly", lambda label, command, log: log.touch() or True)
     assert not jobs.run("acceptance", tmp_path / "data", tmp_path / "out", tmp_path / "work", stand_in)
@@ -265,8 +278,12 @@ def test_the_repository_holds_the_certificate_and_no_key():
 def test_the_data_files():
     data = json.loads((FOLDER / "data.json").read_text())
     assert data["september"]["sha256"] == SEPTEMBER_SHA256
-    for entry in data.values():
+    for name, entry in data.items():
         assert entry["path"].startswith("releases/microcosm-us-2024-national/")
+        assert ("targets" in entry) == name.endswith("-self-employment")
+        if "targets" in entry:
+            assert {**data[name.removesuffix("-self-employment")], "targets": entry["targets"]} == entry
+            assert Path(entry["targets"]["path"]).parent == Path(entry["path"]).parent
     with pytest.raises(SystemExit, match="no file named"):
         jobs.fetch("unknown", ROOT)
 

@@ -41,6 +41,9 @@ MULTIPLIER = "calibration.gov.hhs.medicaid.secondary_payer.esi_cost_multiplier"
 RAPID = "grid:Rapid / proportional"
 #: Stands for the path of the job's own first unit.
 FIRST = "FIRST UNIT"
+#: The calibration's targets. Where a data file comes with them, a job runs on a
+#: copy whose self-employment income adds up to the IRS total.
+TARGETS = "targets.json"
 #: An empty file, which a job adds once every command has worked.
 COMPLETE = "complete"
 
@@ -131,12 +134,18 @@ def fetch(name, folder):
     data = json.loads((HERE / "data.json").read_text())
     if name not in data:
         raise SystemExit(f"data.json has no file named {name}")
-    entry, target = data[name], Path(folder) / data[name]["path"]
+    entry = data[name]
+    _download(name, entry, entry, Path(folder) / entry["path"])
+    if "targets" in entry:
+        _download(name, entry, entry["targets"], Path(folder) / TARGETS)
+
+
+def _download(name, release, file, target):
     target.parent.mkdir(parents=True, exist_ok=True)
     part = target.with_suffix(".part")
     socket.setdefaulttimeout(120)
-    url = (f"https://huggingface.co/datasets/{entry['repository']}/resolve/"
-           f"{entry['revision']}/{entry['path']}")
+    url = (f"https://huggingface.co/datasets/{release['repository']}/resolve/"
+           f"{release['revision']}/{file['path']}")
     for attempt in range(1, 7):
         try:
             urllib.request.urlretrieve(url, part)
@@ -146,8 +155,8 @@ def fetch(name, folder):
                 raise SystemExit("the download failed six times") from None
             time.sleep(20 * attempt)
     with open(part, "rb") as handle:
-        if hashlib.file_digest(handle, "sha256").hexdigest() != entry["sha256"]:
-            raise SystemExit(f"{name}: the file isn't the one that data.json names")
+        if hashlib.file_digest(handle, "sha256").hexdigest() != file["sha256"]:
+            raise SystemExit(f"{name}: {target.name}: the file isn't the one that data.json names")
     part.rename(target)
 
 
@@ -202,6 +211,14 @@ def run(job, data, out, work, python=sys.executable):
     (study,) = {study for study, _ in units}
     constants, log = out / "constants.json", out / "log.txt"
     shared = ("--dataset", str(dataset), "--work-dir", str(work))
+    if (Path(data) / TARGETS).is_file():
+        copy = Path(work) / "scaled" / dataset.name
+        if not quietly("scaled copy of the data file", [
+            python, "-m", "analysis.scale_self_employment", "--dataset", str(dataset),
+            "--targets", str(Path(data) / TARGETS), "--output", str(copy),
+        ], log):
+            return False
+        shared = ("--dataset", str(copy), "--work-dir", str(work))
     first = [python, "-m", "analysis.national_constants", *shared, "--output", str(constants)]
     if study == "scenarios":
         first += ["--study", "ai_scenarios"]
