@@ -70,5 +70,6 @@ jobs:
           python -m pytest analysis/tests/test_state_groups.py \
             analysis/tests/test_state_groups_engine.py \
             analysis/tests/test_scenario_groups.py \
-            analysis/tests/test_scenario_groups_engine.py             analysis/tests/test_scale_self_employment.py -q -s -rs | tee "$RUNNER_TEMP/groups.txt"
+            analysis/tests/test_scenario_groups_engine.py \
+            analysis/tests/test_scale_self_employment.py -q -s -rs | tee "$RUNNER_TEMP/groups.txt"
           if grep -E "[0-9]+ skipped" "$RUNNER_TEMP/groups.txt"; then exit 1; fi
