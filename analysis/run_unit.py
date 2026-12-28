@@ -696,13 +696,11 @@ def _alternative_group(task):
             sim = _simulation(task)
             branch, changes = alt.apply(sim, name, task["settings"])
             totals = national_constants.shift_totals(sim)
-            if name in (alt.JOBS, alt.HIGH, alt.WAGES):
-                with _guard(name, number, "check_one_factor"):
-                    check_one_factor(
-                        10, national_constants.NationalTotals(*task["national"]),
-                        [totals["capital_income"]],
-                        [national_constants.positive_totals(branch, CAPITAL_INCOME_VARS, YEAR)],
-                    )
+            with _guard(name, number, "capital income factors"):
+                alt.check_factors(
+                    name, national_constants.NationalTotals(*task["national"]), task["settings"],
+                    *(national_constants.positive_totals(s, alt.scaled(name), YEAR) for s in (sim, branch)),
+                )
         with _guard(name, number, "health_tanf and fiscal components"):
             health_tanf.price_medicaid_at_baseline(
                 branch, health_tanf.medicaid_denominator(sim, YEAR), YEAR
@@ -735,7 +733,7 @@ def _alternative_process(task):
         if not done.returncode:
             return json.loads(done.stdout)
     # Only repeat a check name from the child's fixed vocabulary.
-    for check in ("check_one_factor", "health_tanf and fiscal components",
+    for check in ("capital income factors", "health_tanf and fiscal components",
                   "metadata and level fields", "simulation and income inputs"):
         if f": {check} failed" in done.stderr:
             raise AlternativeError(f"{task['alternative']}, group {task['number']}: {check} failed")

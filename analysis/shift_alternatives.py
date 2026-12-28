@@ -1,7 +1,8 @@
 """Test six ways to move a tenth of positive labor income to capital.
 
 Draw workers in a fixed random order until their lost earnings reach the target,
-or cut only earnings at or above the rounded national 90th percentile.
+or cut one share of all the earnings of workers at or above the national 90th
+percentile, rounded down to a whole $1,000.
 Recognize only half of new long-term gains, or spread the shift over a wider
 base including a quarter of pass-through profits and taxable pensions and IRAs.
 Pay the ordinary shift's employer payroll tax savings to capital or to wages.
@@ -163,8 +164,7 @@ def apply(sim, name, settings):
     inputs = CheckedInputs(branch)
     keep = retention(sim, name, settings)
     changes = {"labor": 0.0, "capital": 0.0}
-    capital = tuple(CAPITAL_INCOME_VARS) + (EXTRA if name == WIDE else ())
-    for key in LABOR_VARS + capital:
+    for key in (*LABOR_VARS, *scaled(name)):
         result = sim.calculate(key, period=YEAR)
         raw = np.asarray(result, dtype=float)
         if key in LABOR_VARS:
@@ -199,6 +199,24 @@ def apply(sim, name, settings):
     move_with_labor(sim, inputs, YEAR, wage_factor, 0.9)
     inputs.check()
     return branch, changes
+
+
+def scaled(name):
+    """The capital incomes that an alternative scales."""
+    return (*CAPITAL_INCOME_VARS, *(EXTRA if name == WIDE else ()))
+
+
+def check_factors(name, national, settings, before, after):
+    """Refuse a group whose capital income didn't grow by the country's factors.
+
+    The allowance covers the float32 values policyengine-us stores.
+    """
+    added = settings["capital"] if name == CAPITAL else 0.1 * national.labor
+    common = settings["rate"] if name == WIDE else added / national.capital
+    for key, start in before.items():
+        rate = common * (0.25 if key == PARTNERS else 0.5 if (name, key) == (HALF, GAINS) else 1)
+        if not abs(after[key] - (1 + rate) * start) <= 1e-6 * (1 + rate) * start:
+            raise ValueError(f"{key} grew by another factor")
 
 
 def check_changes(changes, settings, national):

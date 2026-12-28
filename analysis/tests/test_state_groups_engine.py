@@ -270,6 +270,7 @@ def alternatives(tmp_path_factory, request):
             alt.amounts(branch, market), alt.amounts(sim, market) + np.bincount(rows, delta),
             rtol=2e-6, atol=0.1,
         )
+        payroll.append(float(branch.calculate("employer_payroll_tax", period=YEAR).sum()))
         return branch, changes
 
     def run(task):
@@ -293,7 +294,7 @@ def alternatives(tmp_path_factory, request):
     units = {"base": base}
     with patch.object(alt, "apply", inspect):
         for name in alt.NAMES:
-            pair = []
+            pair, payroll = [], []
             for plan in (one, two):
                 start = time.monotonic()
                 unit = run_unit.run_alternative(
@@ -306,6 +307,10 @@ def alternatives(tmp_path_factory, request):
             found, gap = check_state_groups.differences(*pair)
             reporter.write_line(f"{name} one group {elapsed:.2f}s, largest gap {gap:.4g}")
             assert found == []
+            # The unit reports the branch's taxes, not the baseline's.
+            reported = unit["levels"][0]["components"]["employer_payroll_tax"]
+            assert reported == pytest.approx(payroll[0], rel=1e-6)
+            assert abs(reported - before["employer_payroll_tax"]) > 1e-4 * reported
             units[name] = unit
     return units
 

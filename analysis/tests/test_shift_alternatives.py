@@ -1,5 +1,6 @@
 """Compare each national shift with a person-by-person calculation."""
 
+from contextlib import nullcontext
 from copy import deepcopy
 from types import SimpleNamespace
 
@@ -168,7 +169,16 @@ def test_wrong_gains():
         alt.apply(sim, alt.HALF, {"rate": .2})
 
 
-def test_invalid_workers(tmp_path):
+def test_invalid_workers():
+    totals = nc.shift_totals(people())
+    with pytest.raises(ValueError, match="share"):
+        alt.national_settings(alt.HIGH, totals, [(np.ones(3), np.ones(3), None)])
+    with pytest.raises(ValueError, match="duplicate"):
+        alt.national_settings(alt.JOBS, totals, [(np.ones(3),) * 3])
+
+
+def test_other_person_ids(tmp_path):
+    pytest.importorskip("tables")
     import pandas as pd
 
     sim = people()
@@ -176,10 +186,6 @@ def test_invalid_workers(tmp_path):
     pd.DataFrame({"person_id": np.arange(120)}).to_hdf(path, key="person", format="table")
     with pytest.raises(ValueError, match="person_id"):
         alt.person_ids(sim, path)
-    with pytest.raises(ValueError, match="share"):
-        alt.national_settings(alt.HIGH, nc.shift_totals(sim), [(np.ones(3), np.ones(3), None)])
-    with pytest.raises(ValueError, match="duplicate"):
-        alt.national_settings(alt.JOBS, nc.shift_totals(sim), [(np.ones(3),) * 3])
 
 
 @pytest.mark.parametrize("levels,options", [
@@ -219,12 +225,36 @@ def test_order_and_format(inputs):
     upload.check(result, drivers.FIELDS)
 
 
-@pytest.mark.parametrize("fault", ["missing", "repeat", "file", "unknown", "null", "absent",
-                                   "dirty", "levels", "base", "missing field", "sum", "states",
-                                   "constants", "branch_arrays", "dataset_end_year", "code_commit",
-                                   "policyengine_us_version", "dataset_sha256", "override", "other",
-                                   "unlisted", "record"])
-def test_refusals(inputs, fault):
+MESSAGES = [
+    ("missing", "missing units"),
+    ("repeat", "repeated alternative or base"),
+    ("file", "repeated file"),
+    ("unknown", "unknown alternative"),
+    ("null", "alternative is missing"),
+    ("absent", "2 fields that"),
+    ("dirty", "uncommitted changes"),
+    ("levels", "employer_savings_to_wages: wrong levels.shift_pct"),
+    ("base", "ordinary: wrong levels.shift_pct"),
+    ("missing field", "eitc is missing"),
+    ("sum", "snap don't add up"),
+    ("states", "each state once"),
+    ("constants", "constants.totals.labor_income.employment_income"),
+    ("branch_arrays", "metadata.branch_arrays"),
+    ("dataset_end_year", "constants.dataset_end_year"),
+    ("code_commit", "metadata.code_commit"),
+    ("policyengine_us_version", "metadata.policyengine_us_version"),
+    ("dataset_sha256", "metadata.dataset_sha256"),
+    ("override", "unexpected parameter_overrides"),
+    ("other", "unexpected parameter_overrides"),
+    ("unlisted", "1 fields that"),
+    ("record", "run_date is missing"),
+    ("study", "wrong study"),
+    ("no horizon", "missing dataset_end_year"),
+]
+
+
+@pytest.mark.parametrize("fault,message", MESSAGES)
+def test_refusals(inputs, fault, message):
     path, unit = inputs[-1]
     meta = unit["metadata"]
     if fault == "missing":
@@ -233,8 +263,14 @@ def test_refusals(inputs, fault):
         inputs.append(("copy", unit))
     elif fault == "file":
         inputs.append((path, unit))
-    elif fault in ("null", "unknown"):
-        unit["alternative"] = None if fault == "null" else "other"
+    elif fault == "null":
+        unit["alternative"] = None
+    elif fault == "unknown":
+        inputs.append(("eighth", deepcopy(dict(unit, alternative="other"))))
+    elif fault == "study":
+        unit["study"] = "ai_scenarios"
+    elif fault == "no horizon":
+        del unit["dataset_end_year"]
     elif fault == "absent":
         del unit["alternative"]
     elif fault == "dirty":
@@ -271,7 +307,7 @@ def test_refusals(inputs, fault):
         unit["levels"][0]["distribution"] = {}
     else:
         del meta["run_date"]
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=message):
         drivers.combine(inputs)
 
 
@@ -282,6 +318,7 @@ def test_default_multiplier(inputs):
 
 
 def test_missing_person_ids(tmp_path):
+    pytest.importorskip("tables")
     import pandas as pd
 
     path = tmp_path / "missing.h5"
@@ -312,3 +349,128 @@ def test_payroll_base_must_match(inputs, field, monkeypatch):
     monkeypatch.setattr(run_unit, "_assemble_alternative", lambda *args: shifted)
     with pytest.raises(run_unit.AlternativeError, match="base-unit"):
         run_unit.run_alternative({"groups": []}, base["constants"], alt.WAGES, {}, base)
+
+
+TAX = "employer_payroll_tax"
+
+
+def test_each_row_holds_its_own_change(inputs):
+    base = inputs[0][1]
+    base["constants"]["totals"]["labor_income"][alt.WAGE] = 9e12
+    before = base["levels"][0]["components"][TAX]
+    base["levels"][1]["components"][TAX] = before - 50e9
+    for i, (_, unit) in enumerate(inputs[1:], 1):
+        unit["constants"] = deepcopy(base["constants"])
+        unit["levels"][0]["components"][TAX] = before - i * 1e9
+        unit.update(labor_income_change_b=-i, capital_income_change_b=2 * i)
+        unit["metadata"]["run_date"] = f"2027-02-0{i}"
+    result = drivers.combine(inputs)
+    freed = 0.1 * nc.national_totals(base["constants"]["totals"]).labor / 1e9
+    assert result["base_total_rev_change_b"] == pytest.approx(-50)
+    assert result["base"]["labor_income_change_b"] == pytest.approx(-freed)
+    assert result["base"]["capital_income_change_b"] == pytest.approx(freed)
+    for i, name in enumerate(alt.NAMES, 1):
+        row = result["alternatives"][name]
+        assert row["total_rev_change_b"] == pytest.approx(-i)
+        assert (row["labor_income_change_b"], row["capital_income_change_b"]) == (-i, 2 * i)
+        assert result["metadata"]["run_dates"][name] == f"2027-02-0{i}"
+
+
+def parts(unit):
+    level = unit["levels"][0]
+    codes = sorted(level["states"])
+    made = []
+    for own in (codes[:20], codes[20:]):
+        part = deepcopy(level)
+        part["states"] = {code: level["states"][code] for code in own}
+        part["health_gaps"] = {k: {"residual": 0., "scale": 1.} for k in level["health_gaps"]}
+        made.append(dict(metadata=dict(deepcopy(unit["metadata"]), dataset_uri="g", dataset_name="g"),
+                         level=part, changes={"labor": -4e11, "capital": 6e11},
+                         totals=half(unit["constants"]["totals"])))
+    return made
+
+
+def half(totals):
+    return {k: {n: v / 2 for n, v in t.items()} for k, t in totals.items()}
+
+
+PLAN = {"groups": [], "source": {"path": "p", "name": "n", "sha256": "a" * 64}}
+
+
+def assemble(inputs, change=lambda made: None):
+    unit = inputs[1][1]
+    made = parts(unit)
+    change(made)
+    return run_unit._assemble_alternative(
+        PLAN, unit["constants"], alt.HALF, {"labor": -8e11, "capital": 12e11}, made)
+
+
+def test_assembly_adds_up_the_groups(inputs):
+    level = inputs[1][1]["levels"][0]
+    unit = assemble(inputs)
+    assert (unit["labor_income_change_b"], unit["capital_income_change_b"]) == (-800, 1200)
+    assert unit["levels"][0]["components"]["eitc"] == 2 * level["components"]["eitc"]
+
+
+@pytest.mark.parametrize("fault,check", [
+    ("labor", "labor and capital changes"), ("capital", "labor and capital changes"),
+    ("gap", "check_national_gaps"), ("record", "record_problems"), ("totals", "total_problems")])
+def test_assembly_refuses(inputs, fault, check):
+    def change(made):
+        if fault in ("labor", "capital"):
+            made[0]["changes"][fault] *= 1.001
+        elif fault == "gap":
+            next(iter(made[0]["level"]["health_gaps"].values()))["residual"] = 1e12
+        elif fault == "record":
+            for part in made:
+                part["metadata"]["policyengine_us_version"] = "1"
+        else:
+            made[0]["totals"]["labor_income"][alt.WAGE] *= 1.001
+    with pytest.raises(run_unit.AlternativeError, match=check):
+        assemble(inputs, change)
+
+
+def test_payroll_base_is_checked(inputs, monkeypatch):
+    base = deepcopy(inputs[0][1])
+    base["levels"][1]["states"]["CA"]["snap"] += 1e7
+    monkeypatch.setattr(run_unit, "_assemble_alternative", lambda *args: inputs[-1][1])
+    with pytest.raises(run_unit.AlternativeError, match="record, levels and components"):
+        run_unit.run_alternative({"groups": []}, inputs[0][1]["constants"], alt.WAGES, {}, base)
+
+
+def test_group_checks_the_factor(monkeypatch):
+    monkeypatch.setattr(run_unit, "check_engine_list", lambda: None)
+    monkeypatch.setattr(run_unit.branch_arrays, "sharing_where_ported", nullcontext)
+    monkeypatch.setattr(run_unit, "_simulation", lambda task: object())
+    monkeypatch.setattr(alt, "apply", lambda *args: (object(), {}))
+    monkeypatch.setattr(nc, "shift_totals", lambda sim: {})
+    monkeypatch.setattr(nc, "positive_totals", lambda *args: {"x": 100.})
+    task = dict(alternative=alt.JOBS, number=1, settings={}, national=(1000., 1000.))
+    with pytest.raises(run_unit.AlternativeError, match="capital income factors"):
+        run_unit._alternative_group(task)
+
+
+def test_collect_reads_the_files_ids(monkeypatch):
+    def refuse(sim, path):
+        raise ValueError("ids")
+    monkeypatch.setattr(alt, "workers", lambda sim: (0, 0))
+    monkeypatch.setattr(alt, "person_ids", refuse)
+    with pytest.raises(ValueError, match="ids"):
+        alt.collect(None, alt.JOBS, None)
+
+
+@pytest.mark.parametrize("name", alt.NAMES)
+def test_each_income_takes_its_own_factor(name):
+    national = nc.NationalTotals(1000., 500.)
+    settings = {"rate": 0.1, "capital": 125.}
+    common = {alt.WIDE: 0.1, alt.CAPITAL: 0.25}.get(name, 0.2)
+    before = dict.fromkeys(alt.scaled(name), 100.)
+    after = dict.fromkeys(before, 100 * (1 + common))
+    if name == alt.HALF:
+        after[alt.GAINS] = 110.
+    if name == alt.WIDE:
+        after[alt.PARTNERS] = 102.5
+    alt.check_factors(name, national, settings, before, after)
+    for key in before:
+        with pytest.raises(ValueError, match=key):
+            alt.check_factors(name, national, settings, before, {**after, key: after[key] * 1.00001})
