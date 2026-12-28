@@ -89,7 +89,7 @@ def _repays(level):
     return not upload.REPAID_CREDIT.keys().isdisjoint(level.get("components") or ())
 
 
-def _incomplete(unit):
+def _incomplete(unit, alternative=False):
     """What a unit lacks, or says two ways, as messages.
 
     A state or an amount left out of one level would count as zero in its change.
@@ -103,14 +103,15 @@ def _incomplete(unit):
     if metadata.get("year") != unit.get("year"):
         found.append(f"metadata.year is {metadata.get('year')!r}, not {unit.get('year')!r}")
     found += upload.missing(constants.get("totals"), upload.TOTALS, "constants.totals")
-    for key in ("baseline_fact_sums", "groups"):
+    for key in (("groups",) if alternative else ("baseline_fact_sums", "groups")):
         found += upload.missing(unit.get(key), upload.UNIT[key], key)
     states = sorted(s for group in unit.get("groups") or () for s in group.get("states") or ())
     if states != sorted(STATES):
         found.append("the groups don't hold each state once")
     shifts = [level["shift_pct"] for level in unit["levels"]]
     for shift, level in zip(shifts, unit["levels"]):
-        found += upload.missing(level, upload.LEVEL, f"level {shift}")
+        fields = upload.ALTERNATIVE_LEVEL if alternative else upload.LEVEL
+        found += upload.missing(level, fields, f"level {shift}")
         # In the nation's amounts, in every state's and in every level, or in none.
         needed = upload.REPAID_CREDIT.keys() if _repays(unit["levels"][0]) else set()
         parts = [(level.get("components") or {}, needed)] + [
@@ -119,6 +120,8 @@ def _incomplete(unit):
         ]
         if any(upload.REPAID_CREDIT.keys() & part.keys() != names for part, names in parts):
             found.append(f"level {shift}: the repaid advance credit is in only some of its parts")
+        if alternative:
+            continue
         deciles = [row.get("decile") for row in level.get("deciles") or ()]
         if deciles != list(range(1, 11)):
             found.append(f"level {shift}: its deciles aren't 1 to 10")
@@ -134,7 +137,7 @@ def _incomplete(unit):
         elif (unit["interval"] or {}).get("shift_pct") != max(shifts):
             found.append("its interval isn't for its shift")
     # With a part missing there is nothing to add up.
-    return found or _inconsistent(unit)
+    return found or _inconsistent(unit, alternative)
 
 
 #: Amounts that a level holds for the nation and for each state: the nation's
@@ -158,24 +161,15 @@ IN_STATES = {
 }
 
 
-def _inconsistent(unit):
+def _inconsistent(unit, alternative):
     """Where a unit's parts don't add up to its own totals, as messages."""
     levels = {level["shift_pct"]: level for level in unit["levels"]}
     found = []
     for shift, level in sorted(levels.items()):
-        results, components = level["results"], level["components"]
-        states, deciles = level["states"].values(), level["deciles"]
-        households, income = results["households"], results["net_income_total"]
-        counts = [
-            ("the states' households", sum(s["household_weight"] for s in states), households),
-            ("the deciles' households", sum(row["weight"] for row in deciles), households),
-        ]
+        components = level["components"]
+        states = level["states"].values()
+        counts = []
         dollars = [
-            (
-                "the deciles' income",
-                sum(row["weight"] * row["mean_net"] for row in deciles),
-                income,
-            ),
             *(
                 (f"the states' {theirs}", sum(state[theirs] for state in states), components[name])
                 for name, theirs in IN_STATES.items()
@@ -186,6 +180,17 @@ def _inconsistent(unit):
                 if name in components
             ),
         ]
+        if not alternative:
+            results, deciles = level["results"], level["deciles"]
+            households = results["households"]
+            counts = [
+                ("the states' households", sum(s["household_weight"] for s in states), households),
+                ("the deciles' households", sum(row["weight"] for row in deciles), households),
+            ]
+            dollars.append((
+                "the deciles' income", sum(row["weight"] * row["mean_net"] for row in deciles),
+                results["net_income_total"],
+            ))
         # One part in a million, or $1,000 where a total is near zero.
         found += [
             f"level {shift}: {name} don't add up to the nation's"
@@ -211,6 +216,20 @@ def _inconsistent(unit):
     return found
 
 
+def unit_problems(name, unit, committed=True, alternative=False):
+    """Check one unit against its own record, constants and totals."""
+    metadata = unit["metadata"]
+    found = [f"metadata.{key} is missing" for key in REQUIRED if not metadata.get(key)]
+    digest = metadata.get("dataset_sha256")
+    if digest and not is_sha256(digest):
+        found.append(f"metadata.dataset_sha256 is {digest!r}, not a sha256")
+    if committed and str(metadata.get("code_commit") or "").endswith(DIRTY):
+        found.append("the code had uncommitted changes")
+    found += record_problems(unit["constants"], metadata, unit["dataset_end_year"])
+    found += _incomplete(unit, alternative)
+    return [f"{name}: {problem}" for problem in found]
+
+
 def problems_in(units, levels, committed=True):
     """Why the units don't make one run, as messages. ``units`` maps names to contents.
 
@@ -220,20 +239,7 @@ def problems_in(units, levels, committed=True):
         return ["no units to join"]
     found = []
     for name, unit in units.items():
-        metadata = unit["metadata"]
-        found += [f"{name}: metadata.{key} is missing" for key in REQUIRED if not metadata.get(key)]
-        digest = metadata.get("dataset_sha256")
-        if digest and not is_sha256(digest):
-            found.append(f"{name}: metadata.dataset_sha256 is {digest!r}, not a sha256")
-        if committed and str(metadata.get("code_commit") or "").endswith(DIRTY):
-            found.append(f"{name}: the code had uncommitted changes")
-        found += [
-            f"{name}: {problem}"
-            for problem in record_problems(
-                unit["constants"], metadata, unit["dataset_end_year"]
-            )
-        ]
-        found += [f"{name}: {problem}" for problem in _incomplete(unit)]
+        found += unit_problems(name, unit, committed)
     (first_name, first), *others = units.items()
     for name, unit in others:
         differs = _differences(_shared(first), _shared(unit))

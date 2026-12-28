@@ -371,6 +371,21 @@ UNIT = {
     "interval": INTERVAL,
 }
 
+ALTERNATIVE_LEVEL = {
+    key: LEVEL[key] for key in (
+        "shift_pct", "components", "states", "health_gaps", "federal_match_check",
+        "medicaid_relative_index_max_abs_diff",
+    )
+}
+INCOME_CHANGES = _numbers("labor_income_change_b capital_income_change_b")
+ALTERNATIVE_UNIT = {
+    **{key: UNIT[key] for key in ("study", "year", "dataset_end_year", "constants", "groups")},
+    "metadata": {key: field for key, field in METADATA.items() if key != "description"},
+    "alternative": NAME,
+    **INCOME_CHANGES,
+    "levels": Rows(ALTERNATIVE_LEVEL, 1, 1),
+}
+
 HEALTH_CHANGES = """
     health_change_b federal_health_change_b state_health_change_b
     premium_tax_credit_change_b ptc_value_not_in_force_change_b
