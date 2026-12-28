@@ -136,6 +136,7 @@ def fetch(name, folder):
         raise SystemExit(f"data.json has no file named {name}")
     entry = data[name]
     _download(name, entry, entry, Path(folder) / entry["path"])
+    (Path(folder) / TARGETS).unlink(missing_ok=True)
     if "targets" in entry:
         _download(name, entry, entry["targets"], Path(folder) / TARGETS)
 

@@ -288,6 +288,15 @@ def test_the_data_files():
         jobs.fetch("unknown", ROOT)
 
 
+def test_an_ordinary_file_leaves_no_targets_behind(tmp_path, monkeypatch):
+    monkeypatch.setattr(jobs, "_download", lambda name, release, file, target: target.write_text(name))
+    for name in ("september-self-employment", "september"):
+        (tmp_path / jobs.json.loads((FOLDER / "data.json").read_text())[name]["path"]).parent.mkdir(
+            parents=True, exist_ok=True)
+        jobs.fetch(name, tmp_path)
+        assert (tmp_path / jobs.TARGETS).is_file() == name.endswith("-self-employment")
+
+
 def test_a_changed_data_file_is_refused(tmp_path, monkeypatch):
     monkeypatch.setattr(jobs.urllib.request, "urlretrieve",
                         lambda url, target: Path(target).write_text("another file"))

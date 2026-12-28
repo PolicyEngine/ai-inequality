@@ -17,6 +17,7 @@ import argparse
 import json
 import os
 import shutil
+import tempfile
 from math import fsum, isclose
 from pathlib import Path
 
@@ -36,9 +37,14 @@ def _read(path):
         if [int(year) for year in store[TIME_PERIOD]] != [YEAR]:
             raise ValueError(f"{path}: the file's year isn't {YEAR}")
         columns = store.select("/person", start=0, stop=1).columns
+        # The engine reads either name. With both, one could undo a change to the other.
+        stored = [name for name in columns if name == "total_self_employment_income" or name in (
+            variable + end for variable in data.SELF_EMPLOYMENT for end in ("", *data.STORED_SUFFIXES))]
         names = [data.stored_name(columns, variable) for variable in data.SELF_EMPLOYMENT]
-        if None in names:
-            raise ValueError(f"{path}: self-employment income is missing")
+        if sorted(stored) != sorted(filter(None, names)) or None in names:
+            raise ValueError(f"{path}: needs one column for each type of self-employment income")
+        if not set(names) <= set(store.get_storer("/person").table.colnames):
+            raise ValueError(f"{path}: self-employment income isn't stored in columns of its own")
         household = data._read_table(store, "/household", {"household_id", "household_weight"})
         person = data._read_table(store, "/person", {"person_household_id", *names})
     weights = household.set_index("household_id")["household_weight"]
@@ -63,12 +69,17 @@ def scale(source, targets, output):
         raise ValueError("the calibration has no target for self-employment income")
     amounts, weight = _read(source)
     factor = target / _total(amounts, weight)
-    part = Path(f"{output}.part")
-    part.parent.mkdir(parents=True, exist_ok=True)
-    try:
+    output = Path(output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output.parent) as folder:
+        part = Path(folder) / output.name
         shutil.copyfile(source, part)
         with pd.HDFStore(part, "r+") as store:
             table = store.get_storer("/person").table
+            for name in amounts:
+                # PyTables would build the index again, with the time in it.
+                if table.colinstances[name].is_indexed:
+                    table.colinstances[name].remove_index()
             for name, values in amounts.items():
                 scaled = (values.astype(float) * factor).astype(values.dtype)
                 for start in range(0, len(scaled), CHUNK):
@@ -77,8 +88,6 @@ def scale(source, targets, output):
         if not isclose(_total(*_read(part)), target, rel_tol=1e-6):
             raise ValueError("the copy's self-employment income isn't the target")
         os.replace(part, output)
-    finally:
-        part.unlink(missing_ok=True)
 
 
 def main(argv=None):
