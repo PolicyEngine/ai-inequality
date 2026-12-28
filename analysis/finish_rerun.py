@@ -28,7 +28,8 @@ class Refusal(ValueError):
 
 
 @contextmanager
-def checking(where, check):
+def checking(where, check, units=None):
+    """Report a failure without its amounts. The joins name a unit by its key: ``units`` finds its path."""
     try:
         yield
     except Refusal:
@@ -44,6 +45,8 @@ def checking(where, check):
                           | upload.AI_UNIT.keys() | upload.RUN.keys() | upload.AI_METADATA.keys()
                           | upload.AI_INTERVAL.keys() | upload.AI_SUMS.keys() | upload.AI_OTHER.keys())
         detail = ", ".join(sorted(fields))
+        where = next((path for path, unit in (units or {}).items()
+                      if str(error).startswith(f"{unit['key']}: ")), where)
         raise Refusal(f"{where}: {check} failed" + (f" ({detail})" if detail else "")) from None
 
 
@@ -104,7 +107,8 @@ def inventory(folder, study):
             if meta["code_commit"].endswith(DIRTY):
                 raise Refusal(f"{path}: code_commit has uncommitted changes")
             # The joins compare each set on its own. The sets must share these too.
-            shared = {"constants": join_units._shared(unit)["constants"],
+            alike = join_units._shared if owner == "shift" else ai.shared
+            shared = {"constants": alike(unit)["constants"],
                       "dataset_end_year": unit["dataset_end_year"],
                       "capital_income_vars": meta.get("capital_income_vars")}
             differs = join_units._differences(
@@ -215,9 +219,9 @@ def scenarios(root, groups, report):
     ordinary, full = groups["ordinary"], groups["full"]
     saved = list(ordinary.values())
     baseline = next(p for p, u in ordinary.items() if u["key"] == "baseline")
-    with checking(runs.SCENARIOS, "join_scenario_units metadata, constants, sums and interval"):
+    with checking(runs.SCENARIOS, "join_scenario_units metadata, constants, sums and interval", ordinary):
         joined = ai.join(saved)
-    with checking(rules.SCENARIOS_MULTIPLIER, "join_scenario_units metadata, constants and sums"):
+    with checking(rules.SCENARIOS_MULTIPLIER, "join_scenario_units metadata, constants and sums", full):
         raised = ai.join(list(full.values()), RAPID)
 
     write = writer(root, report, ordinary)

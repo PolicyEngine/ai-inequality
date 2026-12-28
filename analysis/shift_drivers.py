@@ -6,7 +6,7 @@ from pathlib import Path
 
 from . import compute_shift_sweep as sweep, esi_sensitivity as esi, join_units, upload
 from .fiscal import net_fiscal_impact
-from .national_constants import national_totals
+from .national_constants import RELATIVE_TOLERANCE, national_totals
 from .shift_alternatives import NAMES
 from .shift_sampling import RECORD
 
@@ -73,7 +73,7 @@ def comparable(unit):
 
 
 def match(base, unit, path):
-    differences = join_units._differences(comparable(base), comparable(unit))
+    differences = join_units._differences(comparable(base), comparable(unit), RELATIVE_TOLERANCE)
     if differences:
         raise ValueError(f"{path}: differs from base in {', '.join(differences[:5])}")
 

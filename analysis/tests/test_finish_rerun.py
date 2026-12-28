@@ -140,6 +140,8 @@ def test_both_studies(folder, tmp_path, capsys):
     assert not captured.err
     assert "0.123456789" not in captured.out
     assert all(f"{file} from " in captured.out for file in made)
+    # Two runs, each with a line for each study and file, and nothing else.
+    assert len(captured.out.splitlines()) == 2 * (2 + 17)
     assert all(str(path) in captured.out for path in folder.rglob("x*"))
     assert all(s in captured.out for s in ("a" * 64, "b" * 64, "c" * 40, "2.247.2"))
     assert set(made) <= {path for _, path, _ in runs.SOURCES} | runs.NOT_COMPARED.keys()
@@ -152,6 +154,12 @@ def test_both_studies(folder, tmp_path, capsys):
     assert rules.shift_numbers(place)["intervals_b"]
     assert rules.scenario_numbers(place)["poverty_interval"]
     assert rules.main(["--run", str(out)]) == 1
+    # Each file comes from the units at its own multiplier.
+    sensitivity = "analysis/outputs/esi_sensitivity/sweep_10pct_esi_{}.json"
+    for name, price in {runs.SWEEP: None, runs.PAYROLL: None, runs.SCENARIOS: None, runs.TRANSFER: None,
+                        rules.MULTIPLIER_RUNS[0]: 1.0, rules.SCENARIOS_MULTIPLIER: 1.0,
+                        **{sensitivity.format(p): float(p) for p in ("0.22", "0.50", "1.00")}}.items():
+        assert esi.multiplier_of(place.read(name)) == price, name
     joined = place.read(runs.SCENARIOS)
     field = "additional_medicare_tax_change_b"
     expected = {r["scenario"]["label"]: r[field] for r in joined["scenarios"]
@@ -199,7 +207,8 @@ def refuse(folder, out, capsys, *options):
     ("lost-interval", "wrong interval"), ("commit", "code_commit"), ("engine", "engine"),
     ("bundle", "policyengine_us_version"), ("data", "dataset_sha256"),
     ("dirty", "code_commit has uncommitted changes"), ("chart", "source engine"), ("control", "check_control"),
-    ("half", "summarize"), ("full", "check_full_sweep"), ("sampling", "shift_sampling"),
+    ("half", "summarize"), ("full", "check_full_sweep"), ("full-row", "check_full_sweep"),
+    ("default-shift", "independent"), ("default-scenarios", "scenario parameter_overrides"), ("sampling", "shift_sampling"),
     ("scenario-sums", "join_scenario_units"), ("checkpoint", "join_scenario_units"),
 ])
 def test_refusal(tmp_path, files, capsys, fault, match):
@@ -283,6 +292,21 @@ def test_refusal(tmp_path, files, capsys, fault, match):
     elif fault in ("control", "half", "full"):
         unit = {"control": control, "half": half, "full": high}[fault]
         unit["levels"][-1]["medicaid_relative_index_max_abs_diff"] = 987654
+    elif fault == "full-row":
+        # The full sweep agrees with itself, and not with the independent run.
+        level = raised["levels"][1]
+        for name in ("federal_health", "federal_health_split", "health_total", "health_value"):
+            level["components"][name] += 5e6
+            level["states"]["CA"][name] += 5e6
+        raised.update(shift._with_an_interval(raised))
+    elif fault == "default-shift":
+        for unit in (ordinary, rest):
+            unit["metadata"]["policyengine_bundle"]["parameter_overrides"] = {esi.PARAMETER: 0.22}
+    elif fault == "default-scenarios":
+        for unit in (base, *others):
+            if not esi.overrides_of(unit):
+                for name in ("policyengine_bundle", "runtime_fingerprint"):
+                    unit["metadata"][name]["parameter_overrides"] = {esi.PARAMETER: 0.22}
     elif fault == "sampling":
         raised["interval"]["seed"] += 1
     elif fault == "scenario-sums":
@@ -296,6 +320,8 @@ def test_refusal(tmp_path, files, capsys, fault, match):
     if fault == "missing":
         assert all(key in error for key in ("ordinary 20", "ordinary 100", "ten 1.00",
                                              "ordinary baseline", last["key"]))
+    if fault in ("scenario-sums", "checkpoint"):
+        assert f"x{units.index(last if fault == 'scenario-sums' else base):02}: " in error
     if fault in ("control", "half", "full"):
         assert "medicaid_relative_index_max_abs_diff" in error
     assert sorted(tmp_path.iterdir()) == [out, folder]

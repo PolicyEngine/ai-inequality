@@ -289,7 +289,7 @@ def test_refusals(inputs, fault, message):
     elif fault == "states":
         unit["groups"].pop()
     elif fault == "constants":
-        unit["constants"]["totals"]["labor_income"][alt.WAGE] += 1
+        unit["constants"]["totals"]["labor_income"][alt.WAGE] *= 1.001
     elif fault == "branch_arrays":
         meta["branch_arrays"] = {"shared_until_first_read": False}
     elif fault == "dataset_end_year":
@@ -341,7 +341,7 @@ def test_wide_checks_before_moving(check, monkeypatch):
 def test_payroll_base_must_match(inputs, field, monkeypatch):
     base, shifted = inputs[0][1], inputs[-1][1]
     if field == "constants":
-        shifted[field]["totals"]["labor_income"][alt.WAGE] += 1
+        shifted[field]["totals"]["labor_income"][alt.WAGE] *= 1.001
     elif field == "parameter_overrides":
         shifted["metadata"]["policyengine_bundle"] = {field: {PARAMETER: 0.22}}
     else:
