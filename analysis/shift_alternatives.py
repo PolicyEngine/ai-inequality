@@ -85,9 +85,10 @@ def collect(sim, name, path):
 def spread_settings(parts):
     """The limit on one record's weighted gains, and the factor that keeps the total.
 
-    No record may hold more than a thousandth of the country's positive gains. All
-    gains rise by the smallest factor that makes up for what the limit takes away.
-    None if fewer than a thousand records have gains.
+    No record may hold more than a thousandth of the country's positive gains. Each
+    one gets its gains times the factor, or the limit if that's less. The factor is
+    the smallest that keeps the country's total. None if fewer than a thousand
+    records with weight have gains.
     """
     gains, weights = (np.concatenate(column) for column in zip(*parts))
     active = (weights > 0) & (gains > 0)
@@ -103,11 +104,12 @@ def spread_settings(parts):
     else:
         capped = 0
         while True:
-            factor = (total - capped * limit) / fsum(free)
+            factor = (1000 - capped) * limit / fsum(free)
             count = int(np.searchsorted(free, limit / factor, side="left"))
-            if count in (0, len(free)):
-                break
             capped += len(free) - count
+            # A thousand records at the limit hold all of the total.
+            if count == len(free) or capped >= 1000:
+                break
             free = free[:count]
     return {"limit": limit, "factor": float(max(1, factor)), "total": total}
 

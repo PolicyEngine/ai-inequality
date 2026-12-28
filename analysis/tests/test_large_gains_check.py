@@ -29,13 +29,14 @@ def reference(gains, weights):
                 result.append(min(cap / w, g * rate))
         return result
 
-    low, high = 1, max([1] + [cap / (w * g) for g, w in rows if w > 0 and g > 0])
-    for _ in range(100):
-        mid = (low + high) / 2
-        if fsum(g * w for g, w in zip(amounts(mid), weights) if g > 0 and w > 0) < total:
-            low = mid
-        else:
-            high = mid
+    def short(rate):
+        return fsum(g * w for g, w in zip(amounts(rate), weights) if g > 0 and w > 0) < total * (1 - 1e-15)
+
+    low = high = 1
+    while short(high):
+        low, high = high, high * 2
+    while low < (mid := (low + high) / 2) < high:
+        low, high = (mid, high) if short(mid) else (low, mid)
     return amounts(high)
 
 
@@ -70,6 +71,12 @@ def test_definition(groups, case):
     for indices, part in zip(chunks, parts):
         actual[indices] = alt.spread_values(*part, settings)
     np.testing.assert_allclose(actual, reference(gains, weights), rtol=1e-13)
+
+
+def test_a_factor_that_rounds_the_last_record_to_the_limit():
+    gains = np.array([1.0] * 998 + [1.5, 0.5, 2.0**-60])
+    settings = alt.spread_settings([(gains, np.ones(1001))])
+    assert settings == {"limit": 1, "factor": 2, "total": 1000}
 
 
 @pytest.mark.parametrize("levels, options", [
