@@ -192,6 +192,7 @@ def _national(source, parts):
 
 def _write(result, output):
     upload.check(result, FIELDS, "acceptance.json")
+    accept_data_file.check_dependents_tax(result)
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as folder:
         part = Path(folder) / output.name
@@ -208,11 +209,13 @@ def main(argv=None):
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
     work = state_groups.check_work_dir(args.work_dir, args.output.parent)
-    if args.output.resolve() == Path(args.dataset).resolve():
+    # The path that the cut reads. Another spelling, or a link, can name the same file.
+    dataset = os.path.abspath(args.dataset)
+    if args.output.exists() and args.output.samefile(dataset):
         parser.error("--output would replace --dataset")
     os.makedirs(work, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=work) as folder:
-        plan = state_groups.cut(args.dataset, folder, args.groups)
+        plan = state_groups.cut(dataset, folder, args.groups)
         parts = {year: [] for year in YEARS}
         for group in plan["groups"]:
             for year in YEARS:

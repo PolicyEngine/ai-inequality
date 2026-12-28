@@ -34,6 +34,7 @@ def test_groups_match_each_other_and_level_zero(tmp_path):
         result = json.loads(output.read_text())
         assert result["dataset_sha256"] == state_groups.sha256(path)
         assert result["dependents_own_tax_2026"]["total_b"] > 0
+        assert result["metadata"].pop("run_date")
         return result
 
     whole = run(1)

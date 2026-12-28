@@ -2,6 +2,10 @@
 
 import json
 import os
+import signal
+import subprocess
+import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -164,6 +168,61 @@ def test_refuse_unsafe_paths(command):
         job.main(command + ["--work-dir", os.path.dirname(command[-1])])
     with pytest.raises(SystemExit):
         job.main(command + ["--output", command[1], "--work-dir", str(Path(command[3]).parent.parent)])
+
+
+def test_the_output_may_not_be_another_name_for_the_data(command, tmp_path):
+    data = Path(command[1])
+    data.write_text("households")
+    alias = tmp_path / "other" / "acceptance.json"
+    alias.parent.mkdir()
+    os.link(data, alias)
+    with pytest.raises(SystemExit):
+        job.main(command + ["--output", str(alias)])
+    assert data.read_text() == alias.read_text() == "households"
+
+
+def test_a_file_that_the_checks_would_refuse_stays_off_disk(national, tmp_path):
+    data = national()
+    data["dependents_own_tax_2026"]["largest_record_b"] = 1
+    with pytest.raises(ValueError, match="largest_record_b"):
+        job._write(data, tmp_path / "acceptance.json")
+    assert not list(tmp_path.iterdir())
+
+
+def test_a_stopped_run_removes_its_household_files(command, tmp_path):
+    """The command itself, with a made-up cut and a simulation that waits."""
+    started = tmp_path / "started"
+    waiting = tmp_path / "python"
+    waiting.write_text(f"#!/bin/sh\necho $$ > {started}.part\nmv {started}.part {started}\nexec sleep 60\n")
+    waiting.chmod(0o755)
+    script = f"""
+import runpy, sys
+from pathlib import Path
+from analysis import state_groups
+def cut(path, folder, groups):
+    (Path(folder) / "group_00.h5").write_text("households")
+    return {{"source": {{}}, "groups": [{{"file": str(Path(folder) / "group_00.h5"), "sha256": "b"}}]}}
+state_groups.cut = cut
+sys.executable = {str(waiting)!r}
+sys.argv = ["acceptance_job", *{command!r}]
+runpy.run_module("analysis.acceptance_job", run_name="__main__")
+"""
+    run = subprocess.Popen([sys.executable, "-c", script], cwd=job.ROOT)
+    try:
+        for _ in range(600):
+            if started.exists() or run.poll() is not None:
+                break
+            time.sleep(0.1)
+        assert list(Path(command[3]).rglob("group_00.h5"))
+        run.send_signal(signal.SIGTERM)
+        assert run.wait(30) == 143
+    finally:
+        run.kill()
+        run.wait()
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(started.read_text()), 0)
+    assert not list(Path(command[3]).iterdir())
+    assert not Path(command[-1]).exists()
 
 
 def test_source_changed(command, monkeypatch):
