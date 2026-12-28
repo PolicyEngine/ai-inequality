@@ -8,7 +8,8 @@
 This repository's runs are public, and result files hold figures that aren't
 published yet. So a job seals everything it makes, messages included, and only
 the holder of the private key can open it. The public log shows each command's
-exit code, time and memory. Nothing passes between jobs: each one adds up the
+exit code, time and memory. The sealed file holds the job's constants, units and
+log, and nothing else that a script may leave beside them. Nothing passes between jobs: each one adds up the
 national constants that it needs. Household records stay in WORK, on the runner.
 
 To open a sealed file:
@@ -21,6 +22,8 @@ packages in ``analysis/requirements-shift-sweep-next.txt``.
 
 import hashlib
 import json
+import os
+import socket
 import subprocess
 import sys
 import threading
@@ -56,27 +59,31 @@ def _full_grid(name, multiplier=None):
     }
 
 
-#: Each job's units, one study to a job.
+#: Each job's units, one study to a job. A unit takes up to about 50 minutes on a
+#: file of a million people, so a job holds three at most.
 JOBS = {
     **_full_grid("shift"),
     **_full_grid("shift-medicaid-1.00", "1.0"),
     # Runs of their own, which check the two grids above.
     **{f"shift-check-{m}": [shift("0,10", multiplier=m)] for m in ("0.22", "0.50", "1.00")},
     "scenarios-baseline-rapid": [scenario("baseline"), scenario(RAPID)],
-    **{f"scenarios-{name.lower()}": [
+    **{f"scenarios-{name.lower()}-{part}": [
         scenario(f"grid:{name} / {case}") for case in cases]
-       for name, cases in (
-           ("Slow", ("shares fixed", "compressive", "proportional", "expansive")),
-           ("Moderate", ("shares fixed", "compressive", "proportional", "expansive")),
-           ("Rapid", ("shares fixed", "compressive", "expansive")))},
-    "scenarios-realization": [
-        scenario(f"realization:{rate}") for rate in ("0.0", "0.25", "0.5", "0.75", "1.0")],
+       for name in ("Slow", "Moderate")
+       for part, cases in (("a", ("shares fixed", "compressive")),
+                           ("b", ("proportional", "expansive")))},
+    "scenarios-rapid": [scenario(f"grid:Rapid / {case}")
+                        for case in ("shares fixed", "compressive", "expansive")],
+    "scenarios-realization-a": [scenario(f"realization:{rate}") for rate in ("0.0", "0.25", "0.5")],
+    "scenarios-realization-b": [scenario(f"realization:{rate}") for rate in ("0.75", "1.0")],
     "scenarios-capital-scope": [
         scenario(f"capital_scope:{name}") for name in ("Slow", "Moderate", "Rapid")],
     "scenarios-medicaid-1.00-a": [scenario(key, "1.0") for key in ("baseline", RAPID)],
     "scenarios-medicaid-1.00-b": [
         scenario(f"grid:Rapid / {case}", "1.0") for case in ("compressive", "expansive")],
 }
+#: What a job seals, of all that it makes.
+RESULTS = ("constants.json", "units", "log.txt")
 SETS = {
     "probe": ["shift-00-10", "scenarios-baseline-rapid"],
     "shift": [name for name in JOBS if name.startswith("shift")],
@@ -92,20 +99,22 @@ def fetch(name, folder):
         raise SystemExit(f"data.json has no file named {name}")
     entry, target = data[name], Path(folder) / data[name]["path"]
     target.parent.mkdir(parents=True, exist_ok=True)
+    part = target.with_suffix(".part")
+    socket.setdefaulttimeout(120)
     url = (f"https://huggingface.co/datasets/{entry['repository']}/resolve/"
            f"{entry['revision']}/{entry['path']}")
     for attempt in range(1, 7):
         try:
-            urllib.request.urlretrieve(url, target)
+            urllib.request.urlretrieve(url, part)
             break
         except OSError:
             if attempt == 6:
                 raise SystemExit("the download failed six times") from None
             time.sleep(20 * attempt)
-    with open(target, "rb") as handle:
+    with open(part, "rb") as handle:
         if hashlib.file_digest(handle, "sha256").hexdigest() != entry["sha256"]:
             raise SystemExit(f"{name}: the file isn't the one that data.json names")
-    return target
+    part.rename(target)
 
 
 def _used_gb():
@@ -119,7 +128,12 @@ def _used_gb():
 
 
 def quietly(label, command, log):
-    """Run ``command`` with all it prints in ``log``. Print its code, time and memory only."""
+    """Run ``command`` with all it prints in ``log``. Print its code, time and memory only.
+
+    The command can't write to the run's public summary or outputs: it doesn't
+    learn where they are.
+    """
+    environment = {k: v for k, v in os.environ.items() if not k.startswith("GITHUB_")}
     peak, done, start = [0.0], threading.Event(), time.monotonic()
 
     def watch():
@@ -130,7 +144,7 @@ def quietly(label, command, log):
     watcher.start()
     with open(log, "ab") as out:
         code = subprocess.run(
-            command, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=out, stderr=out
+            command, cwd=ROOT, env=environment, stdin=subprocess.DEVNULL, stdout=out, stderr=out
         ).returncode
     done.set()
     watcher.join()
@@ -163,14 +177,20 @@ def run(job, data, out, work, python=sys.executable):
 
 
 def seal(out, target, certificate=HERE / "public.pem"):
-    """Encrypt a folder for the holder of the private key."""
-    tar = subprocess.Popen(["tar", "-C", str(out), "-cf", "-", "."], stdout=subprocess.PIPE)
+    """Encrypt a job's results for the holder of the private key.
+
+    ``target`` appears only when all of it is sealed.
+    """
+    names = [name for name in RESULTS if (Path(out) / name).exists()]
+    part = f"{target}.part"
+    tar = subprocess.Popen(["tar", "-C", str(out), "-cf", "-", *names], stdout=subprocess.PIPE)
     subprocess.run(
         ["openssl", "cms", "-encrypt", "-binary", "-stream", "-aes-256-cbc", "-outform", "DER",
-         "-out", str(target), str(certificate)], stdin=tar.stdout, check=True)
+         "-out", part, str(certificate)], stdin=tar.stdout, check=True)
     tar.stdout.close()
     if tar.wait():
         raise SystemExit("tar failed")
+    Path(part).rename(target)
 
 
 def main(argv):

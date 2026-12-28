@@ -67,7 +67,9 @@ jobs:
           python -m pip install --quiet -r analysis/requirements-shift-sweep-next.txt
       - name: Download the data file
         run: python .github/rerun/rerun.py fetch "$DATA" "$RUNNER_TEMP/data"
+      # Leaves time to seal what a slow job has made.
       - name: Run the job
+        timeout-minutes: 300
         run: >
           python .github/rerun/rerun.py run "$JOB"
           "$RUNNER_TEMP/data" "$RUNNER_TEMP/out" "$RUNNER_TEMP/work"
