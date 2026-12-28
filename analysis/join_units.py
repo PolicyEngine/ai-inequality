@@ -139,7 +139,7 @@ def _incomplete(unit, alternative=False):
         deciles = [row.get("decile") for row in level.get("deciles") or ()]
         if deciles != list(range(1, 11)):
             found.append(f"level {shift}: its deciles aren't 1 to 10")
-    if 0 in shifts:
+    if not alternative and 0 in shifts:
         charts = {k: v for k, v in upload.CHARTS.items() if k != "source"}
         found += upload.missing(unit.get("income_charts"), charts, "income_charts")
     elif "income_charts" in unit:
@@ -212,7 +212,7 @@ def _inconsistent(unit, alternative):
             for name, parts, whole in sums
             if abs(parts - whole) > max(least, 1e-6 * abs(whole))
         ]
-    if 0 in levels:
+    if not alternative and 0 in levels:
         baseline = levels[0]
         found += [
             f"income_charts: {problem}"

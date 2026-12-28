@@ -507,6 +507,8 @@ NO_RECORD = {
 BUILD_ONLY = {PUBLISHED_TRANSFER, "src/data/stateExposureData.json",
               "analysis/outputs/additional_medicare_tax.json"}
 NOT_COMPARED = {
+    "analysis/outputs/large_gains_check.json":
+        "The conclusion rules compare its ordinary state changes with the sweep.",
     "analysis/outputs/shift_sampling.json":
         "The shift conclusion rules read the paired sampling intervals.",
     "analysis/outputs/ai_scenarios_intervals.json":

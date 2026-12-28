@@ -86,7 +86,7 @@ def inventory(folder, study):
         if not isinstance(unit, dict):
             raise Refusal(f"{path}: expected a unit with a study")
         if "alternative" in unit:
-            raise Refusal(f"{path}: alternative belongs to analysis.shift_drivers")
+            raise Refusal(f"{path}: an alternative belongs to analysis.shift_drivers or analysis.large_gains_check")
         with checking(path, "study"):
             owner = STUDIES[unit["study"]]
         if study and owner != study:
