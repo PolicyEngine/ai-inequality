@@ -213,7 +213,7 @@ def refuse(folder, out, capsys, *options):
     ("lost-interval", "wrong interval"), ("commit", "code_commit"), ("engine", "engine"),
     ("bundle", "policyengine_us_version"), ("data", "dataset_sha256"),
     ("dirty", "code_commit has uncommitted changes"), ("chart", "source engine"), ("control", "check_control"),
-    ("half", "summarize"), ("full", "check_full_sweep"), ("full-row", "check_full_sweep"),
+    ("two-units", "metadata"), ("half", "summarize"), ("full", "check_full_sweep"), ("full-row", "check_full_sweep"),
     ("default-shift", "independent"), ("default-scenarios", "scenario parameter_overrides"), ("sampling", "shift_sampling"),
     ("scenario-sums", "join_scenario_units"), ("checkpoint", "join_scenario_units"),
 ])
@@ -313,6 +313,8 @@ def test_refusal(tmp_path, files, capsys, fault, match):
             if not esi.overrides_of(unit):
                 for name in ("policyengine_bundle", "runtime_fingerprint"):
                     unit["metadata"][name]["parameter_overrides"] = {esi.PARAMETER: 0.22}
+    elif fault == "two-units":
+        others[0]["metadata"]["model_url"] = "987654"
     elif fault == "sampling":
         raised["interval"]["seed"] += 1
     elif fault == "scenario-sums":
@@ -326,6 +328,8 @@ def test_refusal(tmp_path, files, capsys, fault, match):
     if fault == "missing":
         assert all(key in error for key in ("ordinary 20", "ordinary 100", "ten 1.00",
                                              "ordinary baseline", last["key"]))
+    if fault == "two-units":
+        assert f"x{units.index(base):02}, " in error and f"x{units.index(others[0]):02}: " in error
     if fault in ("scenario-sums", "checkpoint"):
         assert f"x{units.index(last if fault == 'scenario-sums' else base):02}: " in error
     if fault in ("control", "half", "full"):

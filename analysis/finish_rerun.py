@@ -29,7 +29,7 @@ class Refusal(ValueError):
 
 @contextmanager
 def checking(where, check, units=None):
-    """Report a failure without its amounts. The joins name a unit by its key: ``units`` finds its path."""
+    """Report a failure without its amounts. The joins name units by their keys: ``units`` finds the paths."""
     try:
         yield
     except Refusal:
@@ -45,8 +45,8 @@ def checking(where, check, units=None):
                           | upload.AI_UNIT.keys() | upload.RUN.keys() | upload.AI_METADATA.keys()
                           | upload.AI_INTERVAL.keys() | upload.AI_SUMS.keys() | upload.AI_OTHER.keys())
         detail = ", ".join(sorted(fields))
-        where = next((path for path, unit in (units or {}).items()
-                      if str(error).startswith(f"{unit['key']}: ")), where)
+        named = [str(path) for path, unit in (units or {}).items() if unit["key"] in str(error)]
+        where = ", ".join(named) or where
         raise Refusal(f"{where}: {check} failed" + (f" ({detail})" if detail else "")) from None
 
 
