@@ -8,6 +8,7 @@ import tempfile
 import time
 import weakref
 from copy import deepcopy
+from dataclasses import asdict
 from functools import partial
 from pathlib import Path
 from unittest.mock import patch
@@ -21,7 +22,7 @@ pytest.importorskip("policyengine_us")
 from analysis import ai_scenarios as ai, check_scenario_groups as check
 from analysis import compute_ai_scenarios as runner, join_scenario_units as joining
 from analysis import compute_state_exposure as exposure, ingest_rerun
-from analysis import national_constants, run_scenario_unit as unit, state_groups, upload
+from analysis import national_constants, run_scenario_unit as unit, scenario_list, state_groups, upload
 from analysis.tests import made_up_states
 
 GRID = [ai.build_scenario("Rapid", inequality=kind)
@@ -225,12 +226,19 @@ def test_the_commands_run_each_group_in_its_own_process(tmp_path, monkeypatch):
     monkeypatch.setattr(joining, "join", partial(joining.join, committed=False))
     path = made_up_states.write(tmp_path / "small.h5", made_up_states.tables(110, seed=1))
     work, out = tmp_path / "work", tmp_path / "out"
-    options = ["--dataset", str(path), "--groups", "2", "--work-dir", str(work)]
+    source = tmp_path / "cases.json"
+    key = "another key"
+    entry = {"key": key, "scenario": asdict(GRID[0])}
+    source.write_text(json.dumps([entry]))
+    [(loaded_key, scenario, scope)] = scenario_list.load(source)
+    assert (loaded_key, scenario, scope) == (key, GRID[0], ai.CAPITAL_INCOME_VARS)
+    options = ["--dataset", str(path), "--groups", "2", "--work-dir", str(work),
+               "--scenarios", str(source)]
     constants = str(out / "constants.json")
     assert national_constants.main(
         [*options, "--study", "ai_scenarios", "--output", constants]
     ) == 0
-    key = "grid:Rapid / proportional"
+    assert json.loads(Path(constants).read_text())["totals"]["spreads"] == {}
     files = []
     for i, name in enumerate(("baseline", key)):
         files.append(str(out / f"{i}.json"))
@@ -242,9 +250,27 @@ def test_the_commands_run_each_group_in_its_own_process(tmp_path, monkeypatch):
     assert all(command[:2] == ["-m", "analysis.run_scenario_unit"] for command in started)
     assert list(work.iterdir()) == []
     intervals = out / "intervals.json"
-    assert joining.main([str(out / "part.json"), *files, "--units", f"baseline,{key}",
-                         "--intervals-output", str(intervals)]) == 0
+    shock = json.loads(Path(files[1]).read_text())["sums"]["shock"]
+    unit.check_shock(shock, scenario, None)
+    args = [str(out / "part.json"), *files, "--units", f"baseline,{key}",
+            "--scenarios", str(source), "--intervals-output", str(intervals)]
+    assert joining.main(args) == 0
     joined = json.loads((out / "part.json").read_text())
+    assert joined["scenarios"][0]["scenario"] == scenario.to_dict()
+    for change in (dict(scenario=dict(entry["scenario"], annual_gdp_growth=0.05)),
+                   dict(capital_income_vars=["taxable_interest_income"])):
+        other = tmp_path / ("changed-" + next(iter(change)) + ".json")
+        other.write_text(json.dumps([{**entry, **change}]))
+        with pytest.raises(ValueError, match="checkpoint key differs"):
+            joining.main([str(out / "changed.json"), *files, "--scenarios", str(other)])
+    # A scenario that leaves partnership income alone has no split of it.
+    [(_, changed, narrow)] = scenario_list.load(other)
+    saved = json.loads(Path(files[1]).read_text())
+    saved["checkpoint_key"] = unit.checkpoint(key, changed, narrow)
+    del saved["sums"]["shock"]["passthrough_parts"]
+    (out / "narrow.json").write_text(json.dumps(saved))
+    assert joining.main([str(out / "changed.json"), files[0], str(out / "narrow.json"),
+                         "--scenarios", str(other)]) == 0
     assert [row["scenario"]["label"] for row in joined["scenarios"]] == ["Rapid / proportional"]
     assert [row["key"] for row in json.loads(intervals.read_text())["intervals"]] == [key]
     check_unit = joining.check_baseline
