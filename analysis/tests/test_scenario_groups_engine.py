@@ -267,6 +267,7 @@ def test_the_commands_run_each_group_in_its_own_process(tmp_path, monkeypatch):
     [(_, changed, narrow)] = scenario_list.load(other)
     saved = json.loads(Path(files[1]).read_text())
     saved["checkpoint_key"] = unit.checkpoint(key, changed, narrow)
+    saved["other"]["settings"]["capital_income_vars"] = list(narrow)
     del saved["sums"]["shock"]["passthrough_parts"]
     (out / "narrow.json").write_text(json.dumps(saved))
     assert joining.main([str(out / "changed.json"), files[0], str(out / "narrow.json"),

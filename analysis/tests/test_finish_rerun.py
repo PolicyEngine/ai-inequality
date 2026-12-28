@@ -424,6 +424,20 @@ def test_each_job_may_work_out_the_constants_itself(folder, tmp_path):
     assert finish.main([str(folder), str(tmp_path / "out")]) == 0
 
 
+@pytest.mark.parametrize("key", ["baseline", "grid:Rapid / proportional"])
+def test_a_unit_without_its_other_results(folder, tmp_path, capsys, key):
+    names = []
+
+    def spoil(number, unit):
+        if unit.get("key") == key and not esi.overrides_of(unit):
+            unit["other"] = None
+            names.append(f"/x{number:02}: ")
+
+    rewrite(folder, spoil)
+    error = refuse(folder, tmp_path / "out", capsys)
+    assert len(names) == 1 and names[0] in error and "other" in error
+
+
 def test_a_companion_run_shares_the_fingerprint(folder, tmp_path, capsys):
     def change(number, unit):
         if unit["study"] == "ai_scenarios" and esi.overrides_of(unit):

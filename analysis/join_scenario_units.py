@@ -89,7 +89,7 @@ def check_unit(unit, scenario, scope, committed, flags, repays):
         upload.check(unit[name], fields)
         problems += upload.missing(unit[name], fields, name)
     problems += upload.missing(constants["totals"], upload.AI_TOTALS, "constants")
-    settings = unit["other"].get("settings")
+    settings = (unit["other"] or {}).get("settings")
     if scenario and settings:
         moved = {"labor_income_vars": runner.LABOR_INCOME_VARS, "capital_income_vars": scope}
         problems += [f"settings {k} differ" for k, names in moved.items()
