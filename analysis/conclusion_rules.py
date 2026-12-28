@@ -692,7 +692,16 @@ def _check_settings(path, run, other, kind, published=None):
             expected = run["metadata"].get(key)
             if expected in (None, "") or other["metadata"].get(key) != expected:
                 raise ValueError(f"{kind} {path}: {key} missing or different")
-    if published and other_data != run_identity(published.read(path), path)[1]:
+    if published:
+        original = run_identity(published.read(path), path)[1]
+        if original == other_data:
+            return
+        if path == SCENARIOS and kind == "bridge":
+            from .accept_data_file import SEPTEMBER_SHA256
+            from .ingest_rerun import JULY_SHA256
+
+            if (original, other_data) == (JULY_SHA256, SEPTEMBER_SHA256):
+                return
         raise ValueError(f"{kind} {path}: dataset_sha256 differs from the published run")
 
 

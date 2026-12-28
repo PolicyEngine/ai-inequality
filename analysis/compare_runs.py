@@ -509,6 +509,12 @@ BUILD_ONLY = {PUBLISHED_TRANSFER, "src/data/stateExposureData.json",
 NOT_COMPARED = {
     "analysis/outputs/large_gains_check.json":
         "The conclusion rules compare its ordinary state changes with the sweep.",
+    "analysis/outputs/shift_sampling.json":
+        "The shift conclusion rules read the paired sampling intervals.",
+    "analysis/outputs/ai_scenarios_intervals.json":
+        "The scenario rules read these intervals. Data sensitivity repeats the poverty interval.",
+    "analysis/outputs/ai_scenarios_esi_1.00.json":
+        "The scenario rules compare spreads at the higher Medicaid multiplier.",
     "analysis/outputs/ai_scenarios_buildo.json":
         "The paper records this earlier build O run in its generated values.",
     "analysis/outputs/ai_scenarios_buildp_corrected.json":
@@ -608,8 +614,9 @@ def read_figures(place, study, *, published=None):
                 )
                 if file != primary and (main is not None or "metadata" in doc or source not in NO_RECORD):
                     check_record(source, doc, main, new)
-                if file == REVENUE_LINES and main is not None:
-                    made_from = (doc.get("provenance") or {}).get("sweep_sha256")
+                if file in (REVENUE_LINES, ESI_SUMMARY) and main is not None:
+                    record = doc if file == ESI_SUMMARY else doc.get("provenance") or {}
+                    made_from = record.get("sweep_sha256")
                     if (made_from or new) and made_from != hashlib.sha256(place.data(SWEEP)).hexdigest():
                         raise ValueError("sweep_sha256 is missing or differs: not one run")
                 if file == ESI_SUMMARY and main is not None:

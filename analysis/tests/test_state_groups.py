@@ -1180,6 +1180,28 @@ def test_jobs_may_keep_one_data_file_at_different_paths():
     assert any("not a sha256" in p for p in join_units.problems_in(units, [0, 10, 20]))
 
 
+def test_only_the_national_totals_may_differ_by_rounding():
+    def units(price, share=1.0):
+        made = [_unit(shifts, metadata=_metadata(policyengine_bundle={
+            "parameter_overrides": {"gov.m": price if shifts == [20] else 0.22}}))
+            for shifts in ([0, 10], [20])]
+        for total in made[1]["constants"]["totals"].values():
+            if isinstance(total, dict):
+                total.update({k: v * share for k, v in total.items() if isinstance(v, float)})
+        return dict(zip("ab", made))
+
+    assert join_units.problems_in(units(0.22, 1 + 1e-12), [0, 10, 20]) == []
+    (found,) = join_units.problems_in(units(0.22 * (1 + 1e-12)), [0, 10, 20])
+    assert "parameter_overrides" in found
+
+
+def test_the_constants_need_their_date():
+    units = {"a": _unit([0, 10]), "b": _unit([20])}
+    units["b"]["constants"]["metadata"] = {
+        k: v for k, v in units["b"]["constants"]["metadata"].items() if k != "run_date"}
+    assert join_units.problems_in(units, [0, 10, 20]) == ["b: constants.metadata.run_date is missing"]
+
+
 def _without(*path):
     def change(unit):
         *parents, last = path
