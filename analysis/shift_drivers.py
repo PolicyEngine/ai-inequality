@@ -7,7 +7,7 @@ from pathlib import Path
 from . import compute_shift_sweep as sweep, esi_sensitivity as esi, join_units, upload
 from .fiscal import net_fiscal_impact
 from .national_constants import national_totals
-from .shift_alternatives import NAMES
+from .shift_alternatives import NAMES, SPREAD
 from .shift_sampling import RECORD
 
 ROW = {**dict.fromkeys(sweep._zero_fiscal_row(), upload.NUMBER), **upload.INCOME_CHANGES}
@@ -31,8 +31,10 @@ def read(path):
         raise ValueError(f"{path}: cannot read unit JSON") from None
 
 
-def validate(path, unit, alternative=False, committed=True):
+def validate(path, unit, alternative=False, committed=True, *, gains_check=False):
     fields = upload.ALTERNATIVE_UNIT if alternative else upload.UNIT
+    if gains_check and alternative:
+        fields = upload.SPREAD_UNIT
     upload.check(unit, fields, str(path))
     required = {
         "study": upload.TEXT, "year": upload.NUMBER, "groups": fields["groups"],
@@ -52,13 +54,13 @@ def validate(path, unit, alternative=False, committed=True):
         raise ValueError(f"{path}: missing dataset_end_year")
     if unit["study"] != "income_shift":
         raise ValueError(f"{path}: wrong study")
-    if alternative and unit["alternative"] not in NAMES:
+    if alternative and unit["alternative"] not in ((SPREAD,) if gains_check else NAMES):
         raise ValueError(f"{path}: unknown alternative")
     shifts = sorted(row["shift_pct"] for row in unit["levels"])
-    if shifts != ([10] if alternative else [0, 10]):
+    if shifts != ([10] if alternative and not gains_check else [0, 10]):
         raise ValueError(f"{path}: wrong levels.shift_pct")
     overrides = esi.overrides_of(unit)
-    if overrides and overrides != {esi.PARAMETER: esi.DEFAULT_MULTIPLIER}:
+    if not gains_check and overrides and overrides != {esi.PARAMETER: esi.DEFAULT_MULTIPLIER}:
         raise ValueError(f"{path}: unexpected parameter_overrides")
     problems = join_units.unit_problems(path, unit, committed, alternative)
     if problems:

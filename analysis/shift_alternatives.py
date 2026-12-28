@@ -13,6 +13,8 @@ People who lose jobs get no new unemployment benefits and keep the hours
 and employer coverage in the data.
 """
 
+from math import fsum
+
 import numpy as np
 
 from . import income_columns, national_constants as nc
@@ -26,6 +28,7 @@ WIDE = "wider_capital_base"
 CAPITAL = "employer_savings_to_capital"
 WAGES = "employer_savings_to_wages"
 NAMES = (JOBS, HIGH, HALF, WIDE, CAPITAL, WAGES)
+SPREAD = "gains_spread"
 PAYROLL = (CAPITAL, WAGES)
 WAGE = "employment_income"
 GAINS = "long_term_capital_gains"
@@ -65,6 +68,11 @@ def person_ids(sim, path):
 
 def collect(sim, name, path):
     """Keep only the columns needed to locate the national cut."""
+    if name == SPREAD:
+        if {"capital_gains", "net_capital_gains"}.intersection(sim.input_variables or ()):
+            raise ValueError("capital_gains or net_capital_gains input")
+        gains = sim.calculate(GAINS, period=YEAR)
+        return np.asarray(gains, dtype=float), np.asarray(gains.weights, dtype=float)
     if name == WIDE:
         income_columns.check_columns(sim)
         income_columns.check_parts(sim)
@@ -72,6 +80,46 @@ def collect(sim, name, path):
     income, weights = workers(sim)
     ids = person_ids(sim, path) if name == JOBS else None
     return income, weights, ids
+
+
+def spread_settings(parts):
+    """Fill the largest weighted gains first, then scale the rest together."""
+    gains, weights = (np.concatenate(column) for column in zip(*parts))
+    active = (weights > 0) & (gains > 0)
+    values = weights[active] * gains[active]
+    total = fsum(values)
+    limit = total / 1000
+    if not np.any(values > limit):
+        return {"limit": limit, "factor": 1.0, "total": total}
+    high = gains[active] > 1_000_000
+    low = values[~high]
+    capped = int(np.count_nonzero(low >= limit))
+    fixed = fsum(low[low < limit])
+    free = np.sort(values[high])
+    # Compare capacity with the total before rounding each capped contribution.
+    needed = total * (1000 - capped - len(free)) / 1000
+    if fixed < needed or not len(free):
+        return None
+    if fixed == needed:
+        factor = limit / free[0]
+    else:
+        while True:
+            factor = (total - fixed - capped * limit) / fsum(free)
+            count = int(np.searchsorted(free, limit / factor, side="left"))
+            if count == len(free) or count == 0:
+                break
+            capped += len(free) - count
+            free = free[:count]
+    return {"limit": limit, "factor": float(max(1, factor)), "total": total}
+
+
+def spread_values(gains, weights, settings):
+    changed = gains.astype(float)
+    active = (weights > 0) & (gains > 0)
+    changed[active & (gains > 1_000_000)] *= settings["factor"]
+    over = active & (changed * weights > settings["limit"])
+    changed[over] = settings["limit"] / weights[over]
+    return changed
 
 
 def national_settings(name, totals, parts, savings=0):
@@ -155,6 +203,17 @@ class CheckedInputs:
                 raise ValueError(f"branch changed {key}")
 
 
+def set_gains(sim, inputs, raw, shifted):
+    variables = getattr(getattr(sim, "tax_benefit_system", None), "variables", {})
+    if STORED in variables:
+        before = amounts(sim, STORED)
+        if before.any() or STORED in (getattr(sim, "input_variables", None) or ()):
+            if not np.array_equal(before, raw):
+                raise ValueError("long_term_capital_gains differs from stored input")
+            inputs.set_input(STORED, YEAR, shifted)
+    inputs.set_input(GAINS, YEAR, shifted)
+
+
 def apply(sim, name, settings):
     """Return the branch and the weighted changes before engine rounding."""
     if name == WIDE:
@@ -184,16 +243,11 @@ def apply(sim, name, settings):
             factor = np.where(raw > 0, 1 + rate, 1)
             shifted = raw * factor
             if key == GAINS:
-                variables = getattr(getattr(sim, "tax_benefit_system", None), "variables", {})
-                if STORED in variables:
-                    before = amounts(sim, STORED)
-                    if before.any() or STORED in (getattr(sim, "input_variables", None) or ()):
-                        if not np.array_equal(before, raw):
-                            raise ValueError("long_term_capital_gains differs from stored input")
-                        inputs.set_input(STORED, YEAR, shifted)
-            elif name == WIDE:
-                income_columns.scale_parts(sim, inputs, YEAR, key, factor)
-            inputs.set_input(key, YEAR, shifted)
+                set_gains(sim, inputs, raw, shifted)
+            else:
+                if name == WIDE:
+                    income_columns.scale_parts(sim, inputs, YEAR, key, factor)
+                inputs.set_input(key, YEAR, shifted)
             kind = "capital"
         changes[kind] += float(((shifted - raw) * np.asarray(result.weights, dtype=float)).sum())
     move_with_labor(sim, inputs, YEAR, wage_factor, 0.9)

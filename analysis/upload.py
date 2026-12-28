@@ -386,6 +386,9 @@ ALTERNATIVE_UNIT = {
     "levels": Rows(ALTERNATIVE_LEVEL, 1, 1),
 }
 
+SPREAD_LEVEL = {**ALTERNATIVE_LEVEL, "payroll_states": LEVEL["payroll_states"]}
+SPREAD_UNIT = {**ALTERNATIVE_UNIT, "levels": Rows(SPREAD_LEVEL, 2, 2)}
+
 HEALTH_CHANGES = """
     health_change_b federal_health_change_b state_health_change_b
     premium_tax_credit_change_b ptc_value_not_in_force_change_b

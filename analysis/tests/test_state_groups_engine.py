@@ -416,3 +416,135 @@ def test_private_failures(tmp_path, monkeypatch, capfd):
     assert len(attempts) == 4 and attempts[0] == attempts[1] and marker in attempts[0]
     assert seen == {"plan.json", "group_00.h5", "group_00.npz"}
     assert not leaks
+
+
+@pytest.fixture(scope="module")
+def gains_units(tmp_path_factory, request):
+    import time
+    from unittest.mock import patch
+
+    from analysis import esi_sensitivity as esi
+    from analysis import shift_alternatives as alt
+    from analysis.tests.test_large_gains_check import reference
+
+    root = tmp_path_factory.mktemp("spread")
+    data = made_up_states.tables(1200, seed=23)
+    people = data["person"]
+    first = ~people.person_household_id.duplicated()
+    people[alt.STORED] = np.where(first & (people.person_household_id <= 1100), 2e6, 0.)
+    people.loc[0, alt.STORED] = 8e7
+    data["household"]["household_weight"] = 100.
+    path = made_up_states.write(root / "states.h5", data)
+    one = state_groups.cut(path, root / "one", 1)
+    two = state_groups.cut(path, root / "two", 2)
+    constants = national_constants.first_pass(one, dataset_end_year=YEAR)
+    national = national_constants.national_totals(constants["totals"])
+    factor = 1 + 0.1 * national.labor / national.capital
+    expected = None
+    collect, fiscal = alt.collect, run_unit._alternative_level
+    seen = []
+
+    def original(sim, name, path):
+        nonlocal expected
+        gains, weights = collect(sim, name, path)
+        if expected is None:
+            expected = np.asarray(reference(gains, weights))
+            assert not np.array_equal(expected, gains)
+        return gains, weights
+
+    def inspect(sim, branch, pct):
+        ids = alt.amounts(sim, "person_id").astype(int) - 1
+        for key in (alt.GAINS, alt.STORED):
+            np.testing.assert_allclose(alt.amounts(sim, key), expected[ids], rtol=1e-6)
+        if pct:
+            np.testing.assert_allclose(alt.amounts(branch, alt.GAINS), expected[ids] * factor, rtol=1e-6)
+        seen.append(pct)
+        return fiscal(sim, branch, pct)
+
+    def spread(plan, overrides):
+        return run_unit.run_alternative(
+            plan, constants, alt.SPREAD, overrides,
+            run=lambda task: run_unit.run_with_deep_stack(run_unit._alternative_group, task),
+        )
+
+    def comparable(unit):
+        def billions(node):
+            if isinstance(node, dict):
+                return {k: billions(v) for k, v in node.items()}
+            return None if node is None else node / 1e9
+
+        result = copy.deepcopy(unit)
+        del result["groups"], result["metadata"]["run_date"]
+        for level in result["levels"]:
+            for key in ("components", "states", "health_gaps", "federal_match_check", "payroll_states"):
+                level[key] = billions(level[key])
+        return result
+
+    units = {}
+    with patch.object(alt, "collect", original), patch.object(run_unit, "_alternative_level", inspect):
+        start = time.monotonic()
+        whole = spread(one, {})
+        elapsed = time.monotonic() - start
+        grouped = spread(two, {})
+        found, gap = check_state_groups.differences(comparable(whole), comparable(grouped))
+        reporter = request.config.pluginmanager.getplugin("terminalreporter")
+        reporter.write_line(f"gains_spread one group {elapsed:.2f}s, largest gap {gap:.4g}")
+        assert found == []
+        assert grouped["capital_income_change_b"] == 0.1 * national.labor / 1e9
+        assert grouped["labor_income_change_b"] == -grouped["capital_income_change_b"]
+        units["0.22", "states"] = grouped
+        units["1.00", "states"] = spread(one, {esi.PARAMETER: 1.0})
+    assert seen == [0, 10] * 4
+    for key, overrides in (("0.22", {}), ("1.00", {esi.PARAMETER: 1.0})):
+        units[key, "as_run"] = run_unit.run_unit(
+            one, constants, [0, 10], root, parameter_overrides=overrides, run=run_unit.run_group,
+        )
+    return units
+
+
+def test_gains_conclusions(gains_units, tmp_path):
+    from analysis import conclusion_rules as rules
+    from analysis import join_units
+    from analysis import large_gains_check as check
+    from analysis.state_payroll_by_state import OWN_PAYROLL
+
+    def net(level, code):
+        state = level["states"][code]
+        return (
+            state["household_state_tax_before_refundable_credits"]
+            - state["household_refundable_state_tax_credits"]
+            - state["household_state_benefits"] - state["tanf_charge"] - state["state_health"]
+            + sum(level["payroll_states"][code][key] for key in OWN_PAYROLL)
+        )
+
+    paths = []
+    for (key, kind), unit in gains_units.items():
+        path = tmp_path / f"{kind}_{key}.json"
+        upload.write(unit, path, upload.UNIT if kind == "as_run" else upload.SPREAD_UNIT)
+        paths.append(str(path))
+        if kind == "as_run":
+            target = rules.SWEEP if key == "0.22" else rules.MULTIPLIER_RUNS[1]
+            upload.write(join_units.sweep_file({"unit": unit}), tmp_path / target, upload.SWEEP)
+            if key == "0.22":
+                upload.write(join_units.payroll_file({"unit": unit}), tmp_path / rules.PAYROLL, upload.PAYROLL)
+    out = tmp_path / rules.LARGE_GAINS
+    check.main([str(out), *reversed(paths)])
+    place = rules.Place(tmp_path)
+    numbers = rules.shift_numbers(place)
+    assert not numbers.get("spread_errors")
+    result = place.read(rules.LARGE_GAINS)
+    for (key, kind), unit in gains_units.items():
+        before, after = unit["levels"]
+        expected = {s: (net(after, s) - net(before, s)) / 1e9 for s in upload.STATES}
+        assert result["multipliers"][key][kind] == pytest.approx(expected, abs=1e-12)
+        name = "states_b" if kind == "as_run" else "states_gains_spread_b"
+        assert numbers[name][key] == pytest.approx(expected, abs=1e-12)
+    result["multipliers"]["1.00"]["as_run"]["CA"] += 1
+    from unittest.mock import patch
+
+    read = place.read_optional
+    def wrong(self, path):
+        return result if path == rules.LARGE_GAINS else read(path)
+
+    with patch.object(type(place), "read_optional", wrong), pytest.raises(ValueError, match="CA"):
+        rules.shift_numbers(place)

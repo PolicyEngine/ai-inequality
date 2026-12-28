@@ -688,9 +688,85 @@ def _simulation(task):
     )
 
 
+def _spread_group(task):
+    name, number = task["alternative"], task["number"]
+    settings = task["settings"]
+    national = national_constants.NationalTotals(*task["national"])
+    with _guard(name, number, "original shift_totals"):
+        check_engine_list()
+        original = _simulation(task)
+        gains, weights = alt.collect(original, name, task["file"])
+        totals = national_constants.shift_totals(original)
+        if national_constants.total_problems(totals, task["original"]):
+            raise ValueError("original incomes")
+    levels = []
+    changed = []
+    incomes = []
+    for pct in (0, 10):
+        with _guard(name, number, "long_term_capital_gains inputs"):
+            sim = _simulation(task)
+            values = alt.spread_values(gains, weights, settings)
+            inputs = alt.CheckedInputs(sim)
+            alt.set_gains(original, inputs, gains, values)
+            inputs.check()
+            held = alt.amounts(sim, alt.GAINS)
+            if not np.all(held * weights <= settings["limit"] * (1 + 1e-6)):
+                raise ValueError("weighted gains")
+            changed.append(float(np.sum(np.maximum(values, 0) * weights)))
+        branch = sim
+        with _guard(name, number, "income factors"):
+            if pct:
+                branch, _ = _apply_shift(sim, "sweep_10", 0.10, national)
+            incomes.append(national_constants.shift_totals(branch))
+            if pct:
+                before, after = incomes
+                alt.check_factors(name, national, settings, before["capital_income"], after["capital_income"])
+                for key, start in before["labor_income"].items():
+                    if not abs(after["labor_income"][key] - 0.9 * start) <= 1e-6 * start:
+                        raise ValueError("labor income")
+        with _guard(name, number, "health_tanf and fiscal components"):
+            level = _alternative_level(sim, branch, pct)
+            level["payroll_states"] = totals_by_state(branch)
+            upload.check(level, upload.SPREAD_LEVEL)
+            levels.append(level)
+        if not pct:
+            metadata = _alternative_metadata(sim)
+        del sim, branch, inputs
+        gc.collect()
+    return {"metadata": metadata, "totals": totals, "levels": levels, "changed": changed}
+
+
+def _alternative_level(sim, branch, pct):
+    if pct:
+        health_tanf.price_medicaid_at_baseline(
+            branch, health_tanf.medicaid_denominator(sim, YEAR), YEAR
+        )
+    frame = health_tanf.household_frame(branch, YEAR)
+    return {
+        "shift_pct": pct,
+        "components": revenue_components(branch, health_frame=frame),
+        "states": state_revenue_components(branch, health_frame=frame),
+        "health_gaps": health_tanf.frame_gaps(frame),
+        "federal_match_check": (
+            health_tanf.model_federal_match_check(branch, YEAR)
+            if health_tanf.model_applies_federal_test(branch) else None
+        ),
+        "medicaid_relative_index_max_abs_diff": health_tanf.relative_index_drift(sim, branch, YEAR),
+    }
+
+
+def _alternative_metadata(sim):
+    metadata = compute_shift_sweep._metadata(sim, facts={})
+    del metadata["description"], metadata["baseline_facts"]
+    upload.check(metadata, upload.ALTERNATIVE_UNIT["metadata"])
+    return metadata
+
+
 def _alternative_group(task):
     name, number = task["alternative"], task["number"]
     with branch_arrays.sharing_where_ported():
+        if name == alt.SPREAD:
+            return _spread_group(task)
         with _guard(name, number, "simulation and income inputs"):
             check_engine_list()
             sim = _simulation(task)
@@ -702,25 +778,9 @@ def _alternative_group(task):
                     *(national_constants.positive_totals(s, alt.scaled(name), YEAR) for s in (sim, branch)),
                 )
         with _guard(name, number, "health_tanf and fiscal components"):
-            health_tanf.price_medicaid_at_baseline(
-                branch, health_tanf.medicaid_denominator(sim, YEAR), YEAR
-            )
-            frame = health_tanf.household_frame(branch, YEAR)
-            level = {
-                "shift_pct": 10,
-                "components": revenue_components(branch, health_frame=frame),
-                "states": state_revenue_components(branch, health_frame=frame),
-                "health_gaps": health_tanf.frame_gaps(frame),
-                "federal_match_check": (
-                    health_tanf.model_federal_match_check(branch, YEAR)
-                    if health_tanf.model_applies_federal_test(branch) else None
-                ),
-                "medicaid_relative_index_max_abs_diff": health_tanf.relative_index_drift(sim, branch, YEAR),
-            }
+            level = _alternative_level(sim, branch, 10)
         with _guard(name, number, "metadata and level fields"):
-            metadata = compute_shift_sweep._metadata(sim, facts={})
-            del metadata["description"], metadata["baseline_facts"]
-            upload.check(metadata, upload.ALTERNATIVE_UNIT["metadata"])
+            metadata = _alternative_metadata(sim)
             upload.check(level, upload.ALTERNATIVE_LEVEL)
         return dict(metadata=metadata, totals=totals, level=level, changes=changes)
 
@@ -733,7 +793,8 @@ def _alternative_process(task):
         if not done.returncode:
             return json.loads(done.stdout)
     # Only repeat a check name from the child's fixed vocabulary.
-    for check in ("capital income factors", "health_tanf and fiscal components",
+    for check in ("original shift_totals", "long_term_capital_gains inputs", "income factors",
+                  "capital income factors", "health_tanf and fiscal components",
                   "metadata and level fields", "simulation and income inputs"):
         if f": {check} failed" in done.stderr:
             raise AlternativeError(f"{task['alternative']}, group {task['number']}: {check} failed")
@@ -749,14 +810,20 @@ def _assemble_alternative(plan, constants, name, settings, parts):
             raise ValueError("record")
         if national_constants.total_problems(totals, constants["totals"]):
             raise ValueError("totals")
-    with _guard(name, "all", "labor and capital changes"):
-        changes = add([p["changes"] for p in parts])
-        alt.check_changes(changes, settings, national_constants.national_totals(constants["totals"]))
-    levels = [p["level"] for p in parts]
-    gaps = add([level["health_gaps"] for level in levels])
-    with _guard(name, "all", "health_tanf.check_national_gaps"):
-        health_tanf.check_national_gaps(gaps)
-    flags = [level["federal_match_check"] for level in levels]
+    national = national_constants.national_totals(constants["totals"])
+    if name == alt.SPREAD:
+        with _guard(name, "all", "national long_term_capital_gains"):
+            for index in (0, 1):
+                changed = add([p["changed"][index] for p in parts])
+                if national_constants.total_problems(changed, settings["total"]):
+                    raise ValueError("changed total")
+        changes = {"labor": -0.1 * national.labor, "capital": 0.1 * national.labor}
+        levels = [_combine_level(name, [p["levels"][i] for p in parts]) for i in (0, 1)]
+    else:
+        with _guard(name, "all", "labor and capital changes"):
+            changes = add([p["changes"] for p in parts])
+            alt.check_changes(changes, settings, national)
+        levels = [_combine_level(name, [p["level"] for p in parts])]
     return {
         **{k: constants[k] for k in ("study", "year", "dataset_end_year")},
         "metadata": metadata, "constants": constants, "alternative": name,
@@ -766,17 +833,29 @@ def _assemble_alternative(plan, constants, name, settings, parts):
         ],
         "labor_income_change_b": changes["labor"] / 1e9,
         "capital_income_change_b": changes["capital"] / 1e9,
-        "levels": [{
-            "shift_pct": 10,
-            "components": add([level["components"] for level in levels]),
-            "states": _join_states([level["states"] for level in levels]),
-            "health_gaps": gaps,
-            "federal_match_check": None if all(f is None for f in flags) else add(flags),
-            "medicaid_relative_index_max_abs_diff": _largest_drift(
-                [level["medicaid_relative_index_max_abs_diff"] for level in levels]
-            ),
-        }],
+        "levels": levels,
     }
+
+
+def _combine_level(name, levels):
+    add = national_constants.add_up
+    gaps = add([level["health_gaps"] for level in levels])
+    with _guard(name, "all", "health_tanf.check_national_gaps"):
+        health_tanf.check_national_gaps(gaps)
+    flags = [level["federal_match_check"] for level in levels]
+    result = {
+        "shift_pct": levels[0]["shift_pct"],
+        "components": add([level["components"] for level in levels]),
+        "states": _join_states([level["states"] for level in levels]),
+        "health_gaps": gaps,
+        "federal_match_check": None if all(f is None for f in flags) else add(flags),
+        "medicaid_relative_index_max_abs_diff": _largest_drift(
+            [level["medicaid_relative_index_max_abs_diff"] for level in levels]
+        ),
+    }
+    if name == alt.SPREAD:
+        result["payroll_states"] = _join_states([level["payroll_states"] for level in levels])
+    return result
 
 
 def run_alternative(plan, constants, name, overrides, base=None, run=_alternative_process):
@@ -797,13 +876,25 @@ def run_alternative(plan, constants, name, overrides, base=None, run=_alternativ
         for number, group in enumerate(plan["groups"], 1)
     ]
     columns = []
-    if name in (alt.JOBS, alt.HIGH, alt.WIDE):
+    if name in (alt.JOBS, alt.HIGH, alt.WIDE, alt.SPREAD):
         for number, task in enumerate(tasks, 1):
             with _guard(name, number, "first pass person_id and income columns"):
-                columns.append(alt.collect(_simulation(task), name, task["file"]))
+                sim = _simulation(task)
+                columns.append(alt.collect(sim, name, task["file"]))
+                if name == alt.SPREAD:
+                    task["original"] = national_constants.shift_totals(sim)
+                del sim
                 gc.collect()
     with _guard(name, "all", "national settings"):
-        settings = alt.national_settings(name, constants["totals"], columns, savings)
+        if name == alt.SPREAD:
+            totals = national_constants.add_up([task["original"] for task in tasks])
+            if national_constants.total_problems(totals, constants["totals"]):
+                raise AlternativeError("gains_spread: original shift_totals differ from constants")
+            settings = alt.spread_settings(columns)
+            if settings is None:
+                raise AlternativeError("gains_spread: too few records can take the gains")
+        else:
+            settings = alt.national_settings(name, constants["totals"], columns, savings)
     del columns
     parts = []
     for number, task in enumerate(tasks, 1):
@@ -836,7 +927,8 @@ def _alternative_command(args, overrides):
             plan = state_groups.cut(args.dataset, folder, args.groups)
             unit = run_alternative(plan, constants, name, overrides, base)
     with _guard(name, "all", "upload"):
-        upload.write(unit, args.output, upload.ALTERNATIVE_UNIT)
+        fields = upload.SPREAD_UNIT if name == alt.SPREAD else upload.ALTERNATIVE_UNIT
+        upload.write(unit, args.output, fields)
 
 
 def main(argv=None):
@@ -859,7 +951,7 @@ def main(argv=None):
     parser.add_argument("--constants", required=True, help="national_constants' output")
     parser.add_argument("--levels", required=True, help="comma-separated percentages, e.g. 0,10")
     parser.add_argument("--intervals", action="store_true")
-    parser.add_argument("--alternative", choices=alt.NAMES)
+    parser.add_argument("--alternative", choices=(*alt.NAMES, alt.SPREAD))
     parser.add_argument("--base-unit")
     parser.add_argument(
         "--parameter",
@@ -878,8 +970,10 @@ def main(argv=None):
     if (args.alternative in alt.PAYROLL) != (args.base_unit is not None):
         parser.error("--base-unit applies only to the two employer savings alternatives and is required there")
     if args.alternative:
-        if levels != [10] or args.intervals or args.keep_groups:
-            parser.error("--alternative requires --levels 10 without --intervals or --keep-groups")
+        required = [0, 10] if args.alternative == alt.SPREAD else [10]
+        if levels != required or args.intervals or args.keep_groups:
+            option = ",".join(map(str, required))
+            parser.error(f"--alternative requires --levels {option} without --intervals or --keep-groups")
         try:
             _alternative_command(args, overrides)
         except AlternativeError as error:
