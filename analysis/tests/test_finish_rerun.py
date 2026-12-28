@@ -447,7 +447,10 @@ def test_a_companion_run_has_its_own_digest(folder, tmp_path):
     (lambda unit: unit["other"]["settings"].update(labor_income_vars=["employment_income"]),
      "labor_income_vars"),
     (lambda unit: unit["other"]["settings"]["capital_income_vars"].pop(), "capital_income_vars"),
-    (lambda unit: unit["interval"]["poverty"].update(change_points=1), "poverty"),
+    (lambda unit: unit["other"].update(settings=None), "settings"),
+    (lambda unit: unit["other"].pop("settings"), "settings"),
+    (lambda unit: unit["interval"]["poverty"].update(change_points=1), "change_points"),
+    (lambda unit: unit["interval"]["poverty"].pop("baseline_poverty_percent"), "baseline_poverty_percent"),
 ])
 def test_a_scenario_that_contradicts_itself(folder, tmp_path, capsys, change, message):
     names = []
@@ -455,11 +458,12 @@ def test_a_scenario_that_contradicts_itself(folder, tmp_path, capsys, change, me
     def spoil(number, unit):
         if unit.get("key") == "grid:Rapid / proportional" and "interval" in unit:
             change(unit)
-            names.append(f"x{number:02}: ")
+            names.append(f"/x{number:02}: ")
 
     rewrite(folder, spoil)
     error = refuse(folder, tmp_path / "out", capsys)
     assert len(names) == 1 and names[0] in error and message in error
+    assert error.count("/x") == 1
 
 
 @pytest.mark.parametrize("field", ["dataset_end_year", "policyengine_core_version", "totals",

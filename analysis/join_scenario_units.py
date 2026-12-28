@@ -89,10 +89,11 @@ def check_unit(unit, scenario, scope, committed, flags, repays):
         upload.check(unit[name], fields)
         problems += upload.missing(unit[name], fields, name)
     problems += upload.missing(constants["totals"], upload.AI_TOTALS, "constants")
-    if scenario:
+    settings = unit["other"].get("settings")
+    if scenario and settings:
         moved = {"labor_income_vars": runner.LABOR_INCOME_VARS, "capital_income_vars": scope}
         problems += [f"settings {k} differ" for k, names in moved.items()
-                     if unit["other"]["settings"].get(k) != list(names)]
+                     if settings.get(k) != list(names)]
     if "interval" in unit:
         if scenario is None:
             raise ValueError("baseline cannot hold an interval")
@@ -235,14 +236,14 @@ def check_interval(interval, baseline, row):
     rate = baseline["spm_poverty_rate"]
     expected = {
         national: row[national],
-        "poverty rate": 100 * rate,
-        "poverty change": 100 * (row["spm_poverty_rate"] - rate),
+        "poverty baseline_poverty_percent": 100 * rate,
+        "poverty change_points": 100 * (row["spm_poverty_rate"] - rate),
         **{f"{code} {state}": s[state] for code, s in row["state_deltas"].items()},
     }
     measured = {
         national: interval["revenue"][national],
-        "poverty rate": interval["poverty"]["baseline_poverty_percent"],
-        "poverty change": interval["poverty"]["change_points"],
+        **{f"poverty {k}": interval["poverty"][k]
+           for k in ("baseline_poverty_percent", "change_points")},
         **{f"{code} {state}": s[state] for code, s in interval["states"].items()},
     }
     compare_interval(expected, measured)

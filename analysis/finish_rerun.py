@@ -43,9 +43,11 @@ def checking(where, check, units=None):
             words.add("checkpoint_key")
         fields = words & (upload.ROW.keys() | upload.LEVEL.keys() | upload.COMPONENTS.keys()
                           | upload.AI_UNIT.keys() | upload.RUN.keys() | upload.AI_METADATA.keys()
-                          | upload.AI_INTERVAL.keys() | upload.AI_SUMS.keys() | upload.AI_OTHER.keys())
+                          | upload.AI_INTERVAL.keys() | upload.AI_INTERVAL["poverty"].keys()
+                          | upload.AI_SUMS.keys() | upload.AI_OTHER.keys())
         detail = ", ".join(sorted(fields))
-        named = [str(path) for path, unit in (units or {}).items() if unit["key"] in str(error)]
+        named = [str(path) for path, unit in (units or {}).items() if re.match(
+            rf"(baseline and )?{re.escape(unit['key'])}(:| interval:| and | differ)", str(error))]
         where = ", ".join(named) or where
         raise Refusal(f"{where}: {check} failed" + (f" ({detail})" if detail else "")) from None
 
