@@ -783,9 +783,15 @@ def test_the_command_reports_and_flags_missing_results(tmp_path, capsys):
     files = _made_up_run()
     (table,) = files[SWEEP]["metadata"]["baseline_facts"]["decile_impacts"]["scenarios"]
     table["deciles"][5]["pct_change"] = -3.9
-    _write(run, {**files, SCENARIOS: json.loads((ROOT / SCENARIOS).read_text())})
-    out = tmp_path / "out.json"
-    assert rules.main(["--run", str(run), "--self-employment", str(run), "--json", str(out)]) == 1
+    files[SCENARIOS] = json.loads((ROOT / SCENARIOS).read_text())
+    _write(run, files)
+    out, test = tmp_path / "out.json", tmp_path / "test"
+    with pytest.raises(ValueError, match="scaled copy"):
+        rules.main(["--run", str(run), "--self-employment", str(run)])
+    capsys.readouterr()
+    _write(test, {path: json.loads(json.dumps(files[path]).replace(
+        rules.run_identity(files[path], path)[1], "c" * 64)) for path in (SWEEP, SCENARIOS)})
+    assert rules.main(["--run", str(run), "--self-employment", str(test), "--json", str(out)]) == 1
     printed = capsys.readouterr().out
     assert "policyengine-us 9.9.9" in printed and "policyengine-us 1.764.6" in printed
     assert "instead: Give the figures, with no direction" in printed

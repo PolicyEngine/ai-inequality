@@ -70,13 +70,20 @@ def test_the_alternatives_and_their_ordinary_unit():
     assert {unit[1][4] for unit in job[1:]} == set(shift_alternatives.PAYROLL)
 
 
+def test_the_gains_run_at_both_multipliers():
+    units = [options for job in jobs.JOBS.values() for kind, (_, *options) in job if kind == "gains"]
+    ordinary = ["--levels", "0,10", "--alternative", shift_alternatives.SPREAD]
+    assert units == [ordinary, [*ordinary, "--parameter", f"{esi_sensitivity.PARAMETER}=1.0"]]
+    assert [name for name in jobs.JOBS if name.startswith("gains")] == jobs.SETS["gains"]
+
+
 def test_a_job_runs_one_study_and_every_set_names_jobs():
     for name, units in jobs.JOBS.items():
         assert 1 <= len(units) <= 3, name
         assert len({study for study, _ in units}) == 1, name
     assert sorted(jobs.SETS["studies"] + jobs.SETS["acceptance"]) == sorted(jobs.JOBS)
     kinds = [jobs.JOBS[name][0][0] for name in jobs.SETS["probe"]]
-    assert sorted(kinds) == ["acceptance", "alternatives", "scenarios", "shift"]
+    assert sorted(kinds) == ["acceptance", "alternatives", "gains", "scenarios", "shift"]
     options = (ROOT / ".github" / "workflows" / "rerun.yml").read_text().split("options: [")[1].split("]")[0]
     assert options.split(", ") == list(jobs.SETS)
 
@@ -196,6 +203,19 @@ def test_only_a_whole_job_is_marked_complete(tmp_path, stand_in, capfd, when, fa
         assert not path.exists() or f"--base-unit {units[0]}" in path.read_text()
 
 
+def test_targets_beside_the_data_mean_a_scaled_copy(tmp_path, stand_in, capfd):
+    (tmp_path / "data" / jobs.TARGETS).write_text("{}")
+    out, copy = tmp_path / "out", tmp_path / "work" / "scaled" / "made_up.h5"
+    assert jobs.run("alternatives-savings", tmp_path / "data", out, tmp_path / "work", stand_in)
+    assert "scaled copy of the data file: exit 0" in capfd.readouterr().out
+    assert f"--dataset {tmp_path / 'data' / 'made_up.h5'} --targets" in copy.read_text()
+    for path in (out / "constants.json", *(out / "units").iterdir()):
+        assert f"--dataset {copy} " in path.read_text()
+    (tmp_path / "fail").write_text("scale_self_employment")
+    assert not jobs.run("shift-100", tmp_path / "data", tmp_path / "failed", tmp_path / "work", stand_in)
+    assert not (tmp_path / "failed" / "constants.json").exists()
+
+
 def test_a_command_that_makes_nothing_fails_its_job(tmp_path, stand_in, monkeypatch, capfd):
     monkeypatch.setattr(jobs, "quietly", lambda label, command, log: log.touch() or True)
     assert not jobs.run("acceptance", tmp_path / "data", tmp_path / "out", tmp_path / "work", stand_in)
@@ -258,10 +278,23 @@ def test_the_repository_holds_the_certificate_and_no_key():
 def test_the_data_files():
     data = json.loads((FOLDER / "data.json").read_text())
     assert data["september"]["sha256"] == SEPTEMBER_SHA256
-    for entry in data.values():
+    for name, entry in data.items():
         assert entry["path"].startswith("releases/microcosm-us-2024-national/")
+        assert ("targets" in entry) == name.endswith("-self-employment")
+        if "targets" in entry:
+            assert {**data[name.removesuffix("-self-employment")], "targets": entry["targets"]} == entry
+            assert Path(entry["targets"]["path"]).parent == Path(entry["path"]).parent
     with pytest.raises(SystemExit, match="no file named"):
         jobs.fetch("unknown", ROOT)
+
+
+def test_an_ordinary_file_leaves_no_targets_behind(tmp_path, monkeypatch):
+    monkeypatch.setattr(jobs, "_download", lambda name, release, file, target: target.write_text(name))
+    for name in ("september-self-employment", "september"):
+        (tmp_path / jobs.json.loads((FOLDER / "data.json").read_text())[name]["path"]).parent.mkdir(
+            parents=True, exist_ok=True)
+        jobs.fetch(name, tmp_path)
+        assert (tmp_path / jobs.TARGETS).is_file() == name.endswith("-self-employment")
 
 
 def test_a_changed_data_file_is_refused(tmp_path, monkeypatch):

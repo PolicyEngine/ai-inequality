@@ -8,7 +8,8 @@ From the repository root:
 DIR holds a run's result files at the paths they have in this repository. PLACE
 can also be ``git:REF``. ``--bridge`` is the same run on the earlier data file,
 which the rule on the spread of wages needs. ``--self-employment`` is the test run
-with self-employment income scaled to the IRS total.
+on the copy that ``scale_self_employment`` makes, with that income scaled to the IRS
+total.
 
 The limits below were set on 24 December 2026, before the rebuilt data file
 existed. Change one only before that file is opened, and write the date and the
@@ -687,6 +688,8 @@ def _check_settings(path, run, other, kind, published=None):
         raise ValueError(f"{path}: {field}: the bridge must be the same engine on another data file")
     if engine != other_engine:
         raise ValueError(f"{kind} {path}: country_model_version differs")
+    if kind == "self-employment" and data == other_data:
+        raise ValueError(f"{kind} {path}: dataset_sha256: the test needs the scaled copy")
     if path == SCENARIOS:
         for key in ("budget_lab_version", "shock_revision"):
             expected = run["metadata"].get(key)

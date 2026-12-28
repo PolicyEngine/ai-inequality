@@ -16,7 +16,7 @@ on:
       jobs:
         description: Which jobs to run
         type: choice
-        options: [probe, acceptance, shift, scenarios, studies]
+        options: [probe, gains, acceptance, shift, scenarios, studies]
         default: probe
   push:
     branches:
