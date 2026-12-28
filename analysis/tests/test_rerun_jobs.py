@@ -160,9 +160,12 @@ def test_a_sealed_folder_opens_only_with_its_key(tmp_path):
 
 def test_a_failed_seal_leaves_no_file(tmp_path):
     (tmp_path / "out").mkdir()
-    (tmp_path / "out" / "log.txt").write_text("amount 12345.67")
-    with pytest.raises(subprocess.CalledProcessError):
-        jobs.seal(tmp_path / "out", tmp_path / "sealed.cms", tmp_path / "no certificate")
+    log = tmp_path / "out" / "log.txt"
+    log.write_text("amount 12345.67")
+    _, certificate = _certificate(tmp_path)
+    log.chmod(0)  # tar fails, while openssl seals what little it gets
+    with pytest.raises(SystemExit, match="tar failed"):
+        jobs.seal(tmp_path / "out", tmp_path / "sealed.cms", certificate)
     assert not (tmp_path / "sealed.cms").exists()
 
 
