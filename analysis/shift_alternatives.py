@@ -83,30 +83,29 @@ def collect(sim, name, path):
 
 
 def spread_settings(parts):
-    """Fill the largest weighted gains first, then scale the rest together."""
+    """The limit on one record's weighted gains, and the factor that keeps the total.
+
+    No record may hold more than a thousandth of the country's positive gains. All
+    gains rise by the smallest factor that makes up for what the limit takes away.
+    None if fewer than a thousand records have gains.
+    """
     gains, weights = (np.concatenate(column) for column in zip(*parts))
     active = (weights > 0) & (gains > 0)
-    values = weights[active] * gains[active]
-    total = fsum(values)
+    free = np.sort(weights[active] * gains[active])
+    total = fsum(free)
     limit = total / 1000
-    if not np.any(values > limit):
-        return {"limit": limit, "factor": 1.0, "total": total}
-    high = gains[active] > 1_000_000
-    low = values[~high]
-    capped = int(np.count_nonzero(low >= limit))
-    fixed = fsum(low[low < limit])
-    free = np.sort(values[high])
-    # Compare capacity with the total before rounding each capped contribution.
-    needed = total * (1000 - capped - len(free)) / 1000
-    if fixed < needed or not len(free):
+    if len(free) < 1000:
         return None
-    if fixed == needed:
+    if free[-1] <= limit:
+        factor = 1.0
+    elif len(free) == 1000:
         factor = limit / free[0]
     else:
+        capped = 0
         while True:
-            factor = (total - fixed - capped * limit) / fsum(free)
+            factor = (total - capped * limit) / fsum(free)
             count = int(np.searchsorted(free, limit / factor, side="left"))
-            if count == len(free) or count == 0:
+            if count in (0, len(free)):
                 break
             capped += len(free) - count
             free = free[:count]
@@ -116,7 +115,7 @@ def spread_settings(parts):
 def spread_values(gains, weights, settings):
     changed = gains.astype(float)
     active = (weights > 0) & (gains > 0)
-    changed[active & (gains > 1_000_000)] *= settings["factor"]
+    changed[active] *= settings["factor"]
     over = active & (changed * weights > settings["limit"])
     changed[over] = settings["limit"] / weights[over]
     return changed
