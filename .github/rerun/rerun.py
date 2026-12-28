@@ -62,6 +62,11 @@ def alternative(name, *options):
     return ("alternatives", ("analysis.run_unit", "--levels", "10", "--alternative", name, *options))
 
 
+def gains_spread(multiplier=None):
+    options = ("--parameter", f"{MULTIPLIER}={multiplier}") if multiplier else ()
+    return ("gains", ("analysis.run_unit", "--levels", "0,10", "--alternative", "gains_spread", *options))
+
+
 def _full_grid(name, multiplier=None):
     return {
         f"{name}-00-10": [shift("0,10", "--intervals", multiplier=multiplier)],
@@ -72,7 +77,8 @@ def _full_grid(name, multiplier=None):
 
 
 #: Each job's units, one kind to a job. ``finish_rerun`` takes the units of the
-#: shift and the scenarios, and ``shift_drivers`` those of the alternatives. A unit takes up to about 50 minutes on a
+#: shift and the scenarios, ``shift_drivers`` those of the alternatives, and
+#: ``large_gains_check`` the gains units beside the first unit of each full grid. A unit takes up to about 50 minutes on a
 #: file of a million people, so a job holds three at most.
 JOBS = {
     **_full_grid("shift"),
@@ -88,6 +94,8 @@ JOBS = {
         ("alternatives", ("analysis.run_unit", "--levels", "0,10")),
         alternative("employer_savings_to_capital", "--base-unit", FIRST),
         alternative("employer_savings_to_wages", "--base-unit", FIRST)],
+    "gains-spread": [gains_spread()],
+    "gains-spread-medicaid-1.00": [gains_spread("1.0")],
     "scenarios-baseline-rapid": [scenario("baseline"), scenario(RAPID)],
     **{f"scenarios-{name.lower()}-{part}": [
         scenario(f"grid:{name} / {case}") for case in cases]
@@ -108,9 +116,11 @@ JOBS = {
 }
 SETS = {
     # One job of each kind.
-    "probe": ["acceptance", "shift-00-10", "alternatives-savings", "scenarios-baseline-rapid"],
+    "probe": ["acceptance", "shift-00-10", "alternatives-savings", "gains-spread",
+              "scenarios-baseline-rapid"],
+    "gains": ["gains-spread", "gains-spread-medicaid-1.00"],
     "acceptance": ["acceptance"],
-    "shift": [name for name in JOBS if name.startswith(("shift", "alternatives"))],
+    "shift": [name for name in JOBS if name.startswith(("shift", "alternatives", "gains"))],
     "scenarios": [name for name in JOBS if name.startswith("scenarios")],
 }
 SETS["studies"] = SETS["shift"] + SETS["scenarios"]

@@ -70,13 +70,20 @@ def test_the_alternatives_and_their_ordinary_unit():
     assert {unit[1][4] for unit in job[1:]} == set(shift_alternatives.PAYROLL)
 
 
+def test_the_gains_run_at_both_multipliers():
+    units = [options for job in jobs.JOBS.values() for kind, (_, *options) in job if kind == "gains"]
+    ordinary = ["--levels", "0,10", "--alternative", shift_alternatives.SPREAD]
+    assert units == [ordinary, [*ordinary, "--parameter", f"{esi_sensitivity.PARAMETER}=1.0"]]
+    assert [name for name in jobs.JOBS if name.startswith("gains")] == jobs.SETS["gains"]
+
+
 def test_a_job_runs_one_study_and_every_set_names_jobs():
     for name, units in jobs.JOBS.items():
         assert 1 <= len(units) <= 3, name
         assert len({study for study, _ in units}) == 1, name
     assert sorted(jobs.SETS["studies"] + jobs.SETS["acceptance"]) == sorted(jobs.JOBS)
     kinds = [jobs.JOBS[name][0][0] for name in jobs.SETS["probe"]]
-    assert sorted(kinds) == ["acceptance", "alternatives", "scenarios", "shift"]
+    assert sorted(kinds) == ["acceptance", "alternatives", "gains", "scenarios", "shift"]
     options = (ROOT / ".github" / "workflows" / "rerun.yml").read_text().split("options: [")[1].split("]")[0]
     assert options.split(", ") == list(jobs.SETS)
 
