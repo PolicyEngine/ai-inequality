@@ -35,6 +35,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 MULTIPLIER = "calibration.gov.hhs.medicaid.secondary_payer.esi_cost_multiplier"
 RAPID = "grid:Rapid / proportional"
+#: Stands for the path of the job's own first unit.
+FIRST = "FIRST UNIT"
 
 
 def shift(levels, *options, multiplier=None):
@@ -50,6 +52,10 @@ def scenario(key, multiplier=None):
     return ("scenarios", ("analysis.run_scenario_unit", "--unit", key, *options))
 
 
+def alternative(name, *options):
+    return ("alternatives", ("analysis.run_unit", "--levels", "10", "--alternative", name, *options))
+
+
 def _full_grid(name, multiplier=None):
     return {
         f"{name}-00-10": [shift("0,10", "--intervals", multiplier=multiplier)],
@@ -59,13 +65,23 @@ def _full_grid(name, multiplier=None):
     }
 
 
-#: Each job's units, one study to a job. A unit takes up to about 50 minutes on a
+#: Each job's units, one kind to a job. ``finish_rerun`` takes the units of the
+#: shift and the scenarios, and ``shift_drivers`` those of the alternatives. A unit takes up to about 50 minutes on a
 #: file of a million people, so a job holds three at most.
 JOBS = {
     **_full_grid("shift"),
     **_full_grid("shift-medicaid-1.00", "1.0"),
     # Runs of their own, which check the two grids above.
     **{f"shift-check-{m}": [shift("0,10", multiplier=m)] for m in ("0.22", "0.50", "1.00")},
+    "alternatives-losses": [
+        alternative("job_losses_one_in_ten"), alternative("losses_among_high_earners")],
+    "alternatives-capital": [
+        alternative("half_of_new_gains_unrealized"), alternative("wider_capital_base")],
+    # The ordinary unit, which gives the payroll tax that employers save.
+    "alternatives-savings": [
+        ("alternatives", ("analysis.run_unit", "--levels", "0,10")),
+        alternative("employer_savings_to_capital", "--base-unit", FIRST),
+        alternative("employer_savings_to_wages", "--base-unit", FIRST)],
     "scenarios-baseline-rapid": [scenario("baseline"), scenario(RAPID)],
     **{f"scenarios-{name.lower()}-{part}": [
         scenario(f"grid:{name} / {case}") for case in cases]
@@ -81,13 +97,17 @@ JOBS = {
     "scenarios-medicaid-1.00-a": [scenario(key, "1.0") for key in ("baseline", RAPID)],
     "scenarios-medicaid-1.00-b": [
         scenario(f"grid:Rapid / {case}", "1.0") for case in ("compressive", "expansive")],
+    # Simulated totals that decide whether the data file may be used at all.
+    "acceptance": [("acceptance", ("analysis.acceptance_job",))],
 }
 SETS = {
-    "probe": ["shift-00-10", "scenarios-baseline-rapid"],
-    "shift": [name for name in JOBS if name.startswith("shift")],
+    # One job of each kind.
+    "probe": ["acceptance", "shift-00-10", "alternatives-savings", "scenarios-baseline-rapid"],
+    "acceptance": ["acceptance"],
+    "shift": [name for name in JOBS if name.startswith(("shift", "alternatives"))],
     "scenarios": [name for name in JOBS if name.startswith("scenarios")],
-    "all": list(JOBS),
 }
+SETS["studies"] = SETS["shift"] + SETS["scenarios"]
 
 
 def fetch(name, folder):
@@ -154,11 +174,12 @@ def quietly(label, command, log):
 def results(job):
     """What a job seals, of all that it makes."""
     units = [f"units/{job}-{i}.json" for i in range(1, len(JOBS[job]) + 1)]
-    return ["constants.json", *units, "log.txt"]
+    constants = [] if JOBS[job][0][0] == "acceptance" else ["constants.json"]
+    return [*constants, *units, "log.txt"]
 
 
 def run(job, data, out, work, python=sys.executable):
-    """One job: the constants of its study, then its units. False if a command failed."""
+    """One job: the constants that its units need, then the units. False if a command failed."""
     (dataset,) = Path(data).rglob("*.h5")
     out, units = Path(out), JOBS[job]
     out.mkdir(parents=True)
@@ -168,15 +189,18 @@ def run(job, data, out, work, python=sys.executable):
     first = [python, "-m", "analysis.national_constants", *shared, "--output", str(constants)]
     if study == "scenarios":
         first += ["--study", "ai_scenarios"]
-    if not quietly("constants", first, log):
-        return False
+    if study != "acceptance":
+        if not quietly("constants", first, log):
+            return False
+        shared += ("--constants", str(constants))
+    paths = [out / "units" / f"{job}-{i}.json" for i in range(1, len(units) + 1)]
     # One failed unit doesn't stop the others.
     return all([
         quietly(f"unit {i} of {len(units)}", [
-            python, "-m", module, *options, *shared, "--constants", str(constants),
-            "--output", str(out / "units" / f"{job}-{i}.json"),
+            python, "-m", module, *(str(paths[0]) if option == FIRST else option for option in options),
+            *shared, "--output", str(path),
         ], log)
-        for i, (_, (module, *options)) in enumerate(units, 1)
+        for i, (path, (_, (module, *options))) in enumerate(zip(paths, units), 1)
     ])
 
 

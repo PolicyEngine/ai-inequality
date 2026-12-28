@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -9,7 +10,8 @@ from pathlib import Path
 import pytest
 
 from analysis import (
-    compute_ai_scenarios, esi_sensitivity, national_constants, run_scenario_unit, run_unit,
+    acceptance_job, compute_ai_scenarios, esi_sensitivity, national_constants, run_scenario_unit,
+    run_unit, shift_alternatives,
 )
 from analysis.accept_data_file import SEPTEMBER_SHA256
 
@@ -54,13 +56,28 @@ def test_the_scenarios_cover_the_published_list():
     assert [(key, m) for key, m, interval in units if interval] == [("grid:Rapid / proportional", None)]
 
 
+def test_the_alternatives_and_their_ordinary_unit():
+    units = [options for job in jobs.JOBS.values() for kind, (_, *options) in job if kind == "alternatives"]
+    ordinary = ["--levels", "0,10"]
+    assert units.count(ordinary) == 1
+    named = {options[3]: options[4:] for options in units if options != ordinary}
+    assert len(units) == 7 and named.keys() == set(shift_alternatives.NAMES)
+    for name, options in named.items():
+        assert options == (["--base-unit", jobs.FIRST] if name in shift_alternatives.PAYROLL else [])
+    (job,) = [job for job in jobs.JOBS.values() if ("alternatives", ("analysis.run_unit", *ordinary)) in job]
+    assert job[0][1][1:] == tuple(ordinary)
+    assert {unit[1][4] for unit in job[1:]} == set(shift_alternatives.PAYROLL)
+
+
 def test_a_job_runs_one_study_and_every_set_names_jobs():
     for name, units in jobs.JOBS.items():
         assert 1 <= len(units) <= 3, name
         assert len({study for study, _ in units}) == 1, name
-    assert sorted(jobs.SETS["shift"] + jobs.SETS["scenarios"]) == sorted(jobs.JOBS)
-    assert set(jobs.SETS["probe"]) <= set(jobs.JOBS)
-    assert jobs.SETS["probe"] and jobs.SETS["all"] == list(jobs.JOBS)
+    assert sorted(jobs.SETS["studies"] + jobs.SETS["acceptance"]) == sorted(jobs.JOBS)
+    kinds = [jobs.JOBS[name][0][0] for name in jobs.SETS["probe"]]
+    assert sorted(kinds) == ["acceptance", "alternatives", "scenarios", "shift"]
+    options = (ROOT / ".github" / "workflows" / "rerun.yml").read_text().split("options: [")[1].split("]")[0]
+    assert options.split(", ") == list(jobs.SETS)
 
 
 def test_the_workflow_uploads_the_sealed_file_only():
@@ -78,15 +95,25 @@ def test_the_workflow_uploads_the_sealed_file_only():
 def test_the_scripts_take_every_job(job, tmp_path, monkeypatch):
     """Each command gets past its script's own options, up to the first file that isn't there."""
     modules = {f"analysis.{m.__name__.split('.')[-1]}": m
-               for m in (national_constants, run_scenario_unit, run_unit)}
+               for m in (acceptance_job, national_constants, run_scenario_unit, run_unit)}
     commands = []
     monkeypatch.setattr(jobs, "quietly", lambda label, command, log: commands.append(command) or True)
     (tmp_path / "data").mkdir()
     (tmp_path / "data" / "made_up.h5").write_text("")
     assert jobs.run(job, tmp_path / "data", tmp_path / "out", tmp_path / "work")
-    assert len(commands) == 1 + len(jobs.JOBS[job])
+    assert len(commands) == (job != "acceptance") + len(jobs.JOBS[job])
+    made = [command[command.index("--output") + 1] for command in commands]
+    assert sorted(made) == sorted(str(tmp_path / "out" / name) for name in jobs.results(job)
+                                  if name.endswith(".json"))
+    for command in commands:
+        if "--base-unit" in command:
+            assert command[command.index("--base-unit") + 1] == made[1]
     (tmp_path / "data" / "made_up.h5").unlink()
     for _, _, module, *options in commands:
+        if "--alternative" in options:
+            with pytest.raises(SystemExit, match="constants and dataset_end_year failed"):
+                modules[module].main(options)
+            continue
         with pytest.raises(FileNotFoundError, match=r"constants\.json|made_up\.h5"):
             modules[module].main(options)
 
@@ -162,12 +189,15 @@ def test_a_sealed_folder_opens_only_with_its_key(tmp_path):
     assert (tmp_path / "opened" / "log.txt").read_text() == "amount 12345.67"
 
 
-def test_a_failed_seal_leaves_no_file(tmp_path):
+def test_a_failed_seal_leaves_no_file(tmp_path, monkeypatch):
     (tmp_path / "out").mkdir()
-    log = tmp_path / "out" / "log.txt"
-    log.write_text("amount 12345.67")
     _, certificate = _certificate(tmp_path)
-    log.chmod(0)  # tar fails, while openssl seals what little it gets
+    # tar stops halfway, while openssl seals what little it gets.
+    (tmp_path / "bin").mkdir()
+    tar = tmp_path / "bin" / "tar"
+    tar.write_text("#!/bin/sh\necho part\nexit 2\n")
+    tar.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}:{os.environ['PATH']}")
     with pytest.raises(SystemExit, match="tar failed"):
         jobs.seal("shift-100", tmp_path / "out", tmp_path / "sealed.cms", certificate)
     assert not (tmp_path / "sealed.cms").exists()

@@ -16,7 +16,7 @@ on:
       jobs:
         description: Which jobs to run
         type: choice
-        options: [probe, shift, scenarios, all]
+        options: [probe, acceptance, shift, scenarios, studies]
         default: probe
   push:
     branches:
@@ -58,7 +58,9 @@ jobs:
       JOB: ${{ matrix.job }}
     steps:
       - uses: actions/checkout@v6
+        timeout-minutes: 5
       - uses: actions/setup-python@v6
+        timeout-minutes: 5
         with:
           python-version: "3.12"
       - name: Install the engine
