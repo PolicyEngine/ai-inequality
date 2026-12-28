@@ -41,6 +41,9 @@ MULTIPLIER = "calibration.gov.hhs.medicaid.secondary_payer.esi_cost_multiplier"
 RAPID = "grid:Rapid / proportional"
 #: Stands for the path of the job's own first unit.
 FIRST = "FIRST UNIT"
+#: The calibration's targets. Where a data file comes with them, a job runs on a
+#: copy whose self-employment income adds up to the IRS total.
+TARGETS = "targets.json"
 #: An empty file, which a job adds once every command has worked.
 COMPLETE = "complete"
 
@@ -62,6 +65,11 @@ def alternative(name, *options):
     return ("alternatives", ("analysis.run_unit", "--levels", "10", "--alternative", name, *options))
 
 
+def gains_spread(multiplier=None):
+    options = ("--parameter", f"{MULTIPLIER}={multiplier}") if multiplier else ()
+    return ("gains", ("analysis.run_unit", "--levels", "0,10", "--alternative", "gains_spread", *options))
+
+
 def _full_grid(name, multiplier=None):
     return {
         f"{name}-00-10": [shift("0,10", "--intervals", multiplier=multiplier)],
@@ -72,7 +80,8 @@ def _full_grid(name, multiplier=None):
 
 
 #: Each job's units, one kind to a job. ``finish_rerun`` takes the units of the
-#: shift and the scenarios, and ``shift_drivers`` those of the alternatives. A unit takes up to about 50 minutes on a
+#: shift and the scenarios, ``shift_drivers`` those of the alternatives, and
+#: ``large_gains_check`` the gains units beside the first unit of each full grid. A unit takes up to about 50 minutes on a
 #: file of a million people, so a job holds three at most.
 JOBS = {
     **_full_grid("shift"),
@@ -88,6 +97,8 @@ JOBS = {
         ("alternatives", ("analysis.run_unit", "--levels", "0,10")),
         alternative("employer_savings_to_capital", "--base-unit", FIRST),
         alternative("employer_savings_to_wages", "--base-unit", FIRST)],
+    "gains-spread": [gains_spread()],
+    "gains-spread-medicaid-1.00": [gains_spread("1.0")],
     "scenarios-baseline-rapid": [scenario("baseline"), scenario(RAPID)],
     **{f"scenarios-{name.lower()}-{part}": [
         scenario(f"grid:{name} / {case}") for case in cases]
@@ -108,9 +119,11 @@ JOBS = {
 }
 SETS = {
     # One job of each kind.
-    "probe": ["acceptance", "shift-00-10", "alternatives-savings", "scenarios-baseline-rapid"],
+    "probe": ["acceptance", "shift-00-10", "alternatives-savings", "gains-spread",
+              "scenarios-baseline-rapid"],
+    "gains": ["gains-spread", "gains-spread-medicaid-1.00"],
     "acceptance": ["acceptance"],
-    "shift": [name for name in JOBS if name.startswith(("shift", "alternatives"))],
+    "shift": [name for name in JOBS if name.startswith(("shift", "alternatives", "gains"))],
     "scenarios": [name for name in JOBS if name.startswith("scenarios")],
 }
 SETS["studies"] = SETS["shift"] + SETS["scenarios"]
@@ -121,12 +134,19 @@ def fetch(name, folder):
     data = json.loads((HERE / "data.json").read_text())
     if name not in data:
         raise SystemExit(f"data.json has no file named {name}")
-    entry, target = data[name], Path(folder) / data[name]["path"]
+    entry = data[name]
+    _download(name, entry, entry, Path(folder) / entry["path"])
+    (Path(folder) / TARGETS).unlink(missing_ok=True)
+    if "targets" in entry:
+        _download(name, entry, entry["targets"], Path(folder) / TARGETS)
+
+
+def _download(name, release, file, target):
     target.parent.mkdir(parents=True, exist_ok=True)
     part = target.with_suffix(".part")
     socket.setdefaulttimeout(120)
-    url = (f"https://huggingface.co/datasets/{entry['repository']}/resolve/"
-           f"{entry['revision']}/{entry['path']}")
+    url = (f"https://huggingface.co/datasets/{release['repository']}/resolve/"
+           f"{release['revision']}/{file['path']}")
     for attempt in range(1, 7):
         try:
             urllib.request.urlretrieve(url, part)
@@ -136,8 +156,8 @@ def fetch(name, folder):
                 raise SystemExit("the download failed six times") from None
             time.sleep(20 * attempt)
     with open(part, "rb") as handle:
-        if hashlib.file_digest(handle, "sha256").hexdigest() != entry["sha256"]:
-            raise SystemExit(f"{name}: the file isn't the one that data.json names")
+        if hashlib.file_digest(handle, "sha256").hexdigest() != file["sha256"]:
+            raise SystemExit(f"{name}: {target.name}: the file isn't the one that data.json names")
     part.rename(target)
 
 
@@ -192,6 +212,14 @@ def run(job, data, out, work, python=sys.executable):
     (study,) = {study for study, _ in units}
     constants, log = out / "constants.json", out / "log.txt"
     shared = ("--dataset", str(dataset), "--work-dir", str(work))
+    if (Path(data) / TARGETS).is_file():
+        copy = Path(work) / "scaled" / dataset.name
+        if not quietly("scaled copy of the data file", [
+            python, "-m", "analysis.scale_self_employment", "--dataset", str(dataset),
+            "--targets", str(Path(data) / TARGETS), "--output", str(copy),
+        ], log):
+            return False
+        shared = ("--dataset", str(copy), "--work-dir", str(work))
     first = [python, "-m", "analysis.national_constants", *shared, "--output", str(constants)]
     if study == "scenarios":
         first += ["--study", "ai_scenarios"]
