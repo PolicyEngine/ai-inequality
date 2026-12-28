@@ -37,6 +37,8 @@ MULTIPLIER = "calibration.gov.hhs.medicaid.secondary_payer.esi_cost_multiplier"
 RAPID = "grid:Rapid / proportional"
 #: Stands for the path of the job's own first unit.
 FIRST = "FIRST UNIT"
+#: An empty file, which a job adds once every command has worked.
+COMPLETE = "complete"
 
 
 def shift(levels, *options, multiplier=None):
@@ -175,7 +177,7 @@ def results(job):
     """What a job seals, of all that it makes."""
     units = [f"units/{job}-{i}.json" for i in range(1, len(JOBS[job]) + 1)]
     constants = [] if JOBS[job][0][0] == "acceptance" else ["constants.json"]
-    return [*constants, *units, "log.txt"]
+    return [*constants, *units, "log.txt", COMPLETE]
 
 
 def run(job, data, out, work, python=sys.executable):
@@ -194,14 +196,25 @@ def run(job, data, out, work, python=sys.executable):
             return False
         shared += ("--constants", str(constants))
     paths = [out / "units" / f"{job}-{i}.json" for i in range(1, len(units) + 1)]
-    # One failed unit doesn't stop the others.
-    return all([
-        quietly(f"unit {i} of {len(units)}", [
+    done = []
+    for i, (path, (_, (module, *options))) in enumerate(zip(paths, units), 1):
+        label = f"unit {i} of {len(units)}"
+        # A failed unit stops only those that read it.
+        if FIRST in options and not done[0]:
+            print(f"{label}: not run, because unit 1 failed", flush=True)
+            done.append(False)
+            continue
+        done.append(quietly(label, [
             python, "-m", module, *(str(paths[0]) if option == FIRST else option for option in options),
             *shared, "--output", str(path),
-        ], log)
-        for i, (path, (_, (module, *options))) in enumerate(zip(paths, units), 1)
-    ])
+        ], log))
+    missing = [name for name in results(job) if name != COMPLETE and not (out / name).is_file()]
+    if missing:
+        print("not made:", *missing, flush=True)
+    if missing or not all(done):
+        return False
+    (out / COMPLETE).touch()
+    return True
 
 
 def seal(job, out, target, certificate=HERE / "public.pem"):
