@@ -26,11 +26,11 @@ def reference(gains, weights):
             if g <= 0 or w <= 0:
                 result.append(g)
             else:
-                result.append(min(cap / w, g * rate if g > 1e6 else g))
+                result.append(min(cap / w, g * rate))
         return result
 
-    low, high = 1, max([1] + [cap / (w * g) for g, w in rows if w > 0 and g > 1e6])
-    for _ in range(60):
+    low, high = 1, max([1] + [cap / (w * g) for g, w in rows if w > 0 and g > 0])
+    for _ in range(100):
         mid = (low + high) / 2
         if fsum(g * w for g, w in zip(amounts(mid), weights) if g > 0 and w > 0) < total:
             low = mid
