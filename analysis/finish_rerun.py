@@ -1,4 +1,8 @@
-"""Build result files from a rerun's complete sets of state-group units."""
+"""Build result files from a rerun's complete sets of state-group units.
+
+The scenario files need openpyxl (``analysis/requirements.txt``), which reads the
+Budget Lab's workbook. It isn't among the packages that a simulation installs.
+"""
 
 import argparse
 import hashlib
@@ -13,6 +17,7 @@ from . import compare_runs as runs, compute_ai_scenarios, compute_state_exposure
 from . import conclusion_rules as rules, esi_sensitivity as esi, join_scenario_units as ai
 from . import join_units, reconcile_budget_lab, revenue_lines, shift_sampling, upload
 from .run_record import DIRTY
+from .website_exports import ai_scenarios_website_payload
 
 STUDIES = {"income_shift": "shift", "ai_scenarios": "scenarios"}
 GRID = compute_ai_scenarios.scenario_units()
@@ -20,6 +25,7 @@ RAPID = [item for item in GRID if item[0] in {f"grid:Rapid / {s}" for s in rules
 INTERVAL = "grid:Rapid / proportional"
 MEDICARE = "analysis/outputs/additional_medicare_tax.json"
 EXPOSURE = "src/data/stateExposureData.json"
+SITE_SCENARIOS = "src/data/aiScenariosData.json"
 PRICES = (esi.DEFAULT_MULTIPLIER, 0.50, 1.00)
 
 
@@ -234,6 +240,8 @@ def scenarios(root, groups, report):
     write = writer(root, report, ordinary)
 
     path = write(runs.SCENARIOS, joined, upload.AI_SCENARIOS)
+    with checking(SITE_SCENARIOS, "ai_scenarios_website_payload"):
+        write(SITE_SCENARIOS, json.dumps(ai_scenarios_website_payload(joined), indent=2, allow_nan=False))
     write(rules.SCENARIOS_MULTIPLIER, raised, upload.AI_SCENARIOS, full)
     intervals = ai.interval_file(saved, joined)
     write(rules.SCENARIO_INTERVALS, intervals, upload.AI_INTERVALS)
