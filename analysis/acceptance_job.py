@@ -208,14 +208,15 @@ def main(argv=None):
     parser.add_argument("--work-dir", required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
-    work = state_groups.check_work_dir(args.work_dir, args.output.parent)
-    # The path that the cut reads. Another spelling, or a link, can name the same file.
-    dataset = os.path.abspath(args.dataset)
-    if args.output.exists() and args.output.samefile(dataset):
+    # Links and ".." in the folders are followed. A cached download is itself a link,
+    # and its own name is the release's, so the name stays.
+    dataset, output = (path.parent.resolve() / path.name for path in (Path(args.dataset), args.output))
+    work = state_groups.check_work_dir(args.work_dir, output.parent)
+    if output.exists() and output.samefile(dataset):
         parser.error("--output would replace --dataset")
     os.makedirs(work, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=work) as folder:
-        plan = state_groups.cut(dataset, folder, args.groups)
+        plan = state_groups.cut(str(dataset), folder, args.groups)
         parts = {year: [] for year in YEARS}
         for group in plan["groups"]:
             for year in YEARS:
@@ -223,7 +224,7 @@ def main(argv=None):
         source = plan["source"]
         if state_groups.sha256(source["path"]) != source["sha256"]:
             raise ValueError("--dataset sha256 changed during simulation")
-    _write(_national(source, parts), args.output)
+    _write(_national(source, parts), output)
     return 0
 
 

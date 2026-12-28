@@ -181,6 +181,34 @@ def test_the_output_may_not_be_another_name_for_the_data(command, tmp_path):
     assert data.read_text() == alias.read_text() == "households"
 
 
+def test_an_output_folder_that_does_not_exist_yet(command, tmp_path):
+    data = Path(command[1])
+    data.write_text("households")
+    with pytest.raises(SystemExit):
+        job.main(command + ["--output", str(tmp_path / "new" / ".." / data.name),
+                            "--work-dir", str(tmp_path.parent / f"{tmp_path.name}-work")])
+    assert data.read_text() == "households" and not (tmp_path / "new").exists()
+
+
+def test_the_cut_reads_the_file_that_the_path_names(command, tmp_path, monkeypatch):
+    """A link in the folders is followed, and a file that is a link keeps its name."""
+    release = tmp_path / "releases" / "september"
+    (release / "files").mkdir(parents=True)
+    (tmp_path / "blob").write_text("september")
+    (release / "made.h5").symlink_to(tmp_path / "blob")
+    (tmp_path / "current").symlink_to(release / "files")
+    seen = []
+
+    def cut(path, folder, groups):
+        seen.append(path)
+        raise ValueError("enough")
+
+    monkeypatch.setattr(job.state_groups, "cut", cut)
+    with pytest.raises(ValueError, match="enough"):
+        job.main(command + ["--dataset", str(tmp_path / "current" / ".." / "made.h5")])
+    assert seen == [str(release.resolve() / "made.h5")]
+
+
 def test_a_file_that_the_checks_would_refuse_stays_off_disk(national, tmp_path):
     data = national()
     data["dependents_own_tax_2026"]["largest_record_b"] = 1
