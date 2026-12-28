@@ -42,9 +42,8 @@ def combine(inputs):
     units = {}
     base = None
     for path, unit in inputs:
-        with _guard(path, "all", "unit structure, levels and record"):
-            alternative = "alternative" in unit
-            shift_drivers.validate(path, unit, alternative, gains_check=True)
+        alternative = isinstance(unit, dict) and "alternative" in unit
+        shift_drivers.validate(path, unit, alternative, gains_check=True)
         with _guard(path, "all", "parameter_overrides"):
             overrides = esi.overrides_of(unit)
             if overrides.keys() - {esi.PARAMETER}:
@@ -57,10 +56,10 @@ def combine(inputs):
             record = shift_drivers.comparable(unit)
             bundle = record["metadata"].setdefault("policyengine_bundle", {})
             bundle.pop("parameter_overrides", None)
-            if base is None:
-                base = record
-            elif join_units._differences(base, record):
-                raise ValueError("different run")
+            base = base or record
+            differences = join_units._differences(base, record)
+        if differences:
+            raise ValueError(f"{path}: differs in {', '.join(differences[:5])}")
         units[multiplier, kind] = path, unit
     results, dates, payroll = {}, {}, {}
     for multiplier in KEYS.values():
@@ -71,7 +70,9 @@ def combine(inputs):
             path, unit = units[multiplier, kind]
             with _guard(path, "all", "state net and payroll changes"):
                 results[multiplier][kind], own = state_changes(unit)
-            if kind in payroll and payroll[kind] != own:
+            # In $ billion. Jobs may run on processors that round differently.
+            if any(abs(value - own[code][key]) > 1e-6
+                   for code, state in payroll.get(kind, {}).items() for key, value in state.items()):
                 raise ValueError(f"{path}: payroll_states changes differ between multipliers")
             payroll[kind] = own
             dates[multiplier][kind] = unit["metadata"]["run_date"]

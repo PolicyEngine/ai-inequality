@@ -48,6 +48,7 @@ def test_definition(groups, case):
         gains[:6] = [8e7, 1e6, 0, -20, 4e6, 3e6]
         weights[:6] = [1, 0.8, 4, 2, 0, 0.5]
         weights[10:30] = 3
+        gains[6:9], weights[6:9] = [9e5, 9e5, 1.5e6], [3, 2, 0.5]
     elif case in ("equal", "short"):
         weights[1000:] = 0
         gains[0] = 4e6
@@ -102,6 +103,49 @@ def test_four_units(pairs):
         shift_drivers.combine(pairs[:2])
     with pytest.raises(ValueError):
         upload.check(pairs[1][1], upload.UNIT)
+
+
+def test_results_by_hand(pairs):
+    for i, (_, unit) in enumerate(pairs, 1):
+        unit["metadata"]["run_date"] = f"2027-01-0{i}"
+        after = unit["levels"][1]
+        for part, key in ((after["components"], "state_tax_before_refundable_credits"),
+                          (after["states"]["CA"], "household_state_tax_before_refundable_credits")):
+            part[key] += i * 1e9
+        for part in (after["components"], after["states"]["TX"]):
+            part["tanf_charge"] += i * 1e8
+        after["payroll_states"]["NY"]["employer_local_payroll_tax"] -= (2 - i % 2) * 1e9
+    result = check.combine(pairs)
+    for i, (key, kind) in enumerate((("0.22", "as_run"), ("0.22", "states"),
+                                     ("1.00", "as_run"), ("1.00", "states")), 1):
+        expected = dict.fromkeys(upload.STATES, 0) | {"CA": i, "TX": -i / 10, "NY": i % 2 - 2}
+        assert result["multipliers"][key][kind] == pytest.approx(expected)
+        assert result["metadata"]["run_dates"][key][kind] == f"2027-01-0{i}"
+
+
+@pytest.mark.parametrize("field", check.OWN_PAYROLL)
+def test_payroll_rounding_passes(pairs, field):
+    for _, unit in pairs[2:]:
+        state = unit["levels"][1]["payroll_states"]["CA"]
+        state[field] = np.nextafter(state[field], 2)
+    check.combine(pairs)
+
+
+@pytest.mark.parametrize("fault, field", [
+    ("commit", "uncommitted changes"), ("bundle", "policyengine_bundle"), ("sum", "eitc"),
+])
+def test_a_refusal_names_its_field(pairs, fault, field):
+    unit = pairs[-1][1]
+    if fault == "commit":
+        for part in (unit, unit["constants"]):
+            part["metadata"]["code_commit"] += "-dirty"
+    elif fault == "bundle":
+        unit["metadata"]["policyengine_bundle"]["policyengine_version"] = "1.0.0"
+    else:
+        unit["levels"][0]["states"]["CA"]["eitc"] += 987_654
+    with pytest.raises(ValueError, match=field) as error:
+        check.combine(pairs)
+    assert "spread_full" in str(error.value) and "987" not in str(error.value)
 
 
 @pytest.mark.parametrize("fault", ["missing", "duplicate", "unknown", "dirty", "override", "multiplier",
