@@ -124,7 +124,7 @@ def test_refusals(pairs, fault):
     elif fault == "multiplier":
         overrides[PARAMETER] = 0.5
     elif fault == "constants":
-        unit["constants"]["totals"]["capital_income"][alt.GAINS] += 1
+        unit["constants"]["totals"]["capital_income"][alt.GAINS] *= 1.001
     elif fault == "record":
         meta["policyengine_us_version"] = unit["constants"]["metadata"]["policyengine_us_version"] = "2.1.0"
     elif fault == "levels":
