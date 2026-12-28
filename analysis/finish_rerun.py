@@ -1,4 +1,8 @@
-"""Build result files from a rerun's complete sets of state-group units."""
+"""Build result files from a rerun's complete sets of state-group units.
+
+The scenario files need openpyxl (``analysis/requirements.txt``), which reads the
+Budget Lab's workbook. It isn't among the packages that a simulation installs.
+"""
 
 import argparse
 import hashlib
