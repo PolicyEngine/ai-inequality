@@ -963,3 +963,17 @@ def test_wrong_study_year(scenario_places, name, path, year, metadata):
     _write(Path(place.where), {path: document})
     with pytest.raises(ValueError, match=f"{path}.*2040.*{year}"):
         rules.results(scenario_places["new"], scenario_places["bridge"])
+
+
+@pytest.mark.parametrize("line", [
+    "fed_income_tax_change_b", "payroll_change_b", "refundable_credits_change_b",
+    "state_refundable_credits_change_b", "local_refundable_credits_change_b",
+])
+def test_missing_tax_line(line):
+    from analysis.reconcile_budget_lab import our_side
+
+    row = dict(Place(ROOT).read(SCENARIOS)["scenarios"][0])
+    row.update(local_income_tax_change_b=0, local_refundable_credits_change_b=0)
+    del row[line]
+    with pytest.raises(ValueError, match=line):
+        our_side(row)
