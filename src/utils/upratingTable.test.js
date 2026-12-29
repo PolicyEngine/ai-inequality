@@ -402,3 +402,24 @@ describe("counted", () => {
     expect(counted(932, "item")).toBe("932 items");
   });
 });
+
+it("rejects duplicate columns the page reads and allows extra columns", () => {
+  const header = UPRATING_COLUMNS.join(",");
+  const row = "parameter,CPI-U,gov.a,a.yaml,cpi,";
+  for (const column of UPRATING_COLUMNS) {
+    expect(() =>
+      parseUpratingTable(`${header},"${column}"\n${row},extra`),
+    ).toThrow(`repeats columns: ${column}`);
+  }
+  expect(parseUpratingTable(`${header},x,x\n${row},1,2`)).toHaveLength(1);
+});
+
+it("rejects whitespace in place of a required value", () => {
+  const cells = ["parameter", "CPI-U", "gov.a", "a.yaml", "cpi", " "];
+  for (let i = 0; i < cells.length - 1; i++) {
+    const row = cells.with(i, "  ").join(",");
+    expect(() => parseUpratingTable(`${UPRATING_COLUMNS}\n${row}`)).toThrow(
+      /Uprating table row 0/,
+    );
+  }
+});

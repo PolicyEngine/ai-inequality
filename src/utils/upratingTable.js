@@ -42,6 +42,12 @@ export function parseUpratingTable(text) {
         : `Uprating table row ${row}: ${message}`,
     );
   }
+  const repeated = Object.values(meta.renamedHeaders ?? {}).filter((column) =>
+    UPRATING_COLUMNS.includes(column),
+  );
+  if (repeated.length) {
+    throw new Error(`Uprating table repeats columns: ${repeated.join(", ")}`);
+  }
   const missing = UPRATING_COLUMNS.filter(
     (column) => !meta.fields.includes(column),
   );
@@ -55,7 +61,7 @@ export function parseUpratingTable(text) {
         `Uprating table row ${index}: unknown type "${row.type}"`,
       );
     }
-    const empty = REQUIRED_VALUES.filter((column) => !row[column]);
+    const empty = REQUIRED_VALUES.filter((column) => !row[column]?.trim());
     if (empty.length) {
       throw new Error(`Uprating table row ${index}: no ${empty.join(", ")}`);
     }
@@ -116,7 +122,7 @@ export const UPRATING_CARDS = [
     title: "Chained CPI-U",
     includes: among("IRS chained CPI-U", "Chained CPI-U"),
     description:
-      "The IRS adjusts federal income tax brackets, deductions and credits for inflation each year with chained CPI-U. PolicyEngine-US grows them, and many state tax amounts, with the same index.",
+      "The IRS adjusts federal income tax brackets and many deductions and credits for inflation each year with chained CPI-U. PolicyEngine-US grows them, and many state tax amounts, with the same index.",
     examples: [
       { label: "Federal income tax brackets", path: "gov.irs.income.bracket" },
       {
