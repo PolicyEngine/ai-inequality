@@ -904,3 +904,39 @@ def test_bridge_data_pair(tmp_path, path, original, bridge):
     else:
         with pytest.raises(ValueError, match="published run"):
             rules._check_settings(*args)
+
+
+@pytest.mark.parametrize("bounds, verdict", [
+    ([1, 500], "keep"), ([-5, -1], "change"), ([-1, 500], "change"),
+    ([0, 500], "change"), ([-5, 0], "change"), (None, "incomplete"),
+])
+def test_grouped_revenue_direction(grouped, bounds, verdict):
+    place, _, _, intervals = grouped
+    document = intervals()
+    if bounds:
+        estimate = rules.scenario_numbers(place)["revenue_b"]["Rapid / proportional"]["with"]
+        document["intervals"][2]["revenue"] = {
+            "total_rev_change_with_health_b": estimate, "interval_95_b": bounds,
+        }
+    _write(Path(place.where), {rules.SCENARIO_INTERVALS: document})
+    result = rules.rapid_raises_revenue(rules.scenario_numbers(place))
+    assert result.verdict == verdict
+    if bounds:
+        assert result.numbers["interval_95_b"] == tuple(bounds)
+
+
+def test_grouped_revenue_without_interval_file(grouped):
+    place, *_ = grouped
+    result = rules.rapid_raises_revenue(rules.scenario_numbers(place))
+    assert result.verdict == "incomplete"
+
+
+def test_grouped_revenue_from_another_run(grouped):
+    place, _, _, intervals = grouped
+    document = intervals()
+    document["intervals"][2]["revenue"] = {
+        "total_rev_change_with_health_b": 999, "interval_95_b": [998, 1000],
+    }
+    _write(Path(place.where), {rules.SCENARIO_INTERVALS: document})
+    with pytest.raises(ValueError, match="ai_scenarios_intervals.json.*revenue.*not one run"):
+        rules.scenario_numbers(place)

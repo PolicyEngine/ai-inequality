@@ -63,8 +63,8 @@ shape of ``ai_scenarios.json``. Every run at another multiplier must record it a
 the sweep does, in ``metadata.policyengine_bundle.parameter_overrides``.
 
 ``ai_scenarios_intervals.json``: what ``join_scenario_units --intervals-output``
-writes. The poverty rule reads its interval for Rapid with the forecast shift. A
-run of the whole file gives that interval in ``data_sensitivity.json`` instead.
+writes. The rules read Rapid's poverty and revenue intervals with the forecast
+shift. A whole-file run gives only poverty in ``data_sensitivity.json``.
 
 ``large_gains_check.json``: each state's change at a 10% shift, with its own
 payroll taxes, once the few largest records' capital gains are spread over more
@@ -708,27 +708,34 @@ def _check_settings(path, run, other, kind, published=None):
         raise ValueError(f"{kind} {path}: dataset_sha256 differs from the published run")
 
 
-def _poverty_interval(place, run, change):
-    """The interval of Rapid's poverty change with the forecast shift, if the run has one."""
+def _rapid_intervals(place, run, poverty, revenue):
+    """Read Rapid's forecast-shift intervals and match them to the estimates."""
     grouped = "state_groups" in run["metadata"]
     path = SCENARIO_INTERVALS if grouped else SCENARIO_SAMPLING
     document = place.read_optional(path)
-    if document is None:
-        return None
+    unit = {}
+    if document is not None:
+        if grouped:
+            for name in ("year", "metadata"):
+                if document.get(name) != run[name]:
+                    raise ValueError(f"{path}: {name} differs: not one run")
+            unit = next((u for u in document["intervals"]
+                         if u["key"] == "grid:Rapid / proportional"), {})
+        else:
+            check_record(path, document, run)
+            unit = {"poverty": document.get("sampling")}
+
+    def interval(name, field, estimate, bounds):
+        found = unit.get(name)
+        if not found or estimate is None or found.get(bounds) is None:
+            return None
+        check_same(found[field], estimate, f"{path}'s {name} change")
+        return tuple(found[bounds])
+
+    result = {"poverty_interval": interval("poverty", "change_points", poverty, "interval_95_points")}
     if grouped:
-        # The join copies the run's record, so any difference means another run.
-        for name in ("year", "metadata"):
-            if document.get(name) != run[name]:
-                raise ValueError(f"{path}: {name} differs: not one run")
-        found = next((unit["poverty"] for unit in document["intervals"]
-                      if unit["key"] == "grid:Rapid / proportional"), None)
-    else:
-        check_record(path, document, run)
-        found = document.get("sampling")
-    if not found:
-        return None
-    check_same(found["change_points"], change, f"{path}'s poverty change")
-    return tuple(found["interval_95_points"])
+        result["revenue_interval"] = interval("revenue", MEASURES["with"], revenue, "interval_95_b")
+    return result
 
 
 def scenario_numbers(place, bridge=None, published=None):
@@ -748,7 +755,8 @@ def scenario_numbers(place, bridge=None, published=None):
         "revenue_b": {label: _revenue(row) for label, row in rows.items()},
         "unrealized_b": _revenue(unrealized),
         "poverty_points": points,
-        "poverty_interval": _poverty_interval(place, run, points["Rapid / proportional"]),
+        **_rapid_intervals(place, run, points["Rapid / proportional"],
+                           rows["Rapid / proportional"].get(MEASURES["with"])),
         "spread_b": {},
         "budget_lab": budget_lab_numbers(run),
     }
@@ -769,10 +777,18 @@ NO_BUDGET_LAB = f"a run on the Budget Lab's {BUDGET_LAB_VERSION} inputs"
 def rapid_raises_revenue(n):
     revenue = n["revenue_b"]["Rapid / proportional"]
     main = revenue.get("with")
+    met = None if main is None else over(main)
+    missing = [NO_HEALTH] if main is None else []
+    numbers = {"revenue_b": revenue}
+    if "revenue_interval" in n:
+        interval = numbers["interval_95_b"] = n["revenue_interval"]
+        if interval is None:
+            missing.append("revenue sampling interval")
+        met = every([met, None if interval is None else clear_direction(interval) == "rises"])
     return _result(
         "rapid_raises_revenue", "scenarios", "Rapid with the forecast shift raises net revenue",
-        "above zero", "New first finding", None if main is None else over(main), headline=main,
-        numbers={"revenue_b": revenue}, missing=[] if main is not None else [NO_HEALTH],
+        "above zero", "New first finding", met, headline=main,
+        numbers=numbers, missing=missing,
     )
 
 
