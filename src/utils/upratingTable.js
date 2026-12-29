@@ -141,7 +141,7 @@ export const UPRATING_CARDS = [
     title: "CBO income projections",
     includes: (category) => category.startsWith("CBO "),
     description:
-      "PolicyEngine-US grows wages, self-employment, farm and rental income, capital gains, dividends, interest, pensions, alimony, Social Security benefits and unemployment compensation in its microdata with the IRS's total for each, per person. It extends those totals with CBO's projections, and grows other dollar inputs with CBO's projection of adjusted gross income per person.",
+      "PolicyEngine-US grows wages, self-employment, farm and rental income, capital gains, dividends, interest, pensions, alimony, Social Security benefits and unemployment compensation in its microdata with the IRS's total for each, per person. It extends those totals with CBO's projections. The default for other dollar inputs is CBO's projection of adjusted gross income per person.",
     examples: [
       { label: "Employment income", path: "employment_income_before_lsr" },
       {
@@ -161,12 +161,13 @@ export const UPRATING_CARDS = [
     title: "CPI-U",
     includes: among(
       "CPI-U",
+      "CPI-U less food and energy",
       "SNAP (CPI-U)",
       "Head Start spending (CPI-U)",
       "Federal poverty guidelines (CPI-U)",
     ),
     description:
-      "PolicyEngine-US grows the federal poverty guidelines, SNAP, WIC and school meal amounts, the federal Medicaid long-term care limits on home equity and on what a spouse at home keeps, and several state and city tax amounts with CPI-U. It grows many household expenses, assets and debts, such as rent before housing assistance, utilities, mortgage interest, auto loans and bank balances, with the same index.",
+      "PolicyEngine-US grows the federal poverty guidelines, SNAP, WIC and school meal amounts, the federal Medicaid long-term care limits on home equity and on what a spouse at home keeps, and several state and city tax amounts with CPI-U. For rent before housing assistance, child care and tuition, it uses CPI-U excluding food and energy.",
     examples: [
       { label: "Federal poverty guidelines", path: "gov.hhs.fpg" },
       {
@@ -235,15 +236,17 @@ export const UPRATING_CARDS = [
       "CMS health spending",
       "ACA benchmark premium",
       "CPI-U medical care",
+      "Medical care chained CPI-U",
+      "Medicare surcharges (CPI-U and premiums)",
     ),
     description:
-      "PolicyEngine-US grows medical expenses, such as prescriptions and emergency room visits, with the out-of-pocket health spending per person that the Centers for Medicare & Medicaid Services (CMS) reports and projects through 2034. It grows most health insurance premiums with the premium per enrollee that CMS reports and projects for employer plans or, for one input, for plans bought outside an employer. From 2035, it moves the growth of these three series toward the Medicare Trustees' long-range rates for health spending per person. It grows reported Medicare Part B premiums with the standard monthly premium, which CMS sets and the Medicare Trustees project through 2035. It extends CMS's projection of Medicare spending per enrollee from 2035 at that series' 2031-2032 growth rate. It builds ACA benchmark premiums by rating area from KFF premium data, then grows them with KFF's national average benchmark premium, which it extends past 2027 at the average's 2024-2025 growth rate. It grows long-term care insurance premiums, and the cap on deducting them, with CPI-U for medical care, which the Bureau of Labor Statistics estimates and CBO projects through 2036.",
+      "PolicyEngine-US grows medical expenses, such as prescriptions and emergency room visits, with the out-of-pocket health spending per person that the Centers for Medicare & Medicaid Services (CMS) reports and projects through 2034. It grows most health insurance premiums with the premium per enrollee that CMS reports and projects for employer plans or, for one input, for plans bought outside an employer. From 2035, it moves the growth of these three series toward the Medicare Trustees' long-range rates for health spending per person. Reported Medicare Part B premiums follow the standard premium through the Trustees' 2035 projection, then growth moves toward their long-run rate for Part B spending per enrollee. For Medicare spending per enrollee, growth moves from the 2031-2032 rate toward the Trustees' long-run Medicare rate after 2034. For Medicare Parts B and D, CPI-U sets the income thresholds for surcharges. The amounts follow the Part B standard premium or the Part D base beneficiary premium and applicable percentages. Medicaid cost benchmarks use national health spending per person through 2025 and Medicaid spending per enrollee from 2026. It builds ACA benchmark premiums by rating area from KFF premium data, then grows them with KFF's national average benchmark premium, which it extends past 2027 at the average's 2024-2025 growth rate. Long-term care insurance premiums follow medical care CPI-U. The deduction limits use chained medical care CPI-U for August, with projected medical care CPI-U growth after the last observation.",
     examples: [
       { label: "Health insurance premiums", path: "health_insurance_premiums" },
       { label: "Emergency room visit expenses", path: "er_visit_expense" },
       {
-        label: "Medicare spending per enrollee",
-        path: "calibration.gov.hhs.medicare.per_capita_cost",
+        label: "Medicare Part D premiums per enrollee",
+        path: "calibration.gov.hhs.medicare.part_d.premiums_per_enrollee",
       },
       {
         label: "ACA benchmark premiums by rating area",
@@ -260,7 +263,7 @@ export const UPRATING_CARDS = [
     title: "Population",
     includes: among("Population"),
     description:
-      "PolicyEngine-US grows household and family weights, and its counts of tax returns and of Social Security, SSI and SNAP participants, with CBO's population projections.",
+      "PolicyEngine-US uses CBO's population projections to grow household and family weights, tax return counts, participation in Social Security, SSI and SNAP, and combined Medicaid and CHIP enrollment.",
     examples: [
       { label: "Household weights", path: "household_weight" },
       {

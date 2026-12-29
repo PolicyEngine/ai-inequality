@@ -51,7 +51,7 @@ parameter file that YAML can't parse or that the system didn't load, an uprated
 value it can't place in a file, a row whose series its file doesn't declare, a
 value that outruns its file by no mechanism the table knows, an index series
 that nothing grows by and that the script doesn't list, a row that code grows
-by no single call in uprating_extensions.py, a leaf that FORMULA_COPIES names
+by calls outside its expected span in uprating_extensions.py, a leaf that FORMULA_COPIES names
 and that its step doesn't set to the parameter it copies, a variable defined
 outside policyengine_us/variables, an override in data/economic_assumptions.py
 whose series differs from the row of the variable that takes its values, or an
@@ -102,6 +102,18 @@ PINNED_ENVIRONMENT_FLAG = "UPRATING_TABLE_PINNED_ENVIRONMENT"
 # state supplement that follows the federal SSI amount, which follows the
 # Social Security COLA, lands under the COLA.
 NAMED_SERIES = {
+    "gov.bls.cpi.cpi_u_nsa": "CPI-U",
+    "gov.bls.cpi.cpi_u_less_food_and_energy": "CPI-U less food and energy",
+    "gov.irs.indexing.c_cpi_u": "IRS chained CPI-U",
+    "gov.irs.indexing.hsa_c_cpi_u": "IRS chained CPI-U",
+    "gov.irs.indexing.medical_care_c_cpi_u": "Medical care chained CPI-U",
+    "gov.states.ar.tax.income.uprating": "CPI-U",
+    "gov.states.or.tax.income.credits.ctc.cpi": "CPI-U",
+    "gov.local.ny.nyc.tax.income.credits.income_tax_elimination.cpi": "CPI-U",
+    "gov.states.ut.tax.income.credits.taxpayer.cpi": "CPI-U",
+    "gov.states.mt.tax.income.subtractions.tuition.cpi": "CPI-U",
+    "gov.states.ny.tax.income.deductions.itemized.phase_out.cpi": "CPI-U",
+    "calibration.gov.hhs.medicare.part_d.premiums_per_enrollee": "CMS health spending",
     "gov.irs.uprating": "IRS chained CPI-U",
     "gov.bls.cpi.c_cpi_u": "Chained CPI-U",
     "gov.bls.cpi.cpi_u": "CPI-U",
@@ -147,17 +159,29 @@ EXTENSIONS_ENTRY = "set_all_uprating_parameters"
 # series gets a row only when DIRECT_INDEX_SERIES lists it. The run stops on an
 # extended series that no value grows by and that neither list below names, and
 # on a listed series that a value grows by.
-INDEX_STEPS = frozenset({"extend_parameter_values", EXTENSIONS_ENTRY})
+INDEX_STEPS = frozenset(
+    {
+        "extend_parameter_values",
+        EXTENSIONS_ENTRY,
+        "extend_nsa_cpi_u_projections",
+        "set_hsa_c_cpi_u_index",
+        "set_irs_c_cpi_u_index",
+        "set_medical_care_c_cpi_u_index",
+        "set_mt_tuition_subtraction_cpi",
+        "set_ny_itemized_phase_out_cpi",
+        "set_nyc_income_tax_elimination_credit_cpi",
+        "set_or_ctc_cpi",
+        "set_ut_taxpayer_credit_cpi",
+    }
+)
 # Extended series that no value grows by and that variables' formulas read
 # directly, each with files under policyengine_us/variables that read it. Each
 # gets a row whose uprating names the series and the step that extends it. The
 # run checks that each listed file still names its series. Formulas also read
 # series that values grow by, such as gov.ssa.nawi; those get no row.
 DIRECT_INDEX_SERIES = {
-    "calibration.gov.hhs.medicare.per_capita_cost": (
+    "calibration.gov.hhs.medicare.part_d.premiums_per_enrollee": (
         "gov/hhs/medicare/costs/medicare_cost.py",
-        "gov/hhs/medicare/costs/medicare_gross_cost.py",
-        "gov/hhs/medicare/savings_programs/qmb_cost_sharing.py",
     ),
 }
 # Extended series that no value grows by and no file under
@@ -169,21 +193,41 @@ UNREAD_INDEX_SERIES = frozenset(
         "calibration.gov.cbo.income_by_source.taxable_social_security",
     }
 )
-# Steps that compute statutory amounts each year by formula, with the index each
+# Steps that compute amounts each year by formula, with the main index each
 # formula applies. The run checks that every step still reads its index and
 # that the release runs no step this list and INDEX_STEPS leave out.
+MEDICAID_COST = CMS_PREFIX + "medicaid_spending_per_enrollee"
+GDP = CMS_PREFIX + "gdp_per_capita"
 FORMULA_STEPS = {
-    "extend_dependent_standard_deduction_parameters": "gov.bls.cpi.c_cpi_u",
-    "extend_educator_expense_cap": "gov.bls.cpi.c_cpi_u",
-    "extend_hsa_contribution_limits": "gov.bls.cpi.c_cpi_u",
+    "extend_aca_required_contribution_percentage": CMS_PREFIX
+    + "phi_excluding_medigap_per_enrollee",
+    "extend_ar_income_tax_uprating": "gov.bls.cpi.cpi_u",
+    "extend_medicaid_per_enrollee": MEDICAID_COST,
+    "extend_medicaid_totals": "calibration.gov.census.populations.total",
+    "extend_medicare_irmaa_thresholds": "gov.bls.cpi.cpi_u",
+    "extend_medicare_part_a_deductible": CMS_PREFIX + "medicare_part_a_deductible",
+    "extend_medicare_part_a_premiums": CMS_PREFIX
+    + "medicare_part_a_premium_per_enrollee",
+    "extend_medicare_part_d_irmaa_amounts": CMS_PREFIX
+    + "medicare_part_d_base_beneficiary_premium_per_enrollee",
+    "extend_mi_homestead_credit": "gov.hhs.fpg_uprating",
+    "extend_part_d_lis_resource_limits": "gov.bls.cpi.cpi_u",
+    "extend_ri_property_tax_relief": "gov.bls.cpi.cpi_u",
+    "extend_vt_cpi_u_indexed_amounts": "gov.bls.cpi.cpi_u_nsa",
+    "extend_wi_cpi_u_indexed_amounts": "gov.bls.cpi.cpi_u_nsa",
     "extend_la_cpi_u_indexed_amounts": "gov.bls.cpi.cpi_u",
     "extend_medicaid_home_equity_limits": "gov.bls.cpi.cpi_u",
     "extend_medicaid_spousal_impoverishment_standards": "gov.bls.cpi.cpi_u",
-    "extend_nyc_income_tax_elimination_credit_thresholds": "gov.bls.cpi.cpi_u",
-    "extend_or_ctc_parameters": "gov.bls.cpi.cpi_u",
     "extend_social_security_payroll_cap": "gov.ssa.nawi",
     "extend_social_security_wage_indexed_parameters": "gov.ssa.nawi",
     "extend_wa_millionaires_standard_deduction": "gov.bls.cpi.cpi_w",
+}
+# Additional inputs to formulas that combine series.
+NHE = CMS_PREFIX + "nhe_per_capita"
+EXTRA_INPUTS = {
+    "extend_aca_required_contribution_percentage": (GDP,),
+    "extend_medicaid_totals": (NHE, MEDICAID_COST),
+    "extend_medicaid_per_enrollee": (NHE,),
 }
 # Leaves a formula step sets to another parameter's value on the same date, in
 # place of growing them by the step's index, each with the parameter it copies.
@@ -544,11 +588,18 @@ def formula_links(code_leaves: dict, calls: dict, spans: dict) -> dict[str, str]
     `code_leaves` maps a row's path to the leaves a code step grows in its
     file, `calls` maps a leaf to the lines of the entry's calls that set it,
     and `spans` comes from call_spans. Stops on a row whose leaves no call or
-    several calls grow, since the explorer links one span per row.
+    several calls grow, except for Part D thresholds and surcharges.
     """
     links, unmatched = {}, []
     for path, leaves in sorted(code_leaves.items()):
         found = {spans.get(line) for leaf in leaves for line in calls.get(leaf, ())}
+        if (
+            path.startswith("gov.hhs.medicare.part_d.irmaa.")
+            and len(found) == 2
+            and None not in found
+        ):
+            # Thresholds and surcharges use consecutive calls.
+            found = {(min(found)[0], max(found)[1])}
         if len(found) != 1 or None in found:
             unmatched.append(f"{path}: {sorted(found, key=str)}")
             continue
@@ -597,12 +648,12 @@ def release_cutoff(version: str) -> str:
     with urllib.request.urlopen(url, timeout=60) as response:
         release = json.load(response)
     uploads = [
-        dt.datetime.fromisoformat(item["upload_time_iso_8601"].replace("Z", "+00:00"))
+        dt.datetime.fromisoformat(item["upload_time_iso_8601"])
         for item in release.get("urls", [])
     ]
     if not uploads:
         raise TableError(f"PyPI lists no files for policyengine-us {version}")
-    cutoff = max(uploads).astimezone(dt.timezone.utc) + dt.timedelta(minutes=1)
+    cutoff = max(uploads).astimezone(dt.UTC) + dt.timedelta(minutes=1)
     return cutoff.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
@@ -781,6 +832,19 @@ class ExtensionRecorder:
         recorder, parameter_class = self, self.parameter_class
         original_update = parameter_class.update
         original_read = parameter_class._get_at_instant
+        original_get = parameter_class.__getattribute__
+
+        def get_attribute(parameter, key):
+            # ACA and Medicaid read dated observations directly.
+            if (
+                key == "values_list"
+                and parameter.name.startswith(CMS_PREFIX)
+                and sys._getframe(1).f_code.co_name == "explicit_january_values"
+            ):
+                found = recorder._step()
+                if found is not None:
+                    recorder.reads[found[0]].add(parameter.name)
+            return original_get(parameter, key)
 
         def update(parameter, *args, **kwargs):
             found = recorder._step()
@@ -799,11 +863,13 @@ class ExtensionRecorder:
         def entry(parameters):
             recorder.runs += 1
             recorder.loaded = leaf_values(parameters, parameter_class)
+            parameter_class.__getattribute__ = get_attribute
             parameter_class.update = update
             parameter_class._get_at_instant = read
             try:
                 return recorder.entry(parameters)
             finally:
+                parameter_class.__getattribute__ = original_get
                 parameter_class.update = original_update
                 parameter_class._get_at_instant = original_read
                 recorder.extended = leaf_values(parameters, parameter_class)
@@ -862,7 +928,8 @@ def extension_growth(recorder, final: dict, report: dict) -> tuple[dict, dict]:
         "Formula steps that no longer read the index FORMULA_STEPS gives them",
         [
             f"{step}: {series}"
-            for step, series in FORMULA_STEPS.items()
+            for step, primary in FORMULA_STEPS.items()
+            for series in (primary, *EXTRA_INPUTS.get(step, ()))
             if series not in recorder.reads[step]
         ],
     )
@@ -879,15 +946,17 @@ def extension_growth(recorder, final: dict, report: dict) -> tuple[dict, dict]:
         changed.keys() - final.keys(),
     )
 
+    # Arkansas sets both the cumulative index and the rounded tax bounds.
+    ar_index = "gov.states.ar.tax.income.uprating"
     formula = {
         name: next(iter(steps))
         for name, steps in changed.items()
-        if next(iter(steps)) in FORMULA_STEPS
+        if next(iter(steps)) in FORMULA_STEPS and name != ar_index
     }
     index = {
         name: next(iter(steps))
         for name, steps in changed.items()
-        if next(iter(steps)) in INDEX_STEPS
+        if next(iter(steps)) in INDEX_STEPS or name == ar_index
     }
 
     both, overridden = [], []
@@ -1024,7 +1093,33 @@ def parameter_rows(
         if name in formula:
             step = formula[name]
             series = FORMULA_COPIES.get(name, FORMULA_STEPS[step])
-            grown = (name, formula_spec(series, step), series, True)
+            spec = formula_spec(series, step)
+            if step == "extend_aca_required_contribution_percentage":
+                spec += (
+                    SPEC_SEPARATOR
+                    + f"private health spending growth per enrollee excluding Medigap relative to {GDP} growth through 2035, then long-run projections"
+                )
+            elif name.startswith("calibration.gov.hhs.medicaid.totals.spending."):
+                spec += (
+                    SPEC_SEPARATOR
+                    + f"population growth times {NHE} growth in 2025, then times {MEDICAID_COST} growth"
+                )
+                series = MEDICAID_COST
+            elif step == "extend_medicaid_per_enrollee":
+                spec += (
+                    SPEC_SEPARATOR + f"{NHE} through 2025, Medicaid growth from 2026"
+                )
+            elif name == "gov.hhs.medicare.part_a.reduced_premium":
+                spec += (
+                    SPEC_SEPARATOR
+                    + "55% of gov.hhs.medicare.part_a.full_premium rounded to the nearest dollar"
+                )
+            elif (
+                name
+                == "gov.states.mi.tax.income.credits.homestead_property_tax.household_resources_limit"
+            ):
+                spec += SPEC_SEPARATOR + "last positive band of the credit phase-out"
+            grown = (name, spec, series, True)
         elif name in direct:
             grown = (name, formula_spec(name, direct[name]), name, True)
         elif name in index:
@@ -1065,6 +1160,10 @@ def parameter_rows(
             undeclared.append(f"{relative}: a spec names no series")
             continue
         categories = {category_for(followed, links)[0] for followed in series}
+        if relative.startswith(
+            ("gov/hhs/medicare/part_b/irmaa/", "gov/hhs/medicare/part_d/irmaa/")
+        ) and categories == {"CPI-U", "CMS health spending"}:
+            categories = {"Medicare surcharges (CPI-U and premiums)"}
         if len(categories) != 1:
             undeclared.append(
                 f"{relative}: values follow series in several categories: {series}"
@@ -1332,6 +1431,9 @@ def build_table(snapshot: dict) -> tuple[str, dict]:
     assumptions = dataset_assumptions()
     starts = {uprating_index(leaf.metadata.get("uprating")) for leaf in final.values()}
     starts |= {variable.uprating for variable in system.variables.values()}
+    # The IRS and HSA indexes themselves consume chained CPI projections.
+    for step in ("set_irs_c_cpi_u_index", "set_hsa_c_cpi_u_index"):
+        starts.update(recorder.reads[step])
     starts |= set(FORMULA_STEPS.values())
     starts |= {name for step in FORMULA_STEPS for name in recorder.reads[step]}
     starts |= set(assumptions[0].values())

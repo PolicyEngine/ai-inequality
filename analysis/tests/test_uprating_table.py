@@ -1230,3 +1230,28 @@ def test_committed_formula_lines_name_the_pinned_commit_and_cover_each_formula_r
         start, end = map(int, re.fullmatch(r"L(\d+)-L(\d+)", anchor).groups())
         assert 0 < start <= end
     assert table.render_formula_lines(document["commit"], document["lines"]) == text
+
+
+def test_medicaid_totals_distinguish_enrollment_from_spending():
+    rows = {row["path"]: row for row in TABLE_ROWS}
+    prefix = "calibration.gov.hhs.medicaid.totals."
+    enrollment = rows[prefix + "enrollment"]
+    spending = rows[prefix + "spending"]
+    assert enrollment["uprating_category"] == "Population"
+    assert spending["uprating_category"] == "CMS health spending"
+    assert enrollment["uprating"] in spending["uprating"]
+    for series in ("nhe_per_capita", "medicaid_spending_per_enrollee"):
+        assert series in spending["uprating"]
+        assert series not in enrollment["uprating"]
+
+
+def test_part_d_surcharges_link_both_calls():
+    path = "gov.hhs.medicare.part_d.irmaa.single"
+    spec = next(row["uprating"] for row in TABLE_ROWS if row["path"] == path)
+    assert "extend_medicare_irmaa_thresholds" in spec
+    assert "extend_medicare_part_d_irmaa_amounts" in spec
+    assert table.formula_links(
+        {path: ["threshold", "amount"]},
+        {"threshold": {12}, "amount": {15}},
+        {12: (10, 12), 15: (14, 15)},
+    ) == {path: "L10-L15"}
