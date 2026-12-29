@@ -39,6 +39,7 @@ Cross-country comparisons would provide valuable insights into how different tax
 
 - Node.js >= 22.0.0
 - npm
+- Bun
 
 ### Installation
 
@@ -49,7 +50,7 @@ make install
 Or:
 
 ```bash
-npm ci
+bun install --frozen-lockfile
 ```
 
 ### Running the Development Server
