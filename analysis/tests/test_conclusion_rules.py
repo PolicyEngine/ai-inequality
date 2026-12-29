@@ -940,3 +940,26 @@ def test_grouped_revenue_from_another_run(grouped):
     _write(Path(place.where), {rules.SCENARIO_INTERVALS: document})
     with pytest.raises(ValueError, match="ai_scenarios_intervals.json.*revenue.*not one run"):
         rules.scenario_numbers(place)
+
+
+@pytest.mark.parametrize("name, path, year", [
+    ("new", SWEEP, 2026), ("bridge", SWEEP, 2026),
+    ("new", rules.MULTIPLIER_RUNS[1], 2026),
+    ("new", SCENARIOS, 2030), ("bridge", SCENARIOS, 2030),
+    ("new", rules.SCENARIOS_MULTIPLIER, 2030),
+    ("bridge", rules.SCENARIOS_MULTIPLIER, 2030),
+])
+@pytest.mark.parametrize("metadata", [False, True])
+def test_wrong_study_year(scenario_places, name, path, year, metadata):
+    for label, place in scenario_places.items():
+        files = _made_up_run()
+        files[SWEEP]["metadata"]["policyengine_bundle"]["runtime_dataset_sha256"] = (
+            "a" if label == "new" else "b"
+        ) * 64
+        _write(Path(place.where), files)
+    place = scenario_places[name]
+    document = place.read(path)
+    (document["metadata"] if metadata else document)["year"] = 2040
+    _write(Path(place.where), {path: document})
+    with pytest.raises(ValueError, match=f"{path}.*2040.*{year}"):
+        rules.results(scenario_places["new"], scenario_places["bridge"])

@@ -85,6 +85,8 @@ import math
 from dataclasses import asdict, dataclass, field
 
 from .accept_data_file import over
+from .ai_scenarios import TARGET_YEAR
+from .constants import YEAR
 from .upload import STATES
 from .compare_runs import (
     PAYROLL, SCENARIOS, SWEEP, Place, check_record, check_same, own_payroll_taxes, run_identity, sign,
@@ -208,10 +210,18 @@ def _check_multiplier(document, expected, what):
         raise ValueError(f"{what} should be at a multiplier of {expected}, and used {used}")
 
 
+def _check_year(document, path):
+    expected = YEAR if path == SWEEP or path in MULTIPLIER_RUNS else TARGET_YEAR
+    for record in (document, document["metadata"]):
+        if "year" in record and record["year"] != expected:
+            raise ValueError(f"{path}: year {record['year']}, expected {expected}")
+
+
 def _read_multiplier(place, path, run):
     """The same run at a Medicaid multiplier of 1.0, or None if it isn't there."""
     found = place.read_optional(path)
     if found is not None:
+        _check_year(found, path)
         _check_multiplier(found, MULTIPLIERS[1], path)
         if run_identity(found, path) != run_identity(run):
             raise ValueError(f"{path} has another engine or data file: not one run")
@@ -237,6 +247,7 @@ def _state_nets(row, payroll):
 def shift_numbers(place):
     """The numbers the income-shift rules read, from one run's files."""
     sweep = place.read(SWEEP)
+    _check_year(sweep, SWEEP)
     run_identity(sweep, SWEEP)
     _check_multiplier(sweep, MULTIPLIERS[0], SWEEP)
     rows = {row["shift_pct"]: row for row in sweep["scenarios"]}
@@ -681,6 +692,7 @@ def budget_lab_numbers(run):
 
 
 def _check_settings(path, run, other, kind, published=None):
+    _check_year(other, path)
     engine, data = run_identity(run, path)
     other_engine, other_data = run_identity(other, f"{kind} {path}")
     if kind == "bridge" and (engine != other_engine or data == other_data):
@@ -741,6 +753,7 @@ def _rapid_intervals(place, run, poverty, revenue):
 def scenario_numbers(place, bridge=None, published=None):
     """The numbers the 2030 rules read. ``bridge`` holds the earlier data file's run."""
     run = place.read(SCENARIOS)
+    _check_year(run, SCENARIOS)
     run_identity(run, SCENARIOS)
     earlier = bridge and bridge.read(SCENARIOS)
     if earlier is not None:
