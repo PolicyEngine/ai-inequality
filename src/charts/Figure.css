@@ -91,7 +91,17 @@
 }
 
 .recharts-responsive-container {
-  container: chart / inline-size;
+  container-type: inline-size;
+}
+
+.recharts-wrapper[data-resizing] > .recharts-tooltip-wrapper {
+  visibility: hidden !important;
+}
+
+@media (width > 480px) {
+  .recharts-tooltip-wrapper {
+    translate: none !important;
+  }
 }
 
 /* Keep hidden boxes and charts awaiting a resize inside the page. */
@@ -114,8 +124,8 @@
     transition: none !important;
   }
 
-  .recharts-wrapper:has([data-tip-width]) > .recharts-tooltip-wrapper {
-    transform: translate(6px, var(--tip-y)) !important;
+  .recharts-wrapper:has([data-tip-open]) > .recharts-tooltip-wrapper {
+    transform: none !important;
   }
 
   .recharts-default-tooltip {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   Tooltip,
   getRelativeCoordinate,
@@ -48,7 +48,7 @@ const POINTER_INPUTS = ["mousemove", "mouseenter", "touchmove"];
 // one an arrow key gives the keyboard's tooltip; if a release ever lands
 // while the tooltip's x still lies outside the plot, the hold stays shut.
 // Enter recomputes the coordinate at the current index.
-// Recharts draws a chart's children inside its svg, so the g below
+// Recharts draws a chart's children inside its svg, so the empty g below
 // lies in the chart's wrapper div, and the hold finds the div from it. Its
 // data-tooltip-hold reads "held" while the tooltip is held shut, "shown"
 // from the end of the hold until the tooltip next moves, and "none"
@@ -74,6 +74,13 @@ function isXInPlot(coordinate, area) {
   return (
     coordinate.x >= area.x - 0.5 && coordinate.x <= area.x + area.width + 0.5
   );
+}
+
+function checkWidth(wrapper, width) {
+  const container = wrapper.closest(".recharts-responsive-container");
+  if (!container) return;
+  const measured = Math.round(container.getBoundingClientRect().width);
+  wrapper.toggleAttribute("data-resizing", measured !== width);
 }
 
 function KitTooltip(props) {
@@ -170,8 +177,9 @@ function KitTooltip(props) {
       if (pendingPointerFrame1) cancelPending();
       release(true);
     };
-    const dismissHover = (event) => {
-      if (!wrapper.contains(event.target)) {
+    const dismissHover = ({ clientX, clientY }) => {
+      const { left, right, top, bottom } = wrapper.getBoundingClientRect();
+      if (clientX < left || clientX > right || clientY < top || clientY > bottom) {
         // Recharts clears hover on mouse leave and keeps keyboard focus.
         wrapper.dispatchEvent(new MouseEvent("mouseout", { bubbles: true }));
       }
@@ -182,7 +190,10 @@ function KitTooltip(props) {
       wrapper.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
       release(false);
     };
-    const inputs = [[document, "pointerdown", dismissHover]];
+    const inputs = [
+      [document, "pointerdown", dismissHover],
+      [window, "resize", () => checkWidth(wrapper, width)],
+    ];
     if (holding) {
       inputs.push([wrapper, "keydown", onKeyDown]);
       for (const type of POINTER_INPUTS) {
@@ -199,7 +210,7 @@ function KitTooltip(props) {
         target.removeEventListener(type, handle, target === document);
       }
     };
-  }, [hold, holding, isActive]);
+  }, [hold, holding, isActive, width]);
 
   // Percentages in a transform use the box's current height, even on reopen.
   const y = coordinate?.y ?? 0;
@@ -207,11 +218,24 @@ function KitTooltip(props) {
     y <= (height + (plotArea?.y ?? 0)) / 2
       ? `min(${y + 12}px, calc(${height - 6}px - 100%))`
       : `max(6px, calc(${y - 12}px - 100%))`;
+  useLayoutEffect(() => {
+    const wrapper = anchor.current?.closest(".recharts-wrapper");
+    const box = wrapper?.querySelector(".recharts-tooltip-wrapper");
+    if (!box || !isActive || holding) return;
+    checkWidth(wrapper, width);
+    box.style.translate = `6px ${tipY}`;
+    // A container can resize without a window event. Match Recharts' rounding.
+    box.style.opacity = `calc(1 - abs(sign(round(100cqw, 1px) - ${width}px)))`;
+    return () => {
+      box.style.translate = "";
+      box.style.opacity = "";
+    };
+  }, [width, tipY, isActive, holding]);
+
   return (
     <>
       <Tooltip
         {...props}
-        wrapperStyle={{ ...props.wrapperStyle, "--tip-y": tipY }}
         active={holding ? false : props.active}
         isAnimationActive={
           next != null && !holding ? false : props.isAnimationActive
@@ -219,20 +243,9 @@ function KitTooltip(props) {
       />
       <g
         ref={anchor}
-        data-tip-width={isActive && !holding ? width : undefined}
+        data-tip-open={isActive && !holding ? "" : undefined}
         data-tooltip-hold={holding ? "held" : next != null ? "shown" : "none"}
-      >
-        {/* Recharts rounds its container width. Hide the box until it matches. */}
-        {isActive && !holding && (
-          <style>{`
-            @container chart (width < ${width - 0.5}px) or (width >= ${width + 0.5}px) {
-              .recharts-wrapper:has([data-tip-width="${width}"]) > .recharts-tooltip-wrapper {
-                visibility: hidden !important;
-              }
-            }
-          `}</style>
-        )}
-      </g>
+      />
     </>
   );
 }
