@@ -146,6 +146,8 @@ class Place:
 def run_identity(document, file="result file"):
     """Read the engine and the hash of the file the run loaded."""
     meta = document.get("metadata") or {}
+    if "move_partners_earnings" in meta:
+        raise ValueError(f"{file}: --move-partners-earnings is for testing only")
     bundle = meta.get("policyengine_bundle") or {}
     engine = meta.get("country_model_version", bundle.get("model_version"))
     if not isinstance(engine, str) or not engine.strip():

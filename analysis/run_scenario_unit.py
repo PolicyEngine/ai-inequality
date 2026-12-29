@@ -47,11 +47,12 @@ def keys(units=None):
             **{key: (scenario, scope) for key, scenario, scope in units}}
 
 
-def checkpoint(key, scenario, scope):
+def checkpoint(key, scenario, scope, move_partners_earnings=False):
     """The key a whole run saves the unit under, with a digest of the scenario's settings."""
     if scenario is None:
         return runner.baseline_checkpoint_key(YEAR, scope)
-    return runner.scenario_checkpoint_key(key, scenario, scope, YEAR)
+    ordinary = runner.scenario_checkpoint_key(key, scenario, scope, YEAR)
+    return ordinary + ":move-partners-earnings" if move_partners_earnings else ordinary
 
 
 def normalization(constants, scenario):
@@ -130,11 +131,15 @@ def _run_group(task):
         branch = sim
     else:
         scenario = AIScenario(**task["scenario"])
+        move = task.get("move_partners_earnings", False)
         sums, other = runner.scenario_sums(
-            sim, scenario, YEAR, task["scope"], None, log_normalization=task["normalization"]
+            sim, scenario, YEAR, task["scope"], None, log_normalization=task["normalization"],
+            move_partners_earnings=move,
         )
         branch = sim.get_branch(runner._branch_name(scenario))
         metadata = runner._metadata(sim, YEAR, CAPITAL_INCOME_VARS, fingerprint)
+        if move:
+            metadata["move_partners_earnings"] = True
     del other["distribution"]
     bundle = metadata["policyengine_bundle"]
     local = {
@@ -245,7 +250,10 @@ def assemble(plan, constants, key, groups, units=None, keep_pooled=None):
         for name in ("net_income", "net_income_with_health", "market_income")
     ))
     return {
-        **data, "key": key, "checkpoint_key": checkpoint(key, scenario, scope),
+        **data, "key": key,
+        "checkpoint_key": checkpoint(
+            key, scenario, scope, data["metadata"].get("move_partners_earnings", False)
+        ),
         "study": "ai_scenarios", "year": YEAR, "dataset_end_year": constants["dataset_end_year"],
         "constants": constants,
         "groups": [{k: g[k] for k in ("states", "people", "households")} for g in plan["groups"]],
@@ -253,7 +261,7 @@ def assemble(plan, constants, key, groups, units=None, keep_pooled=None):
 
 
 def run_unit(plan, constants, key, folder, units=None, parameter_overrides=None,
-             keep_pooled=None, run=None, intervals=False):
+             keep_pooled=None, run=None, intervals=False, move_partners_earnings=False):
     """The unit's results.
 
     The household columns' files stay in ``folder`` and go when the call ends.
@@ -261,6 +269,8 @@ def run_unit(plan, constants, key, folder, units=None, parameter_overrides=None,
     """
     scenario, scope = keys(units)[key]
     norm = normalization(constants, scenario)
+    if move_partners_earnings and scenario is None:
+        raise ValueError("baseline cannot take --move-partners-earnings")
     if intervals and scenario is None:
         raise ValueError("baseline cannot take --intervals")
     if intervals and plan["survey_households"] is None:
@@ -281,6 +291,8 @@ def run_unit(plan, constants, key, folder, units=None, parameter_overrides=None,
                 "intervals": intervals,
                 "sums": stem + ".json", "columns": stem + ".npz",
             }
+            if move_partners_earnings:
+                task["move_partners_earnings"] = True
             tasks.append(task)
             print(f"{key}, group {i + 1} of {len(plan['groups'])}", flush=True)
             if run is None:
@@ -305,6 +317,8 @@ def main(argv=None):
                         help=f"baseline, or a key of --scenarios or of the list: {', '.join(keys())}")
     parser.add_argument("--output", required=True)
     parser.add_argument("--intervals", action="store_true")
+    parser.add_argument("--move-partners-earnings", action="store_true",
+                        help="Scale partners' self-employment earnings with labor for positive profits")
     args = parser.parse_args(argv)
     overrides = parse_parameter_overrides(parser, args.parameter)
     units = scenario_list.load(args.scenarios) if args.scenarios is not None else None
@@ -314,6 +328,8 @@ def main(argv=None):
         parser.error(f"unknown --unit, choose from {choices}")
     if args.intervals and args.unit == "baseline":
         parser.error("baseline cannot take --intervals")
+    if args.move_partners_earnings and args.unit == "baseline":
+        parser.error("baseline cannot take --move-partners-earnings")
     with open(args.constants) as source:
         constants = json.load(source)
     upload.check(constants, upload.AI_CONSTANTS)
@@ -325,7 +341,7 @@ def main(argv=None):
     with tempfile.TemporaryDirectory(dir=work) as folder:
         plan = state_groups.cut(args.dataset, folder, args.groups)
         unit = run_unit(plan, constants, args.unit, folder, units, parameter_overrides=overrides,
-                        intervals=args.intervals)
+                        intervals=args.intervals, move_partners_earnings=args.move_partners_earnings)
     upload.write(unit, args.output, upload.AI_UNIT)
     print(f"Saved to {args.output}")
     return 0

@@ -93,8 +93,8 @@ DERIVED = frozenset(
 #: Holding partners' net earnings from self-employment is a simplification. A
 #: scenario moves a quarter of partnership and S corporation profits with capital
 #: income and the rest with labor income (``ai_scenarios.PASSTHROUGH_CAPITAL_SHARE``).
-#: The part that moves with labor could change partners' self-employment tax, and
-#: the scenarios, the published ones included, leave that change out.
+#: With --move-partners-earnings, grouped scenarios also scale partners' net
+#: earnings with labor where combined profits are positive.
 HELD = frozenset(
     """
     alimony_income boarder_income roomer_income debt_relief gambling_winnings
