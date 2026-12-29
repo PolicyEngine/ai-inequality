@@ -4,11 +4,17 @@ import "./ResultsChangelog.css";
 
 const ANCHOR = "results-changelog";
 
+function dollars(value) {
+  const amount = Math.round(Math.abs(value));
+  if (!amount) return "$0";
+  return `${value < 0 ? "−" : "+"}$${amount.toLocaleString("en-US")}`;
+}
+
 export const FORMATS = {
   index: (value) => value.toFixed(3),
   rate: (value) => `${(value * 100).toFixed(1)}%`,
-  billions: (value) =>
-    `${value < 0 ? "\u2212" : "+"}$${Math.round(Math.abs(value)).toLocaleString("en-US")}B`,
+  dollars,
+  billions: (value) => `${dollars(value)}B`,
 };
 
 // A changelog holds the measures every entry reports and one entry for each
