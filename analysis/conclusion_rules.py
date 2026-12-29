@@ -86,12 +86,20 @@ from dataclasses import asdict, dataclass, field
 
 from .accept_data_file import over
 from .ai_scenarios import TARGET_YEAR
-from .constants import YEAR
-from .upload import STATES
 from .compare_runs import (
-    PAYROLL, SCENARIOS, SWEEP, Place, check_record, check_same, own_payroll_taxes, run_identity, sign,
+    PAYROLL,
+    SCENARIOS,
+    SWEEP,
+    Place,
+    check_record,
+    check_same,
+    own_payroll_taxes,
+    run_identity,
+    sign,
 )
+from .constants import YEAR
 from .esi_sensitivity import DEFAULT_MULTIPLIER, PARAMETER
+from .upload import STATES
 
 NEUTRAL = "Give the figures, with no direction"
 KEEP, CHANGE, INCOMPLETE = "keep", "change", "incomplete"

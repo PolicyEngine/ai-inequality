@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from analysis import conclusion_rules as rules, join_scenario_units
+from analysis import conclusion_rules as rules
+from analysis import join_scenario_units
 from analysis.compare_runs import PAYROLL, SCENARIOS, STATE_PAYROLL, SWEEP, Place
 from analysis.upload import STATES as ALL_STATES
 
