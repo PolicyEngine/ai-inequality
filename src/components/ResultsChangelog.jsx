@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { longDate } from "../utils/runBasis";
 import "./ResultsChangelog.css";
 
@@ -68,6 +68,12 @@ function Entry({ entry, previous, measures }) {
 
 export default function ResultsChangelog({ changelog }) {
   const { entries, measures } = changelog;
+  useEffect(() => {
+    if (window.location.hash === `#${ANCHOR}`) {
+      document.getElementById(ANCHOR).scrollIntoView({ behavior: "instant" });
+    }
+  }, []);
+
   return (
     <section className="section results-changelog" id={ANCHOR}>
       <h2>Results changelog</h2>
