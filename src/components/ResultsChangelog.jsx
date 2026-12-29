@@ -75,7 +75,7 @@ function Entry({ entry, previous, measures }) {
 export default function ResultsChangelog({ changelog }) {
   const { entries, measures } = changelog;
   useEffect(() => {
-    if (window.location.hash === `#${ANCHOR}`) {
+    if (document.URL.endsWith(`#${ANCHOR}`)) {
       document.getElementById(ANCHOR).scrollIntoView({ behavior: "instant" });
     }
   }, []);
