@@ -21,7 +21,6 @@ This site includes:
 2. **Relevant Research**: Summary of academic work on AI economics, labor impacts, inequality, and microsimulation
 3. **Policy Scenarios**: Different policy designs to evaluate (current policy, UBI, safety net expansion, capital taxation, hybrid approaches)
 4. **Technical Requirements**: What's needed to conduct this research (scenario modeling, data, computational infrastructure, validation)
-5. **Potential Stakeholders**: Organizations that might be interested in supporting or collaborating on this work
 
 ## Geographic Scope
 
@@ -119,7 +118,6 @@ ai-inequality/
 │   │   ├── Research.js          # Research summary
 │   │   ├── PolicyScenarios.js   # Policy scenarios
 │   │   ├── TechnicalRequirements.js
-│   │   ├── Stakeholders.js      # Organizations
 │   │   ├── Footer.js
 │   │   └── Footer.css
 │   ├── App.js                   # Main app component
