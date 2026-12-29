@@ -2704,3 +2704,115 @@ test("the research page's uprating explorer fits a 375px phone", async ({
   await expect(summary).toContainText(`matching "${nothing}"`);
   await expectExplorerFits("Search that matches nothing");
 });
+
+for (const width of [320, 375]) {
+  test.describe(`Phone tooltips at ${width}px`, () => {
+    test.use(phone(width, HEIGHT));
+    const id = SWEEP_CHARTS[0];
+    test.setTimeout(90000);
+
+    test("a turn hides the box immediately and one Enter restores it", async ({ page }) => {
+      await page.setViewportSize({ width: HEIGHT, height: width });
+      await page.goto(appUrl("/income-shift"));
+      const svg = page.locator(`#${id} svg[role=application]`);
+      await expect(svg).toBeVisible({ timeout: 30000 });
+      await svg.focus();
+      for (let i = 1; i < POINTS[id]; i++) {
+        await page.keyboard.press("ArrowRight");
+      }
+      const tip = page.locator(`#${id} .recharts-tooltip-wrapper`);
+      await expect(tip).toContainText("100%");
+      await expect(tip).toBeVisible();
+      await tip.evaluate((box) => {
+        window.addEventListener("resize", () => {
+          window.__visibilityAtTurn = getComputedStyle(box).visibility;
+        }, { once: true });
+      });
+      await page.evaluate(watchWidth, {
+        ms: 700,
+        afterResize: true,
+        tips: true,
+        chart: id,
+      });
+      await page.setViewportSize({ width, height: HEIGHT });
+      const frames = await page.evaluate(() => window.__widest);
+      expect.soft(await page.evaluate(() => window.__visibilityAtTurn)).toBe("hidden");
+      expect.soft(frames.clippedBeforeRedraw).toBe(0);
+      expect.soft(frames.shownAfterRedraw).toBe(0);
+      await expect(svg).toBeFocused();
+      await expectShows(page, id, "one Enter", async (arm) => {
+        await arm();
+        await page.keyboard.press("Enter");
+      });
+      await expect(tip).toContainText("100%");
+      await page.keyboard.press("Enter");
+      await expect(tip).toBeHidden();
+    });
+
+    test("an outside press clears touch but respects keyboard focus", async ({ page }) => {
+      await page.goto(appUrl("/income-shift"));
+      const svg = page.locator(`#${id} svg[role=application]`);
+      await expect(svg).toBeVisible({ timeout: 30000 });
+      const tip = page.locator(`#${id} .recharts-tooltip-wrapper`);
+      const press = () =>
+        page.locator("body").dispatchEvent("pointerdown", { pointerType: "touch" });
+      await svg.focus();
+      await expect(tip).toBeVisible();
+      await press();
+      await expect(svg).toBeFocused();
+      await expect(tip).toBeVisible();
+      await svg.blur();
+      const cdp = await page.context().newCDPSession(page);
+      expect((await touchPlot(page, cdp, id, 0.9, 0.8)).landed).toBe(true);
+      await expect(tip).toBeVisible();
+      await press();
+      await expect(tip).toBeHidden();
+    });
+
+    test("dense boxes reopen inside the ring and clear the active point", async ({ page }) => {
+      await page.goto(appUrl("/policy-analysis"));
+      for (const chart of [BREAKDOWN_CHART, ...decompositionCharts("federal")]) {
+        if (chart === "chart-revenue-decomposition") {
+          await measureOption(page, REVENUE).click();
+          await page.mouse.move(1, 1);
+        }
+        const svg = page.locator(`#${chart} svg[role=application]`);
+        await expect(svg).toBeVisible({ timeout: 30000 });
+        await svg.evaluate((el) => el.focus({ preventScroll: true }));
+        const tip = page.locator(`#${chart} .recharts-tooltip-wrapper`);
+        await expect(tip).toBeVisible();
+        await page.keyboard.press("Enter");
+        await expect(tip).toBeHidden();
+        await expectShows(page, chart, "reopen", async (arm) => {
+          await arm();
+          await page.keyboard.press("Enter");
+        });
+        await expect(svg).toBeFocused();
+        await expect(tip).toHaveCSS("transition-duration", "0s");
+        const box = await page.evaluate(awaitTooltip, {
+          id: chart,
+          previous: null,
+          minFrames: 2,
+          timeout: SHOW_MS,
+        });
+        expect(box.settled).toBe(true);
+        const inset = Math.min(
+          box.left,
+          box.top,
+          box.width - box.right,
+          box.height - box.bottom,
+        );
+        expect(inset).toBeGreaterThan(2);
+        expect(box.bottom - box.top).toBeLessThan(box.height / 2);
+        expect(box.right - box.left).toBeGreaterThan(box.width / 2);
+        const point = await svg.evaluate((el) => {
+          const marker = el.querySelector(".recharts-active-dot") ??
+            el.querySelector(".recharts-tooltip-cursor");
+          const bounds = marker.getBoundingClientRect();
+          return bounds.top + bounds.height / 2 - el.getBoundingClientRect().top;
+        });
+        expect(point < box.top || point > box.bottom).toBe(true);
+      }
+    });
+  });
+}
