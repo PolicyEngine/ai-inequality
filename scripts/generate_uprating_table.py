@@ -159,21 +159,18 @@ EXTENSIONS_ENTRY = "set_all_uprating_parameters"
 # series gets a row only when DIRECT_INDEX_SERIES lists it. The run stops on an
 # extended series that no value grows by and that neither list below names, and
 # on a listed series that a value grows by.
-INDEX_STEPS = frozenset(
-    {
-        "extend_parameter_values",
-        EXTENSIONS_ENTRY,
-        "extend_nsa_cpi_u_projections",
-        "set_hsa_c_cpi_u_index",
-        "set_irs_c_cpi_u_index",
-        "set_medical_care_c_cpi_u_index",
-        "set_mt_tuition_subtraction_cpi",
-        "set_ny_itemized_phase_out_cpi",
-        "set_nyc_income_tax_elimination_credit_cpi",
-        "set_or_ctc_cpi",
-        "set_ut_taxpayer_credit_cpi",
-    }
-)
+INDEX_INPUTS = {
+    "extend_nsa_cpi_u_projections": "gov.bls.cpi.cpi_u",
+    "set_hsa_c_cpi_u_index": "gov.bls.cpi.c_cpi_u",
+    "set_irs_c_cpi_u_index": "gov.bls.cpi.c_cpi_u",
+    "set_medical_care_c_cpi_u_index": "gov.bls.cpi.cpi_u_medical_care",
+    "set_mt_tuition_subtraction_cpi": "gov.bls.cpi.cpi_u",
+    "set_ny_itemized_phase_out_cpi": "gov.bls.cpi.cpi_u",
+    "set_nyc_income_tax_elimination_credit_cpi": "gov.bls.cpi.cpi_u",
+    "set_or_ctc_cpi": "gov.bls.cpi.cpi_u",
+    "set_ut_taxpayer_credit_cpi": "gov.bls.cpi.cpi_u",
+}
+INDEX_STEPS = frozenset({"extend_parameter_values", EXTENSIONS_ENTRY, *INDEX_INPUTS})
 # Extended series that no value grows by and that variables' formulas read
 # directly, each with files under policyengine_us/variables that read it. Each
 # gets a row whose uprating names the series and the step that extends it. The
@@ -835,14 +832,15 @@ class ExtensionRecorder:
         original_get = parameter_class.__getattribute__
 
         def get_attribute(parameter, key):
-            # ACA and Medicaid read dated observations directly.
-            if (
-                key == "values_list"
-                and parameter.name.startswith(CMS_PREFIX)
-                and sys._getframe(1).f_code.co_name == "explicit_january_values"
+            # Some steps read dated observations directly.
+            if key == "values_list" and parameter.name.startswith(
+                (CMS_PREFIX, "gov.bls.cpi.")
             ):
                 found = recorder._step()
-                if found is not None:
+                if found and (
+                    found[0] in INDEX_INPUTS
+                    or sys._getframe(1).f_code.co_name == "explicit_january_values"
+                ):
                     recorder.reads[found[0]].add(parameter.name)
             return original_get(parameter, key)
 
@@ -905,7 +903,7 @@ def extension_growth(recorder, final: dict, report: dict) -> tuple[dict, dict]:
 
     Returns the leaves a formula step grows and the index series the index
     steps extend, each with its step. Stops on a step neither list knows, a
-    formula step that no longer reads its index, a leaf that several steps or a
+    step that no longer reads its assigned index, a leaf that several steps or a
     formula and its metadata both grow, a leaf whose values outrun what it held
     before the build grew it by no mechanism the table knows, and a leaf added
     after uprating that names an uprating series, which no step applied.
@@ -925,10 +923,11 @@ def extension_growth(recorder, final: dict, report: dict) -> tuple[dict, dict]:
         FORMULA_STEPS.keys() - ran,
     )
     fail(
-        "Formula steps that no longer read the index FORMULA_STEPS gives them",
+        "Steps that no longer read the index assigned to them",
         [
             f"{step}: {series}"
-            for step, primary in FORMULA_STEPS.items()
+            for step, primary in (FORMULA_STEPS | INDEX_INPUTS).items()
+            if step in ran
             for series in (primary, *EXTRA_INPUTS.get(step, ()))
             if series not in recorder.reads[step]
         ],

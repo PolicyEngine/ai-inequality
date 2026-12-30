@@ -1255,3 +1255,49 @@ def test_part_d_surcharges_link_both_calls():
         {"threshold": {12}, "amount": {15}},
         {12: (10, 12), 15: (14, 15)},
     ) == {path: "L10-L15"}
+
+
+@pytest.mark.parametrize(
+    ("step", "index"),
+    [
+        ("extend_nsa_cpi_u_projections", "cpi_u"),
+        ("set_hsa_c_cpi_u_index", "c_cpi_u"),
+        ("set_irs_c_cpi_u_index", "c_cpi_u"),
+        ("set_medical_care_c_cpi_u_index", "cpi_u_medical_care"),
+        ("set_mt_tuition_subtraction_cpi", "cpi_u"),
+        ("set_ny_itemized_phase_out_cpi", "cpi_u"),
+        ("set_nyc_income_tax_elimination_credit_cpi", "cpi_u"),
+        ("set_or_ctc_cpi", "cpi_u"),
+        ("set_ut_taxpayer_credit_cpi", "cpi_u"),
+    ],
+)
+def test_index_step_requires_its_own_series(monkeypatch, step, index):
+    recorder, tree = _build()
+    recorder.updated["gov.bls.cpi.cpi_u"] = {step}
+    recorder.reads[step] = {"gov.bls.cpi." + index}
+    _growth(monkeypatch, recorder, tree)
+    wrong = "cpi_u" if index == "c_cpi_u" else "c_cpi_u"
+    recorder.reads[step] = {"gov.bls.cpi." + wrong}
+    with pytest.raises(table.TableError, match=step):
+        _growth(monkeypatch, recorder, tree)
+
+
+def test_recorder_tracks_direct_cpi_and_january_observations():
+    def extend_nsa_cpi_u_projections(tree):
+        return tree["gov.bls.cpi.cpi_u"].values_list
+
+    def explicit_january_values(parameter):
+        return parameter.values_list
+
+    def extend_medicaid_totals(tree):
+        return explicit_january_values(tree[table.NHE])
+
+    def entry(tree):
+        _add(tree, table.NHE, {"2024-01-01": 100})
+        extend_nsa_cpi_u_projections(tree)
+        extend_medicaid_totals(tree)
+        return tree
+
+    recorder, _ = _build(entry)
+    assert recorder.reads["extend_nsa_cpi_u_projections"] == {"gov.bls.cpi.cpi_u"}
+    assert recorder.reads["extend_medicaid_totals"] == {table.NHE}
