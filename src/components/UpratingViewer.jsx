@@ -486,9 +486,11 @@ function UpratingViewer({ table }) {
       >
         <h3>How PolicyEngine-US grows these values</h3>
         <p>
-          Parameter files can specify an index, a base amount and a rounding
-          rule. For example, PolicyEngine-US projects the family HSA contribution
-          limit from its statutory base and rounds to the nearest $50. For
+          PolicyEngine-US grows most parameters with the index their file names,
+          starting from the latest value in the file. For some, such as the family
+          HSA contribution limit, it starts from the amount in the statute instead.
+          Many files also set a rounding rule. The family HSA limit rounds to
+          the nearest $50. For
           amounts such as the Social Security payroll tax cap, the explorer
           also links to the formula in <code>uprating_extensions.py</code>.
         </p>
@@ -496,8 +498,8 @@ function UpratingViewer({ table }) {
           By default, PolicyEngine-US grows dollar inputs that name no index with CBO&apos;s
           projection of adjusted gross income per person. It grows an input that
           names a national total, such as the IRS&apos;s total of wages, with
-          that total per person. It holds three federal student loan balances
-          flat.
+          that total per person. It holds a few inputs flat, such as federal
+          student loan balances and past unemployment insurance wages.
         </p>
       </div>
     </div>
