@@ -1,13 +1,24 @@
 import React from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   getAllReferences,
   formatAPACitation,
   formatBibTeX,
 } from "../data/references";
+import {
+  countryFromSearchParams,
+  countrySearchParams,
+  localSpelling,
+} from "../utils/countryConfig";
 
 function References() {
   const references = getAllReferences();
+  const [searchParams] = useSearchParams();
+  const countryKey = countryFromSearchParams(searchParams);
+  const countrySearch = new URLSearchParams(
+    countrySearchParams(countryKey),
+  ).toString();
+  const homePath = { pathname: "/", search: countrySearch };
 
   return (
     <div className="references-page">
@@ -16,7 +27,7 @@ function References() {
         style={{ paddingTop: "2rem", paddingBottom: "0" }}
       >
         <Link
-          to="/"
+          to={homePath}
           style={{
             color: "var(--primary)",
             fontSize: "0.95rem",
@@ -52,8 +63,10 @@ function References() {
             lineHeight: 1.7,
           }}
         >
-          Academic literature on AI economics, labor impacts, distributional
-          effects, and microsimulation modeling
+          {localSpelling(
+            "Research on AI economics, labor markets, inequality, and tax-benefit microsimulation",
+            countryKey,
+          )}
         </p>
       </div>
 

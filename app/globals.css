@@ -18,11 +18,9 @@
 @import "../src/components/Hero.css";
 @import "../src/components/IncomeDistributionBreakdown.css";
 @import "../src/components/Overview.css";
-@import "../src/components/PolicyEngineCapabilities.css";
 @import "../src/components/PolicyScenarios.css";
 @import "../src/components/ResultsChangelog.css";
 @import "../src/components/ShiftSweep.css";
-@import "../src/components/Stakeholders.css";
 @import "../src/views/PolicyAnalysis.css";
 @import "../src/views/References.css";
 

@@ -45,7 +45,7 @@ function StochasticForecasting() {
       title: "New York Fed Outlook-at-Risk",
       organization: "Federal Reserve Bank of New York",
       description:
-        "Constructs probability distributions for GDP growth, unemployment, and inflation using quantile vector autoregression.",
+        "Fits probability distributions for GDP growth, unemployment, and inflation to estimates from quantile regressions.",
       dataFormat: "Time-varying probability distributions",
       url: "https://www.newyorkfed.org/research/policy/outlook-at-risk",
     },

@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from analysis import conclusion_rules as rules, join_scenario_units
+from analysis import conclusion_rules as rules
+from analysis import join_scenario_units
 from analysis.compare_runs import PAYROLL, SCENARIOS, STATE_PAYROLL, SWEEP, Place
 from analysis.upload import STATES as ALL_STATES
 
@@ -904,3 +905,76 @@ def test_bridge_data_pair(tmp_path, path, original, bridge):
     else:
         with pytest.raises(ValueError, match="published run"):
             rules._check_settings(*args)
+
+
+@pytest.mark.parametrize("bounds, verdict", [
+    ([1, 500], "keep"), ([-5, -1], "change"), ([-1, 500], "change"),
+    ([0, 500], "change"), ([-5, 0], "change"), (None, "incomplete"),
+])
+def test_grouped_revenue_direction(grouped, bounds, verdict):
+    place, _, _, intervals = grouped
+    document = intervals()
+    if bounds:
+        estimate = rules.scenario_numbers(place)["revenue_b"]["Rapid / proportional"]["with"]
+        document["intervals"][2]["revenue"] = {
+            "total_rev_change_with_health_b": estimate, "interval_95_b": bounds,
+        }
+    _write(Path(place.where), {rules.SCENARIO_INTERVALS: document})
+    result = rules.rapid_raises_revenue(rules.scenario_numbers(place))
+    assert result.verdict == verdict
+    if bounds:
+        assert result.numbers["interval_95_b"] == tuple(bounds)
+
+
+def test_grouped_revenue_without_interval_file(grouped):
+    place, *_ = grouped
+    result = rules.rapid_raises_revenue(rules.scenario_numbers(place))
+    assert result.verdict == "incomplete"
+
+
+def test_grouped_revenue_from_another_run(grouped):
+    place, _, _, intervals = grouped
+    document = intervals()
+    document["intervals"][2]["revenue"] = {
+        "total_rev_change_with_health_b": 999, "interval_95_b": [998, 1000],
+    }
+    _write(Path(place.where), {rules.SCENARIO_INTERVALS: document})
+    with pytest.raises(ValueError, match="ai_scenarios_intervals.json.*revenue.*not one run"):
+        rules.scenario_numbers(place)
+
+
+@pytest.mark.parametrize("name, path, year", [
+    ("new", SWEEP, 2026), ("bridge", SWEEP, 2026),
+    ("new", rules.MULTIPLIER_RUNS[1], 2026),
+    ("new", SCENARIOS, 2030), ("bridge", SCENARIOS, 2030),
+    ("new", rules.SCENARIOS_MULTIPLIER, 2030),
+    ("bridge", rules.SCENARIOS_MULTIPLIER, 2030),
+])
+@pytest.mark.parametrize("metadata", [False, True])
+def test_wrong_study_year(scenario_places, name, path, year, metadata):
+    for label, place in scenario_places.items():
+        files = _made_up_run()
+        files[SWEEP]["metadata"]["policyengine_bundle"]["runtime_dataset_sha256"] = (
+            "a" if label == "new" else "b"
+        ) * 64
+        _write(Path(place.where), files)
+    place = scenario_places[name]
+    document = place.read(path)
+    (document["metadata"] if metadata else document)["year"] = 2040
+    _write(Path(place.where), {path: document})
+    with pytest.raises(ValueError, match=f"{path}.*2040.*{year}"):
+        rules.results(scenario_places["new"], scenario_places["bridge"])
+
+
+@pytest.mark.parametrize("line", [
+    "fed_income_tax_change_b", "payroll_change_b", "refundable_credits_change_b",
+    "state_refundable_credits_change_b", "local_refundable_credits_change_b",
+])
+def test_missing_tax_line(line):
+    from analysis.reconcile_budget_lab import our_side
+
+    row = dict(Place(ROOT).read(SCENARIOS)["scenarios"][0])
+    row.update(local_income_tax_change_b=0, local_refundable_credits_change_b=0)
+    del row[line]
+    with pytest.raises(ValueError, match=line):
+        our_side(row)

@@ -189,15 +189,21 @@ test("the UK revenue view prices its deciles in pounds and names what moves its 
   expect(document.body).not.toHaveTextContent(/we leave out d\d/i);
 });
 
-test("the decile chart names each decile it leaves out", () => {
+test("only the percentage view leaves out deciles without a percentage", () => {
   // compute_decile_impacts writes no percentage change for a decile whose
   // baseline mean net income is zero or less.
-  const data = JSON.parse(JSON.stringify(sweepData));
+  const data = withTotals(withoutHealthTanf(structuredClone(sweepData)));
   for (const scenario of data.metadata.baseline_facts.decile_impacts
     .scenarios) {
     scenario.deciles[0].pct_change = null;
     scenario.deciles[1].pct_change = null;
   }
+  const bounds = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockImplementation(function () {
+      return this.classList.contains("recharts-responsive-container")
+        ? new DOMRect(0, 0, 900, 400)
+        : new DOMRect();
+    });
   render(
     <MemoryRouter>
       <ShiftSweep sweepData={data} />
@@ -206,6 +212,13 @@ test("the decile chart names each decile it leaves out", () => {
   fireEvent.click(
     screen.getByRole("radio", { name: /net government revenue change/i }),
   );
+  bounds.mockRestore();
+  expect(document.body).not.toHaveTextContent(/we leave out d\d/i);
+  const chart = document.getElementById("chart-decile-impact");
+  for (let i = 1; i <= 10; i++) {
+    expect(chart).toHaveTextContent(new RegExp(`D${i}(?!\\d)`));
+  }
+  fireEvent.click(screen.getByRole("radio", { name: /^% of income/i }));
   expect(document.body).toHaveTextContent(
     "We leave out D1 and D2, whose baseline mean net incomes don't exceed zero.",
   );

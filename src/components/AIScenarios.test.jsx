@@ -528,7 +528,10 @@ describe("AIScenarios", () => {
     expect(document.body.textContent).toContain(
       `Under Rapid adoption with wages spreading, we estimate that state income and use taxes before refundable credits ${stateTaxMoveOf("Rapid", "expansive")}.`,
     );
-    expect(document.body.textContent).not.toMatch(/proportional wage changes/);
+    const note = screen.getByText(/Payroll receipts leave out the Additional Medicare Tax/);
+    expect(note).not.toHaveTextContent("with proportional wage changes");
+    expect(screen.getAllByRole("heading", { name: /with proportional wage changes/ }))
+      .toHaveLength(2);
     fireEvent.click(screen.getByRole("radio", { name: "Slow" }));
     fireEvent.click(screen.getByRole("radio", { name: "Wages compress" }));
     expect(document.body.textContent).toContain(
