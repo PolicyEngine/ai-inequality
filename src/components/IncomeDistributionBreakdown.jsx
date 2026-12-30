@@ -24,10 +24,10 @@ import {
   ZERO_LINE,
   fitTooltipProps,
 } from "../charts/kitTheme";
-import { billions } from "../charts/billions";
+import { billions, moneyAxis } from "../charts/billions";
 import BottomTitle from "../charts/BottomTitle";
 import RunLine from "./RunLine";
-import { niceTicks } from "../utils/chartTicks";
+import { niceTicks, percentTick } from "../utils/chartTicks";
 
 const CONCEPTS = {
   market: {
@@ -328,7 +328,11 @@ function IncomeDistributionBreakdown() {
                 type="number"
                 ticks={ticks}
                 domain={[ticks[0], ticks[ticks.length - 1]]}
-                tickFormatter={view.formatter}
+                tickFormatter={
+                  viewKey === "absolute"
+                    ? moneyAxis(ticks, { plus: false })
+                    : percentTick
+                }
                 label={{
                   value: view.axisLabel,
                   position: "bottom",
