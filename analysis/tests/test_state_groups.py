@@ -1027,14 +1027,23 @@ def _level(shift):
         for name in upload.REPAID_CREDIT:
             part.pop(name, None)
     net = float(frame["household_net_income"].sum())
-    level["results"].update(households=HOUSEHOLDS, net_income_total=net)
+    market = float(frame["household_market_income"].sum())
+    level["results"].update(households=HOUSEHOLDS, net_income_total=net, market_income_total=market)
+    level["distribution"].update(
+        decile_shares=[0.1] * 10, decile_shares_including_health_benefits=[0.1] * 10
+    )
     level["components"].update(
         dict.fromkeys(join_units.IN_STATES, 51e6),
-        household_market_income=float(frame["household_market_income"].sum()),
+        health_total=102e6,
+        employee_state_payroll_tax=51,
+        additional_medicare_tax=51,
+        employer_payroll_tax=155,
+        household_market_income=market,
         household_net_income=net,
     )
     for state in level["states"].values():
-        state.update(dict.fromkeys(join_units.IN_STATES.values(), 1e6), household_weight=10.0)
+        state.update(dict.fromkeys(join_units.IN_STATES.values(), 1e6),
+                     household_weight=10.0, health_total=2e6)
     for i, row in enumerate(level["deciles"]):
         row.update(decile=i + 1, weight=51.0, mean_net=net / HOUSEHOLDS)
     return level
@@ -1063,7 +1072,11 @@ def _unit(shifts, **changes):
             {"states": [state], "households": 1, "people": 2}
             for state in sorted(state_groups.STATES)
         ],
-        "baseline_fact_sums": _complete(upload.UNIT["baseline_fact_sums"]),
+        "baseline_fact_sums": {
+            "households": HOUSEHOLDS,
+            "households_with_positive_capital_income": HOUSEHOLDS / 2,
+            **{f"positive_{k}": sum(v.values()) for k, v in _all_totals().items()},
+        },
         **({"income_charts": charts} if 0 in shifts else {}),
         "study": "income_shift",
         "year": 2026,
@@ -1514,3 +1527,75 @@ def test_a_missing_income_stops_a_mean():
     series = ResultSeries([1.0, np.nan], [1.0, 1.0])
     with pytest.raises(ValueError, match="is missing"):
         metrics._weighted_total(series)
+
+
+@pytest.mark.parametrize("path, field", [
+    ("results", "market_income_total"),
+    ("components", "household_net_income"),
+    ("results", "people_in_poverty"),
+    ("distribution", "decile_shares"),
+    ("distribution", "decile_shares_including_health_benefits"),
+    ("payroll_states.CA", "employee_state_payroll_tax"),
+    ("payroll_states.CA", "additional_medicare_tax"),
+    ("payroll_states.CA", "employer_local_payroll_tax"),
+    ("components", "employer_payroll_tax"),
+    ("states.CA", "capital_gains_tax"),
+    ("states.CA", "alternative_minimum_tax"),
+    ("states.CA", "net_investment_income_tax"),
+    ("baseline_fact_sums", "positive_capital_income"),
+    ("baseline_fact_sums", "positive_labor_income"),
+    ("baseline_fact_sums", "households_with_positive_capital_income"),
+])
+def test_shift_amounts_must_agree(path, field):
+    unit = _unit([0, 10])
+    assert not join_units.problems_in({"a": unit}, [0, 10])
+    part = unit if path == "baseline_fact_sums" else unit["levels"][1]
+    for key in path.split("."):
+        part = part[key]
+    if path == "distribution":
+        part[field][0] = 987654321
+    else:
+        part[field] = 987654321
+    message, = join_units.problems_in({"a": unit}, [0, 10])
+    expected = "employer_payroll_tax" if field.startswith("employer_") else field
+    assert message.startswith("a:") and expected in message and "987654321" not in message
+
+
+def test_state_weights_across_shift_units():
+    units = {"base": _unit([0]), "other": _unit([10])}
+    for unit in units.values():
+        states = unit["levels"][0]["states"]
+        states["NY"]["household_weight"] = 9
+        states["CA"]["household_weight"] = 11
+    assert not join_units.problems_in(units, [0, 10])
+    states["NY"], states["CA"] = states["CA"], states["NY"]
+    messages = join_units.problems_in(units, [0, 10])
+    assert len(messages) == 2
+    assert all("other:" in m and "household_weight" in m for m in messages)
+
+
+@pytest.mark.parametrize("place", ["nation", "CA"])
+def test_health_parts_even_when_state_totals_agree(place):
+    unit = _unit([0, 10])
+    level = unit["levels"][1]
+    if place == "nation":
+        level["components"]["health_total"] += 2000
+        for row in level["states"].values():
+            row["health_total"] += 2000 / 51
+    else:
+        level["states"]["CA"]["health_total"] += 2000
+        level["states"]["NY"]["health_total"] -= 2000
+    messages = join_units.problems_in({"a": unit}, [0, 10])
+    assert any(f"{place} federal_health" in m and "health_total" in m for m in messages)
+
+
+def test_negative_shares_and_zero_totals_join():
+    unit = _unit([0, 10])
+    level = unit["levels"][1]
+    level["distribution"]["decile_shares"] = [-1.0] + [0.0] * 8 + [2.0]
+    level["results"]["net_income_including_health_benefits_total"] = 0
+    level["distribution"]["decile_shares_including_health_benefits"] = [0.0] * 10
+    assert not join_units.problems_in({"a": unit}, [0, 10])
+    unit["baseline_fact_sums"]["households_with_positive_capital_income"] = -1
+    message, = join_units.problems_in({"a": unit}, [0, 10])
+    assert "households_with_positive_capital_income" in message

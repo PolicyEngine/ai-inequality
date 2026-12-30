@@ -122,6 +122,7 @@ def test_results_by_hand(pairs):
         for part in (after["components"], after["states"]["TX"]):
             part["tanf_charge"] += i * 1e8
         after["payroll_states"]["NY"]["employer_local_payroll_tax"] -= (2 - i % 2) * 1e9
+        after["components"]["employer_payroll_tax"] -= (2 - i % 2) * 1e9
     result = check.combine(pairs)
     for i, (key, kind) in enumerate((("0.22", "as_run"), ("0.22", "states"),
                                      ("1.00", "as_run"), ("1.00", "states")), 1):

@@ -86,7 +86,7 @@ def check_shock(shock, scenario, log_normalization):
     ):
         gap = abs(shock[f"shocked_positive_{name}"] - target)
         if not gap <= national.RELATIVE_TOLERANCE * base:
-            raise ValueError(f"shocked {name} gap {gap:.6g}")
+            raise ValueError(f"shocked {name} gap in shocked_positive_{name}")
 
 
 def household_columns(sim):
