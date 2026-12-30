@@ -1,0 +1,84 @@
+import { Children } from "react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { vi } from "vitest";
+import { moneyAxis } from "../charts/billions";
+import us from "../data/shiftSweepData.json";
+import uk from "../data/ukShiftSweepData.json";
+import ShiftSweep from "./ShiftSweep";
+
+// Read the value axis before Recharts hides ticks to fit the viewport.
+vi.mock("recharts", async (load) => {
+  const charts = await load();
+  return {
+    ...charts,
+    ResponsiveContainer: ({ children, id }) => {
+      const axis = id === "chart-state-exposure" ? charts.XAxis : charts.YAxis;
+      const { ticks, tickFormatter } = Children.toArray(children.props.children)
+        .find((child) => child.type === axis).props;
+      return (
+        <output data-ticks={JSON.stringify(ticks)}>
+          {ticks.map(tickFormatter).join(" ")}
+        </output>
+      );
+    },
+  };
+});
+
+function checkLabels(unit) {
+  const axes = document.querySelectorAll("output");
+  expect(axes.length).toBeGreaterThan(0);
+  for (const axis of axes) {
+    const ticks = JSON.parse(axis.dataset.ticks);
+    const labels = axis.textContent.split(" ");
+    expect(new Set(labels).size).toBe(ticks.length);
+    for (const [i, label] of labels.entries()) {
+      expect(label).toContain(unit);
+      const value = Number(label.replace(/[$£B%]/g, ""));
+      expect(value).toBeCloseTo(ticks[i], 10);
+    }
+  }
+}
+
+test.each([["$", us], ["£", uk]])("labels each sweep tick in %s", (symbol, data) => {
+  render(<MemoryRouter><ShiftSweep sweepData={data} /></MemoryRouter>);
+  for (const button of within(screen.getByRole("radiogroup", { name: "Measure" })).getAllByRole("radio")) {
+    fireEvent.click(button);
+    if (/revenue/i.test(button.textContent)) break;
+    const gini = /Gini/.test(button.textContent);
+    const axis = document.querySelector("output");
+    const ticks = JSON.parse(axis.dataset.ticks);
+    expect(axis.textContent.split(" ")).toEqual(
+      ticks.map((tick) => gini ? String(tick) : `${Number((tick * 100).toFixed(10))}%`),
+    );
+  }
+  checkLabels(symbol);
+  if (data === us) {
+    const select = screen.getByLabelText("Jurisdiction");
+    expect(select.options).toHaveLength(52);
+    for (const option of select.options) {
+      fireEvent.change(select, { target: { value: option.value } });
+      checkLabels(symbol);
+    }
+  }
+  const units = screen.queryByRole("radiogroup", { name: "Units" });
+  for (const button of units ? within(units).getAllByRole("radio") : [null]) {
+    if (button) fireEvent.click(button);
+    for (const group of screen.getAllByRole("radiogroup", { name: "Shift percentage" })) {
+      for (const shift of within(group).getAllByRole("radio")) {
+        fireEvent.click(shift);
+        checkLabels(button?.textContent.startsWith("%") ? "%" : symbol);
+      }
+    }
+  }
+});
+
+test("money ticks use consistent precision across zero", () => {
+  for (const step of [1, 0.1, 0.05]) {
+    const ticks = [-step, 0, step];
+    const digits = step === 1 ? 0 : step === 0.1 ? 1 : 2;
+    expect(ticks.map(moneyAxis(ticks))).toEqual([
+      `-$${step.toFixed(digits)}B`, `$${(0).toFixed(digits)}B`, `+$${step.toFixed(digits)}B`,
+    ]);
+  }
+});

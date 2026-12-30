@@ -275,7 +275,7 @@ function VariantPairCharts({ scenarios, scenarioName }) {
             <XAxis {...AXIS_PROPS} dataKey="variant" tick={SMALL_TICK} />
             <YAxis
               {...AXIS_PROPS}
-              tickFormatter={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}pp`}
+              tickFormatter={(v) => `${v >= 0 ? "+" : ""}${v}pp`}
             />
             <ReferenceLine y={0} {...ZERO_LINE} />
             <Tooltip

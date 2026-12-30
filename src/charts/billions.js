@@ -59,3 +59,12 @@ export function billions(
   const prefix = !sign || printsZero ? "" : value < 0 ? "-" : "+";
   return `${prefix}${currencySymbol}${amount}${suffix}`;
 }
+
+export function moneyAxis(ticks, { currencySymbol = "$", grouping = false, plus = true } = {}) {
+  const step = ticks.length > 1 ? Math.abs(ticks[1] - ticks[0]) : 1;
+  // Remove subtraction noise at decimal boundaries.
+  const spacing = Number(step.toPrecision(10));
+  const precision = Math.max(0, -Math.floor(Math.log10(spacing)));
+  return (value) =>
+    billions(value, { sign: plus || value < 0, precision, currencySymbol, grouping });
+}

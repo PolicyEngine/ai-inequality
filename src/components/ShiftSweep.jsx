@@ -35,9 +35,9 @@ import {
   ZERO_LINE,
   fitTooltipProps,
 } from "../charts/kitTheme";
-import { billions } from "../charts/billions";
+import { billions, moneyAxis } from "../charts/billions";
 import BottomTitle from "../charts/BottomTitle";
-import { niceTicks } from "../utils/chartTicks";
+import { niceTicks, percentTick } from "../utils/chartTicks";
 import {
   countsHealthTanf,
   federalRow,
@@ -239,12 +239,7 @@ function BandLegend(props) {
   return <DefaultLegendContent {...props} payload={payload} />;
 }
 
-// Every signed amount in billions on the sweep's axes and tooltips: "-$172B",
-// "+$5.3B", with the sign before the currency symbol as the health-coverage
-// figures print it. Each chart keeps the decimals it has always printed, and
-// amounts keep no thousands separator. A value that isn't a finite number,
-// such as one a regenerated data file left out, prints as a dash: billions()
-// throws on it, and a throw in a tooltip would empty the page.
+// Show a dash for missing amounts in tooltips.
 export const signedBillions = (
   value,
   { precision = 0, currencySymbol = "$" } = {},
@@ -257,13 +252,11 @@ export const signedBillions = (
         grouping: false,
       })
     : "—";
-const axisPctFmt = (value) => {
-  const pct = value * 100;
-  if (Math.abs(pct) >= 10 || pct === 0) {
-    return `${Math.round(pct)}%`;
-  }
-  return `${pct.toFixed(1)}%`;
-};
+function changeAxis(ticks, unit, currencySymbol) {
+  return unit === "share"
+    ? (value) => `${value >= 0 ? "+" : ""}${value}%`
+    : moneyAxis(ticks, { currencySymbol });
+}
 const shareTooltipFmt = (value) => `${(value * 100).toFixed(1)}%`;
 const shareFmt = (value) => {
   const pct = value * 100;
@@ -400,7 +393,6 @@ function measuresForMetadata(metadata, withHealthTanf = false) {
       axisLabel:
         metadata.revenue_axis_label ??
         `Change vs baseline (${currencySymbol}B)`,
-      valueFormatter: (value) => signedBillions(value, { currencySymbol }),
       tooltipFormatter: (value) =>
         signedBillions(value, { precision: 1, currencySymbol }),
       description:
@@ -821,10 +813,6 @@ function RevenueDecompositionChart({
     ) || 1;
   const ticks = niceTicks(-absMax, absMax, 7);
 
-  const tickFormatter = (v) =>
-    unit === "share"
-      ? `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`
-      : signedBillions(v, { currencySymbol });
   const tooltipFormatter = (v) =>
     unit === "share"
       ? `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`
@@ -860,7 +848,7 @@ function RevenueDecompositionChart({
             {...AXIS_PROPS}
             ticks={ticks}
             domain={[ticks[0], ticks[ticks.length - 1]]}
-            tickFormatter={tickFormatter}
+            tickFormatter={changeAxis(ticks, unit, currencySymbol)}
             label={{
               value: resolvedAxisLabel,
               angle: -90,
@@ -1041,11 +1029,7 @@ function DecileImpactChart({
             {...AXIS_PROPS}
             ticks={ticks}
             domain={[ticks[0], ticks[ticks.length - 1]]}
-            tickFormatter={(v) =>
-              unit === "share"
-                ? `${v >= 0 ? "+" : ""}${v.toFixed(0)}%`
-                : signedBillions(v, { currencySymbol })
-            }
+            tickFormatter={changeAxis(ticks, unit, currencySymbol)}
             label={{
               value:
                 unit === "share"
@@ -1238,11 +1222,7 @@ function StateExposureChart({ sweepData, currencySymbol, unit = "dollars" }) {
             type="number"
             ticks={ticks}
             domain={[ticks[0], ticks[ticks.length - 1]]}
-            tickFormatter={(v) =>
-              unit === "share"
-                ? `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`
-                : signedBillions(v, { currencySymbol })
-            }
+            tickFormatter={changeAxis(ticks, unit, currencySymbol)}
             label={{
               value:
                 unit === "share"
@@ -1441,7 +1421,6 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
     [chartData],
   );
   const isRevenue = selectedMeasure === "revenue";
-  const revenueFormatter = measures.revenue.valueFormatter;
   const currencySymbol = metadata.currency_symbol ?? "$";
   const hasStateDeltas = useMemo(
     () =>
@@ -1668,7 +1647,7 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
                   {...AXIS_PROPS}
                   ticks={yTicks}
                   domain={[yTicks[0], yTicks[yTicks.length - 1]]}
-                  tickFormatter={isRevenue ? revenueFormatter : axisPctFmt}
+                  tickFormatter={selectedMeasure === "gini" ? String : percentTick}
                   label={{
                     value: config.axisLabel,
                     angle: -90,
@@ -1678,7 +1657,6 @@ function ShiftSweep({ sweepData = defaultSweepData, forecastBand = null }) {
                     style: AXIS_LABEL_STYLE,
                   }}
                 />
-                {isRevenue && <ReferenceLine y={0} {...ZERO_LINE} />}
                 {forecastBand && (
                   <ReferenceArea
                     x1={0}
