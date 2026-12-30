@@ -170,7 +170,7 @@ function federalBuckets(countryId, withHealthTanf = false) {
 const STATE_BUCKETS = [
   {
     key: "rev_state_income_tax_net",
-    label: "Net state income tax (after refundable credits)",
+    label: "Net state income and use taxes (after refundable credits)",
   },
   {
     key: "rev_state_benefits",

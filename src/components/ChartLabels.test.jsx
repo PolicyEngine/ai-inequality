@@ -5,7 +5,8 @@ import { vi } from "vitest";
 import { moneyAxis } from "../charts/billions";
 import us from "../data/shiftSweepData.json";
 import uk from "../data/ukShiftSweepData.json";
-import ShiftSweep from "./ShiftSweep";
+import revenueLines from "../data/revenueLines.json";
+import ShiftSweep, { decompositionCharts } from "./ShiftSweep";
 
 // Read the value axis before Recharts hides ticks to fit the viewport.
 vi.mock("recharts", async (load) => {
@@ -80,5 +81,14 @@ test("money ticks use consistent precision across zero", () => {
     expect(ticks.map(moneyAxis(ticks))).toEqual([
       `-$${step.toFixed(digits)}B`, `$${(0).toFixed(digits)}B`, `+$${step.toFixed(digits)}B`,
     ]);
+  }
+});
+
+test("the state income and use tax band matches California's revenue line", () => {
+  const ca = decompositionCharts(us).find((chart) => chart.name === "CA");
+  const band = ca.buckets.find(({ label }) => label.includes("income and use taxes"));
+  for (const line of revenueLines.lines) {
+    const row = ca.rows.find(({ shift }) => shift === line.shift_pct);
+    expect(row[band.key]).toBeCloseTo(line.california_income_and_use_tax_change_b, 5);
   }
 });
