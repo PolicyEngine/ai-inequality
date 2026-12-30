@@ -102,6 +102,14 @@ AI_SCENARIO_DESCRIPTION = (
 )
 
 
+def scenario_federal_income_tax(row):
+    """Include tax on dependents' own returns in the general income tax line."""
+    tax = row.get("fed_income_tax_change_b")
+    if tax is None or "dependent_income_tax_change_b" not in row:
+        return tax
+    return tax + row["dependent_income_tax_change_b"]
+
+
 def _serialize_ai_scenario_row(row):
     """Convert one scenario result row into the website JSON shape."""
     scenario = row["scenario"]
@@ -120,7 +128,7 @@ def _serialize_ai_scenario_row(row):
         "inequalityLambda": scenario.get("inequality_lambda"),
         "laborCrossoverIncome": diagnostics.get("labor_crossover_income"),
         "revenueChange": row.get("total_rev_change_b"),
-        "incomeTaxChange": row.get("fed_income_tax_change_b"),
+        "incomeTaxChange": scenario_federal_income_tax(row),
         "payrollChange": row.get("payroll_change_b"),
         "capitalGainsTaxChange": row.get("fed_capital_gains_tax_change_b"),
         "benefitsChange": row.get("benefits_change_b"),
