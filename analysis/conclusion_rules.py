@@ -808,7 +808,8 @@ def rapid_raises_revenue(n):
         met = every([met, None if interval is None else clear_direction(interval) == "rises"])
     return _result(
         "rapid_raises_revenue", "scenarios", "Rapid with the forecast shift raises net revenue",
-        "above zero", "New first finding", met, headline=main,
+        "the change and its 95% interval, where computed, are both above zero",
+        "New first finding", met, headline=main,
         numbers=numbers, missing=missing,
     )
 
