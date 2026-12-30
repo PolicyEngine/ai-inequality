@@ -1,7 +1,7 @@
 .PHONY: install debug build test format lint clean
 
 install:
-	npm ci
+	bun install --frozen-lockfile
 
 debug:
 	npm start

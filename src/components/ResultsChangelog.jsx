@@ -1,14 +1,20 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { longDate } from "../utils/runBasis";
 import "./ResultsChangelog.css";
 
 const ANCHOR = "results-changelog";
 
+function dollars(value) {
+  const amount = Math.round(Math.abs(value));
+  if (!amount) return "$0";
+  return `${value < 0 ? "−" : "+"}$${amount.toLocaleString("en-US")}`;
+}
+
 export const FORMATS = {
   index: (value) => value.toFixed(3),
   rate: (value) => `${(value * 100).toFixed(1)}%`,
-  billions: (value) =>
-    `${value < 0 ? "\u2212" : "+"}$${Math.round(Math.abs(value)).toLocaleString("en-US")}B`,
+  dollars,
+  billions: (value) => `${dollars(value)}B`,
 };
 
 // A changelog holds the measures every entry reports and one entry for each
@@ -68,6 +74,12 @@ function Entry({ entry, previous, measures }) {
 
 export default function ResultsChangelog({ changelog }) {
   const { entries, measures } = changelog;
+  useEffect(() => {
+    if (document.URL.endsWith(`#${ANCHOR}`)) {
+      document.getElementById(ANCHOR).scrollIntoView({ behavior: "instant" });
+    }
+  }, []);
+
   return (
     <section className="section results-changelog" id={ANCHOR}>
       <h2>Results changelog</h2>
