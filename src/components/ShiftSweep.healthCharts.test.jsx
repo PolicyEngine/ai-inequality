@@ -102,7 +102,7 @@ test("a state's chart draws its TANF and health bands", () => {
   const chart = chartUnder(/ca state revenue decomposition/i);
   expect(legend(chart)).toEqual([
     "Net (sum of components)",
-    "Net state income tax (after refundable credits)",
+    "Net state income and use taxes (after refundable credits)",
     "State benefits other than TANF (negated)",
     "State health coverage (negated)",
     "TANF (negated)",
@@ -178,7 +178,7 @@ test("bands take the kit's series colours, and a state's match the federal chart
   const stateChart = chartUnder(/ca state revenue decomposition/i);
   expect(bandFills(stateChart)).toEqual(SERIES.slice(0, 4));
   const state = legendColours(stateChart);
-  expect(state["Net state income tax (after refundable credits)"]).toBe(
+  expect(state["Net state income and use taxes (after refundable credits)"]).toBe(
     federal["Net federal income tax (after refundable credits)"],
   );
   expect(state["State benefits other than TANF (negated)"]).toBe(
@@ -237,7 +237,7 @@ test("bands that touch never share a colour, and each band draws an edge between
   const swatches = legendColours(chart);
   expect(
     [
-      "Net state income tax (after refundable credits)",
+      "Net state income and use taxes (after refundable credits)",
       "TANF (negated)",
       "State benefits other than TANF (negated)",
       "State health coverage (negated)",

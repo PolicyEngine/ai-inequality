@@ -175,7 +175,7 @@ a.stat-box {
 }
 
 a.stat-box:hover .stat-source {
-  color: var(--color-teal-500);
+  color: var(--color-teal-800);
 }
 
 /* Responsive */

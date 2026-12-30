@@ -10,7 +10,7 @@ import {
 } from "recharts";
 import { Tooltip } from "./Tooltip";
 
-import { billions } from "./billions";
+import { billions, moneyAxis } from "./billions";
 import {
   AXIS_STYLE,
   COMPARISON_DASH,
@@ -89,7 +89,7 @@ export default function LinePanel({
         <YAxis
           ticks={ticks}
           domain={[ticks[0], ticks[ticks.length - 1]]}
-          tickFormatter={formatAmount}
+          tickFormatter={moneyAxis(ticks, { grouping: true })}
           tick={AXIS_STYLE}
           axisLine={false}
           tickLine={false}
