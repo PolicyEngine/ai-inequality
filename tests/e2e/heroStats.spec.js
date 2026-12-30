@@ -196,3 +196,21 @@ for (const viewport of VIEWPORTS) {
     }
   });
 }
+
+test("the UK jobs card names its scenario and keeps its source legible on hover", async ({
+  page,
+}) => {
+  await serveUkStudyPath(page);
+  await page.goto(UK_PATH);
+  const jobs = page.locator(".hero-stats .stat-box").filter({ hasText: "3.9m" });
+  await expect(jobs.locator(".stat-label")).toContainText(
+    "Technological Opportunities scenario",
+  );
+  await jobs.hover();
+  await jobs.evaluate(async (card) => {
+    await Promise.all(card.getAnimations({ subtree: true }).map((a) => a.finished));
+  });
+  const cards = await page.evaluate(measureCards);
+  const jobsCard = cards.find((card) => card.value.text === "3.9m");
+  expect(jobsCard.source.contrast).toBeGreaterThanOrEqual(MIN_CONTRAST);
+});
