@@ -192,14 +192,18 @@ test("the UK revenue view prices its deciles in pounds and names what moves its 
 test("only the percentage view leaves out deciles without a percentage", () => {
   // compute_decile_impacts writes no percentage change for a decile whose
   // baseline mean net income is zero or less.
-  const data = withoutHealthTanf(structuredClone(sweepData));
+  const data = withTotals(withoutHealthTanf(structuredClone(sweepData)));
   for (const scenario of data.metadata.baseline_facts.decile_impacts
     .scenarios) {
     scenario.deciles[0].pct_change = null;
     scenario.deciles[1].pct_change = null;
   }
   const bounds = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect")
-    .mockReturnValue(new DOMRect(0, 0, 900, 400));
+    .mockImplementation(function () {
+      return this.classList.contains("recharts-responsive-container")
+        ? new DOMRect(0, 0, 900, 400)
+        : new DOMRect();
+    });
   render(
     <MemoryRouter>
       <ShiftSweep sweepData={data} />
