@@ -124,7 +124,7 @@ NAMED_SERIES = {
     "gov.ssa.nawi": "National average wage index",
     "gov.usda.snap.uprating": "SNAP (CPI-U)",
     "gov.hhs.uprating": "Head Start spending (CPI-U)",
-    "gov.hhs.fpg_uprating": "Federal poverty guidelines (CPI-U)",
+    "gov.hhs.fpg_uprating": "Prior-year CPI-U (poverty guidelines and state amounts)",
     "gov.aca.benchmark_premium_uprating": "ACA benchmark premium",
     "calibration.gov.census.populations.total": "Population",
     "calibration.gov.cbo.social_security": "CBO Social Security benefits",

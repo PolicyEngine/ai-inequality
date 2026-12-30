@@ -164,7 +164,7 @@ export const UPRATING_CARDS = [
       "CPI-U less food and energy",
       "SNAP (CPI-U)",
       "Head Start spending (CPI-U)",
-      "Federal poverty guidelines (CPI-U)",
+      "Prior-year CPI-U (poverty guidelines and state amounts)",
     ),
     description:
       "PolicyEngine-US grows the federal poverty guidelines, SNAP, WIC and school meal amounts, the federal Medicaid long-term care limits on home equity and on what a spouse at home keeps, and several state and city tax amounts with CPI-U. It grows many other household expenses, assets and debts, such as electricity, mortgage interest, auto loans and bank balances, with the same index. It grows rent before housing assistance, child care, tuition, and water and phone bills with CPI-U excluding food and energy.",
