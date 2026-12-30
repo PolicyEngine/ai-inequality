@@ -1,3 +1,7 @@
+export function percentTick(value) {
+  return `${Number((value * 100).toFixed(10))}%`;
+}
+
 export function snap125(value) {
   if (value <= 0 || !Number.isFinite(value)) return 1;
 
