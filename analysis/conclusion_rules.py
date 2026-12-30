@@ -808,7 +808,8 @@ def rapid_raises_revenue(n):
         met = every([met, None if interval is None else clear_direction(interval) == "rises"])
     return _result(
         "rapid_raises_revenue", "scenarios", "Rapid with the forecast shift raises net revenue",
-        "above zero", "New first finding", met, headline=main,
+        "the change and its 95% interval, where computed, are both above zero",
+        "New first finding", met, headline=main,
         numbers=numbers, missing=missing,
     )
 
@@ -999,15 +1000,21 @@ def changed_signs(published, bridge, new):
 
 
 def depends_on_self_employment(found, test):
-    """Rules whose complete verdicts differ between the run and the test.
-
-    The test holds fewer files than the run, so rules it can't answer are left out.
-    """
+    """Rules whose complete verdicts differ between the run and the test."""
     verdicts = {r.key: r.verdict for r in test if r.verdict != INCOMPLETE}
     return [
         {"key": r.key, "conclusion": r.conclusion, "met": r.verdict == KEEP,
          "met_in_test": verdicts[r.key] == KEEP}
         for r in found if r.verdict != INCOMPLETE and verdicts.get(r.key, r.verdict) != r.verdict
+    ]
+
+
+def self_employment_untested(found, test):
+    """Rules the run answers but the scaled copy cannot."""
+    missing = {r.key: r.missing for r in test if r.verdict == INCOMPLETE}
+    return [
+        {"key": r.key, "conclusion": r.conclusion, "missing": missing[r.key]}
+        for r in found if r.verdict != INCOMPLETE and r.key in missing
     ]
 
 
@@ -1021,7 +1028,7 @@ def _short(value):
     return str(value)
 
 
-def report(found, signs=(), depends=()):
+def report(found, signs=(), depends=(), untested=()):
     """Every result in lines, changed sentences first."""
     order = (CHANGE, INCOMPLETE, KEEP)
     lines = []
@@ -1046,6 +1053,8 @@ def report(found, signs=(), depends=()):
         lines.append(
             f"DEPENDS    {rule['key']}: say that the result depends on self-employment income"
         )
+    for rule in untested:
+        lines.append(f"UNTESTED   {rule['key']}: missing: {'; '.join(rule['missing'])}")
     counts = {v: sum(r.verdict == v for r in found) for v in (KEEP, CHANGE, INCOMPLETE)}
     lines.append(", ".join(f"{count} {verdict}" for verdict, count in counts.items()))
     return "\n".join(lines)
@@ -1062,24 +1071,26 @@ def main(argv=None):
     run, bridge = Place(args.run), args.bridge and Place(args.bridge)
     published = args.published and Place(args.published)
     found = results(run, bridge, published)
-    signs, depends = [], []
+    signs, depends, untested = [], [], []
     if args.self_employment:
         test = Place(args.self_employment)
         for path in (SWEEP, SCENARIOS):
             _check_settings(path, run.read(path), test.read(path), "self-employment")
-        depends = depends_on_self_employment(found, results(test))
+        tested = results(test, bridge, published)
+        depends = depends_on_self_employment(found, tested)
+        untested = self_employment_untested(found, tested)
     if args.published:
         signs = changed_signs(
             results(published), results(bridge) if bridge else [], found
         )
     print(f"{run.stamp(SWEEP)}\n{run.stamp(SCENARIOS)}\n")
-    print(report(found, signs, depends))
+    print(report(found, signs, depends, untested))
     if args.json:
         with open(args.json, "w", encoding="utf-8") as handle:
             json.dump(
                 {"limits": LIMITS, "stamps": [run.stamp(SWEEP), run.stamp(SCENARIOS)],
                  "results": [asdict(r) for r in found], "changed_signs": signs,
-                 "depends_on_self_employment": depends},
+                 "depends_on_self_employment": depends, "self_employment_untested": untested},
                 handle, indent=2,
             )
     # 1 while a rule still lacks a result. A changed conclusion isn't an error.
