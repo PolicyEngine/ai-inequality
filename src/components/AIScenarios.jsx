@@ -179,7 +179,7 @@ function TiltCostChart({ scenarios }) {
   return (
     <>
       <h3 className="analysis-chart-title">
-        Revenue gain, with and without the tilt toward capital
+        Revenue gain with proportional wage changes, with and without the tilt toward capital
       </h3>
       <ResponsiveContainer id="chart-tilt-cost" width="100%" height={320}>
         <BarChart data={data} margin={TILT_COST_MARGIN}>
@@ -400,7 +400,7 @@ function CapitalScopeTable({ scenarios, scopeRows }) {
     <div className="ai-scenarios-scope">
       <h3 className="analysis-chart-title" id={headingId}>
         What counts as capital: revenue with and without retirement
-        distributions
+        distributions, with proportional wage changes
       </h3>
       {/* On a phone the table scrolls inside this box instead of widening the
           page. The box takes focus so a keyboard can scroll it too. */}
