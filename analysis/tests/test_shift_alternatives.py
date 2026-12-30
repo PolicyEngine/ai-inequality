@@ -362,6 +362,7 @@ def test_each_row_holds_its_own_change(inputs):
     base["constants"]["totals"]["labor_income"][alt.WAGE] = 9e12
     before = base["levels"][0]["components"][TAX]
     base["levels"][1]["components"][TAX] = before - 50e9
+    base["levels"][1]["components"]["employer_social_security_tax"] -= 50e9
     for i, (_, unit) in enumerate(inputs[1:], 1):
         unit["constants"] = deepcopy(base["constants"])
         unit["levels"][0]["components"][TAX] = before - i * 1e9

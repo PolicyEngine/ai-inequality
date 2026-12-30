@@ -74,7 +74,9 @@ def scenario_units():
         for index, (key, (scenario, scope)) in enumerate(runner.keys(grid).items()):
             revenue = dict(level["components"], additional_medicare_tax=123456789 * index)
             revenue["employee_medicare_tax"] = 4e9 - revenue["additional_medicare_tax"]
-            programs = {k: revenue.get(k, 1) for k in [*ai.transfers.AGGREGATES, "snap", "chip"]}
+            programs = {k: revenue.get(k, 1) for k in [
+                *ai.transfers.AGGREGATES, "snap", "ssi", "tanf", "wic", "chip"
+            ]}
             programs["chip"] = 1e9 * (price or 0.22)
             sums = dict(program_totals=programs, metrics=level["results"], revenue=revenue,
                         removed_b=0, flags=complete(upload.MATCH_GROUPS))
@@ -85,8 +87,20 @@ def scenario_units():
                             wages=complete(upload.WAGES))
                 if compute_ai_scenarios.PASSTHROUGH_VAR not in scope:
                     del sums["shock"]["passthrough_parts"]
+                sums["shock"].update(
+                    labor_power_change=0,
+                    shocked_positive_labor=1 + scenario.labor_growth,
+                    shocked_positive_capital=1 + scenario.effective_capital_growth,
+                )
                 other.update(counted_once=counted, settings={
                     **complete(upload.SETTINGS), "capital_income_vars": list(scope),
+                    "target_labor_growth": scenario.labor_growth,
+                    "target_capital_growth": scenario.capital_growth,
+                    "effective_capital_growth": scenario.effective_capital_growth,
+                    "inequality_lambda": scenario.inequality_lambda,
+                    "labor_crossover_income": ai._crossover(
+                        scenario.labor_growth, scenario.inequality_lambda, 0
+                    ),
                     "labor_income_vars": list(compute_ai_scenarios.LABOR_INCOME_VARS)})
             else:
                 sums["context"] = complete(upload.BASE_SUMS["context"])
@@ -499,6 +513,10 @@ def test_a_companion_run_shares_the_settings(folder, tmp_path, capsys, study, fi
             unit[field] = constants[field] = 2035
         elif field == "totals":
             constants["totals"]["labor_income"]["employment_income"] *= 1.001
+            if study == "income_shift":
+                unit["baseline_fact_sums"]["positive_labor_income"] = sum(
+                    constants["totals"]["labor_income"].values()
+                )
         elif field == "runtime_packages":
             unit["metadata"]["policyengine_bundle"].setdefault(field, {})["spm-calculator"] = "9.9"
         elif field == "capital_income_vars":

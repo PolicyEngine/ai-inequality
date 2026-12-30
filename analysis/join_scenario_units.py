@@ -21,6 +21,7 @@ from . import compute_ai_scenarios as runner
 from . import compute_transfer_detail as transfers
 from . import scenario_list
 from . import join_units, national_constants, run_scenario_unit, state_groups, upload
+from .ai_scenarios import _crossover
 from .run_record import DIRTY, without_location
 from .run_unit import compare_interval
 
@@ -40,9 +41,8 @@ def check_states(sums, states, repays):
     for name, field in {**fields, "households": "household_weight"}.items():
         count = name == "households"
         total = (sums["metrics"] if count else revenue)[name]
-        gap = abs(sum(s[field] for s in states.values()) - total)
-        if gap > max(0 if count else 1000, abs(total) * 1e-6):
-            raise ValueError(f"states {field} gap {gap:.6g}")
+        if join_units.differs(sum(s[field] for s in states.values()), total, 0 if count else 1000):
+            raise ValueError(f"states {field} gap against {name}")
 
 
 def check_unit(unit, scenario, scope, committed, flags, repays):
@@ -60,7 +60,7 @@ def check_unit(unit, scenario, scope, committed, flags, repays):
     if not required <= meta.keys() or not upload.AI_CONSTANTS.keys() <= constants.keys():
         raise ValueError("incomplete metadata or constants")
     national_constants.require_study(unit, "ai_scenarios")
-    run_scenario_unit.normalization(constants, scenario)
+    normalization = run_scenario_unit.normalization(constants, scenario)
     if unit["checkpoint_key"] != run_scenario_unit.checkpoint(unit["key"], scenario, scope):
         raise ValueError("checkpoint key differs")
     if meta["year"] != unit["year"] or any(not meta.get(k) for k in join_units.REQUIRED):
@@ -104,8 +104,27 @@ def check_unit(unit, scenario, scope, committed, flags, repays):
         raise ValueError("; ".join(problems))
     if sorted(s for g in unit["groups"] for s in g["states"]) != sorted(state_groups.STATES):
         raise ValueError("groups must cover each state once")
-    check_states(unit["sums"], unit["other"]["states"], repays)
-    totals = unit["sums"]["program_totals"]
+    sums, other = unit["sums"], unit["other"]
+    if scenario:
+        growth, lam = scenario.labor_growth, scenario.inequality_lambda
+        expected = {
+            "target_labor_growth": growth,
+            "target_capital_growth": scenario.capital_growth,
+            "effective_capital_growth": scenario.effective_capital_growth,
+            "inequality_lambda": lam,
+            "labor_crossover_income": _crossover(growth, lam, normalization),
+        }
+        for field, value in expected.items():
+            if settings[field] != value:
+                raise ValueError(f"settings.{field} differs from requested scenario")
+        run_scenario_unit.check_shock(sums["shock"], scenario, normalization)
+    check_states(sums, other["states"], repays)
+    problems = join_units.amount_problems(
+        sums["revenue"], other["states"], sums["metrics"], other["distribution"]
+    )
+    if problems:
+        raise ValueError("; ".join(problems))
+    totals = sums["program_totals"]
     if scenario is None:
         required = set(transfers.AGGREGATES)
         for name in upload.PROGRAM_LISTS:
@@ -114,10 +133,15 @@ def check_unit(unit, scenario, scope, committed, flags, repays):
             raise ValueError("program_totals lacks a program or aggregate")
     if any(value is None for value in totals.values()):
         raise ValueError("program_totals holds a null amount")
-    for name in ("household_benefits", "household_refundable_tax_credits"):
-        amount = unit["sums"]["revenue"][name]
-        if name not in totals or abs(totals[name] - amount) > max(1000, abs(amount) * 1e-6):
+    for name in ("household_benefits", "household_refundable_tax_credits",
+                 "snap", "ssi", "tanf", "wic", "household_net_income"):
+        if name not in totals or join_units.differs(totals[name], sums["revenue"][name]):
             raise ValueError(f"program_totals.{name} differs from revenue")
+    health = "household_net_income_including_health_benefits"
+    if health not in totals or join_units.differs(
+        totals[health], sums["metrics"]["net_income_including_health_benefits_total"]
+    ):
+        raise ValueError(f"program_totals.{health} differs from metrics")
 
 
 def check_baseline(base, committed=True):
@@ -182,6 +206,11 @@ def _join(saved, units, committed):
         try:
             if scenario:
                 check_unit(by_key[key], scenario, scope, committed, flags, repays)
+                problems = join_units.weight_problems(
+                    by_key[key]["other"]["states"], base["other"]["states"]
+                )
+                if problems:
+                    raise ValueError("; ".join(problems))
                 totals = by_key[key]["sums"]["program_totals"]
                 if totals.keys() != base["sums"]["program_totals"].keys():
                     raise ValueError("program_totals names differ from baseline")
