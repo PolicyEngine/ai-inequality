@@ -365,7 +365,7 @@ def test_the_report_names_each_step():
     assert "reproduces every published value" in text
     assert (
         "| Published | Reproduction gap | Medicaid priced at baseline | Head Start left out "
-        "| Stored labor inputs | TANF counted once | Health coverage | Rerun |\n"
+        "| All labor inputs moved | TANF counted once | Health coverage | Rerun |\n"
         "|---:|---:|---:|---:|---:|---:|---:|---:|"
     ) in text
     assert "| -135.30 | +0.00 | +0.00 | +5.30 | +0.80 | +0.20 | -66.20 | -195.20 |" in text
@@ -373,15 +373,15 @@ def test_the_report_names_each_step():
     assert "| Net Gini with health benefits | 0.4520 | +0.0000 | -0.0018 | +0.0036 | -0.0001 | 0.4537 |" in text
     assert (
         "| Field | Published configuration | Medicaid priced at baseline | Head Start left out "
-        "| Stored labor inputs | Rerun |\n|---|---:|---:|---:|---:|---:|"
+        "| All labor inputs moved | Rerun |\n|---|---:|---:|---:|---:|---:|"
     ) in text
     assert text.count(
         "| Measure | Published | Reproduction gap | Medicaid priced at baseline | Head Start left out "
-        "| Stored labor inputs | Rerun |\n|---|---:|---:|---:|---:|---:|---:|"
+        "| All labor inputs moved | Rerun |\n|---|---:|---:|---:|---:|---:|---:|"
     ) == 2
     assert (
         "| Decile | Published | Reproduction gap | Medicaid priced at baseline | Head Start left out "
-        "| Stored labor inputs | Rerun |\n|---:|---:|---:|---:|---:|---:|---:|"
+        "| All labor inputs moved | Rerun |\n|---:|---:|---:|---:|---:|---:|---:|"
     ) in text
     assert "It doesn't compare the deciles" in text
     published, runs, rerun = _runs()
@@ -478,6 +478,34 @@ def test_the_published_shift_sets_the_built_labor_variable_alone():
     assert values.tolist() == [1.0, 2.5]
 
 
+def test_the_published_cut_leaves_service_business_income_and_losses():
+    # The baseline defines service-business income and tips, and the cut reads neither.
+    class Series(np.ndarray):
+        weights = np.array([2.0, 3.0])
+
+    income = {
+        "employment_income": [100.0, 0.0],
+        "self_employment_income": [40.0, -8.0],
+        "sstb_self_employment_income": [60.0, 10.0],
+        "tip_income": [5.0, 0.0],
+    }
+    baseline = types.SimpleNamespace(
+        tax_benefit_system=types.SimpleNamespace(variables=income),
+        calculate=lambda variable, period: np.array(income[variable]).view(Series),
+    )
+    inputs = {}
+    branch = types.SimpleNamespace(
+        set_input=lambda variable, year, values: inputs.update({variable: values.tolist()})
+    )
+    cuts = diagnose._published_cut_labor(baseline, branch, 2026, 0.25)
+    assert inputs == {"employment_income": [75.0, 0.0], "self_employment_income": [30.0, -8.0]}
+    assert {variable: cut.tolist() for variable, (cut, _) in cuts.items()} == {
+        "employment_income": [25.0, 0.0],
+        "self_employment_income": [10.0, 0.0],
+    }
+    assert all(weights.tolist() == [2.0, 3.0] for _, weights in cuts.values())
+
+
 def test_the_report_reads_main_before_this_sweep_by_default(monkeypatch, tmp_path):
     published, runs, rerun = _runs()
     refs = []
@@ -489,6 +517,17 @@ def test_the_report_reads_main_before_this_sweep_by_default(monkeypatch, tmp_pat
         paths.append(str(path))
     diagnose.main(["report", *paths])
     assert refs == ["a78aa979a05d5be3028324ff2cc8fe0fd72ed346"]
+
+
+def _stand_in_shift(monkeypatch):
+    """Stand-ins for the two modules a configuration changes, whichever tests ran before."""
+    _stand_in(monkeypatch, "labor_capital_shift", cut_labor=object())
+    _stand_in(
+        monkeypatch,
+        "compute_shift_sweep",
+        LABOR_VARS=("wages",),
+        SHIFT_SWEEP_DESCRIPTION="today's",
+    )
 
 
 def _stand_in(monkeypatch, module, **attributes):
@@ -560,10 +599,16 @@ def test_each_configuration_prices_medicaid_as_its_code_did():
 
 
 def test_the_configurations_route_and_count_medicaid_pricing(monkeypatch):
-    from analysis import health_tanf, policyengine_runtime
+    from analysis import health_tanf, labor_inputs, policyengine_runtime, run_record
 
-    shift = _stand_in(monkeypatch, "labor_capital_shift", set_labor_income=object())
-    setter, excluded = shift.set_labor_income, policyengine_runtime.NET_INCOME_EXCLUDED_BENEFITS
+    shift = _stand_in(monkeypatch, "labor_capital_shift", cut_labor=object())
+    sweep = _stand_in(
+        monkeypatch,
+        "compute_shift_sweep",
+        LABOR_VARS=labor_inputs.LABOR_VARS,
+        SHIFT_SWEEP_DESCRIPTION="today's",
+    )
+    setter, excluded = shift.cut_labor, policyengine_runtime.NET_INCOME_EXCLUDED_BENEFITS
     priced = []
     baseline_pricing = _baseline_pricing(priced)
     monkeypatch.setattr(health_tanf, "price_medicaid_at_baseline", baseline_pricing)
@@ -573,21 +618,29 @@ def test_the_configurations_route_and_count_medicaid_pricing(monkeypatch):
         assert branch.known == []
         assert record["medicaid_pricing_calls"] == _pricing_calls("own_enrollees")
         assert policyengine_runtime.NET_INCOME_EXCLUDED_BENEFITS == ()
-        assert shift.set_labor_income is diagnose._set_built_labor_income_only
+        assert shift.cut_labor is diagnose._published_cut_labor
+        # The run totals and records the two inputs that the published shift cut.
+        published = ("employment_income", "self_employment_income")
+        assert sweep.LABOR_VARS == published
+        assert "specified service businesses, tips" in sweep.SHIFT_SWEEP_DESCRIPTION
+        assert "stay at their baseline values" in sweep.SHIFT_SWEEP_DESCRIPTION
+        assert run_record.run_record({})["labor_income_vars"] == list(published)
     assert priced == []
     for name in ("medicaid_at_baseline", "head_start_excluded"):
         with diagnose.configuration(name) as record:
             health_tanf.price_medicaid_at_baseline(FakeBranch(), [1.0], 2026)
             health_tanf.price_medicaid_at_baseline(FakeBranch(), [1.0], 2026)
             assert record["medicaid_pricing_calls"] == _pricing_calls("baseline", 2)
-            assert shift.set_labor_income is diagnose._set_built_labor_income_only
+            assert shift.cut_labor is diagnose._published_cut_labor
             assert policyengine_runtime.NET_INCOME_EXCLUDED_BENEFITS == (
                 () if name == "medicaid_at_baseline" else excluded
             )
     assert priced == [2026] * 4
     assert health_tanf.price_medicaid_at_baseline is baseline_pricing
     assert policyengine_runtime.NET_INCOME_EXCLUDED_BENEFITS == excluded
-    assert shift.set_labor_income is setter
+    assert shift.cut_labor is setter
+    assert sweep.LABOR_VARS == run_record.LABOR_VARS == labor_inputs.LABOR_VARS
+    assert sweep.SHIFT_SWEEP_DESCRIPTION == "today's"
 
 
 def test_a_baseline_pricing_that_sets_nothing_counts_as_own_enrollees(monkeypatch):
@@ -595,7 +648,7 @@ def test_a_baseline_pricing_that_sets_nothing_counts_as_own_enrollees(monkeypatc
     # that leaves the denominator unset shows up as the wrong kind of call.
     from analysis import health_tanf
 
-    _stand_in(monkeypatch, "labor_capital_shift", set_labor_income=object())
+    _stand_in_shift(monkeypatch)
     monkeypatch.setattr(health_tanf, "price_medicaid_at_baseline", lambda branch, denominator, year: None)
     with diagnose.configuration("medicaid_at_baseline") as record:
         health_tanf.price_medicaid_at_baseline(FakeBranch(), [1.0], 2026)
@@ -608,7 +661,7 @@ def test_a_branch_that_held_a_denominator_before_pricing_counts_as_other(monkeyp
     # over the branch's own enrollees, so the count flags it.
     from analysis import health_tanf
 
-    _stand_in(monkeypatch, "labor_capital_shift", set_labor_income=object())
+    _stand_in_shift(monkeypatch)
     monkeypatch.setattr(health_tanf, "price_medicaid_at_baseline", _baseline_pricing([]))
     for name in diagnose.RUNS:
         with diagnose.configuration(name) as record:
@@ -625,7 +678,7 @@ def test_a_branch_that_held_a_denominator_before_pricing_counts_as_other(monkeyp
 def test_a_pricing_that_stores_another_denominator_counts_as_other(monkeypatch):
     from analysis import health_tanf
 
-    _stand_in(monkeypatch, "labor_capital_shift", set_labor_income=object())
+    _stand_in_shift(monkeypatch)
     monkeypatch.setattr(health_tanf, "price_medicaid_at_baseline", _baseline_pricing([], scale=2.0))
     with diagnose.configuration("medicaid_at_baseline") as record:
         health_tanf.price_medicaid_at_baseline(FakeBranch(), [1.0, 3.0], 2026)
@@ -640,7 +693,7 @@ def test_a_pricing_that_stores_another_denominator_counts_as_other(monkeypatch):
 def test_run_records_how_the_sweep_priced_medicaid(monkeypatch, tmp_path):
     from analysis import health_tanf
 
-    _stand_in(monkeypatch, "labor_capital_shift", set_labor_income=object())
+    _stand_in_shift(monkeypatch)
     monkeypatch.setattr(health_tanf, "price_medicaid_at_baseline", _baseline_pricing([]))
 
     def run_shift_sweep(shift_levels, microdata_output_dir):
@@ -650,7 +703,10 @@ def test_run_records_how_the_sweep_priced_medicaid(monkeypatch, tmp_path):
                 health_tanf.price_medicaid_at_baseline(FakeBranch(), [1.0], 2026)
         return {"metadata": {}, "scenarios": [{"shift_pct": 0}, {"shift_pct": 10}]}
 
-    _stand_in(monkeypatch, "compute_shift_sweep", run_shift_sweep=run_shift_sweep)
+    _stand_in(
+        monkeypatch, "compute_shift_sweep", run_shift_sweep=run_shift_sweep, LABOR_VARS=("wages",),
+        SHIFT_SWEEP_DESCRIPTION="today's",
+    )
     _stand_in(monkeypatch, "compute_decile_impacts", decile_impacts=lambda folder: {"scenarios": []})
     for name in diagnose.RUNS:
         out = tmp_path / f"{name}.json"
@@ -685,14 +741,14 @@ def test_the_configurations_put_back_what_the_published_code_did():
     from analysis import health_tanf, labor_capital_shift, policyengine_runtime
 
     pricing = health_tanf.price_medicaid_at_baseline
-    excluded, setter = policyengine_runtime.NET_INCOME_EXCLUDED_BENEFITS, labor_capital_shift.set_labor_income
+    excluded, cut = policyengine_runtime.NET_INCOME_EXCLUDED_BENEFITS, labor_capital_shift.cut_labor
     for name in diagnose.RUNS:
         with diagnose.configuration(name):
             assert health_tanf.price_medicaid_at_baseline is not pricing
-            assert labor_capital_shift.set_labor_income is diagnose._set_built_labor_income_only
+            assert labor_capital_shift.cut_labor is diagnose._published_cut_labor
     assert health_tanf.price_medicaid_at_baseline is pricing
     assert policyengine_runtime.NET_INCOME_EXCLUDED_BENEFITS == excluded
-    assert labor_capital_shift.set_labor_income is setter
+    assert labor_capital_shift.cut_labor is cut
 
 
 def test_the_published_pricing_leaves_the_branch_alone():

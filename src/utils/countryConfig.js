@@ -52,7 +52,7 @@ export function countrySearchParams(countryKey, pathname = browserPathname()) {
 // sweep records no check that market income stays the same, so its card
 // claims none.
 export const EXPERIMENT_LIMITS = {
-  us: "Households' total market income stays the same. We don't pass employers' savings on payroll tax to anyone, and we model no behavioral responses.",
+  us: "The US run leaves out self-employment income from specified service businesses, such as law and medical practices. Households' total market income stays the same. We don't pass employers' savings on payroll tax to anyone, and we model no behavioral responses.",
   uk: "We model no behavioural responses.",
 };
 

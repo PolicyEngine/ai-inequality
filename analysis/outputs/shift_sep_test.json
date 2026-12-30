@@ -1,0 +1,106 @@
+{
+  "description": "A test of one known error in the US microdata, on the income shift experiment. The data hold too much in withdrawals from simplified employee pensions (SEPs): PolicyEngine/microcosm#2134. 'as_stored' keeps them; 'sep_withdrawals_cut' cuts them. Both ran on the same model version. The test measures the size of one error and doesn't correct the published results.",
+  "policyengine_us_version": "2.238.11",
+  "year": 2026,
+  "source_sha256": "6496cc4393d4d3c6574f76eca231de5898c803b9067645591fd5c4d3e65aee84",
+  "source_dataset": "https://huggingface.co/datasets/policyengine/populace-us/resolve/931efd6c3015bc8a5b24480608fde9c47ce5d003/releases/microcosm-us-2024-national/populace-us-2024-spm-20260915/populace_us_2024.h5",
+  "packages": {
+    "policyengine": "6.28.5",
+    "policyengine-us": "2.238.11",
+    "policyengine-core": "3.49.25",
+    "spm-calculator": "1.1.0",
+    "microdf-python": "1.3.10"
+  },
+  "runs": {
+    "as_stored": {
+      "run": "https://github.com/PolicyEngine/ai-inequality/actions/runs/50950221638",
+      "run_date": "2026-12-22T02:49:10Z",
+      "analysis_commit": "43841e7517851719fb844c51126ab89167c3f2da",
+      "scenarios": [
+        {
+          "shift_pct": 0,
+          "net_gini": 0.47291498283873845,
+          "net_gini_including_health_benefits": 0.4455916061558967,
+          "market_gini": 0.5878530481974571
+        },
+        {
+          "shift_pct": 10,
+          "net_gini": 0.49357588287844034,
+          "net_gini_including_health_benefits": 0.46487760766233616,
+          "market_gini": 0.6096943044047903
+        },
+        {
+          "shift_pct": 50,
+          "net_gini": 0.5943506744164887,
+          "net_gini_including_health_benefits": 0.5586561132252339,
+          "market_gini": 0.7176310322630544
+        },
+        {
+          "shift_pct": 100,
+          "net_gini": 0.7803272810123039,
+          "net_gini_including_health_benefits": 0.7276145949734686,
+          "market_gini": 0.8957009738868068
+        }
+      ],
+      "decile_pct_change_at_100": {
+        "1": 1.2100915972439674,
+        "2": -25.453386432439252,
+        "3": -31.34425909513966,
+        "4": -40.462567935368824,
+        "5": -52.08716064876844,
+        "6": -49.66167159367366,
+        "7": -42.803211753044266,
+        "8": -37.339330497703415,
+        "9": -22.16854867312078,
+        "10": 58.09831995119672
+      }
+    },
+    "sep_withdrawals_cut": {
+      "run": "https://github.com/PolicyEngine/ai-inequality/actions/runs/50971928168",
+      "run_date": "2026-12-22T05:08:02Z",
+      "analysis_commit": "43841e7517851719fb844c51126ab89167c3f2da",
+      "sep_withdrawals_b": {
+        "as_stored": 321.9,
+        "cut_to": 2.4
+      },
+      "scenarios": [
+        {
+          "shift_pct": 0,
+          "net_gini": 0.4753108032712013,
+          "net_gini_including_health_benefits": 0.446534751090968,
+          "market_gini": 0.5929236963932067
+        },
+        {
+          "shift_pct": 10,
+          "net_gini": 0.49615817212247587,
+          "net_gini_including_health_benefits": 0.46596468242946537,
+          "market_gini": 0.6149026221034556
+        },
+        {
+          "shift_pct": 50,
+          "net_gini": 0.5978237581727068,
+          "net_gini_including_health_benefits": 0.560381937379323,
+          "market_gini": 0.7233898458281783
+        },
+        {
+          "shift_pct": 100,
+          "net_gini": 0.7863153170067713,
+          "net_gini_including_health_benefits": 0.7312811384439446,
+          "market_gini": 0.9026388011467875
+        }
+      ],
+      "decile_pct_change_at_100": {
+        "1": 1.2349026374143923,
+        "2": -24.274636107539916,
+        "3": -31.447136729337398,
+        "4": -38.50895314589228,
+        "5": -51.06956603625423,
+        "6": -52.85260065538127,
+        "7": -44.26632168264844,
+        "8": -39.3308955878607,
+        "9": -21.63400362241086,
+        "10": 57.75127304700891
+      }
+    }
+  }
+}

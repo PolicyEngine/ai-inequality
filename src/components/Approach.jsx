@@ -1,4 +1,9 @@
 import React from "react";
+import growth from "../data/aiScenariosData.json";
+import shifts from "../data/ukShiftSweepData.json";
+
+const growthCount = new Set(growth.scenarios.map((row) => row.name)).size;
+const shiftCount = new Set(shifts.scenarios.map((row) => row.shift_pct)).size;
 
 const Source = ({ href, children }) => (
   <a
@@ -60,10 +65,14 @@ function Approach({ countryKey = "us" }) {
       title: "Proven infrastructure",
       description: (
         <>
-          Used by the UK government, US congressional offices, and leading think
-          tanks. Cited by <Source href="https://www.cbo.gov/">CBO</Source>,{" "}
-          <Source href="https://home.treasury.gov/">Treasury</Source>, and
-          academic researchers.
+          <Source href={`https://www.policyengine.org/${countryKey}/users`}>
+            Government teams, research groups and benefit services
+          </Source>{" "}
+          use PolicyEngine.{" "}
+          <Source href={`https://www.policyengine.org/${countryKey}/citations`}>
+            Legislators and academic researchers
+          </Source>{" "}
+          cite its work.
         </>
       ),
     },
@@ -126,23 +135,20 @@ function Approach({ countryKey = "us" }) {
       <div className="uncertainty-box">
         <h3>Quantifying uncertainty</h3>
         <p>
-          Traditional policy analysis reports only point estimates (e.g.,{" "}
-          {isUK ? "OBR" : "CBO"} baseline forecasts). AI-driven economic change
-          involves profound uncertainty. We model ranges of scenarios to show
-          how policy impacts vary across different AI trajectories.
+          {isUK ? "The OBR" : "CBO"} builds its budget projections on one central economic
+          forecast. AI could take the economy down very different paths, so we
+          run a range of scenarios and show how policy impacts vary across them.
         </p>
         <div className="uncertainty-stats">
           <div className="uncertainty-stat">
-            <div className="uncertainty-value">5+</div>
-            <div className="uncertainty-label">AI economic scenarios modeled</div>
+            <div className="uncertainty-value">{isUK ? shiftCount : growthCount}</div>
+            <div className="uncertainty-label">
+              {isUK ? "Income-shift levels, including today's baseline" : "Growth scenarios"}
+            </div>
           </div>
           <div className="uncertainty-stat">
             <div className="uncertainty-value">10,000+</div>
             <div className="uncertainty-label">Policy parameters encoded</div>
-          </div>
-          <div className="uncertainty-stat">
-            <div className="uncertainty-value">151M</div>
-            <div className="uncertainty-label">Workers simulated</div>
           </div>
         </div>
       </div>

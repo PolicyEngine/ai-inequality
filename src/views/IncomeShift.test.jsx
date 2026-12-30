@@ -14,10 +14,10 @@ function renderIncomeShift(initialEntry = "/income-shift") {
 }
 
 test("renders standalone income-shift page with overview navigation", () => {
-  const positiveCapitalTop01 =
+  const positiveCapitalTop10 =
     incomeDistributionData.capitalBenchmarks.local.find(
       (row) => row.label === "Positive capital income, ranked by market income",
-    ).shares.top01.share;
+    ).shares.top10.share;
 
   renderIncomeShift();
 
@@ -39,7 +39,7 @@ test("renders standalone income-shift page with overview navigation", () => {
     screen.getByText(/positive capital income share/i),
   ).toBeInTheDocument();
   expect(document.body).toHaveTextContent(
-    `${(positiveCapitalTop01 * 100).toFixed(1)}%`,
+    `${(positiveCapitalTop10 * 100).toFixed(1)}%`,
   );
   expect(document.body).toHaveTextContent(
     "We reduce positive employment and self-employment income by 0% to 100% in 10-point steps, then add the same weighted total to positive capital income. We scale every positive amount by one common factor, so each person gains in proportion to the capital income they already receive.",

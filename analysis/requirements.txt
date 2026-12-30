@@ -1,9 +1,15 @@
-# Pinned to the generated website exports in src/data/*.json.
+# The runtime of the older website exports, incomeDistributionData.json and
+# ukShiftSweepData.json in src/data. Their metadata records it.
+# capitalDoublingData.json is older still and records no runtime. The 2026 US income-shift sweep uses
+# requirements-shift-sweep.txt, and the 2030 AI scenarios (ai_scenarios.json)
+# use policyengine 5.0.1, policyengine-core 3.30.3, spm-calculator 0.3.1 and
+# policyengine-us 1.764.6 at commit 92e6052.
 policyengine==4.4.4
 policyengine-us==1.691.3
 policyengine-uk==2.88.14
 policyengine-us-data==1.113.1
 pandas>=2.0.0
+openpyxl
 numpy
 plotly>=5.0.0
 pytest

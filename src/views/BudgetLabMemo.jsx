@@ -23,6 +23,8 @@ function BudgetLabMemo() {
           >
             Interactive version of this analysis
           </Link>
+          {" · "}
+          <Link to="/changelog">Changelog</Link>
         </nav>
         <ReactMarkdown remarkPlugins={[remarkGfm]}>
           {memoMarkdown}

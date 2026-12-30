@@ -1,6 +1,8 @@
 import React from "react";
 import defaultIncomeDistributionData from "../data/incomeDistributionData.json";
 import defaultSweepData from "../data/shiftSweepData.json";
+import { dataLabel, policyEngineLabel } from "../utils/modelMetadata";
+import { showsTopOnePercent } from "../utils/topShares";
 
 function formatPercent(value) {
   return value == null ? "-" : `${(value * 100).toFixed(1)}%`;
@@ -13,6 +15,7 @@ function positiveCapitalShares(sweepData, incomeDistributionData) {
       top10: baselineFacts.positive_capital_top_10_share,
       top1: baselineFacts.positive_capital_top_1_share,
       top01: baselineFacts.positive_capital_top_0_1_share,
+      fromOtherRun: false,
     };
   }
 
@@ -25,7 +28,30 @@ function positiveCapitalShares(sweepData, incomeDistributionData) {
     top10: positiveCapitalBenchmark?.shares?.top10?.share,
     top1: positiveCapitalBenchmark?.shares?.top1?.share,
     top01: positiveCapitalBenchmark?.shares?.top01?.share,
+    fromOtherRun: positiveCapitalBenchmark != null,
   };
+}
+
+// When the sweep records no positive capital income shares, the column comes
+// from incomeDistributionData's run, so the table names both runs.
+export function otherRunNote(sweepData, incomeDistributionData) {
+  if (!positiveCapitalShares(sweepData, incomeDistributionData).fromOtherRun) {
+    return null;
+  }
+  const source = incomeDistributionData?.source;
+  if (!source) {
+    return "The positive capital income column comes from an earlier run than the market and net income columns.";
+  }
+  const sweepMetadata = sweepData.metadata ?? {};
+  const sweepRun = [policyEngineLabel(sweepMetadata), dataLabel(sweepMetadata)]
+    .filter(Boolean)
+    .join(" on ");
+  // The earlier run's data has no label a page may show.
+  const otherRun = [
+    policyEngineLabel(source),
+    dataLabel(source) ?? "PolicyEngine's earlier US microdata",
+  ].join(" on ");
+  return `The market and net income columns come from the shift experiment's run, ${sweepRun}. The positive capital income column comes from an earlier run, ${otherRun}.`;
 }
 
 function groupsForSweep(sweepData, incomeDistributionData) {
@@ -37,7 +63,7 @@ function groupsForSweep(sweepData, incomeDistributionData) {
     incomeDistributionData,
   );
 
-  return [
+  const groups = [
     {
       label: "Top 10%",
       market: baselineScenario?.market_top_10_share,
@@ -57,6 +83,7 @@ function groupsForSweep(sweepData, incomeDistributionData) {
       capital: capitalShares.top01,
     },
   ];
+  return showsTopOnePercent(sweepData.metadata) ? groups : groups.slice(0, 1);
 }
 
 function BaselineDistributionSummary({
@@ -64,6 +91,7 @@ function BaselineDistributionSummary({
   incomeDistributionData = defaultIncomeDistributionData,
 }) {
   const topGroups = groupsForSweep(sweepData, incomeDistributionData);
+  const runNote = otherRunNote(sweepData, incomeDistributionData);
 
   return (
     <div
@@ -76,10 +104,11 @@ function BaselineDistributionSummary({
           Before the experiment, positive capital income is already much more
           concentrated than market or net income. The market and positive
           capital income columns rank households by baseline market income, and
-          the net income column ranks them by net income. Positive capital
-          income sets losses to zero to match the amount shifted in the
-          experiment.
+          the net income column ranks them by net income. We set capital losses
+          to zero because the shift adds income in proportion to positive
+          capital income.
         </p>
+        {runNote && <p className="analysis-metadata">{runNote}</p>}
       </div>
 
       <div className="baseline-distribution-table-wrap">

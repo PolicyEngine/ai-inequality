@@ -1,0 +1,536 @@
+{
+  "what": "The memo's scenarios rerun on other versions of the microdata with the same model. Sensitivity tests, not corrected data.",
+  "policyengine_us": "1.764.6",
+  "analysis_commit": "a4a623e38b1c1b6d8a84b7201a685c7812b668da",
+  "fix_patch_sha256": "3b5575db7e258daaf0a5f9307502ef51aea09ab43e8b032c7c1664fffe4960eb",
+  "cloud_commit": "9ef54bc22c30c7cf78c94e0ec148dd12f09b3eed",
+  "run": "https://github.com/PolicyEngine/ai-inequality/actions/runs/51091651917",
+  "code_note": "The run used analysis_commit with .github/ai-scenarios-rerun/fix.patch from cloud_commit applied. analysis_commit alone gives other results.",
+  "later_build": {
+    "build": "populace-us-2024-3b3de63-5f8ee819d241-20261216T170247Z",
+    "run": "https://github.com/PolicyEngine/ai-inequality/actions/runs/51091651917",
+    "source_sha256": "23f749c812fca2c4674a51ec82d9e03c223816d26f72f3617f3856d602647f08",
+    "baseline_spm_poverty_rate": 0.1218629353294212,
+    "scenarios": [
+      {
+        "label": "Slow / shares fixed",
+        "total_rev_change_b": 49.76838546122876,
+        "spm_poverty_change_points": -0.08022757414068854
+      },
+      {
+        "label": "Slow / compressive",
+        "total_rev_change_b": 6.062320198513748,
+        "spm_poverty_change_points": -0.097338544203171
+      },
+      {
+        "label": "Slow / proportional",
+        "total_rev_change_b": 9.672115134392364,
+        "spm_poverty_change_points": 0.026635221236305517
+      },
+      {
+        "label": "Slow / expansive",
+        "total_rev_change_b": 13.284455329062759,
+        "spm_poverty_change_points": 0.13097418305137304
+      },
+      {
+        "label": "Moderate / shares fixed",
+        "total_rev_change_b": 303.0075092529343,
+        "spm_poverty_change_points": -0.48396873582769867
+      },
+      {
+        "label": "Moderate / compressive",
+        "total_rev_change_b": 157.7993567599328,
+        "spm_poverty_change_points": -0.9307477697537314
+      },
+      {
+        "label": "Moderate / proportional",
+        "total_rev_change_b": 178.7401903688163,
+        "spm_poverty_change_points": -0.15906486174808304
+      },
+      {
+        "label": "Moderate / expansive",
+        "total_rev_change_b": 201.57510832911004,
+        "spm_poverty_change_points": 0.5550556757819445
+      },
+      {
+        "label": "Rapid / shares fixed",
+        "total_rev_change_b": 607.3591963874733,
+        "spm_poverty_change_points": -0.9913811242424214
+      },
+      {
+        "label": "Rapid / compressive",
+        "total_rev_change_b": 267.01154797429655,
+        "spm_poverty_change_points": -1.6029241217931394
+      },
+      {
+        "label": "Rapid / proportional",
+        "total_rev_change_b": 307.54118006495565,
+        "spm_poverty_change_points": -0.17385826003971927
+      },
+      {
+        "label": "Rapid / expansive",
+        "total_rev_change_b": 353.92357091810607,
+        "spm_poverty_change_points": 1.5021434220202565
+      }
+    ],
+    "income_2024_b": {
+      "run": "https://github.com/PolicyEngine/ai-inequality/actions/runs/51006054996",
+      "what": "weighted positive amounts",
+      "long_term_capital_gains": {
+        "july": 1087.4,
+        "dec16": 1340.0
+      },
+      "rental_income": {
+        "july": 151.0,
+        "dec16": 410.0
+      }
+    },
+    "budget_lab_accounting_rapid_expansive_b": {
+      "july": 346.5949373724526,
+      "dec16": 376.22184792382103,
+      "theirs": 289.75352083435655,
+      "period": "full-year 2030 tax"
+    },
+    "baseline_capital_income_2030_t": {
+      "july": 5.2694064734772015,
+      "dec16": 5.975477135916186
+    },
+    "scaled_to_july": {
+      "what": "The later build with rental income, long-term capital gains or both multiplied by one factor so the 2024 net total equals the July build's. Weights and every other amount are unchanged. A sensitivity test, not corrected data.",
+      "run": "https://github.com/PolicyEngine/ai-inequality/actions/runs/51091651917",
+      "rent": {
+        "scaled_2024_net_b": {
+          "rental_income": {
+            "before_b": 271.888305,
+            "factor": 0.339478,
+            "after_b": 92.3
+          }
+        },
+        "baseline_spm_poverty_rate": 0.1201861245849476,
+        "budget_lab_accounting_rapid_expansive_b": 355.9585356774566,
+        "scenarios": [
+          {
+            "label": "Rapid / proportional",
+            "total_rev_change_b": 283.9049254383775,
+            "spm_poverty_change_points": -0.1610991073055637
+          },
+          {
+            "label": "Rapid / compressive",
+            "total_rev_change_b": 243.2587401446051,
+            "spm_poverty_change_points": -1.6151252912354586
+          },
+          {
+            "label": "Rapid / expansive",
+            "total_rev_change_b": 330.44305342188227,
+            "spm_poverty_change_points": 1.5244656544126989
+          },
+          {
+            "label": "Moderate / proportional",
+            "total_rev_change_b": 168.02673957457708,
+            "spm_poverty_change_points": -0.15401456496164923
+          },
+          {
+            "label": "Slow / proportional",
+            "total_rev_change_b": 7.084761789339859,
+            "spm_poverty_change_points": 0.027730169979792163
+          }
+        ],
+        "budget_lab_accounting_rapid_b": {
+          "compressive": 274.9220067468208,
+          "proportional": 313.1448502431417,
+          "expansive": 355.9585356774566
+        },
+        "budget_lab_accounting_rapid_parts_b": {
+          "compressive": {
+            "iit_net": 135.02376182364347,
+            "payroll": 65.45407773526202,
+            "cit": 74.4441671879153
+          },
+          "proportional": {
+            "iit_net": 231.38872824855036,
+            "payroll": 7.311954806676026,
+            "cit": 74.4441671879153
+          },
+          "expansive": {
+            "iit_net": 337.962810534945,
+            "payroll": -56.44844204540368,
+            "cit": 74.4441671879153
+          }
+        }
+      },
+      "gains": {
+        "scaled_2024_net_b": {
+          "long_term_capital_gains_before_response": {
+            "before_b": 1339.752497,
+            "factor": 0.811642,
+            "after_b": 1087.4
+          }
+        },
+        "baseline_spm_poverty_rate": 0.12235708321449618,
+        "budget_lab_accounting_rapid_expansive_b": 364.97547579873486,
+        "scenarios": [
+          {
+            "label": "Rapid / proportional",
+            "total_rev_change_b": 293.83577978996595,
+            "spm_poverty_change_points": -0.15183110900822694
+          },
+          {
+            "label": "Rapid / compressive",
+            "total_rev_change_b": 253.1829051450039,
+            "spm_poverty_change_points": -1.589723738370294
+          },
+          {
+            "label": "Rapid / expansive",
+            "total_rev_change_b": 340.3564133586834,
+            "spm_poverty_change_points": 1.5284848489651974
+          },
+          {
+            "label": "Moderate / proportional",
+            "total_rev_change_b": 172.59837488055067,
+            "spm_poverty_change_points": -0.15098275365220404
+          },
+          {
+            "label": "Slow / proportional",
+            "total_rev_change_b": 8.167347623698609,
+            "spm_poverty_change_points": 0.031172393208858673
+          }
+        ],
+        "budget_lab_accounting_rapid_b": {
+          "compressive": 283.7109515475777,
+          "proportional": 322.05969091659017,
+          "expansive": 364.97547579873486
+        },
+        "budget_lab_accounting_rapid_parts_b": {
+          "compressive": {
+            "iit_net": 143.81270662440033,
+            "payroll": 65.45407773526202,
+            "cit": 74.4441671879153
+          },
+          "proportional": {
+            "iit_net": 240.30356892199882,
+            "payroll": 7.311954806676026,
+            "cit": 74.4441671879153
+          },
+          "expansive": {
+            "iit_net": 346.97975065622325,
+            "payroll": -56.44844204540368,
+            "cit": 74.4441671879153
+          }
+        }
+      },
+      "rent_and_gains": {
+        "scaled_2024_net_b": {
+          "rental_income": {
+            "before_b": 271.888305,
+            "factor": 0.339478,
+            "after_b": 92.3
+          },
+          "long_term_capital_gains_before_response": {
+            "before_b": 1339.752497,
+            "factor": 0.811642,
+            "after_b": 1087.4
+          }
+        },
+        "baseline_spm_poverty_rate": 0.12054696720314116,
+        "budget_lab_accounting_rapid_expansive_b": 344.574142284092,
+        "scenarios": [
+          {
+            "label": "Rapid / proportional",
+            "total_rev_change_b": 270.1132086397881,
+            "spm_poverty_change_points": -0.13256695961302023
+          },
+          {
+            "label": "Rapid / compressive",
+            "total_rev_change_b": 229.3210461404403,
+            "spm_poverty_change_points": -1.5881142142890146
+          },
+          {
+            "label": "Rapid / expansive",
+            "total_rev_change_b": 316.7982834755344,
+            "spm_poverty_change_points": 1.553006187440671
+          },
+          {
+            "label": "Moderate / proportional",
+            "total_rev_change_b": 161.84684036868063,
+            "spm_poverty_change_points": -0.13924592898719723
+          },
+          {
+            "label": "Slow / proportional",
+            "total_rev_change_b": 5.619448893140061,
+            "spm_poverty_change_points": 0.03315270295067979
+          }
+        ],
+        "budget_lab_accounting_rapid_b": {
+          "compressive": 263.33912915208197,
+          "proportional": 301.6467585870162,
+          "expansive": 344.574142284092
+        },
+        "budget_lab_accounting_rapid_parts_b": {
+          "compressive": {
+            "iit_net": 123.44088422890465,
+            "payroll": 65.45407773526202,
+            "cit": 74.4441671879153
+          },
+          "proportional": {
+            "iit_net": 219.8906365924249,
+            "payroll": 7.311954806676026,
+            "cit": 74.4441671879153
+          },
+          "expansive": {
+            "iit_net": 326.57841714158036,
+            "payroll": -56.44844204540368,
+            "cit": 74.4441671879153
+          }
+        }
+      }
+    },
+    "taxable_sep_withdrawals_2024_b": {
+      "july": 321.9,
+      "dec16": 2.6,
+      "july_ira": 485.1,
+      "irs_ira_and_sep_2023": 438.1,
+      "source": "https://github.com/PolicyEngine/microcosm/issues/2134 (July and IRS); the December build's own weighted total"
+    },
+    "net_capital_gains_2024_b": {
+      "july": 1235.4,
+      "dec16": 1291.0,
+      "cbo": 1290.9,
+      "source": "calibration_diagnostics.json in each build on huggingface.co/policyengine/populace-us"
+    },
+    "self_employment_2024": {
+      "over_irs_by_at_least_pct": 75,
+      "specified_service_share_pct": {"july": 44, "dec16": 43},
+      "builds": [
+        "july",
+        "dec16"
+      ],
+      "issues": [
+        "https://github.com/PolicyEngine/microcosm/issues/1228",
+        "https://github.com/PolicyEngine/microcosm/issues/1388"
+      ],
+      "run": "https://github.com/PolicyEngine/us-model-version-drift/actions/runs/51008880881",
+      "note": "Net ordinary and specified-service self-employment income against the IRS total; business_all arms."
+    },
+    "rental_and_royalty_2024_net_b": {
+      "july": 96.0,
+      "july_source": "https://huggingface.co/datasets/policyengine/populace-us/blob/populace-us-2024-buildp-sparse-rmloss100-cae8640-20260728T011454Z/releases/populace-us-2024-buildp-sparse-rmloss100-cae8640-20260728T011454Z/calibration_diagnostics.json",
+      "dec16": 275.8,
+      "dec16_source": "https://github.com/PolicyEngine/microcosm/issues/2254",
+      "irs_target": 95.9
+    },
+    "budget_lab_accounting_rapid_b": {
+      "compressive": 295.14304333668895,
+      "proportional": 333.42318052355205,
+      "expansive": 376.22184792382103
+    },
+    "budget_lab_accounting_rapid_parts_b": {
+      "compressive": {
+        "iit_net": 155.24479841351163,
+        "payroll": 65.45407773526202,
+        "cit": 74.4441671879153
+      },
+      "proportional": {
+        "iit_net": 251.66705852896072,
+        "payroll": 7.311954806676026,
+        "cit": 74.4441671879153
+      },
+      "expansive": {
+        "iit_net": 358.2261227813094,
+        "payroll": -56.44844204540368,
+        "cit": 74.4441671879153
+      }
+    }
+  },
+  "dependents_income": {
+    "issue": "https://github.com/PolicyEngine/microcosm/issues/2105",
+    "edit_commit": "33b3d77c1689e00220ad5fa00f74b76c4b9e5a2b",
+    "versions": {
+      "survey_cap": {
+        "edit": "each dependent keeps no more than their survey answer; the rest, most deductions included, moves to the head of the tax unit; wages stay",
+        "run": "https://github.com/PolicyEngine/ai-inequality/actions/runs/51091651917",
+        "source_sha256": "48b9d479fb4fd1c3537f9383ce4697d130b6f618658409d74f6233c43b994c7e",
+        "baseline_spm_poverty_rate": 0.12137402338382908,
+        "scenarios": [
+          {
+            "label": "Rapid / proportional",
+            "total_rev_change_b": 273.57406123208875,
+            "spm_poverty_change_points": -0.1780932317831288
+          },
+          {
+            "label": "Rapid / compressive",
+            "total_rev_change_b": 234.15933043597232,
+            "spm_poverty_change_points": -1.6115549538682092
+          },
+          {
+            "label": "Rapid / expansive",
+            "total_rev_change_b": 315.9551177284722,
+            "spm_poverty_change_points": 1.6270601824703468
+          },
+          {
+            "label": "Moderate / proportional",
+            "total_rev_change_b": 162.72272500921386,
+            "spm_poverty_change_points": -0.24147589219334076
+          },
+          {
+            "label": "Slow / proportional",
+            "total_rev_change_b": 5.9980376811529235,
+            "spm_poverty_change_points": 0.05608832878397918
+          }
+        ]
+      },
+      "drop_income": {
+        "edit": "the same amounts are removed instead of moved",
+        "run": "https://github.com/PolicyEngine/ai-inequality/actions/runs/51091651917",
+        "source_sha256": "48b9d479fb4fd1c3537f9383ce4697d130b6f618658409d74f6233c43b994c7e",
+        "baseline_spm_poverty_rate": 0.12196707094388916,
+        "scenarios": [
+          {
+            "label": "Rapid / proportional",
+            "total_rev_change_b": 272.54052899660763,
+            "spm_poverty_change_points": -0.16516585955689417
+          },
+          {
+            "label": "Rapid / compressive",
+            "total_rev_change_b": 233.14226529156846,
+            "spm_poverty_change_points": -1.6168463471752048
+          },
+          {
+            "label": "Rapid / expansive",
+            "total_rev_change_b": 314.9384175597508,
+            "spm_poverty_change_points": 1.6438309109998674
+          },
+          {
+            "label": "Moderate / proportional",
+            "total_rev_change_b": 162.23649705757387,
+            "spm_poverty_change_points": -0.2361928634798574
+          },
+          {
+            "label": "Slow / proportional",
+            "total_rev_change_b": 5.891173011385879,
+            "spm_poverty_change_points": 0.05608832878397918
+          }
+        ]
+      },
+      "survey_back": {
+        "edit": "as survey_cap, and dependents also get back income they reported and the copy lacks",
+        "run": "https://github.com/PolicyEngine/ai-inequality/actions/runs/51091651917",
+        "source_sha256": "48b9d479fb4fd1c3537f9383ce4697d130b6f618658409d74f6233c43b994c7e",
+        "baseline_spm_poverty_rate": 0.1208396499912941,
+        "scenarios": [
+          {
+            "label": "Rapid / proportional",
+            "total_rev_change_b": 273.68791931681255,
+            "spm_poverty_change_points": -0.1780932317831302
+          },
+          {
+            "label": "Rapid / compressive",
+            "total_rev_change_b": 234.2080106084071,
+            "spm_poverty_change_points": -1.622053036091478
+          },
+          {
+            "label": "Rapid / expansive",
+            "total_rev_change_b": 316.07635998152665,
+            "spm_poverty_change_points": 1.6259512835593433
+          },
+          {
+            "label": "Moderate / proportional",
+            "total_rev_change_b": 162.7566076321018,
+            "spm_poverty_change_points": -0.24147589219334076
+          },
+          {
+            "label": "Slow / proportional",
+            "total_rev_change_b": 6.010839375509323,
+            "spm_poverty_change_points": 0.05080530574570058
+          }
+        ]
+      },
+      "filers_all_wide": {
+        "edit": "Microcosm's own rule",
+        "run": "https://github.com/PolicyEngine/ai-inequality/actions/runs/51091651917",
+        "source_sha256": "48b9d479fb4fd1c3537f9383ce4697d130b6f618658409d74f6233c43b994c7e",
+        "baseline_spm_poverty_rate": 0.12137402332707703,
+        "scenarios": [
+          {
+            "label": "Rapid / proportional",
+            "total_rev_change_b": 273.63023457738274,
+            "spm_poverty_change_points": -0.17809323178313158
+          },
+          {
+            "label": "Rapid / compressive",
+            "total_rev_change_b": 234.1261815100282,
+            "spm_poverty_change_points": -1.6115549041041954
+          },
+          {
+            "label": "Rapid / expansive",
+            "total_rev_change_b": 316.0671989031118,
+            "spm_poverty_change_points": 1.634704495851866
+          },
+          {
+            "label": "Moderate / proportional",
+            "total_rev_change_b": 162.7471361463859,
+            "spm_poverty_change_points": -0.241475886518136
+          },
+          {
+            "label": "Slow / proportional",
+            "total_rev_change_b": 6.0073812315381625,
+            "spm_poverty_change_points": 0.056088328783976404
+          }
+        ]
+      },
+      "wide": {
+        "edit": "a wider move of copied tax-record amounts to the head",
+        "run": "https://github.com/PolicyEngine/ai-inequality/actions/runs/51091651917",
+        "source_sha256": "48b9d479fb4fd1c3537f9383ce4697d130b6f618658409d74f6233c43b994c7e",
+        "baseline_spm_poverty_rate": 0.12137402338382908,
+        "scenarios": [
+          {
+            "label": "Rapid / proportional",
+            "total_rev_change_b": 274.4185118590344,
+            "spm_poverty_change_points": -0.17044888259517
+          },
+          {
+            "label": "Rapid / compressive",
+            "total_rev_change_b": 235.03337087649987,
+            "spm_poverty_change_points": -1.5973981683182161
+          },
+          {
+            "label": "Rapid / expansive",
+            "total_rev_change_b": 316.75921138716114,
+            "spm_poverty_change_points": 1.6347045316583069
+          },
+          {
+            "label": "Moderate / proportional",
+            "total_rev_change_b": 163.11769157996056,
+            "spm_poverty_change_points": -0.24147589219334076
+          },
+          {
+            "label": "Slow / proportional",
+            "total_rev_change_b": 6.083725678995514,
+            "spm_poverty_change_points": 0.05608832878397918
+          }
+        ]
+      }
+    }
+  },
+  "sampling": {
+    "baseline_poverty_percent": 12.129757970845466,
+    "change_points": -0.17044888259517119,
+    "leave_poverty_points": 0.18677179732778923,
+    "enter_poverty_points": 0.016322914732618023,
+    "clusters": 47277,
+    "clusters_that_move": 127,
+    "largest_cluster_points": 0.03546582037859439,
+    "ten_largest_clusters_points": 0.1735168914288152,
+    "standard_error_points": 0.06205527125082258,
+    "interval_95_points": [
+      -0.3040372885621871,
+      -0.06092371412581218
+    ],
+    "draws": 4000,
+    "seed": 20261222,
+    "covers": "sampling of survey households with their copies; not imputation, calibration or model error",
+    "run": "https://github.com/PolicyEngine/ai-inequality/actions/runs/51091651917",
+    "analysis_commit": "a4a623e38b1c1b6d8a84b7201a685c7812b668da",
+    "scenario": "Rapid / proportional"
+  }
+}

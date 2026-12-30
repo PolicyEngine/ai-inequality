@@ -13,6 +13,7 @@ import * as catchAllPage from "../../app/[[...slug]]/page.jsx";
 import sweepData from "../data/shiftSweepData.json";
 import { countsHealthTanf } from "./sweepRevenue";
 import {
+  INCOME_SHIFT_CARD,
   POLICY_ANALYSIS_CARD,
   SITE_URL,
   policyAnalysisCardAlt,
@@ -27,6 +28,17 @@ const revenueAt = (data, shift) =>
 
 const billions = (value) =>
   `$${Math.round(Math.abs(value)).toLocaleString("en-US")} billion`;
+
+// A copy of the site's sweep with every shift's revenue change from fn.
+function withRevenue(fn) {
+  return {
+    ...sweepData,
+    scenarios: sweepData.scenarios.map((scenario) => ({
+      ...scenario,
+      revenue_change_b: fn(scenario.shift_pct),
+    })),
+  };
+}
 
 // A copy of the site's sweep with the 10% revenue change replaced.
 function withTenPercent(value) {
@@ -48,7 +60,10 @@ function isPlainData(value) {
   if (typeof value === "function" || typeof value === "symbol") return false;
   if (value === null || typeof value !== "object") return true;
   const array = Array.isArray(value);
-  if (Object.getPrototypeOf(value) !== (array ? Array.prototype : Object.prototype)) {
+  if (
+    Object.getPrototypeOf(value) !==
+    (array ? Array.prototype : Object.prototype)
+  ) {
     return false;
   }
   // A key that a library adds to a standard prototype, enumerable, reaches
@@ -86,7 +101,11 @@ function pngText(path) {
     }
     offset += 12 + length;
   }
-  return { chunks, width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
+  return {
+    chunks,
+    width: bytes.readUInt32BE(16),
+    height: bytes.readUInt32BE(20),
+  };
 }
 
 // Vitest runs from the repo root.
@@ -94,7 +113,13 @@ const CARD_FILE = join(process.cwd(), "public", POLICY_ANALYSIS_CARD.path);
 
 describe("routeMetadata", () => {
   it("leaves routes without their own preview to the layout", () => {
-    for (const route of ["", "research", "income-shift", "budget-lab"]) {
+    for (const route of [
+      "",
+      "research",
+      "references",
+      "budget-lab",
+      "changelog",
+    ]) {
       expect(routeMetadata(route)).toEqual({});
     }
   });
@@ -102,7 +127,7 @@ describe("routeMetadata", () => {
   it("states the site's 10% amount for the US and the corporate-tax scope", () => {
     const description = policyAnalysisDescription();
     expect(description).toBe(
-      `If AI shifted 10% of US labor income to capital income in ${sweepData.metadata.year}, with household market income unchanged, we estimate federal, state and local governments would come out ${billions(revenueAt(sweepData, 10))} behind, leaving aside corporate taxes.`,
+      `If AI shifted 10% of US wages and 10% of most self-employment income to capital income in ${sweepData.metadata.year}, with households' total market income unchanged, we estimate federal, state and local governments would come out ${billions(revenueAt(sweepData, 10))} behind, leaving aside corporate taxes.`,
     );
     expect(revenueAt(sweepData, 10)).toBeLessThan(0);
   });
@@ -144,6 +169,43 @@ describe("routeMetadata", () => {
     });
     // The UK rewrite serves this HTML too, so no tag claims the page's URL.
     expect(metadata.openGraph.url).toBeUndefined();
+  });
+
+  it("gives income-shift its own tags, which hold for the US and UK pages alike", () => {
+    const metadata = routeMetadata("income-shift");
+    expect(metadata.openGraph.title).not.toBe(
+      routeMetadata("policy-analysis").openGraph.title,
+    );
+    expect(metadata.title).toBe(`${metadata.openGraph.title} | PolicyEngine`);
+    expect(metadata.twitter).toStrictEqual({
+      card: "summary_large_image",
+      title: metadata.openGraph.title,
+      description: metadata.description,
+      images: metadata.openGraph.images,
+    });
+    // The UK page serves the same HTML, so the words quote no figures, name
+    // neither country and avoid the words the two countries spell differently.
+    const [{ url, alt }] = metadata.openGraph.images;
+    for (const text of [metadata.title, metadata.description, alt]) {
+      expect(text).not.toMatch(/[\d$£%]/);
+      expect(text).not.toMatch(/\b(?:US|UK|United States|United Kingdom)\b/);
+      expect(text).not.toMatch(/labou?r|behaviou?r/i);
+    }
+    expect(url).toBe(
+      "https://www.policyengine.org/us/ai-inequality/images/og/income-shift.png",
+    );
+    expect(metadata.openGraph.url).toBeUndefined();
+  });
+
+  it("ships a 1200 x 630 income-shift card", () => {
+    const file = join(process.cwd(), "public", INCOME_SHIFT_CARD.path);
+    const { width, height } = pngText(file);
+    expect([width, height]).toEqual([1200, 630]);
+    expect([INCOME_SHIFT_CARD.width, INCOME_SHIFT_CARD.height]).toEqual([
+      width,
+      height,
+    ]);
+    expect(readFileSync(file).length).toBeLessThan(1_000_000);
   });
 
   it("describes the card's amounts in its alt text", () => {
@@ -193,6 +255,24 @@ describe("routeMetadata", () => {
     expect(policyAnalysisCardAlt(withTenPercent(0.3))).toContain(
       "We estimate it changes by less than $0.5 billion at 10%, falls ",
     );
+    // A fall that deepens to the last shift names no low point.
+    expect(policyAnalysisCardAlt(withRevenue((shift) => -10 * shift))).toMatch(
+      /We estimate it falls \$100 billion at a 10% shift, \$500 billion at 50% and \$1,000 billion at 100%\.$/,
+    );
+    // A fall that bottoms out at 90% names it, as the card shows a dip there.
+    expect(
+      policyAnalysisCardAlt(
+        withRevenue((shift) => (shift === 100 ? -800 : -10 * shift)),
+      ),
+    ).toMatch(
+      /We estimate it falls \$100 billion at a 10% shift, \$500 billion at 50% and \$900 billion at 90%, its low point\. At 100%, the fall narrows to \$800 billion\.$/,
+    );
+    // A flat bottom that runs to 100% names no earlier low point.
+    expect(
+      policyAnalysisCardAlt(
+        withRevenue((shift) => (shift === 100 ? -900.2 : -10 * shift)),
+      ),
+    ).toMatch(/\$500 billion at 50% and \$900 billion at 100%\.$/);
     expect(policyAnalysisCardAlt(withTenPercent(12))).toMatch(
       /We estimate it rises \$12 billion at 10%, falls \$[\d,]+ billion at 50% and falls \$[\d,]+ billion at 100%\.$/,
     );
@@ -206,20 +286,55 @@ describe("routeMetadata", () => {
       revenueAt(sweepData, shift),
     );
     expect([ten, fifty, hundred].every((value) => value <= -0.5)).toBe(true);
+    // The card's line bottoms out at 90% and narrows by 100%.
+    const ninety = revenueAt(sweepData, 90);
+    expect(
+      sweepData.scenarios.every(
+        (scenario) => scenario.revenue_change_b >= ninety,
+      ),
+    ).toBe(true);
+    expect(Math.round(-ninety)).toBeGreaterThan(Math.round(-hundred));
     expect(
       sweepData.scenarios.every((scenario) =>
         Number.isFinite(scenario.federal_health_change_b),
       ),
     ).toBe(true);
     const title = "What if AI shifts income from labor to capital?";
-    const description = `If AI shifted 10% of US labor income to capital income in ${year}, with household market income unchanged, we estimate federal, state and local governments would come out ${billions(ten)} behind, leaving aside corporate taxes.`;
+    const description = `If AI shifted 10% of US wages and 10% of most self-employment income to capital income in ${year}, with households' total market income unchanged, we estimate federal, state and local governments would come out ${billions(ten)} behind, leaving aside corporate taxes.`;
     const image = {
       url: "https://www.policyengine.org/us/ai-inequality/images/og/policy-analysis.png",
       width: 1200,
       height: 630,
-      alt: `Line chart of the change in US federal, state and local net revenue in ${year} by share of labor income shifted to capital income, counting health coverage and excluding corporate taxes. We estimate it falls ${billions(ten)} at a 10% shift, ${billions(fifty)} at 50% and ${billions(hundred)} at 100%.`,
+      alt: `Line chart of the change in US federal, state and local net revenue in ${year} by share of wages and most self-employment income shifted to capital income, counting health coverage and excluding corporate taxes. We estimate it falls ${billions(ten)} at a 10% shift, ${billions(fifty)} at 50% and ${billions(ninety)} at 90%, its low point. At 100%, the fall narrows to ${billions(hundred)}.`,
+    };
+    const shiftTitle =
+      "How taxes and benefits respond if income shifts from work to capital";
+    const shiftDescription =
+      "For our study of AI and inequality, we shift income from work to capital in steps. We estimate how taxes, benefits, household incomes and inequality change under current law, leaving out how people might respond.";
+    const shiftImage = {
+      url: "https://www.policyengine.org/us/ai-inequality/images/og/income-shift.png",
+      width: 1200,
+      height: 630,
+      alt: "What if income shifts from work to capital? A staircase splits a band in two. With each step, income from capital takes up more of the band and income from work takes up less.",
     };
     const expected = {
+      "income-shift": {
+        title: `${shiftTitle} | PolicyEngine`,
+        description: shiftDescription,
+        openGraph: {
+          type: "website",
+          siteName: "PolicyEngine",
+          title: shiftTitle,
+          description: shiftDescription,
+          images: [shiftImage],
+        },
+        twitter: {
+          card: "summary_large_image",
+          title: shiftTitle,
+          description: shiftDescription,
+          images: [shiftImage],
+        },
+      },
       "policy-analysis": {
         title: `${title} | PolicyEngine`,
         description,
@@ -252,6 +367,30 @@ describe("routeMetadata", () => {
     expect(params.map(({ slug }) => slug.join("/"))).toContain(
       "policy-analysis",
     );
+  });
+
+  it("sends the UK policy-analysis page to a copy without the US figures", async () => {
+    // policyengine.org asks for /us/ai-inequality/policy-analysis?country=uk.
+    // A route, not a rewrite: Vercel checks the filesystem before rewrites,
+    // so a rewrite never reaches the existing policy-analysis page.
+    const { routes } = JSON.parse(
+      readFileSync(join(process.cwd(), "vercel.json"), "utf8"),
+    );
+    expect(routes).toContainEqual({
+      src: "/us/ai-inequality/policy-analysis",
+      has: [{ type: "query", key: "country", value: "uk" }],
+      dest: "/us/ai-inequality/uk/policy-analysis",
+    });
+    const slugs = catchAllPage
+      .generateStaticParams()
+      .map(({ slug }) => slug.join("/"));
+    expect(slugs).toContain("uk/policy-analysis");
+    const metadata = await catchAllPage.generateMetadata({
+      params: Promise.resolve({ slug: ["uk", "policy-analysis"] }),
+    });
+    // No tags of its own, so the layout's title and description stand.
+    expect(metadata).toEqual({});
+    expect(routeMetadata("policy-analysis").description).toContain("US");
   });
 
   it("rounds halves away from zero, as the card script does", () => {

@@ -189,26 +189,28 @@ test("the UK income-shift page names the tax year and its limits, with no US wor
 
   expect(text).toContain("The 2026-27 United Kingdom baseline");
   expect(text).toContain("on a 2026-27 baseline");
-  expect(text).toContain("PolicyEngine 4.4.4, 2026-27 baseline.");
+  // One run line, naming the country model package rather than the
+  // policyengine.py wrapper's version.
+  expect(text).toContain("Run: 2026-27 · policyengine-uk 2.88.14.");
+  expect(text).toContain("Results as of May 2026.");
+  expect(text).not.toContain("PolicyEngine 4.4.4");
   expect(text).toContain(
     "income they already receive. We model no behavioural responses.",
   );
   expect(text).toMatch(
-    /The change in net revenue bottoms out at -£130B at a 70% shift/,
+    /The change in net revenue bottoms out at \u2212£130B at a 70% shift/,
   );
   expect(text).toMatch(
     /the top decile's mean net income rises 38% while decile \d+'s falls \d+\.\d%\./,
   );
   expect(text).not.toMatch(/dollars|\+\d+%|loses -/);
-  // In the UK sweep the net-income Gini rises more than the market-income
-  // Gini, so the page doesn't say current law dampens the shock.
   expect(text).toContain(
     "Net income Gini coefficient rises from 0.375 at baseline to 0.752 at a 100% shift.",
   );
   expect(text).not.toContain("dampens");
 });
 
-test("the US income-shift page keeps its year, limits and Gini sentence", () => {
+test("the US income-shift page keeps its year and limits, and names both middle deciles", () => {
   render(
     <MemoryRouter initialEntries={["/income-shift"]}>
       <IncomeShift />
@@ -216,13 +218,16 @@ test("the US income-shift page keeps its year, limits and Gini sentence", () => 
   );
   const text = document.body.textContent;
 
-  expect(text).toContain("on a 2026 baseline");
+  expect(text).toMatch(
+    /The shift experiment runs policyengine-us [\d.]+ on [^.]+ for 2026\./,
+  );
   expect(text).not.toContain("2026-27");
   expect(text).toContain(
     "Households' total market income stays the same. We don't pass employers' savings on payroll tax to anyone, and we model no behavioral responses.",
   );
+  expect(text).not.toContain("dampens");
   expect(text).toContain(
-    "Current law dampens the shock, but it does not come close to offsetting it.",
+    "the top decile's mean net income rises 58%, while the fifth and sixth deciles each lose about half of theirs.",
   );
 });
 

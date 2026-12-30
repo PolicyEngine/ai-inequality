@@ -5,8 +5,8 @@
 // and TANF (analysis/health_tanf.py) gives every row federal_health_change_b
 // and the other health and TANF fields. For those rows the builders mirror
 // federal_chart_change and states_chart_change in analysis/fiscal.py: the
-// federal chart, every state's chart and the taxes outside them add up to
-// revenue_change_b. Rows from older runs keep the bands they were published
+// federal chart, every state's chart and the taxes outside them, less local
+// refundable credits and benefits, add up to revenue_change_b. Rows from older runs keep the bands they were published
 // with.
 
 function amount(row, key) {
@@ -46,10 +46,16 @@ export function showsHealthCoverageFigures(countryKey, sweepData) {
 
 // Federal chart bands in $B, positive when federal revenue rises.
 export function federalRow(scenario, withHealthTanf = false) {
+  // Dependents' federal income tax counts here. Local refundable credits and
+  // benefits belong to no government line, so neither the credits nor the
+  // benefits below include them. Rows from runs before policyengine-us 2.x
+  // carry none of these three fields, and they read as zero there.
   const rev_fed_income_tax_net =
-    amount(scenario, "fed_income_tax_before_refundable_credits_change_b") -
+    amount(scenario, "fed_income_tax_before_refundable_credits_change_b") +
+    amount(scenario, "dependent_income_tax_change_b") -
     (amount(scenario, "refundable_credits_change_b") -
-      amount(scenario, "state_refundable_credits_change_b"));
+      amount(scenario, "state_refundable_credits_change_b") -
+      amount(scenario, "local_refundable_credits_change_b"));
   const rev_payroll_all =
     amount(scenario, "employer_payroll_change_b") +
     amount(scenario, "employee_ss_tax_change_b") +
@@ -62,6 +68,7 @@ export function federalRow(scenario, withHealthTanf = false) {
   const federalBenefits =
     amount(scenario, "benefits_change_b") -
     amount(scenario, "state_benefits_change_b") -
+    amount(scenario, "local_benefits_change_b") -
     (withHealthTanf ? amount(scenario, "tanf_change_b") : 0);
   const bands = {
     rev_fed_income_tax_net,

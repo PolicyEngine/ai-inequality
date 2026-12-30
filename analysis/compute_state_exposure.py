@@ -3,7 +3,9 @@
 The scenario run already stores per-state deltas; what it does not store is the
 2030 per-state baseline those deltas should be measured against. This script
 runs one baseline simulation to get those levels, joins them to the deltas in
-`ai_scenarios.json`, and writes a normalized exposure ranking.
+`ai_scenarios.json`, and writes a normalized exposure ranking. With
+`--baseline-unit` it reads the levels from `run_scenario_unit`'s baseline file
+instead, and needs no engine.
 
 SCOPE, and it decides how the ranking may be read
 -------------------------------------------------
@@ -14,7 +16,9 @@ policyengine-us 1.764.6: `state_income_tax_before_refundable_credits` and
 programs in `household_state_benefits`. New York's and Maryland's figures
 include New York City's income tax and refundable credits, Maryland's county
 income taxes and Montgomery County's earned income credit. California's
-include San Francisco's Working Families Tax Credit.
+include San Francisco's Working Families Tax Credit. policyengine-us 2.x moves
+the city and county taxes and credits into local totals, which the state totals
+leave out (``scope_note``).
 
 `household_state_benefits` also lists three programs that policyengine-us
 1.764.6 computes only in Los Angeles County. One is the Los Angeles Department
@@ -40,6 +44,8 @@ $1 million, so the 2030 ranking picks up both.
 
 Usage:
     python -m analysis.compute_state_exposure
+    Give it the data options of the scenarios run it reads (--dataset PATH
+    --allow-unmanaged for a local file); it refuses scenarios from another file.
 """
 
 from __future__ import annotations
@@ -48,9 +54,16 @@ import json
 import os
 import warnings
 
+from . import branch_arrays, health_tanf
 from .ai_scenarios import TARGET_YEAR
+from .compute_ai_scenarios import (
+    SHOCK_REVISION,
+    add_dataset_args,
+    count_tanf_once,
+    reports_local_lines,
+)
 from .fiscal import state_revenue_components
-from .policyengine_runtime import managed_us_microsimulation, runtime_fingerprint
+from .policyengine_runtime import managed_us_run
 
 SCENARIOS_PATH = os.path.join(os.path.dirname(__file__), "outputs", "ai_scenarios.json")
 OUTPUT_PATH = os.path.join(os.path.dirname(__file__), "outputs", "state_exposure.json")
@@ -72,75 +85,139 @@ VARIANTS = ["compressive", "proportional", "expansive"]
 #: from the variable composition at policyengine-us 1.764.6:
 #: `wa_income_tax_before_refundable_credits` adds exactly
 #: `wa_capital_gains_tax` and `wa_millionaires_tax`. From 2028 the second
-#: taxes income above $1 million, wages included, so the data's
-#: "capital_only" label is out of date for 2030; the next refresh renames it.
+#: taxes income above $1 million, wages included.
 #: Low-rate broad-base states (AZ, LA, MS) are NOT in this category: their
 #: percentages are comparable, they simply tax at lower rates.
-CAPITAL_ONLY_INCOME_TAX_STATES = {"WA"}
+NARROW_INCOME_TAX_STATES = {"WA"}
 
 SCOPE_NOTE = (
     "Net = state income and use tax − refundable state credits − state-paid "
-    "benefits. We count state supplements to SSI, child care subsidies and "
+    "benefits. Washington's tax base is narrow: we count its excise tax on "
+    "capital gains and its tax on income above about $1 million per individual "
+    "or couple, which is due to start in 2028. We count state supplements to SSI, child care subsidies and "
     "other programs, such as New Jersey's property tax relief, as state-paid. "
     "New York's and Maryland's figures include New York City's income tax and "
     "refundable credits, Maryland's county income taxes and Montgomery "
     "County's earned income credit. California's include San Francisco's "
-    "Working Families Tax Credit. We leave out Medicaid, CHIP and TANF, apart "
-    "from Massachusetts's TAFDC. We count no sales, property, corporate or "
+    "Working Families Tax Credit. We leave out Medicaid, CHIP and TANF. "
+    "We count no sales, property, corporate or "
     "severance taxes, so we measure no exposure through them."
 )
 
+#: The sentences of ``SCOPE_NOTE`` that a model with local lines makes untrue.
+_LOCAL_IN_STATE = (
+    "New York's and Maryland's figures include New York City's income tax and "
+    "refundable credits, Maryland's county income taxes and Montgomery "
+    "County's earned income credit. California's include San Francisco's "
+    "Working Families Tax Credit. We leave out Medicaid, CHIP and TANF. "
+)
+_LOCAL_LEFT_OUT = (
+    "We leave out city and county income taxes and credits, such as New York "
+    "City's and those of Maryland's counties. We also leave out Medicaid, CHIP "
+    "and TANF. "
+)
 
-def _verify_capital_only_states(sim):
-    """Re-check, on the running engine, that each capital-only state's income
-    tax adds only capital-income taxes; the constant was read at 1.764.6."""
+#: Local taxes and credits that decide which note holds, and the state total
+#: that holds each at policyengine-us 1.764.6.
+LOCAL_IN_STATE_TOTALS = {
+    "nyc_income_tax_before_refundable_credits": "household_state_tax_before_refundable_credits",
+    "md_local_income_tax_before_refundable_credits": "household_state_tax_before_refundable_credits",
+    "nyc_refundable_credits": "household_refundable_state_tax_credits",
+    "md_montgomery_eitc": "household_refundable_state_tax_credits",
+    "ca_sf_wftc": "household_refundable_state_tax_credits",
+}
+
+
+def scope_note(local_lines):
+    """What the state figures count, on a model with or without local lines.
+
+    ``local_lines`` is ``compute_ai_scenarios.reports_local_lines``.
+    ``SCOPE_NOTE`` describes policyengine-us 1.764.6, which has none.
+    """
+    if not local_lines:
+        return SCOPE_NOTE
+    return SCOPE_NOTE.replace(_LOCAL_IN_STATE, _LOCAL_LEFT_OUT)
+
+
+def _verify_scope_note(sim, year, local_lines):
+    """Check on the running engine what the note says of cities and counties."""
+    variables = sim.tax_benefit_system.variables
+    for name, total in LOCAL_IN_STATE_TOTALS.items():
+        held = name in variables and name in health_tanf.added_names(sim, total, year)
+        if held == bool(local_lines):
+            raise ValueError(
+                f"{total} {'adds' if held else 'does not add'} {name} on this "
+                "engine, so the scope note is wrong; revise scope_note."
+            )
+
+
+def _verify_narrow_tax_states(sim):
+    """Re-check, on the running engine, that each narrow-tax state's income tax
+    adds only the taxes named here; the constant was read at 1.764.6."""
     expected = {"WA": {"wa_capital_gains_tax", "wa_millionaires_tax"}}
     variables = sim.tax_benefit_system.variables
-    for state in CAPITAL_ONLY_INCOME_TAX_STATES:
+    for state in NARROW_INCOME_TAX_STATES:
         name = f"{state.lower()}_income_tax_before_refundable_credits"
         adds = set(getattr(variables.get(name), "adds", None) or ())
         if adds != expected[state]:
             raise ValueError(
-                f"{name} adds {sorted(adds)} on this engine, not the capital-only "
-                f"{sorted(expected[state])}; revisit CAPITAL_ONLY_INCOME_TAX_STATES."
+                f"{name} adds {sorted(adds)} on this engine, not "
+                f"{sorted(expected[state])}; revisit NARROW_INCOME_TAX_STATES."
             )
 
 
-def baseline_state_levels(year=TARGET_YEAR, verbose=True, cache_path=None):
+@branch_arrays.sharing_where_ported()
+def baseline_state_levels(
+    microsim_factory, fingerprint, year=TARGET_YEAR, verbose=True, cache_path=None
+):
     """Per-state baseline own-source levels, cached so this runs once.
 
-    The cache records the runtime fingerprint and year, and is reused only by
-    the same runtime; a cache from another engine or dataset is recomputed.
+    ``microsim_factory`` and ``fingerprint`` come from ``managed_us_run``. The
+    cache records the fingerprint's digest, the year and how branches held
+    arrays, and is reused only by a run that matches on all three; a cache from
+    another engine or data file is recomputed.
     """
     cache_path = BASELINE_CACHE if cache_path is None else cache_path
-    fingerprint = runtime_fingerprint()["digest"]
+    digest = fingerprint["digest"]
     if cache_path and os.path.exists(cache_path):
         with open(cache_path) as handle:
             cached = json.load(handle)
         if (
             isinstance(cached, dict)
-            and cached.get("fingerprint") == fingerprint
+            and cached.get("fingerprint") == digest
             and cached.get("year") == year
+            and cached.get("branch_arrays") == branch_arrays.metadata()
+            and cached.get("shock_revision") == SHOCK_REVISION
         ):
             if verbose:
                 print("baseline state levels ... (cached)", flush=True)
             return cached["per_state"]
         warnings.warn(
-            f"{cache_path} was written by another runtime or year; recomputing.",
+            f"{cache_path} was written by another runtime, data file, year, branch "
+            "setting or revision; "
+            "recomputing.",
             stacklevel=2,
         )
 
     if verbose:
         print("baseline state levels ... (running simulation)", flush=True)
-    sim = managed_us_microsimulation()
-    _verify_capital_only_states(sim)
+    sim = microsim_factory()
+    count_tanf_once(sim, year)
+    _verify_narrow_tax_states(sim)
+    _verify_scope_note(sim, year, reports_local_lines())
     per_state = state_revenue_components(sim, year=year)
 
     if cache_path:
         _ensure_parent_dir(cache_path)
         with open(cache_path, "w") as handle:
             json.dump(
-                {"fingerprint": fingerprint, "year": year, "per_state": per_state},
+                {
+                    "fingerprint": digest,
+                    "year": year,
+                    "branch_arrays": branch_arrays.metadata(),
+                    "shock_revision": SHOCK_REVISION,
+                    "per_state": per_state,
+                },
                 handle,
                 default=float,
             )
@@ -163,6 +240,36 @@ def _baseline_net(state_totals):
     ) / 1e9
 
 
+def checked_baseline(path, scenarios, committed=True):
+    """Match the baseline to the scenarios before using its denominators."""
+    from . import join_scenario_units
+
+    with open(path) as handle:
+        unit = json.load(handle)
+    join_scenario_units.check_baseline(unit, committed)
+    meta = scenarios.get("metadata") or {}
+    expected = {
+        "dataset_sha256": unit["metadata"]["dataset_sha256"],
+        "shock_revision": SHOCK_REVISION,
+        "year": unit["year"],
+    }
+    for name, value in expected.items():
+        if meta.get(name) != value:
+            raise ValueError(f"scenarios metadata.{name} differs from baseline")
+    if "state_groups" in meta:
+        groups = meta["state_groups"] or {}
+        for name, value in (("code_commit", unit["metadata"]["code_commit"]),
+                            ("dataset_end_year", unit["dataset_end_year"])):
+            if groups.get(name) != value:
+                raise ValueError(f"scenarios state_groups.{name} differs from baseline")
+        keys = [u.get("checkpoint_key") for u in groups.get("units", [])
+                if u.get("key") == "baseline"]
+        if keys != [unit["checkpoint_key"]]:
+            raise ValueError("scenarios baseline checkpoint_key differs")
+    return unit
+
+
+@branch_arrays.sharing_where_ported()
 def build(
     year=TARGET_YEAR,
     verbose=True,
@@ -170,31 +277,58 @@ def build(
     output_path=None,
     website_output_path=None,
     cache_path=None,
+    dataset=None,
+    allow_unmanaged=False,
+    baseline_unit=None,
+    committed=True,
 ):
     with open(scenarios_path or SCENARIOS_PATH) as handle:
         scenarios = json.load(handle)
 
     # The deltas come from the scenarios file and the denominators from this
-    # runtime's baseline; both must be the same runtime or the percentages mix
-    # vintages.
+    # runtime's baseline; both must come from the same runtime and data file or
+    # the percentages mix vintages.
+    if baseline_unit is not None:
+        if dataset is not None or allow_unmanaged or cache_path is not None:
+            raise ValueError("--baseline-unit excludes --dataset, --allow-unmanaged and --cache")
+        unit = checked_baseline(baseline_unit, scenarios, committed)
+        fingerprint = unit["metadata"]["runtime_fingerprint"]
+    else:
+        microsim_factory, fingerprint = managed_us_run(
+            dataset=dataset, allow_unmanaged=allow_unmanaged
+        )
     scenario_fingerprint = (
         scenarios.get("metadata", {}).get("runtime_fingerprint") or {}
     ).get("digest")
-    current_fingerprint = runtime_fingerprint()["digest"]
+    current_fingerprint = fingerprint["digest"]
     if scenario_fingerprint is None:
-        warnings.warn(
-            "The scenarios file carries no runtime fingerprint; its deltas may "
-            "come from another runtime than this baseline.",
-            stacklevel=2,
+        raise ValueError(
+            "The scenarios file doesn't record the runtime and data file behind "
+            "it; rerun it."
         )
-    elif scenario_fingerprint != current_fingerprint:
+    if scenario_fingerprint != current_fingerprint:
         raise ValueError(
             f"The scenarios file was computed by runtime {scenario_fingerprint}, "
-            f"this baseline by {current_fingerprint}; rerun one of them."
+            f"this baseline by {current_fingerprint}. Match the engine and the "
+            "data options, or rerun one of them."
+        )
+
+    if scenarios.get("year") != year:
+        raise ValueError(
+            f"The scenarios file is for {scenarios.get('year')} and this baseline for {year}."
         )
 
     rows_by_label = {r["scenario"]["label"]: r for r in scenarios["scenarios"]}
-    baseline = baseline_state_levels(year=year, verbose=verbose, cache_path=cache_path)
+    if baseline_unit is not None:
+        baseline = unit["other"]["states"]
+        local = unit["other"]["local_lines"]
+        arrays = unit["metadata"]["branch_arrays"]
+    else:
+        baseline = baseline_state_levels(
+            microsim_factory, fingerprint, year=year, verbose=verbose, cache_path=cache_path
+        )
+        local = reports_local_lines()
+        arrays = branch_arrays.metadata()
 
     states = {}
     for variant in VARIANTS:
@@ -230,9 +364,10 @@ def build(
 
         # Three buckets, because the percentage means different things in each.
         # A state with no modelled base is unmeasured, not unexposed. A state
-        # whose modelled income tax reaches only capital income has a narrow
-        # denominator, so its percentage is not comparable to a broad-base
-        # state's — that is a fact about the instrument, not about the rate.
+        # whose modelled income tax reaches only capital gains and income above
+        # $1 million has a narrow denominator, so its percentage is not
+        # comparable to a broad-base state's — that is a fact about the
+        # instrument, not about the rate.
         households = entry.pop("_households", 0.0)
         base = entry["baseline_net_revenue_b"]
         entry["modelled_base_per_household"] = (
@@ -240,8 +375,8 @@ def build(
         )
         if base <= 0:
             kind = "none"
-        elif entry["state"] in CAPITAL_ONLY_INCOME_TAX_STATES:
-            kind = "capital_only"
+        elif entry["state"] in NARROW_INCOME_TAX_STATES:
+            kind = "narrow"
         else:
             kind = "broad"
         entry["modelled_base_kind"] = kind
@@ -261,15 +396,21 @@ def build(
 
     payload = {
         "year": year,
-        "scope_note": SCOPE_NOTE,
+        "scope_note": scope_note(local),
         "metadata": {
             k: scenarios["metadata"].get(k)
             for k in (
+                "run_date",
+                "budget_lab_version",
                 "policyengine_version",
                 "country_model_version",
                 "certified_data_build_id",
+                "dataset_uri",
+                "dataset_sha256",
             )
-        },
+        }
+        # The baseline's setting; its cache is reused only when it matches.
+        | {"branch_arrays": arrays},
         "states": ranked,
     }
 
@@ -311,9 +452,9 @@ def _report(payload):
             f"{e['exposure_pct_min']:>8.2f}% – {e['exposure_pct_max']:.2f}%"
         )
 
-    narrow = [e for e in payload["states"] if e["modelled_base_kind"] == "capital_only"]
+    narrow = [e for e in payload["states"] if e["modelled_base_kind"] == "narrow"]
     if narrow:
-        print("\nCapital-only modelled income tax — percentage NOT comparable:")
+        print("\nNarrow modelled income tax — percentage NOT comparable:")
         for e in narrow:
             print(
                 f"  {e['state']}: {e['deltas_b'].get('proportional', 0.0):+.2f}B, "
@@ -344,15 +485,23 @@ def main(argv=None):
     )
     parser.add_argument(
         "--cache",
-        default=BASELINE_CACHE,
+        default=None,
         help="Baseline cache; 'none' disables it.",
     )
+    parser.add_argument(
+        "--baseline-unit",
+        help="run_scenario_unit's baseline file: take the levels from it and simulate nothing.",
+    )
+    add_dataset_args(parser)
     args = parser.parse_args(argv)
     build(
         scenarios_path=args.scenarios,
+        baseline_unit=args.baseline_unit,
         output_path=args.output,
         website_output_path=args.website_output,
         cache_path="" if args.cache == "none" else args.cache,
+        dataset=args.dataset,
+        allow_unmanaged=args.allow_unmanaged,
     )
 
 

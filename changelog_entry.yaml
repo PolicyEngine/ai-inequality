@@ -11,5 +11,6 @@
       - Show the uprating and technical-requirements sections, which describe PolicyEngine US, on the US Research page only.
     fixed:
       - Correct authors, titles, years, venues and links that pointed at another version or another work, among them Halperin et al., Agrawal, Gans and Goldfarb, Korinek and Juelfs, Benzell and Ye, and Sam Manning's Brookings commentary in place of "GovAI (2025)".
+      - Describe the New York Fed's method as quantile regressions, and budget agencies' projections as built on one central forecast.
       - Stop citations printing "?." or "..", "Working Paper Working Paper", or a publisher that repeats the author.
       - Preserve `?country=uk` across Research and References back-navigation links.

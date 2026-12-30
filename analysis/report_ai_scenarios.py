@@ -1,12 +1,13 @@
 """Turn ai_scenarios.json into the tables that go in the write-up."""
 
 import json
+import os
 import sys
 
 PATH = (
     sys.argv[1]
     if len(sys.argv) > 1
-    else "/Users/maxghenis/PolicyEngine/ai-inequality/analysis/outputs/ai_scenarios.json"
+    else os.path.join(os.path.dirname(__file__), "outputs", "ai_scenarios.json")
 )
 
 with open(PATH) as handle:
@@ -19,6 +20,8 @@ meta = data["metadata"]
 
 print("=" * 100)
 print(f"AI SCENARIOS - PolicyEngine-US, {data['year']}")
+if meta.get("budget_lab_version"):
+    print(f"Budget Lab inputs {meta['budget_lab_version']}")
 print(
     f"{meta['country_model_package']} {meta['country_model_version']} | "
     f"policyengine {meta['policyengine_version']} | "
@@ -31,7 +34,7 @@ print(
     f"\nBaseline {data['year']}: labor ${context['positive_labor_income_t']:.2f}T, "
     f"capital ${context['positive_capital_income_t']:.2f}T "
     f"(modelled labor share {context['modelled_labor_share']:.1%}; "
-    f"scenarios calibrated on a 55.5% national labor share)"
+    f"scenarios start from a 55.5% nonfarm business labor share)"
 )
 print(
     f"SPM poverty {baseline['spm_poverty_rate']:.2%} | "
@@ -80,9 +83,9 @@ for name in ("Slow", "Moderate", "Rapid"):
         continue
     a, b = fixed["total_rev_change_b"], tilted["total_rev_change_b"]
     print(f"{name:12s} {a:>+13,.0f} {b:>+12,.0f} {b / a:>6.0%} {b - a:>+9,.0f}")
-print("\nThe Budget Lab reports revenue gains roughly twice as large under Rapid")
-print("with capital and labor shares held at 2026 levels (i.e. 'kept' ~50%),")
-print("and 82% lower in their most extreme case (Slow, compressive).")
+print("\nIn the Budget Lab's 2026-10-09 revision, Rapid / proportional keeps")
+print("56% of the revenue gain with shares fixed (a ratio of 1.79 to 1).")
+print("Slow / compressive is 84% below Slow / shares fixed in their grid.")
 
 for name in ("Slow", "Moderate", "Rapid"):
     print(f"\n\nTHE LABOR INEQUALITY CHANNEL ({name})")
@@ -107,8 +110,9 @@ for name in ("Slow", "Moderate", "Rapid"):
             f"{row['spm_poverty_rate']:>7.2%} "
             f"{row['net_gini']:>8.4f}"
         )
-print("\nCrossover = the wage at which the spread transform leaves a worker")
-print("unchanged. Below it workers lose, above it they gain.")
+print("\nCrossover = the labor income at which the spread transform leaves a worker")
+print("unchanged. When wages spread, workers below it lose and those above it gain. When")
+print("wages compress, the reverse holds.")
 
 sensitivities = data.get("sensitivities", {})
 
@@ -155,8 +159,9 @@ if rapid:
             f"{rapid['total_rev_change_b']:+,.0f}B = "
             f"{rapid['total_rev_change_b'] / gross:.1%} of the increment"
         )
-        print("The Budget Lab reports 21%-34% for Rapid on gross factor income,")
-        print("including corporate tax, which is outside this model.")
+        print("The revised Budget Lab grid reports 21%-32% for Rapid, using federal")
+        print("revenue including the corporate wedge over gross factor income.")
+        print("emit_paper_values.py states both on a matched numerator.")
 
     print("\n\nSTATE FISCAL IMPACT, Rapid / proportional (top and bottom 8, $B)")
     states = sorted(

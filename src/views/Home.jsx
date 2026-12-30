@@ -36,7 +36,7 @@ function Home() {
       <div className="dive-deeper-section">
         <h2>Dive deeper</h2>
         <p>
-          Explore the {country.label} prototype experiment and the research
+          Explore the {country.label} income-shift experiment and the research
           context behind AI, labour markets, and tax-benefit policy.
         </p>
         <div className="dive-deeper-links">
@@ -67,6 +67,9 @@ function Home() {
             className="cta-button secondary"
           >
             References {"→"}
+          </Link>
+          <Link to="/changelog" className="cta-button secondary">
+            Changelog {"\u2192"}
           </Link>
         </div>
       </div>

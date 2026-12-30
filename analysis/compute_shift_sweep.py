@@ -13,8 +13,12 @@ nets its share of health spending and its TANF. The rows keep the totals
 without them (``total_rev_change_excluding_health_b``,
 ``total_rev_change_published_definition_b`` and each state's
 ``state_net_excluding_health_tanf_change_b``). Every shifted branch prices
-Medicaid enrollees at the baseline's cost per enrollee
-(``health_tanf.price_medicaid_at_baseline``).
+Medicaid enrollees at the baseline's cost per enrollee: from policyengine-us
+2.180.1 the model does this itself, and before it
+``health_tanf.price_medicaid_at_baseline`` does.
+
+Run it with ``python -m analysis.compute_shift_sweep``; ``--help`` lists the
+options for an explicit local dataset.
 """
 
 import contextlib
@@ -26,20 +30,29 @@ from importlib.metadata import PackageNotFoundError, version
 import numpy as np
 
 from . import branch_arrays, health_tanf
-from .constants import CAPITAL_INCOME_VARS, YEAR
+from .constants import CAPITAL_INCOME_VARS, YEAR, whole_percent
 from .fiscal import (
+    LOCAL_BENEFITS,
+    LOCAL_REFUNDABLE_CREDITS,
     OUTSIDE_CHART_TAXES,
     net_fiscal_impact,
     revenue_components,
     state_revenue_components,
 )
 from .labor_capital_shift import _apply_shift
+from .labor_inputs import LABOR_VARS, require_labor_vars
 from .metrics import extract_results as _extract_results
 from .microdata_export import (
     write_microdata_manifest,
     write_scenario_household_microdata,
 )
-from .policyengine_runtime import managed_us_microsimulation, policyengine_bundle
+from .policyengine_runtime import (
+    managed_us_microsimulation,
+    parse_parameter_overrides,
+    policyengine_bundle,
+    run_with_deep_stack,
+)
+from .run_record import require_same_source, run_record, run_source
 
 SHIFT_LEVELS = [pct / 100 for pct in range(0, 101, 10)]
 
@@ -56,9 +69,15 @@ _FISCAL_FIELDS = [
     # household_state_benefits also lists, at the full amount for every
     # eligible family.
     ("total_rev_change_published_definition_b", "total_change"),
-    # Non-overlapping top-line aggregates.
+    # Non-overlapping top-line aggregates. From policyengine-us 2.273.0 the tax
+    # and the credits below leave out a repaid advance premium tax credit, and
+    # refundable_credits_model_change_b holds it.
     ("household_tax_change_b", "household_tax_before_refundable_credits_change"),
+    # Refundable credits the totals net: the model's, less the premium tax
+    # credit where the model adds it there (the health lines count it).
     ("refundable_credits_change_b", "household_refundable_tax_credits_change"),
+    ("refundable_credits_model_change_b", "household_refundable_tax_credits_model_change"),
+    ("premium_tax_credit_in_force_change_b", "premium_tax_credit_in_force_change"),
     ("benefits_change_b", "household_benefits_change"),
     ("employer_payroll_change_b", "employer_payroll_tax_change"),
     # Federal income-tax attribution (already inside household_tax_before...).
@@ -70,6 +89,9 @@ _FISCAL_FIELDS = [
     ("fed_niit_change_b", "fed_net_investment_income_tax_change"),
     ("fed_nonrefundable_credits_change_b", "fed_nonrefundable_credits_change"),
     ("fed_other_income_tax_items_change_b", "fed_other_income_tax_items_change"),
+    # Dependents' federal income tax (policyengine-us 2.x), which the federal
+    # chart's income tax band adds.
+    ("dependent_income_tax_change_b", "dependent_income_tax_change"),
     # Payroll / self-employment (already inside household_tax_before...).
     ("employee_ss_tax_change_b", "employee_social_security_tax_change"),
     ("employee_medicare_tax_change_b", "employee_medicare_tax_change"),
@@ -94,6 +116,11 @@ _FISCAL_FIELDS = [
     ("federal_health_change_b", "federal_health_change"),
     ("state_health_change_b", "state_health_change"),
     ("health_value_change_b", "health_value_change"),
+    # The premium tax credit inside federal_health_change_b, and what
+    # healthcare_benefit_value prices beyond it (its assigned credit less the
+    # credit in force).
+    ("premium_tax_credit_change_b", "premium_tax_credit_change"),
+    ("ptc_value_not_in_force_change_b", "ptc_value_not_in_force_change"),
     ("healthier_oregon_overlap_change_b", "healthier_oregon_overlap_change"),
     ("state_only_coverage_change_b", "state_only_coverage_change"),
     # Coverage policyengine-us prices that no government pays for, and the
@@ -108,6 +135,10 @@ _FISCAL_FIELDS = [
     # Taxes the totals count that no chart band holds.
     ("taxes_outside_charts_change_b", "taxes_outside_charts_change"),
     *((f"{variable}_change_b", f"{variable}_change") for variable in OUTSIDE_CHART_TAXES),
+    # Local refundable credits and benefits, which no chart band holds either.
+    ("local_refundable_credits_change_b", f"{LOCAL_REFUNDABLE_CREDITS}_change"),
+    ("local_benefits_change_b", f"{LOCAL_BENEFITS}_change"),
+    ("local_transfers_change_b", "local_transfers_change"),
     # Identity diagnostics.
     ("market_income_change_b", "household_market_income_change"),
     ("net_income_change_b", "household_net_income_change"),
@@ -120,8 +151,25 @@ _FISCAL_FIELDS = [
 _LEGACY_ALIASES = {
     # The website previously read "revenue_change_b"; keep it.
     "revenue_change_b": "total_rev_change_b",
+    # Leaves out dependents' own tax (dependent_income_tax_change_b).
     "income_tax_change_b": "fed_income_tax_before_refundable_credits_change_b",
 }
+
+
+def _match_flags(sim):
+    """``health_tanf.model_federal_match_check`` of ``sim``, in $B, by route.
+
+    Each scenario row's ``federal_match_flags``: weighted costs the model books
+    for people its own immigration tests bar, flagged for review. ``medicaid``,
+    ``chip_child`` and ``chip_pregnant_standard`` are federal shares, and the
+    standard pregnancy route can keep a federal match; ``msp`` counts federal
+    and state costs. The revenue totals count all of them as the model books
+    them.
+    """
+    return {
+        name: value / 1e9
+        for name, value in health_tanf.model_federal_match_check(sim, YEAR).items()
+    }
 
 
 def _fiscal_row(delta):
@@ -151,6 +199,15 @@ _STATE_HEALTH_TANF_FIELDS = (
     ("unfunded_federal_coverage_change_b", "unfunded_federal"),
     ("unfunded_state_coverage_change_b", "unfunded_state"),
     ("excluded_health_programs_change_b", "excluded_health_programs"),
+    ("premium_tax_credit_change_b", "premium_tax_credit"),
+    ("ptc_value_not_in_force_change_b", "ptc_value_not_in_force"),
+    # Medicaid, CHIP and the Medicare Savings Programs, each split by the payer
+    # shares policyengine-us books. These are gross program shares, not
+    # matched spending alone: coverage a state pays for by itself stays in the
+    # state's part, and the Qualifying Individual program, which the federal
+    # government pays in full, in the federal part.
+    ("federal_health_split_change_b", "federal_health_split"),
+    ("state_health_split_change_b", "state_health_split"),
     ("tanf_change_b", "tanf"),
     ("tanf_state_charge_change_b", "tanf_charge"),
     ("tanf_in_state_benefits_change_b", "tanf_in_state_benefits"),
@@ -175,12 +232,14 @@ def _state_delta_rows(scenario_states, baseline_states):
                     f"{code}: the state components carry no health spending; pass "
                     "a health_frame to state_revenue_components"
                 )
-    # Sorted so the output's key order does not depend on the hash seed.
-    codes = sorted(set(scenario_states) | set(baseline_states))
+    if scenario_states.keys() != baseline_states.keys():
+        # A state on one side only would count as zero on the other.
+        differ = sorted(scenario_states.keys() ^ baseline_states.keys())
+        raise ValueError(f"the scenario and the baseline hold different states: {differ}")
     rows = {}
-    for code in codes:
-        scen = scenario_states.get(code, {})
-        base = baseline_states.get(code, {})
+    # Sorted so the output's key order does not depend on the hash seed.
+    for code in sorted(scenario_states):
+        scen, base = scenario_states[code], baseline_states[code]
 
         def change(component, scen=scen, base=base):
             return scen.get(component, 0.0) - base.get(component, 0.0)
@@ -230,12 +289,16 @@ MICRODATA_OUTPUT_DIR = os.path.join(
 )
 MODEL_URL = "https://policyengine.github.io/policyengine-us/"
 SHIFT_SWEEP_DESCRIPTION = (
-    "Positive employment and self-employment income fall by the selected "
-    "share, and the same weighted total goes to positive capital income: "
+    "Positive employment income and positive nonfarm self-employment "
+    "income, including income from specified service businesses, fall by the "
+    "selected share, and the same weighted total goes to positive capital "
+    "income: "
     "long- and short-term capital gains, taxable interest, qualified and "
     "non-qualified dividends, and rental income. We scale every positive "
     "amount by one common factor, so each person gains in proportion to the "
-    "capital income they already receive, and losses stay as they are. We "
+    "capital income they already receive, and losses stay as they are. Tips, "
+    "overtime premiums and retirement deferrals fall with each worker's wages, "
+    "and pass-through businesses' wage bills fall by the selected share. We "
     "simulate current law with no behavioral responses."
 )
 
@@ -372,71 +435,85 @@ def _federal_mtrs(sim, branch_prefix="mtr"):
         return []
 
 
+def _baseline_fact_sums(sim):
+    """The totals behind ``_baseline_facts``. Each adds up across groups of households."""
+    # The labor income the shift cuts (labor_inputs.LABOR_VARS).
+    positive_labor_income = 0.0
+    for var in LABOR_VARS:
+        values = sim.calculate(var, period=YEAR)
+        raw = np.asarray(values, dtype=float)
+        positive_labor_income += float(
+            (np.where(raw > 0, raw, 0) * np.asarray(values.weights, dtype=float)).sum()
+        )
+
+    positive_capital_income = 0.0
+    for var in CAPITAL_INCOME_VARS:
+        values = sim.calculate(var, period=YEAR)
+        raw = np.asarray(values, dtype=float)
+        weights = np.asarray(values.weights, dtype=float)
+        positive_capital_income += float(
+            (np.where(raw > 0, raw, 0) * weights).sum()
+        )
+
+    household_weight = np.asarray(
+        sim.calculate("household_weight", period=YEAR), dtype=float
+    )
+    household_positive_capital = np.zeros_like(household_weight, dtype=float)
+    for var in CAPITAL_INCOME_VARS:
+        household_values = np.asarray(
+            sim.calculate(var, period=YEAR, map_to="household"),
+            dtype=float,
+        )
+        household_positive_capital += np.where(
+            household_values > 0, household_values, 0
+        )
+
+    return {
+        "positive_labor_income": positive_labor_income,
+        "positive_capital_income": positive_capital_income,
+        "households_with_positive_capital_income": float(
+            household_weight[household_positive_capital > 0].sum()
+        ),
+        "households": float(household_weight.sum()),
+    }
+
+
+def _facts_from_sums(sums):
+    """The baseline facts the website explainer shows, from ``_baseline_fact_sums``."""
+    return {
+        "labor_income_t": sums["positive_labor_income"] / 1e12,
+        "positive_labor_income_t": sums["positive_labor_income"] / 1e12,
+        "positive_capital_income_t": sums["positive_capital_income"] / 1e12,
+        "households_with_positive_capital_income_share": (
+            sums["households_with_positive_capital_income"] / sums["households"]
+        ),
+    }
+
+
 def _baseline_facts(sim):
     """Return high-level baseline totals used in the website explainer."""
     try:
-        employment_income = sim.calculate("employment_income", period=YEAR)
-        self_employment_income = sim.calculate(
-            "self_employment_income", period=YEAR
-        )
-        employment_raw = np.asarray(employment_income, dtype=float)
-        employment_weights = np.asarray(employment_income.weights, dtype=float)
-        self_employment_raw = np.asarray(self_employment_income, dtype=float)
-        self_employment_weights = np.asarray(
-            self_employment_income.weights,
-            dtype=float,
-        )
-        positive_labor_income = float(
-            (np.where(employment_raw > 0, employment_raw, 0) * employment_weights).sum()
-            + (
-                np.where(self_employment_raw > 0, self_employment_raw, 0)
-                * self_employment_weights
-            ).sum()
-        )
-
-        positive_capital_income = 0.0
-        for var in CAPITAL_INCOME_VARS:
-            values = sim.calculate(var, period=YEAR)
-            raw = np.asarray(values, dtype=float)
-            weights = np.asarray(values.weights, dtype=float)
-            positive_capital_income += float(
-                (np.where(raw > 0, raw, 0) * weights).sum()
-            )
-
-        household_weight = np.asarray(
-            sim.calculate("household_weight", period=YEAR), dtype=float
-        )
-        household_positive_capital = np.zeros_like(household_weight, dtype=float)
-        for var in CAPITAL_INCOME_VARS:
-            household_values = np.asarray(
-                sim.calculate(var, period=YEAR, map_to="household"),
-                dtype=float,
-            )
-            household_positive_capital += np.where(
-                household_values > 0, household_values, 0
-            )
-
-        households_with_positive_capital_income_share = float(
-            household_weight[household_positive_capital > 0].sum()
-            / household_weight.sum()
-        )
-
-        return {
-            "labor_income_t": positive_labor_income / 1e12,
-            "positive_labor_income_t": positive_labor_income / 1e12,
-            "positive_capital_income_t": positive_capital_income / 1e12,
-            "households_with_positive_capital_income_share": (
-                households_with_positive_capital_income_share
-            ),
-        }
+        return _facts_from_sums(_baseline_fact_sums(sim))
     except Exception:
         return {}
 
 
-def _metadata(baseline):
+def _metadata(baseline, facts=None):
+    """The run's record. ``facts`` replaces the baseline facts of ``baseline``'s own households."""
     bundle = policyengine_bundle(baseline)
+    recorded = (bundle or {}).get("model_version")
+    if recorded and POLICYENGINE_US_VERSION != "unknown" and recorded != POLICYENGINE_US_VERSION:
+        # A managed bundle names the release's pinned model, not the one that ran.
+        raise RuntimeError(
+            f"the run's bundle records policyengine-us {recorded}, but "
+            f"{POLICYENGINE_US_VERSION} is installed; run with the bundle's model "
+            "or pass an explicit local dataset with --allow-unmanaged"
+        )
     return {
         "year": YEAR,
+        # The run's date, its labor income variables, and the code commit and
+        # data file behind it (run_record).
+        **run_record(bundle),
         "description": SHIFT_SWEEP_DESCRIPTION,
         "model_url": MODEL_URL,
         "policyengine_package": POLICYENGINE_PACKAGE,
@@ -452,6 +529,7 @@ def _metadata(baseline):
         "policyengine_us_version": (
             bundle.get("model_version") or POLICYENGINE_US_VERSION
         ),
+        "policyengine_core_version": _package_version("policyengine-core"),
         "data_package": bundle.get("data_package"),
         "data_version": bundle.get("data_version"),
         "dataset_name": (
@@ -460,11 +538,56 @@ def _metadata(baseline):
         ),
         "dataset_uri": bundle.get("runtime_dataset_uri"),
         "policyengine_bundle": bundle or None,
-        "baseline_facts": _baseline_facts(baseline),
+        "baseline_facts": _baseline_facts(baseline) if facts is None else facts,
         # total_rev_change_b and each state's state_net_change_b net these.
         "health_tanf_programs": health_tanf.programs_metadata(baseline, YEAR),
         "branch_arrays": branch_arrays.metadata(),
     }
+
+
+def _metrics_fields(metrics):
+    """The distribution, poverty and income tax fields every scenario row holds."""
+    return {
+        "net_gini": metrics["net_gini"],
+        "net_gini_including_health_benefits": (
+            metrics["net_gini_including_health_benefits"]
+        ),
+        "market_gini": metrics["market_gini"],
+        "net_top_10_share": metrics["top_10_share"],
+        "net_top_1_share": metrics["top_1_share"],
+        "net_top_0_1_share": metrics["top_0_1_share"],
+        "market_top_10_share": metrics["market_top_10_share"],
+        "market_top_1_share": metrics["market_top_1_share"],
+        "market_top_0_1_share": metrics["market_top_0_1_share"],
+        "spm_poverty_rate": metrics["spm_poverty_rate"],
+        "fed_revenue_b": metrics["fed_revenue"] / 1e9,
+    }
+
+
+def _shift_label(shift_pct):
+    return f"{shift_pct}% shift" if shift_pct else "Baseline"
+
+
+def _scenario_row(
+    shift_pct, metrics, fiscal_fields, state_deltas, federal_mtrs, match_flags, index_drift
+):
+    """One row of ``scenarios``. ``shift_pct`` is a whole percent, 0 for the baseline.
+
+    ``match_flags`` and ``index_drift`` are None where the model reports neither.
+    """
+    row = {
+        "shift_pct": shift_pct,
+        "label": _shift_label(shift_pct),
+        **_metrics_fields(metrics),
+        "state_deltas": state_deltas,
+        "federal_mtrs": federal_mtrs,
+        **fiscal_fields,
+    }
+    if match_flags is not None:
+        row["federal_match_flags"] = match_flags
+    if index_drift is not None:
+        row["medicaid_relative_index_max_abs_diff"] = index_drift
+    return row
 
 
 def run_shift_sweep(
@@ -473,25 +596,61 @@ def run_shift_sweep(
     verbose=False,
     microdata_output_dir=MICRODATA_OUTPUT_DIR,
     include_mtrs=False,
-    share_branch_arrays=True,
+    share_branch_arrays="auto",
 ):
     """Run the labor→capital shift sweep and return website/export-ready rows.
 
     Each shift level is simulated from a fresh baseline microsimulation. This
     avoids retaining many live PolicyEngine branches in memory at once, which
-    becomes expensive when sweeping the full 0–100% grid. Each shifted branch
-    takes the baseline's Medicaid denominator before it calculates anything,
-    so its Medicaid enrollees cost what they cost in the baseline.
+    becomes expensive when sweeping the full 0–100% grid. Each shifted branch's
+    Medicaid enrollees cost what they cost in the baseline: the model prices
+    them so from policyengine-us 2.180.1, and before it the branch takes the
+    baseline's Medicaid denominator before it calculates anything.
 
     With ``share_branch_arrays``, the branches policyengine-us makes inside its
     formulas share the simulation's cached arrays until they read them, and an
     in-place write into a shared array raises (``analysis.branch_arrays``).
     Without it, every branch copies the whole cache, and the baseline stage
-    passes a 39 GB footprint on the full microdata.
+    passes a 39 GB footprint on the full microdata. ``"auto"`` (the default)
+    installs the port on the policyengine-core it ports to, and otherwise
+    relies on policyengine-core 3.32.12 or later, which shares branch arrays
+    itself (``branch_arrays.core_shares_natively``). ``True`` installs the port
+    except on such a core, and ``False`` skips it; neither turns a native
+    core's sharing off.
+
+    Runs on a deep stack (``run_with_deep_stack``): a shifted branch's first
+    Medicaid read evaluates the fresh baseline's whole Medicaid chain, deeper
+    than Python's default recursion limit.
     """
+    return run_with_deep_stack(
+        _run_shift_sweep,
+        shift_levels,
+        microsim_factory,
+        verbose,
+        microdata_output_dir,
+        include_mtrs,
+        share_branch_arrays,
+    )
+
+
+def _run_shift_sweep(
+    shift_levels,
+    microsim_factory,
+    verbose,
+    microdata_output_dir,
+    include_mtrs,
+    share_branch_arrays,
+):
+    # The setting controls the port. policyengine-core 3.32.12 and later share
+    # branch arrays themselves whatever it says, and branch_arrays.metadata
+    # records that.
+    if share_branch_arrays == "auto":
+        install_port = branch_arrays.port_applies()
+    else:
+        install_port = bool(share_branch_arrays) and not branch_arrays.core_shares_natively()
     sharing = (
         branch_arrays.shared_branch_arrays(freeze_sources=True)
-        if share_branch_arrays
+        if install_port
         else contextlib.nullcontext()
     )
     with sharing:
@@ -507,6 +666,8 @@ def _shift_sweep(
         shift_levels = SHIFT_LEVELS
 
     baseline = microsim_factory()
+    require_labor_vars(baseline)
+    source = run_source(policyengine_bundle(baseline))
     if verbose:
         print("\nComputing baseline metrics...")
     # Compute MTRs FIRST on fresh sim — PE memoizes downstream variables
@@ -521,9 +682,18 @@ def _shift_sweep(
     base_frame = health_tanf.household_frame(baseline, YEAR)
     base_rev = revenue_components(baseline, health_frame=base_frame)
     base_states = state_revenue_components(baseline, health_frame=base_frame)
+    # None where the model prices each branch at the baseline itself.
     medicaid_denominator = health_tanf.medicaid_denominator(baseline, YEAR)
     del base_frame
+    # Where the model applies the federal immigration tests itself, each row
+    # reports the federal shares it books for people those tests bar.
+    report_match_flags = health_tanf.model_applies_federal_test(baseline)
+    base_match_flags = _match_flags(baseline) if report_match_flags else None
+    # Zero, or None where the model has no Medicaid relative cost index.
+    base_drift = health_tanf.relative_index_drift(baseline, baseline, YEAR)
     metadata = _metadata(baseline)
+    # The metadata reads the data file's sha256 again where policyengine keeps none.
+    require_same_source(source, policyengine_bundle(baseline))
     microdata_files = []
     if microdata_output_dir:
         if verbose:
@@ -540,48 +710,38 @@ def _shift_sweep(
 
     scenarios = []
 
-    baseline_scenario = {
-        "shift_pct": 0,
-        "label": "Baseline",
-        "net_gini": base_metrics["net_gini"],
-        "net_gini_including_health_benefits": (
-            base_metrics["net_gini_including_health_benefits"]
-        ),
-        "market_gini": base_metrics["market_gini"],
-        "net_top_10_share": base_metrics["top_10_share"],
-        "net_top_1_share": base_metrics["top_1_share"],
-        "net_top_0_1_share": base_metrics["top_0_1_share"],
-        "market_top_10_share": base_metrics["market_top_10_share"],
-        "market_top_1_share": base_metrics["market_top_1_share"],
-        "market_top_0_1_share": base_metrics["market_top_0_1_share"],
-        "spm_poverty_rate": base_metrics["spm_poverty_rate"],
-        "fed_revenue_b": base_metrics["fed_revenue"] / 1e9,
-        "state_deltas": {},
-        "federal_mtrs": baseline_mtrs,
-    }
-    baseline_scenario.update(_zero_fiscal_row())
-    scenarios.append(baseline_scenario)
+    scenarios.append(
+        _scenario_row(
+            0, base_metrics, _zero_fiscal_row(), {}, baseline_mtrs, base_match_flags, base_drift
+        )
+    )
 
     for pct in shift_levels:
         if pct == 0.0:
             continue
-        label = f"{int(pct * 100)}% shift"
+        shift_pct = whole_percent(pct)
+        label = f"{shift_pct}% shift"
         if verbose:
             print(f"\nComputing {label} metrics...")
 
         sim = microsim_factory()
-        branch, _ = _apply_shift(sim, f"sweep_{int(pct * 100)}", pct)
-        # Before anything reads Medicaid costs, so new enrollees add cost.
+        require_same_source(source, policyengine_bundle(sim))
+        branch, _ = _apply_shift(sim, f"sweep_{shift_pct}", pct)
+        # Before anything reads Medicaid costs, so new enrollees add cost. A
+        # no-op where the model prices the branch at the baseline itself.
         health_tanf.price_medicaid_at_baseline(branch, medicaid_denominator, YEAR)
         # Compute MTRs on a freshly-shifted branch before any downstream
         # metrics populate PE's memoization cache.
         scenario_mtrs = (
-            _federal_mtrs(branch, branch_prefix=f"mtr_{int(pct * 100)}")
+            _federal_mtrs(branch, branch_prefix=f"mtr_{shift_pct}")
             if include_mtrs
             else []
         )
         metrics = _extract_results(branch, label)
         frame = health_tanf.household_frame(branch, YEAR)
+        match_flags = _match_flags(branch) if report_match_flags else None
+        # Zero where the model prices the branch's Medicaid at the baseline.
+        index_drift = health_tanf.relative_index_drift(sim, branch, YEAR)
         rev = revenue_components(branch, health_frame=frame)
         delta = net_fiscal_impact(rev, base_rev)
         scenario_states = state_revenue_components(branch, health_frame=frame)
@@ -595,31 +755,21 @@ def _shift_sweep(
                     branch,
                     microdata_output_dir,
                     label,
-                    int(pct * 100),
+                    shift_pct,
                 )
             )
 
-        row = {
-            "shift_pct": int(pct * 100),
-            "label": label,
-            "net_gini": metrics["net_gini"],
-            "net_gini_including_health_benefits": (
-                metrics["net_gini_including_health_benefits"]
-            ),
-            "market_gini": metrics["market_gini"],
-            "net_top_10_share": metrics["top_10_share"],
-            "net_top_1_share": metrics["top_1_share"],
-            "net_top_0_1_share": metrics["top_0_1_share"],
-            "market_top_10_share": metrics["market_top_10_share"],
-            "market_top_1_share": metrics["market_top_1_share"],
-            "market_top_0_1_share": metrics["market_top_0_1_share"],
-            "spm_poverty_rate": metrics["spm_poverty_rate"],
-            "fed_revenue_b": metrics["fed_revenue"] / 1e9,
-            "state_deltas": state_deltas,
-            "federal_mtrs": scenario_mtrs,
-        }
-        row.update(_fiscal_row(delta))
-        scenarios.append(row)
+        scenarios.append(
+            _scenario_row(
+                shift_pct,
+                metrics,
+                _fiscal_row(delta),
+                state_deltas,
+                scenario_mtrs,
+                match_flags,
+                index_drift,
+            )
+        )
 
         if verbose:
             print(f"  Net Gini: {metrics['net_gini']:.4f}  Market Gini: {metrics['market_gini']:.4f}")
@@ -633,6 +783,11 @@ def _shift_sweep(
                 f"  Identity residuals: net income ${delta['_identity_residual']/1e9:+.2f}B, "
                 f"charts ${delta['_chart_identity_residual']/1e9:+.3f}B"
             )
+            if match_flags is not None:
+                print(
+                    "  Costs flagged for review, for people the model's tests bar "
+                    f"($B; msp counts both payers): {match_flags}"
+                )
 
         del branch
         del sim
@@ -648,17 +803,80 @@ def _shift_sweep(
     return {"year": YEAR, "metadata": metadata, "scenarios": scenarios}
 
 
-def main():
+def _parse_args(argv=None):
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(
+        "--dataset",
+        help="an explicit local .h5 to run on (needs --allow-unmanaged); "
+        "default: the policyengine release's certified dataset",
+    )
+    parser.add_argument(
+        "--allow-unmanaged",
+        action="store_true",
+        help="let policyengine run a dataset or model outside its release bundle; "
+        "the output's policyengine_bundle records the pairing as unverified",
+    )
+    parser.add_argument(
+        "--levels",
+        help="comma-separated shift percentages, e.g. 0,10 (default 0 to 100 by 10)",
+    )
+    parser.add_argument(
+        "--parameter",
+        action="append",
+        default=[],
+        metavar="PATH=VALUE",
+        help="set a policyengine-us parameter to VALUE in every year, for a "
+        "sensitivity run (repeatable); the output's policyengine_bundle records "
+        "it as parameter_overrides",
+    )
+    parser.add_argument("--output", default=OUTPUT_PATH)
+    parser.add_argument(
+        "--microdata-output-dir",
+        default=MICRODATA_OUTPUT_DIR,
+        help="where to write household microdata; '' writes none",
+    )
+    args = parser.parse_args(argv)
+    args.parameter_overrides = parse_parameter_overrides(parser, args.parameter)
+    return args
+
+
+def main(argv=None):
+    import functools
+
+    args = _parse_args(argv)
     print("=" * 60)
     print("LABOR→CAPITAL SHIFT SWEEP")
     print("=" * 60)
 
-    result = run_shift_sweep(verbose=True)
+    overrides = (
+        {"parameter_overrides": args.parameter_overrides}
+        if args.parameter_overrides
+        else {}
+    )
+    factory = functools.partial(
+        managed_us_microsimulation,
+        dataset=args.dataset,
+        allow_unmanaged=args.allow_unmanaged,
+        **overrides,
+    )
+    levels = (
+        [int(level) / 100 for level in args.levels.split(",")]
+        if args.levels
+        else None
+    )
+    result = run_shift_sweep(
+        shift_levels=levels,
+        microsim_factory=factory,
+        verbose=True,
+        microdata_output_dir=args.microdata_output_dir or None,
+    )
 
-    os.makedirs(os.path.dirname(OUTPUT_PATH), exist_ok=True)
-    with open(OUTPUT_PATH, "w") as f:
+    os.makedirs(os.path.dirname(os.path.abspath(args.output)), exist_ok=True)
+    with open(args.output, "w") as f:
         json.dump(result, f, indent=2)
-    print(f"\nSaved to {OUTPUT_PATH}")
+    print(f"\nSaved to {args.output}")
 
     # Print summary table
     print("\n" + "=" * 75)

@@ -1,0 +1,91 @@
+{
+  "description": "The figures behind the changelog's entry of December 23, 2026, copied from the scenario run and the income shift run that the site showed that day.",
+  "scenarios": {
+    "runDate": "2026-12-22",
+    "countryModelVersion": "1.764.6"
+  },
+  "sweep": {
+    "code_commit": "0d41e3a17491ab62b971c3e9462aaa75d199bbf1",
+    "country_model_version": "2.201.4",
+    "scenarios": [
+      {
+        "shift_pct": 0,
+        "net_gini": 0.4728854690495453,
+        "market_gini": 0.5878530481974571,
+        "net_gini_including_health_benefits": 0.4461744628093361
+      },
+      {
+        "shift_pct": 10,
+        "net_gini": 0.49325523476627314,
+        "market_gini": 0.6094105130816896,
+        "net_gini_including_health_benefits": 0.4651850231038567
+      },
+      {
+        "shift_pct": 20,
+        "net_gini": 0.5155550969327544,
+        "market_gini": 0.6333978148229508,
+        "net_gini_including_health_benefits": 0.4861457154442216
+      },
+      {
+        "shift_pct": 30,
+        "net_gini": 0.5394959606763342,
+        "market_gini": 0.6592497741608208,
+        "net_gini_including_health_benefits": 0.5085885605368611
+      },
+      {
+        "shift_pct": 40,
+        "net_gini": 0.5650536664473252,
+        "market_gini": 0.6866970963432919,
+        "net_gini_including_health_benefits": 0.5322289378562339
+      },
+      {
+        "shift_pct": 50,
+        "net_gini": 0.5923135053967866,
+        "market_gini": 0.7156395789342882,
+        "net_gini_including_health_benefits": 0.5573711758744632
+      },
+      {
+        "shift_pct": 60,
+        "net_gini": 0.6213490930525862,
+        "market_gini": 0.7461094412001595,
+        "net_gini_including_health_benefits": 0.5838127269525725
+      },
+      {
+        "shift_pct": 70,
+        "net_gini": 0.652870065812315,
+        "market_gini": 0.7782662163313514,
+        "net_gini_including_health_benefits": 0.6125877636440724
+      },
+      {
+        "shift_pct": 80,
+        "net_gini": 0.6875741708898498,
+        "market_gini": 0.8124435904714002,
+        "net_gini_including_health_benefits": 0.6439647371422162
+      },
+      {
+        "shift_pct": 90,
+        "net_gini": 0.7271044940840783,
+        "market_gini": 0.8493227035722078,
+        "net_gini_including_health_benefits": 0.6799568602512355
+      },
+      {
+        "shift_pct": 100,
+        "net_gini": 0.7752643063993505,
+        "market_gini": 0.8908699842396501,
+        "net_gini_including_health_benefits": 0.7242731950922994
+      }
+    ],
+    "decile_pct_change_at_100": {
+      "1": 1.0858487197491495,
+      "2": -25.15060397765896,
+      "3": -30.92834300779115,
+      "4": -40.09112601049625,
+      "5": -51.71288935848661,
+      "6": -49.25617227811438,
+      "7": -42.32695407588103,
+      "8": -37.01207744421365,
+      "9": -22.014947104188366,
+      "10": 57.608238580304814
+    }
+  }
+}

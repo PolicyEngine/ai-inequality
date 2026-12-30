@@ -2,6 +2,7 @@ import usShiftSweepData from "../data/shiftSweepData.json";
 import ukShiftSweepData from "../data/ukShiftSweepData.json";
 import {
   baselineYearLabel,
+  dataLabel,
   microcosmBuildLabel,
   predatesHeadStartCorrection,
 } from "./modelMetadata";
@@ -21,6 +22,17 @@ describe("microcosmBuildLabel", () => {
     ).toBe("Microcosm US 2025 (build ab, 3 January 2027)");
   });
 
+  test("names a build without a letter by its commit", () => {
+    expect(
+      microcosmBuildLabel(
+        "populace-us-2024-3b3de63-5f8ee819d241-20261216T170247Z",
+      ),
+    ).toBe("Microcosm US 2024 (build 3b3de63, 16 December 2026)");
+    expect(
+      microcosmBuildLabel("microcosm-us-2024-3b3de63-5f8ee819d241"),
+    ).toBe("Microcosm US 2024 (build 3b3de63)");
+  });
+
   test.each([
     [undefined],
     [null],
@@ -29,7 +41,10 @@ describe("microcosmBuildLabel", () => {
     // UK releases and SPM refreshes carry other id shapes.
     ["populace-uk-2023-buildp-abc1234-20260728T011454Z"],
     ["populace-us-2024-spm-20260915"],
+    ["populace-us-2024-3b3de63"],
+    ["populace-us-2024-3b3de63-20260915"],
     // Stamps that name no calendar date.
+    ["populace-us-2024-3b3de63-5f8ee819d241-20261328T011454Z"],
     ["populace-us-2024-buildp-abc1234-20261328T011454Z"],
     ["populace-us-2024-buildp-abc1234-20260732T011454Z"],
     ["populace-us-2024-buildp-abc1234-20260700T011454Z"],
@@ -63,16 +78,50 @@ describe("microcosmBuildLabel", () => {
   });
 });
 
+describe("dataLabel", () => {
+  const release = (folder) =>
+    `/data/releases/microcosm-us-2024-national/${folder}/microcosm_us_2024.h5`;
+
+  test("names the committed sweep's release, whose folder names no build", () => {
+    expect(dataLabel(usShiftSweepData.metadata)).toBe(
+      "Microcosm US 2024 (national release)",
+    );
+  });
+
+  test.each(["dataset_uri", "datasetUri"])(
+    "names an uncertified run's build from its file's path (%s)",
+    (key) => {
+      const label = (path) =>
+        dataLabel({ certifiedDataBuildId: null, [key]: path });
+      expect(label(release("microcosm-us-2024-3b3de63-5f8ee819d241"))).toBe(
+        "Microcosm US 2024 (build 3b3de63)",
+      );
+      expect(
+        label(
+          release("microcosm-us-2024-3b3de63-5f8ee819d241-20261216T170247Z"),
+        ),
+      ).toBe("Microcosm US 2024 (build 3b3de63, 16 December 2026)");
+      expect(label(release("another-name"))).toBe(
+        "Microcosm US 2024 (national release)",
+      );
+      expect(label("/data/microcosm_us_2024.h5")).toBeNull();
+      expect(label(null)).toBeNull();
+    },
+  );
+});
+
 describe("predatesHeadStartCorrection", () => {
   test("does not flag the committed US sweep, which reran after the correction", () => {
-    // The sweep reran through managed_us_microsimulation on the same model
-    // version, so its bundle records the programs it keeps out of net income
-    // and the on-page note stays off.
-    expect(usShiftSweepData.metadata.country_model_version).toBe("1.764.6");
+    // The sweep ran through managed_us_microsimulation, so its bundle records
+    // the programs it keeps out of net income: none on policyengine-us
+    // 2.201.4, whose household_head_start_benefits is zero unless
+    // gov.simulation.include_head_start_benefits_in_net_income is on (off by
+    // default). The on-page note stays off.
+    expect(usShiftSweepData.metadata.country_model_version).toBe("2.201.4");
     expect(
       usShiftSweepData.metadata.policyengine_bundle
         .net_income_excluded_benefits,
-    ).toEqual(["early_head_start", "head_start"]);
+    ).toEqual([]);
     expect(predatesHeadStartCorrection(usShiftSweepData.metadata)).toBe(false);
   });
 

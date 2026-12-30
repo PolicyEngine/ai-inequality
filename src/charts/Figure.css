@@ -89,3 +89,57 @@
 .study-figure-footnote + .study-figure-source {
   margin-top: 0.5rem;
 }
+
+.recharts-responsive-container {
+  container-type: inline-size;
+}
+
+.recharts-wrapper[data-resizing] > .recharts-tooltip-wrapper {
+  visibility: hidden !important;
+}
+
+@media (width > 480px) {
+  .recharts-tooltip-wrapper {
+    translate: none !important;
+  }
+}
+
+/* Keep hidden boxes and charts awaiting a resize inside the page. */
+.recharts-responsive-container,
+.recharts-wrapper {
+  overflow-x: clip;
+}
+
+/* The clip would cut the sides off the focus ring index.css draws 2px
+ * outside a focused chart, so a chart draws its ring just inside its edge. */
+.recharts-wrapper > .recharts-surface:focus-visible {
+  outline-offset: -2px;
+}
+
+/* Use the chart width for long rows and leave room for the focus ring. */
+@media (max-width: 480px) {
+  .recharts-tooltip-wrapper {
+    width: max-content;
+    max-width: calc(100% - 12px) !important;
+    transition: none !important;
+  }
+
+  .recharts-wrapper:has([data-tip-open]) > .recharts-tooltip-wrapper {
+    transform: none !important;
+  }
+
+  .recharts-default-tooltip {
+    padding: 5px 7px !important;
+  }
+
+  .recharts-default-tooltip,
+  .recharts-default-tooltip .recharts-tooltip-label,
+  .recharts-default-tooltip .recharts-tooltip-item {
+    line-height: 1.2;
+  }
+
+  .recharts-default-tooltip .recharts-tooltip-item {
+    padding-block: 0 !important;
+    margin-bottom: 0;
+  }
+}

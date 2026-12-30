@@ -142,7 +142,7 @@ const PAGES = [
   [
     "the realization chart",
     realization,
-    ["Share of the AI capital flow reaching tax returns"],
+    ["Realized share of new capital income (100% = today's rate)"],
   ],
   ["the sweep chart", sweep, ["Share of labor income shifted to capital"]],
   [
@@ -192,8 +192,8 @@ it("wraps the realization title onto two even lines at 246px", async () => {
   const [title] = await draw(realization, () => {}, 246);
   expect(expectPlaced(title)).toBe("chart");
   expect(title.lines).toEqual([
-    "Share of the AI capital flow",
-    "reaching tax returns",
+    "Realized share of new capital",
+    "income (100% = today's rate)",
   ]);
 });
 

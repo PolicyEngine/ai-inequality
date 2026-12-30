@@ -19,6 +19,7 @@ Invariants:
 
 import copy
 import json
+import math
 import os
 import subprocess
 import sys
@@ -39,6 +40,15 @@ IDENTITY_TOLERANCE_B = 1.25e-5
 
 #: Three stored values, each rounded to six decimals.
 HEALTH_TOLERANCE_B = 1.5e-6
+
+#: The taxes the saved sweep keeps out of both its federal and its state lines.
+TAXES_OUTSIDE_LINES = (
+    "additional_medicare_tax",
+    "employee_state_payroll_tax",
+    "flat_tax",
+    "local_income_tax_before_refundable_credits",
+    "local_occupational_tax",
+)
 
 #: The tolerance compare_shift_sweeps.check_sweep holds the sweep's own
 #: float64 identities to.
@@ -120,7 +130,11 @@ def test_the_baseline_row_is_all_zero():
 @pytest.mark.parametrize("shift", rl.SHIFT_GRID)
 def test_the_lines_add_up_to_all_governments(shift):
     line = at(shift)
-    outside = line["taxes_outside_charts_change_b"]
+    # Local refundable credits and benefits lower the total and sit in no
+    # chart; files from runs before policyengine-us 2.x carry none.
+    outside = line["taxes_outside_charts_change_b"] - line.get(
+        "local_transfers_change_b", 0.0
+    )
     counting = (
         line["federal_counting_health_change_b"]
         + line["states_counting_health_change_b"]
@@ -163,49 +177,50 @@ def test_the_states_combined_add_up_the_state_rows(shift):
 
 
 @pytest.mark.parametrize("shift", rl.SHIFT_GRID)
-def test_the_taxes_outside_both_lines_are_their_three_parts(shift):
+def test_the_taxes_outside_both_lines_are_their_parts(shift):
     line = at(shift)
-    parts = (
-        line["additional_medicare_tax_change_b"]
-        + line["employee_state_payroll_tax_change_b"]
-        + line["local_occupational_tax_change_b"]
-    )
-    assert parts == pytest.approx(line["taxes_outside_charts_change_b"], abs=2e-6)
+    row = next(r for r in sweep()["scenarios"] if r["shift_pct"] == shift)
+    parts = math.fsum(row[f"{tax}_change_b"] for tax in TAXES_OUTSIDE_LINES)
+    assert parts == pytest.approx(row["taxes_outside_charts_change_b"], abs=1e-9)
+    assert line["taxes_outside_charts_change_b"] == pytest.approx(parts, abs=2e-6)
+    for tax in ("additional_medicare_tax", "employee_state_payroll_tax", "local_occupational_tax"):
+        assert line[f"{tax}_change_b"] == pytest.approx(row[f"{tax}_change_b"], abs=1e-6)
 
 
 def test_the_ten_percent_values_the_page_quotes():
     line = at(10)
     expected = {
-        "total_rev_change_b": -195.19,
-        "total_rev_change_excluding_health_b": -129.01,
-        "federal_counting_health_change_b": -172.10,
-        "federal_not_counting_health_change_b": -124.15,
-        "states_counting_health_change_b": -16.15,
-        "states_not_counting_health_change_b": 2.08,
-        "federal_health_change_b": 47.95,
-        "state_health_change_b": 18.23,
-        "taxes_outside_charts_change_b": -6.94,
-        "california_income_and_use_tax_change_b": 5.12,
-        "california_net_counting_health_change_b": 2.19,
+        "total_rev_change_b": -158.08,
+        "total_rev_change_excluding_health_b": -125.94,
+        "federal_counting_health_change_b": -145.99,
+        "federal_not_counting_health_change_b": -121.55,
+        "states_counting_health_change_b": -5.78,
+        "states_not_counting_health_change_b": 1.92,
+        "federal_health_change_b": 24.45,
+        "state_health_change_b": 7.70,
+        "taxes_outside_charts_change_b": -6.31,
+        "california_income_and_use_tax_change_b": 5.42,
+        "california_net_counting_health_change_b": 4.32,
+        "local_income_tax_before_refundable_credits_change_b": 0.46,
     }
     assert {key: round(line[key], 2) for key in expected} == expected
 
 
 def test_not_counting_health_leaves_tanf_in():
     # federalRow(_, false) and state_net_excluding_health_tanf_change_b also
-    # move TANF, so they give -124.96 and +2.71 at 10%.
+    # move TANF, so they give -122.30 and +2.68 at 10%.
     line = at(10)
     row = next(r for r in sweep()["scenarios"] if r["shift_pct"] == 10)
     without_tanf = sum(
         d["state_net_excluding_health_tanf_change_b"]
         for d in row["state_deltas"].values()
     )
-    assert round(without_tanf, 2) == 2.71
-    assert round(line["states_not_counting_health_change_b"], 2) == 2.08
+    assert round(without_tanf, 2) == 2.68
+    assert round(line["states_not_counting_health_change_b"], 2) == 1.92
     federal_without_tanf = (
         line["federal_not_counting_health_change_b"] - row["tanf_change_b"]
     )
-    assert round(federal_without_tanf, 2) == -124.96
+    assert round(federal_without_tanf, 2) == -122.30
 
 
 def _without(path):

@@ -11,13 +11,13 @@
 
 .section-header h2 {
   font-size: 2rem;
-  color: #319795;
+  color: var(--color-teal-500);
   margin-bottom: 1rem;
 }
 
 .section-subtitle {
   font-size: 1.2rem;
-  color: #5a5a5a;
+  color: var(--text-secondary);
   max-width: 700px;
   margin: 0 auto;
 }
@@ -30,7 +30,7 @@
 }
 
 .scenario-card {
-  background: white;
+  background: var(--card);
   border-radius: 12px;
   border-top: 4px solid;
   padding: 2.5rem;
@@ -76,7 +76,7 @@
   border: 1.5px solid;
   font-size: 0.85rem;
   font-weight: 500;
-  background: white;
+  background: var(--background);
   transition: all 0.2s ease;
 }
 
@@ -95,7 +95,7 @@
   align-items: flex-start;
   gap: 0.75rem;
   font-size: 0.95rem;
-  color: #344054;
+  color: var(--color-gray-700);
   line-height: 1.5;
 }
 
@@ -108,10 +108,14 @@
 }
 
 .analysis-note {
-  background: linear-gradient(135deg, #f0f9ff 0%, #e6fffa 100%);
+  background: linear-gradient(
+    135deg,
+    var(--color-blue-50) 0%,
+    var(--color-teal-50) 100%
+  );
   padding: 2rem;
   border-radius: 12px;
-  border: 2px solid #319795;
+  border: 2px solid var(--color-teal-500);
   display: flex;
   gap: 1.5rem;
   align-items: flex-start;
@@ -127,13 +131,13 @@
 
 .note-content h4 {
   font-size: 1.3rem;
-  color: #285e61;
+  color: var(--color-teal-700);
   margin-bottom: 0.75rem;
 }
 
 .note-content p {
   font-size: 1rem;
-  color: #344054;
+  color: var(--color-gray-700);
   line-height: 1.6;
   margin: 0;
 }

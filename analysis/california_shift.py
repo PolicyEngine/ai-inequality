@@ -12,17 +12,18 @@ records:
 * California's change split by within-state market-income group, with the
   labor income each group gives up and the capital income it receives.
 * Federal net revenue: the all-government total less every state's net
-  change and less the state payroll taxes (``STATE_PAYROLL_TAXES``) and local
-  taxes (``LOCAL_TAXES``) that the all-government total counts but no state's
-  line holds. ``federal_net_published_definition_change_b`` keeps those
+  change, less the state payroll taxes (``STATE_PAYROLL_TAXES``) and local
+  taxes (``LOCAL_TAXES``), and plus the local refundable credits and benefits
+  (``local_transfers_change_b``), that the all-government total counts but no
+  state's line holds. ``federal_net_published_definition_change_b`` keeps those
   taxes: it is the all-government total less every state's net change, the
   split ``california_summary`` applies to the published sweep. The site's
   federal chart instead adds up its own bands, so its payroll band holds
   employers' state and local payroll taxes, and it leaves out workers' state
   payroll taxes, the Additional Medicare Tax,
   ``local_income_tax_before_refundable_credits`` and ``local_occupational_tax``.
-  New York City's and Maryland's local income taxes sit in those states'
-  income tax.
+  In policyengine-us 2.201.4 the local income tax holds New York City's and
+  Maryland's county income taxes, so no state's line holds them.
 * A within-state variant of the shift. The sweep scales every positive
   capital-income dollar in the country by one factor, so a state whose share of
   national capital income exceeds its share of labor income gains market
@@ -49,8 +50,11 @@ records:
   charge the state its TANF change beyond the copy its line holds. Where a
   state rule covers people whose immigration status rules out federal
   matching, we also charge the state the federal share policyengine-us books
-  for them (``health_tanf.state_only_accounting``). Federal funds still match
-  their emergency care, so we likely overstate the state's cost. We add every
+  for them (``health_tanf.state_only_accounting``). A model that applies the
+  federal immigration tests itself (policyengine-us 2.x) books those shares to
+  the state already, and ``state_only_accounting`` moves nothing after checking
+  it. Federal funds still match their emergency care, so we likely overstate
+  the state's cost. We add every
   program in ``healthcare_benefit_value`` to the all-government total, apart
   from the coverage ``health_tanf`` leaves out, and count TANF once, as
   ``tanf`` pays it. We again book what the states and localities leave as
@@ -60,7 +64,10 @@ records:
   (``medicaid_slcsp_state_denominator``), so on its own a shifted branch that
   adds enrollees cuts every enrollee's cost and keeps the state's total. Each
   branch here takes the baseline's denominator, as policyengine-us's reform
-  branches do, so a new enrollee adds cost.
+  branches do, so a new enrollee adds cost. From policyengine-us 2.180.1 the
+  model prices each enrollee from fixed per-enrollee amounts that a branch
+  reads at the baseline itself, and ``health_tanf.price_medicaid_at_baseline``
+  does nothing.
 
 Both shifts set each labor variable's stored ``*_before_lsr`` input along with
 the variable (``labor_inputs.set_labor_income``), so the formulas that read the
@@ -73,12 +80,14 @@ accounting lives in ``health_tanf``, which the published sweep shares.
 
 Usage:
     python -m analysis.california_shift [--levels 0.1,0.2,0.5,1.0]
-        [--within-state-levels 0.1,0.5] [--out PATH]
+        [--within-state-levels 0.1,0.5] [--dataset PATH.h5 --allow-unmanaged]
+        [--out PATH]
 """
 
 from __future__ import annotations
 
 import argparse
+import functools
 import gc
 import json
 import os
@@ -94,14 +103,14 @@ from .fiscal import (
     state_revenue_components,
     state_revenue_delta,
 )
-from .labor_inputs import set_labor_income
+from .labor_inputs import LABOR_VARS, cut_labor
 from .policyengine_runtime import managed_us_microsimulation, policyengine_bundle
+from .run_record import require_same_source, run_record, run_source
 
 DEFAULT_LEVELS = [0.10, 0.20, 0.50, 1.00]
 DEFAULT_WITHIN_STATE_LEVELS = [0.10, 0.50]
 STATE = "CA"
 SDI_VARIABLE = "ca_employee_state_disability_insurance_contribution"
-LABOR_VARS = ["employment_income", "self_employment_income"]
 
 #: Taxes the all-government total counts that go to states and localities but
 #: sit outside the sweep's state measure: payroll taxes such as California's
@@ -141,13 +150,15 @@ RUN_DESCRIPTION = (
     "child care subsidies, CVRP, CARE, FERA and three Los Angeles "
     "programs; no Medi-Cal or CalWORKs); California's employee SDI "
     "contribution is reported separately. Federal net revenue is the "
-    "all-government change less every state's net change and less state "
-    "payroll taxes (employee and employer) and local taxes, which the "
-    "all-government total counts but no state's line holds; "
+    "all-government change less every state's net change, less state "
+    "payroll taxes (employee and employer) and local taxes, and plus local "
+    "refundable credits and benefits, which the all-government total counts "
+    "but no state's line holds; "
     "federal_net_published_definition_change_b keeps them (all governments "
     "less the states). Each shifted branch prices Medicaid enrollees at "
     "the baseline's cost per enrollee (the baseline's "
-    "medicaid_slcsp_state_denominator), so state Medicaid totals move with "
+    "medicaid_slcsp_state_denominator, or from policyengine-us 2.180.1 the "
+    "model's own per-enrollee amounts), so state Medicaid totals move with "
     "enrollment. In the *_with_health_tanf fields, we also charge each "
     "state its share of Medicaid, CHIP and Medicare Savings Program costs "
     "under the matching shares policyengine-us builds "
@@ -175,8 +186,10 @@ RUN_DESCRIPTION = (
     "healthcare_benefit_value to the all-government total, apart from the "
     "Healthier Oregon overlap, OmniSalud and the coverage no government "
     "pays for, and count TANF once. The shift sets employment_income and "
-    "self_employment_income and their stored *_before_lsr inputs, so the "
-    "TANF and SNAP formulas that read the stored inputs see the wage cut. "
+    "both kinds of self-employment income and their stored *_before_lsr "
+    "inputs, so the TANF and SNAP formulas that read the stored inputs see "
+    "the cut, and cuts tips, overtime premium and elective deferrals with "
+    "each worker's wages and pass-through businesses' W-2 wages by the share. "
     "'levels' allocate the new capital income across the country, as the "
     "published sweep does; 'within_state_levels' give each state's freed "
     "labor income to that state's own capital holders."
@@ -304,9 +317,10 @@ def _states_for(sim, variable):
 def _apply_within_state_shift(baseline, branch_name, shift_pct):
     """Branch with each state's freed labor income added to its own capital income.
 
-    The labor cut matches ``labor_capital_shift._apply_shift``: positive
-    employment and self-employment income fall by ``shift_pct``, in the
-    variables and their stored ``*_before_lsr`` inputs. Each state's
+    The labor cut is ``labor_capital_shift._apply_shift``'s
+    (``labor_inputs.cut_labor``): positive labor income falls by
+    ``shift_pct``, in the variables and their stored ``*_before_lsr`` inputs,
+    with tips, overtime premium, elective deferrals and business wage bills. Each state's
     freed total then scales that state's positive capital income, in every
     capital variable by the same factor, so each state's capital income rises by
     exactly what its residents gave up in labor income.
@@ -317,12 +331,9 @@ def _apply_within_state_shift(baseline, branch_name, shift_pct):
 
     freed_by_state = {}
     total_freed = 0.0
-    for var in LABOR_VARS:
-        result = baseline.calculate(var, period=YEAR)
-        raw = np.asarray(result, dtype=float)
-        weights = np.asarray(result.weights, dtype=float)
-        cut = _freed_labor(raw, shift_pct)
-        set_labor_income(baseline, branch, var, YEAR, raw - cut)
+    # The same cut as the national shift, so the two differ only in where the
+    # new capital income goes.
+    for var, (cut, weights) in cut_labor(baseline, branch, YEAR, shift_pct).items():
         for state, freed in _weighted_sum_by(_states_for(baseline, var), cut, weights).items():
             freed_by_state[state] = freed_by_state.get(state, 0.0) + freed
         total_freed += float((cut * weights).sum())
@@ -489,7 +500,7 @@ def _other_tax_components_b(base, scen):
     }
 
 
-def _health_tanf_accounting(base, scen, state_net, all_government):
+def _health_tanf_accounting(base, scen, state_net, all_government, local_transfers=0.0):
     """Each government's change once health spending and TANF count, $B.
 
     ``state_net`` ($B by state) and ``all_government`` ($B) follow the sweep:
@@ -502,7 +513,9 @@ def _health_tanf_accounting(base, scen, state_net, all_government):
     line holds, the all-government total pays every health dollar and counts
     TANF once, as ``tanf`` pays it, and federal net revenue is
     what the states and localities leave, so TANF moves from the federal line to
-    the states'.
+    the states'. Local refundable credits and benefits (``local_transfers``,
+    $B) lower the all-government total, and localities pay them, so the
+    federal residual adds them back.
     """
     assert np.array_equal(base["state"], scen["state"]), "household order changed"
     w = base["weight"]
@@ -542,7 +555,8 @@ def _health_tanf_accounting(base, scen, state_net, all_government):
         "federal_net_with_health_tanf_change_b": all_government_with_health
         - all_states
         - outside["state_payroll_tax_change_b"]
-        - outside["local_tax_change_b"],
+        - outside["local_tax_change_b"]
+        + local_transfers,
         "other_states_net_with_health_tanf_change_b": all_states - states.get(STATE, 0.0),
         "states_losing_with_health_tanf_count": sum(1 for v in states.values() if v < -0.005),
         "state_net_with_health_tanf_change_b": dict(sorted(states.items())),
@@ -565,8 +579,13 @@ def _level_row(branch, freed, pct, base, base_rev, base_states, allocation):
     )
     losers = [c for c, v in state_net.items() if v < -0.005]
     all_government = delta["total_change"] / 1e9
+    # Local refundable credits and benefits: localities pay them (zero before
+    # policyengine-us 2.x).
+    local_transfers = delta.get("local_transfers_change", 0.0) / 1e9
     outside = _outside_state_measure(base, scen)
-    health_tanf = _health_tanf_accounting(base, scen, state_net, all_government)
+    health_tanf = _health_tanf_accounting(
+        base, scen, state_net, all_government, local_transfers
+    )
     components = {k: v / 1e9 for k, v in sorted(delta.items()) if isinstance(v, (int, float))}
     components.update(_other_tax_components_b(base, scen))
     return health_tanf | outside | {
@@ -578,7 +597,9 @@ def _level_row(branch, freed, pct, base, base_rev, base_states, allocation):
         "federal_net_change_b": all_government
         - all_states
         - outside["state_payroll_tax_change_b"]
-        - outside["local_tax_change_b"],
+        - outside["local_tax_change_b"]
+        + local_transfers,
+        "local_transfers_change_b": local_transfers,
         # All governments less the states, the split california_summary
         # applies to the published sweep.
         "federal_net_published_definition_change_b": all_government - all_states,
@@ -641,6 +662,8 @@ def run(
 
     base_sim = microsim_factory()
     bundle = policyengine_bundle(base_sim)
+    source = run_source(bundle)
+    record = run_record(bundle)
     base_rev = revenue_components(base_sim)
     base_states = state_revenue_components(base_sim)
     base = _household_frame(base_sim)
@@ -659,6 +682,7 @@ def run(
     rows = []
     for pct in levels:
         sim = microsim_factory()
+        require_same_source(source, policyengine_bundle(sim))
         branch, freed = _apply_shift(sim, f"ca_{int(round(pct * 100))}", pct)
         _price_medicaid_at_baseline(branch, medicaid_denominator)
         row = _level_row(branch, freed, pct, base, base_rev, base_states, "national")
@@ -671,6 +695,7 @@ def run(
     within_rows = []
     for pct in within_state_levels:
         sim = microsim_factory()
+        require_same_source(source, policyengine_bundle(sim))
         branch, freed, freed_by_state = _apply_within_state_shift(
             sim, f"ca_within_{int(round(pct * 100))}", pct
         )
@@ -697,6 +722,9 @@ def run(
             "policyengine_core_version": _package_version("policyengine-core"),
             "certified_data_build_id": bundle.get("certified_data_build_id"),
             "runtime_dataset_uri": bundle.get("runtime_dataset_uri"),
+            # The run's date, its labor income variables, and the code commit
+            # and data file behind it.
+            **record,
             # Runs before this flag set only the built labor variables, so
             # formulas reading the stored *_before_lsr inputs missed the cut.
             "sets_stored_labor_inputs": True,
@@ -709,7 +737,7 @@ def run(
     }
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
         "--levels",
@@ -722,10 +750,23 @@ def main():
         help="Shift shares for the within-state variant; empty to skip it",
     )
     parser.add_argument("--out", default=None, help="Output JSON path")
-    args = parser.parse_args()
+    parser.add_argument(
+        "--dataset",
+        help="an explicit local .h5 to run on (needs --allow-unmanaged); "
+        "default: the policyengine release's certified dataset",
+    )
+    parser.add_argument(
+        "--allow-unmanaged",
+        action="store_true",
+        help="let policyengine run a dataset or model outside its release bundle",
+    )
+    args = parser.parse_args(argv)
     levels = [float(x) for x in args.levels.split(",") if x.strip()]
     within = [float(x) for x in args.within_state_levels.split(",") if x.strip()]
-    result = run(levels, within_state_levels=within)
+    factory = functools.partial(
+        managed_us_microsimulation, dataset=args.dataset, allow_unmanaged=args.allow_unmanaged
+    )
+    result = run(levels, microsim_factory=factory, within_state_levels=within)
     out = args.out or os.path.join(
         OUTPUT_DIR,
         f"california_shift_pe{result['metadata']['policyengine_version']}.json",

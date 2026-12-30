@@ -13,7 +13,7 @@ function PolicyScenarios() {
     {
       title: "Current policy baseline",
       icon: <IconClipboardList size={28} stroke={1.5} />,
-      color: "#64748b",
+      color: "var(--chart-5)",
       highlights: [
         "Existing tax systems",
         "Current safety nets",
@@ -24,7 +24,7 @@ function PolicyScenarios() {
     {
       title: "Universal basic income",
       icon: <IconCash size={28} stroke={1.5} />,
-      color: "#319795",
+      color: "var(--chart-1)",
       highlights: [
         "Unconditional transfers",
         "Multiple funding models",
@@ -39,14 +39,14 @@ function PolicyScenarios() {
     {
       title: "Expanded safety net",
       icon: <IconShield size={28} stroke={1.5} />,
-      color: "#0ea5e9",
+      color: "var(--chart-2)",
       highlights: ["Enhanced programs", "Job transitions", "Family support"],
       areas: ["UI & wage subsidies", "SNAP & housing", "Child allowances"],
     },
     {
       title: "Capital taxation",
       icon: <IconBuildingBank size={28} stroke={1.5} />,
-      color: "#8b5cf6",
+      color: "var(--chart-3)",
       highlights: [
         "Target capital income",
         "Wealth concentration",
@@ -57,7 +57,7 @@ function PolicyScenarios() {
     {
       title: "Hybrid approaches",
       icon: <IconArrowsShuffle size={28} stroke={1.5} />,
-      color: "#f59e0b",
+      color: "var(--chart-4)",
       highlights: [
         "Combined policies",
         "Regional flexibility",

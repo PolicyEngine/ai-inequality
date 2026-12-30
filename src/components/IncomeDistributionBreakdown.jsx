@@ -6,10 +6,10 @@ import {
   Legend,
   ReferenceLine,
   ResponsiveContainer,
-  Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
+import { Tooltip } from "../charts/Tooltip";
 import { IconChartBar, IconInfoCircle } from "@tabler/icons-react";
 import incomeDistributionData from "../data/incomeDistributionData.json";
 import {
@@ -21,13 +21,13 @@ import {
   LEGEND_PROPS,
   LOSS,
   SERIES,
-  TOOLTIP_ITEM_STYLE,
-  TOOLTIP_LABEL_STYLE,
   ZERO_LINE,
+  fitTooltipProps,
 } from "../charts/kitTheme";
+import { billions, moneyAxis } from "../charts/billions";
 import BottomTitle from "../charts/BottomTitle";
-import { TOOLTIP_STYLE } from "../utils/chartStyles";
-import { niceTicks } from "../utils/chartTicks";
+import RunLine from "./RunLine";
+import { niceTicks, percentTick } from "../utils/chartTicks";
 
 const CONCEPTS = {
   market: {
@@ -55,7 +55,8 @@ const VIEWS = {
     label: "Absolute",
     axisLabel: "Aggregate dollars ($B)",
     valueFor: (componentValue) => componentValue,
-    formatter: (value) => `$${value.toFixed(0)}B`,
+    formatter: (value) =>
+      billions(value, { sign: value < 0, precision: 0, grouping: false }),
     note: "Shows aggregate dollars in each percentile group.",
   },
   shareOfTotal: {
@@ -86,7 +87,28 @@ export const SEGMENT_COLOURS = {
   taxes: LOSS,
 };
 
-const TOP_SHARE_KEYS = ["top10", "top1", "top01"];
+// As on the rest of the US page, the smallest top group is the top 10%
+// (showsTopOnePercent in utils/topShares.js). The data split it in three.
+const TOP_SHARE_KEYS = ["top10"];
+
+export function groupsShown(groups) {
+  const top = groups.filter((group) => group.lower_percentile >= 0.9);
+  const sum = (valueOf) =>
+    top.reduce((total, group) => total + valueOf(group), 0);
+  return [
+    ...groups.filter((group) => group.lower_percentile < 0.9),
+    {
+      label: "Top 10%",
+      total_b: sum((group) => group.total_b),
+      components_b: Object.fromEntries(
+        Object.keys(top[0].components_b).map((key) => [
+          key,
+          sum((group) => group.components_b[key]),
+        ]),
+      ),
+    },
+  ];
+}
 
 function formatBenchmarkPercent(value) {
   return `${(value * 100).toFixed(1)}%`;
@@ -95,7 +117,7 @@ function formatBenchmarkPercent(value) {
 export function chartRows(conceptKey, viewKey) {
   const concept = incomeDistributionData[conceptKey];
   const view = VIEWS[viewKey];
-  return concept.groups.map((group) => {
+  return groupsShown(concept.groups).map((group) => {
     const row = {
       group: group.label,
       total: view.valueFor(group.total_b, group, concept),
@@ -191,6 +213,11 @@ function CapitalBenchmarkDisclosure() {
   );
 }
 
+// The chart's margin and the width of its group-name axis, which its
+// tooltip's cap reads too.
+const CHART_MARGIN = { left: 28, right: 30, top: 20, bottom: 30 };
+const GROUP_AXIS_WIDTH = 92;
+
 function IncomeDistributionBreakdown() {
   const [conceptKey, setConceptKey] = useState("market");
   const [viewKey, setViewKey] = useState("composition");
@@ -214,8 +241,7 @@ function IncomeDistributionBreakdown() {
             The baseline distribution matters before any experiment: who has
             labor income, who has capital income, who receives transfers, and
             where taxes are paid. Households are shown for{" "}
-            {incomeDistributionData.year}, with the top decile split into
-            P90-99, P99-99.9, and the top 0.1%.
+            {incomeDistributionData.year}, in ten groups of equal size.
           </p>
         </div>
 
@@ -293,7 +319,7 @@ function IncomeDistributionBreakdown() {
             <BarChart
               data={rows}
               layout="vertical"
-              margin={{ left: 28, right: 30, top: 20, bottom: 30 }}
+              margin={CHART_MARGIN}
               stackOffset="sign"
             >
               <CartesianGrid {...GRID_STYLE} />
@@ -302,7 +328,11 @@ function IncomeDistributionBreakdown() {
                 type="number"
                 ticks={ticks}
                 domain={[ticks[0], ticks[ticks.length - 1]]}
-                tickFormatter={view.formatter}
+                tickFormatter={
+                  viewKey === "absolute"
+                    ? moneyAxis(ticks, { plus: false })
+                    : percentTick
+                }
                 label={{
                   value: view.axisLabel,
                   position: "bottom",
@@ -315,13 +345,11 @@ function IncomeDistributionBreakdown() {
                 {...AXIS_PROPS}
                 type="category"
                 dataKey="group"
-                width={92}
+                width={GROUP_AXIS_WIDTH}
               />
               <ReferenceLine x={0} {...ZERO_LINE} />
               <Tooltip
-                contentStyle={TOOLTIP_STYLE}
-                labelStyle={TOOLTIP_LABEL_STYLE}
-                itemStyle={TOOLTIP_ITEM_STYLE}
+                {...fitTooltipProps(CHART_MARGIN, GROUP_AXIS_WIDTH)}
                 formatter={(value, name) => {
                   const component = concept.components.find(
                     (item) => item.key === name,
@@ -365,6 +393,12 @@ function IncomeDistributionBreakdown() {
           </div>
 
           <CapitalBenchmarkDisclosure />
+          {incomeDistributionData.source && (
+            <RunLine
+              yearLabel={incomeDistributionData.year}
+              metadata={incomeDistributionData.source}
+            />
+          )}
         </div>
       </div>
     </section>

@@ -61,12 +61,29 @@
   margin: var(--space-4) 0 var(--space-6);
 }
 
+/* The scope callout's two paragraphs: what the totals count, then the limits
+   of the model and data. */
+#ai-scenarios .analysis-callout p {
+  line-height: inherit;
+  margin: 0;
+}
+
+#ai-scenarios .analysis-callout p + p {
+  margin-top: var(--space-3);
+}
+
 .ai-scenarios-pair {
   margin-top: var(--space-8);
 }
 
 .ai-scenarios-scope {
   margin-top: var(--space-8);
+}
+
+/* If the table's four columns outgrow a narrow phone's card, the table scrolls
+   inside this box. */
+.ai-scenarios-scope-table-wrap {
+  overflow-x: auto;
 }
 
 .ai-scenarios-scope-table {
@@ -94,8 +111,30 @@
   font-size: 0.8rem;
 }
 
+/* minmax(0, 1fr) lets the columns shrink below the tiles' content, so the
+   grid never draws wider than its card. On a phone the tiles' padding
+   narrows so that two still fit side by side at 375px; on narrower phones
+   they stack. */
 @media (max-width: 768px) {
   .ai-scenarios-stats {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .ai-scenarios-stat {
+    padding: var(--space-3);
+  }
+
+  .ai-scenarios-scope-table th,
+  .ai-scenarios-scope-table td {
+    padding-left: var(--space-1);
+    padding-right: var(--space-1);
+  }
+}
+
+@media (max-width: 374px) {
+  .ai-scenarios-stats {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

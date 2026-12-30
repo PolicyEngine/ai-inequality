@@ -16,7 +16,13 @@ describe("BudgetLabMemo", () => {
         name: /AI, the tax system, and the bottom of the distribution/i,
       }),
     ).toBeTruthy();
-    expect(screen.getByText(/Max Ghenis/)).toBeTruthy();
+    // The memo carries its own byline, and the page prints the memo unchanged.
+    expect(
+      screen.getByText(
+        /^July 30, 2026 · Updated \w+ \d+, 2026 · Max Ghenis$/,
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/HELD|not sent|Roundtable/)).toBeNull();
   });
 
   it("renders the scenario results table", () => {

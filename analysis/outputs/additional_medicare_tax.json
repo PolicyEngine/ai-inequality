@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "certified_data_build_id": "populace-us-2024-buildp-sparse-rmloss100-cae8640-20260728T011454Z",
+    "country_model_version": "1.764.6",
+    "budget_lab_version": "v1.0.1",
+    "shock_revision": 2,
+    "analysis_commit": "a4a623e38b1c1b6d8a84b7201a685c7812b668da",
+    "fix_patch_sha256": "3b5575db7e258daaf0a5f9307502ef51aea09ab43e8b032c7c1664fffe4960eb",
+    "cloud_commit": "9f3080f49f099b7ee6a4ba7b79f220c339298f50",
+    "run": "https://github.com/PolicyEngine/ai-inequality/actions/runs/51093297906",
+    "code_note": "The run used analysis_commit with .github/ai-scenarios-rerun/fix.patch from cloud_commit applied. analysis_commit alone gives other results."
+  },
+  "additional_medicare_tax_change_b": {
+    "Rapid / shares fixed": 4.051964508315553,
+    "Rapid / compressive": -3.6129171221485663,
+    "Rapid / proportional": 0.22329802736523163,
+    "Rapid / expansive": 4.243870239990013
+  }
+}

@@ -19,7 +19,7 @@ class _FakeSim:
         return np.asarray(self.values[variable], dtype=float)
 
 
-def test_scenario_household_microdata_includes_distribution_columns():
+def test_scenario_household_microdata_includes_distribution_columns(tmp_path):
     values = {
         "household_weight": [1.0, 2.0],
         "household_count_people": [1.0, 3.0],
@@ -28,6 +28,7 @@ def test_scenario_household_microdata_includes_distribution_columns():
         "household_net_income_including_health_benefits": [9.0, 18.0],
         "employment_income": [5.0, 10.0],
         "self_employment_income": [0.0, 2.0],
+        "sstb_self_employment_income": [0.0, 1.0],
         "long_term_capital_gains": [1.0, -2.0],
         "short_term_capital_gains": [0.0, 3.0],
         "taxable_interest_income": [0.5, 0.0],
@@ -45,6 +46,11 @@ def test_scenario_household_microdata_includes_distribution_columns():
     assert list(frame["has_positive_capital_income"]) == [True, True]
     for variable in CAPITAL_INCOME_VARS:
         assert variable in frame.columns
+    # The shift cuts service-business income too, so the export carries it.
+    assert list(frame["sstb_self_employment_income"]) == [0.0, 1.0]
+    # The manifest lists every column a reader can analyze.
+    fields = write_microdata_manifest(tmp_path, {}, [])["analysis_fields"]
+    assert set(fields) == set(frame.columns) - {"scenario_label", "shift_pct"}
 
 
 def test_write_microdata_manifest_preserves_release_bundle_metadata(tmp_path):
@@ -53,6 +59,7 @@ def test_write_microdata_manifest_preserves_release_bundle_metadata(tmp_path):
         {
             "dataset_name": "enhanced_cps_2024",
             "dataset_uri": "hf://policyengine/policyengine-us-data/enhanced_cps_2024.h5@1.73.0",
+            "dataset_sha256": "a" * 64,
             "policyengine_package": "policyengine",
             "policyengine_version": "3.4.4",
             "country_model_package": "policyengine-us",
@@ -72,6 +79,7 @@ def test_write_microdata_manifest_preserves_release_bundle_metadata(tmp_path):
     )
 
     assert manifest["dataset_uri"].endswith("@1.73.0")
+    assert manifest["dataset_sha256"] == "a" * 64
     assert manifest["country_model_version"] == "1.636.2"
     assert manifest["data_version"] == "1.73.0"
     assert manifest["policyengine_bundle"]["runtime_dataset"] == "enhanced_cps_2024"

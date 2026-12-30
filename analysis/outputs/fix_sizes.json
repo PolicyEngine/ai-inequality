@@ -1,0 +1,171 @@
+{
+  "what": "How far each fix moves the 2030 scenarios.",
+  "fixes": {
+    "code_errors": {
+      "what": "Benefits read shocked earnings; specified service income moves with labor income; Massachusetts's TAFDC counts once. On the Budget Lab's July inputs.",
+      "before": "analysis/outputs/ai_scenarios_buildp_corrected.json",
+      "after": "analysis/outputs/ai_scenarios_v1_0_0_inputs.json",
+      "largest_moves": {
+        "revenue_b": 14.435978050910876,
+        "poverty_points": 0.09998513430947176
+      }
+    },
+    "population_growth": {
+      "what": "The baseline counts population growth once, as policyengine-us does from PolicyEngine/policyengine-us#9526. No committed scenario run includes this fix.",
+      "before": "analysis/outputs/ai_scenarios.json",
+      "after": {
+        "analysis_commit": "a4a623e38b1c1b6d8a84b7201a685c7812b668da",
+        "fix_patch_sha256": "3b5575db7e258daaf0a5f9307502ef51aea09ab43e8b032c7c1664fffe4960eb",
+        "cloud_commit": "9f3080f49f099b7ee6a4ba7b79f220c339298f50",
+        "run": "https://github.com/PolicyEngine/ai-inequality/actions/runs/51093297906",
+        "code_note": "The run used analysis_commit with .github/ai-scenarios-rerun/fix.patch from cloud_commit applied. analysis_commit alone gives other results.",
+        "metadata": {
+          "certified_data_build_id": "populace-us-2024-buildp-sparse-rmloss100-cae8640-20260728T011454Z",
+          "country_model_version": "1.764.6",
+          "budget_lab_version": "v1.0.1",
+          "shock_revision": 2
+        },
+        "positive_capital_income_t": 5.092556689762293,
+        "baseline_spm_poverty_rate": 0.12842562662479934,
+        "scenarios": [
+          {
+            "label": "Slow / shares fixed",
+            "total_rev_change_b": 46.459463903225554,
+            "spm_poverty_change_points": -0.1548959603063088
+          },
+          {
+            "label": "Slow / compressive",
+            "total_rev_change_b": 2.2388167562110137,
+            "spm_poverty_change_points": -0.10467299108283257
+          },
+          {
+            "label": "Slow / proportional",
+            "total_rev_change_b": 5.339936501350433,
+            "spm_poverty_change_points": 0.057477613842599196
+          },
+          {
+            "label": "Slow / expansive",
+            "total_rev_change_b": 8.512704639726014,
+            "spm_poverty_change_points": 0.13871010214953905
+          },
+          {
+            "label": "Moderate / shares fixed",
+            "total_rev_change_b": 282.6616608668049,
+            "spm_poverty_change_points": -0.5604461213812861
+          },
+          {
+            "label": "Moderate / compressive",
+            "total_rev_change_b": 136.49872993534032,
+            "spm_poverty_change_points": -1.1510918971118265
+          },
+          {
+            "label": "Moderate / proportional",
+            "total_rev_change_b": 155.69928265002775,
+            "spm_poverty_change_points": -0.1918698755557252
+          },
+          {
+            "label": "Moderate / expansive",
+            "total_rev_change_b": 175.43544031310773,
+            "spm_poverty_change_points": 0.6435437256073262
+          },
+          {
+            "label": "Rapid / shares fixed",
+            "total_rev_change_b": 566.5999466741627,
+            "spm_poverty_change_points": -1.2656645138575882
+          },
+          {
+            "label": "Rapid / compressive",
+            "total_rev_change_b": 222.86717906279125,
+            "spm_poverty_change_points": -1.8613383708612221
+          },
+          {
+            "label": "Rapid / proportional",
+            "total_rev_change_b": 260.1809144050368,
+            "spm_poverty_change_points": -0.1617823018037201
+          },
+          {
+            "label": "Rapid / expansive",
+            "total_rev_change_b": 301.6329776190718,
+            "spm_poverty_change_points": 1.5287654166737523
+          }
+        ]
+      },
+      "income_excess_pct": 3.4727110430108787,
+      "largest_moves": {
+        "revenue_b": 23.6855169073649,
+        "poverty_points": 0.257427815944987
+      },
+      "budget_lab_accounting_rapid_b": {
+        "before": {
+          "compressive": 262.1724570111736,
+          "proportional": 303.21149371968716,
+          "expansive": 346.5949373724526
+        },
+        "after": {
+          "compressive": 253.10633465116314,
+          "proportional": 293.6416034376249,
+          "expansive": 336.8133576583163
+        },
+        "theirs": {
+          "compressive": 174.41688850010817,
+          "proportional": 227.89025783447036,
+          "expansive": 289.75352083435655
+        },
+        "period": "full-year 2030 tax"
+      },
+      "budget_lab_accounting_rapid_parts_b": {
+        "before": {
+          "compressive": {
+            "iit_net": 127.15728123719593,
+            "payroll": 60.571008586062405,
+            "cit": 74.4441671879153
+          },
+          "proportional": {
+            "iit_net": 221.62561842505409,
+            "payroll": 7.141708106717743,
+            "cit": 74.4441671879153
+          },
+          "expansive": {
+            "iit_net": 321.8567444165886,
+            "payroll": -49.705974232051304,
+            "cit": 74.4441671879153
+          }
+        },
+        "after": {
+          "compressive": {
+            "iit_net": 120.57851000034758,
+            "payroll": 58.08365746290027,
+            "cit": 74.4441671879153
+          },
+          "proportional": {
+            "iit_net": 212.22924289238432,
+            "payroll": 6.968193357325317,
+            "cit": 74.4441671879153
+          },
+          "expansive": {
+            "iit_net": 309.9691140217281,
+            "payroll": -47.59992355132709,
+            "cit": 74.4441671879153
+          }
+        },
+        "theirs": {
+          "compressive": {
+            "iit_net": 28.551598892387005,
+            "payroll": 71.42112241980587,
+            "cit": 74.4441671879153
+          },
+          "proportional": {
+            "iit_net": 146.95111337691992,
+            "payroll": 6.494977269635147,
+            "cit": 74.4441671879153
+          },
+          "expansive": {
+            "iit_net": 279.29035671293195,
+            "payroll": -63.981003066490665,
+            "cit": 74.4441671879153
+          }
+        }
+      }
+    }
+  }
+}

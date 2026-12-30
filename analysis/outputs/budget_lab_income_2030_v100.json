@@ -1,0 +1,349 @@
+{
+ "source": {
+  "repository": "https://github.com/Budget-Lab-Yale/AI-Fiscal",
+  "license": "MIT, Copyright (c) 2026 The Budget Lab at Yale",
+  "version": "v1.0.0",
+  "commit": "7e6335fb2e63d5ce9c2f7a9e7a9a9ec5a0d26f30",
+  "path": "results/aggregates/ai_fiscal_2030_latest.xlsx",
+  "url": "https://github.com/Budget-Lab-Yale/AI-Fiscal/blob/7e6335fb2e63d5ce9c2f7a9e7a9a9ec5a0d26f30/results/aggregates/ai_fiscal_2030_latest.xlsx",
+  "git_blob": "9afbb90440e0443202553356fb32e5fa4d3a6937",
+  "workbook_generated": "2026-07-09 10:40:54 EDT",
+  "tax_simulator_vintage": "202607091035",
+  "extracted_by": "analysis/extract_budget_lab_income.py"
+ },
+ "units": "billions of dollars",
+ "full_year_income": {
+  "what": "Sheet income_deltas. Calendar-year 2030 income of everyone but dependents. pretax is expanded income; aftertax is pretax less individual income tax net of refundable credits.",
+  "cells": {
+   "ai_M_F_S0_V1": {
+    "pretax": {
+     "baseline": 23762.2319964105,
+     "counterfactual": 24466.6704182442,
+     "delta": 704.438421833696
+    },
+    "aftertax": {
+     "baseline": 20810.0918974791,
+     "counterfactual": 21359.6473259306,
+     "delta": 549.555428451476
+    }
+   },
+   "ai_M_F_S2_V1": {
+    "pretax": {
+     "baseline": 23762.2319964105,
+     "counterfactual": 24459.9092568445,
+     "delta": 697.677260433964
+    },
+    "aftertax": {
+     "baseline": 20810.0918974791,
+     "counterfactual": 21415.2734318213,
+     "delta": 605.181534342115
+    }
+   },
+   "ai_M_F_S3_V1": {
+    "pretax": {
+     "baseline": 23762.2319964105,
+     "counterfactual": 24472.7016113022,
+     "delta": 710.469614891623
+    },
+    "aftertax": {
+     "baseline": 20810.0918974791,
+     "counterfactual": 21299.8476916292,
+     "delta": 489.755794150027
+    }
+   },
+   "ai_M_R_S0_V1": {
+    "pretax": {
+     "baseline": 23762.2319964105,
+     "counterfactual": 24125.1405249808,
+     "delta": 362.908528570293
+    },
+    "aftertax": {
+     "baseline": 20810.0918974791,
+     "counterfactual": 21095.4837353928,
+     "delta": 285.391837913641
+    }
+   },
+   "ai_M_R_S2_V1": {
+    "pretax": {
+     "baseline": 23762.2319964105,
+     "counterfactual": 24118.5994937456,
+     "delta": 356.367497335003
+    },
+    "aftertax": {
+     "baseline": 20810.0918974791,
+     "counterfactual": 21149.7956018047,
+     "delta": 339.703704325588
+    }
+   },
+   "ai_M_R_S3_V1": {
+    "pretax": {
+     "baseline": 23762.2319964105,
+     "counterfactual": 24130.9850566673,
+     "delta": 368.753060256702
+    },
+    "aftertax": {
+     "baseline": 20810.0918974791,
+     "counterfactual": 21037.0438777225,
+     "delta": 226.951980243317
+    }
+   },
+   "ai_R_F_S0_V1": {
+    "pretax": {
+     "baseline": 23762.2319964105,
+     "counterfactual": 25170.8005354537,
+     "delta": 1408.5685390432
+    },
+    "aftertax": {
+     "baseline": 20810.0918974791,
+     "counterfactual": 21906.3853454279,
+     "delta": 1096.29344794876
+    }
+   },
+   "ai_R_F_S2_V1": {
+    "pretax": {
+     "baseline": 23762.2319964105,
+     "counterfactual": 25155.9714595432,
+     "delta": 1393.73946313266
+    },
+    "aftertax": {
+     "baseline": 20810.0918974791,
+     "counterfactual": 22016.6521136785,
+     "delta": 1206.56021619931
+    }
+   },
+   "ai_R_F_S3_V1": {
+    "pretax": {
+     "baseline": 23762.2319964105,
+     "counterfactual": 25182.6063331527,
+     "delta": 1420.37433674217
+    },
+    "aftertax": {
+     "baseline": 20810.0918974791,
+     "counterfactual": 21779.4045407315,
+     "delta": 969.312643252342
+    }
+   },
+   "ai_R_R_S0_V1": {
+    "pretax": {
+     "baseline": 23762.2319964105,
+     "counterfactual": 24298.1534875744,
+     "delta": 535.921491163816
+    },
+    "aftertax": {
+     "baseline": 20810.0918974791,
+     "counterfactual": 21231.3405597734,
+     "delta": 421.248662294278
+    }
+   },
+   "ai_R_R_S2_V1": {
+    "pretax": {
+     "baseline": 23762.2319964105,
+     "counterfactual": 24284.4225540814,
+     "delta": 522.1905576709
+    },
+    "aftertax": {
+     "baseline": 20810.0918974791,
+     "counterfactual": 21334.6750820425,
+     "delta": 524.583184563391
+    }
+   },
+   "ai_R_R_S3_V1": {
+    "pretax": {
+     "baseline": 23762.2319964105,
+     "counterfactual": 24309.033372261,
+     "delta": 546.8013758505
+    },
+    "aftertax": {
+     "baseline": 20810.0918974791,
+     "counterfactual": 21111.1866467881,
+     "delta": 301.094749308933
+    }
+   },
+   "ai_S_F_S0_V1": {
+    "pretax": {
+     "baseline": 23762.2319964105,
+     "counterfactual": 23878.3457477413,
+     "delta": 116.113751330744
+    },
+    "aftertax": {
+     "baseline": 20810.0918974791,
+     "counterfactual": 20900.8555197033,
+     "delta": 90.7636222241563
+    }
+   },
+   "ai_S_F_S2_V1": {
+    "pretax": {
+     "baseline": 23762.2319964105,
+     "counterfactual": 23877.3128685049,
+     "delta": 115.080872094324
+    },
+    "aftertax": {
+     "baseline": 20810.0918974791,
+     "counterfactual": 20910.0937678727,
+     "delta": 100.001870393531
+    }
+   },
+   "ai_S_F_S3_V1": {
+    "pretax": {
+     "baseline": 23762.2319964105,
+     "counterfactual": 23879.3579379335,
+     "delta": 117.125941522921
+    },
+    "aftertax": {
+     "baseline": 20810.0918974791,
+     "counterfactual": 20891.5096962594,
+     "delta": 81.4177987802832
+    }
+   },
+   "ai_S_R_S0_V1": {
+    "pretax": {
+     "baseline": 23762.2319964105,
+     "counterfactual": 23780.7164166111,
+     "delta": 18.4844202005042
+    },
+    "aftertax": {
+     "baseline": 20810.0918974791,
+     "counterfactual": 20825.2698856228,
+     "delta": 15.1779881436123
+    }
+   },
+   "ai_S_R_S2_V1": {
+    "pretax": {
+     "baseline": 23762.2319964105,
+     "counterfactual": 23779.6920133744,
+     "delta": 17.460016963887
+    },
+    "aftertax": {
+     "baseline": 20810.0918974791,
+     "counterfactual": 20834.4443653129,
+     "delta": 24.3524678337562
+    }
+   },
+   "ai_S_R_S3_V1": {
+    "pretax": {
+     "baseline": 23762.2319964105,
+     "counterfactual": 23781.7203085445,
+     "delta": 19.4883121339044
+    },
+    "aftertax": {
+     "baseline": 20810.0918974791,
+     "counterfactual": 20815.9871069198,
+     "delta": 5.89520944065953
+    }
+   }
+  }
+ },
+ "fiscal_year_receipts": {
+  "what": "Sheet revenue_deltas, column delta. Change in fiscal-year 2030 receipts, equal to the published grid's.",
+  "cells": {
+   "ai_M_F_S0_V1": {
+    "revenues_income_tax": 115.351042928733,
+    "outlays_tax_credits": -4.4264155872272,
+    "revenues_payroll_tax": 42.4903101815828,
+    "total": 162.267768697543
+   },
+   "ai_M_F_S2_V1": {
+    "revenues_income_tax": 62.2520219674484,
+    "outlays_tax_credits": -11.1928397370698,
+    "revenues_payroll_tax": 68.2199322982249,
+    "total": 141.664794002742
+   },
+   "ai_M_F_S3_V1": {
+    "revenues_income_tax": 170.885903226109,
+    "outlays_tax_credits": 2.20760823984881,
+    "revenues_payroll_tax": 15.7322178456257,
+    "total": 184.410512831886
+   },
+   "ai_M_R_S0_V1": {
+    "revenues_income_tax": 62.9615182243424,
+    "outlays_tax_credits": -0.623338031290842,
+    "revenues_payroll_tax": 4.91016033234359,
+    "total": 68.4950165879764
+   },
+   "ai_M_R_S2_V1": {
+    "revenues_income_tax": 11.121816981813,
+    "outlays_tax_credits": -7.27892294503704,
+    "revenues_payroll_tax": 29.7880763576211,
+    "total": 48.1888162844707
+   },
+   "ai_M_R_S3_V1": {
+    "revenues_income_tax": 117.235044082048,
+    "outlays_tax_credits": 5.89093868649896,
+    "revenues_payroll_tax": -21.0083519114044,
+    "total": 90.3357534841434
+   },
+   "ai_R_F_S0_V1": {
+    "revenues_income_tax": 232.798583147319,
+    "outlays_tax_credits": -8.67180330909818,
+    "revenues_payroll_tax": 84.3801426481075,
+    "total": 325.850529104523
+   },
+   "ai_R_F_S2_V1": {
+    "revenues_income_tax": 126.055395155165,
+    "outlays_tax_credits": -22.3375935999672,
+    "revenues_payroll_tax": 136.689589621974,
+    "total": 285.082578377105
+   },
+   "ai_R_F_S3_V1": {
+    "revenues_income_tax": 349.30274278897,
+    "outlays_tax_credits": 4.67311488757372,
+    "revenues_payroll_tax": 27.9763294579834,
+    "total": 372.605957359378
+   },
+   "ai_R_R_S0_V1": {
+    "revenues_income_tax": 98.9616612919494,
+    "outlays_tax_credits": 0.927909072832591,
+    "revenues_payroll_tax": -11.2886702738613,
+    "total": 86.7450819452542
+   },
+   "ai_R_R_S2_V1": {
+    "revenues_income_tax": -1.37895589235222,
+    "outlays_tax_credits": -12.4006731010548,
+    "revenues_payroll_tax": 36.6809936673592,
+    "total": 47.7027108760612
+   },
+   "ai_R_R_S3_V1": {
+    "revenues_income_tax": 208.968910957338,
+    "outlays_tax_credits": 13.5011753989266,
+    "revenues_payroll_tax": -63.4242465884479,
+    "total": 132.043488969963
+   },
+   "ai_S_F_S0_V1": {
+    "revenues_income_tax": 18.8605689361261,
+    "outlays_tax_credits": -0.744602729419341,
+    "revenues_payroll_tax": 7.04610860236153,
+    "total": 26.6512802679063
+   },
+   "ai_S_F_S2_V1": {
+    "revenues_income_tax": 10.1457942469178,
+    "outlays_tax_credits": -1.83534477103204,
+    "revenues_payroll_tax": 11.2278221321505,
+    "total": 23.2089611500996
+   },
+   "ai_S_F_S3_V1": {
+    "revenues_income_tax": 27.6392065857717,
+    "outlays_tax_credits": 0.344349796119772,
+    "revenues_payroll_tax": 2.83612438506179,
+    "total": 30.1309811747133
+   },
+   "ai_S_R_S0_V1": {
+    "revenues_income_tax": 3.93546001088544,
+    "outlays_tax_credits": 0.368722591245188,
+    "revenues_payroll_tax": -3.7673125102699,
+    "total": -0.200575090630082
+   },
+   "ai_S_R_S2_V1": {
+    "revenues_income_tax": -4.72220153060562,
+    "outlays_tax_credits": -0.717580226326447,
+    "revenues_payroll_tax": 0.372827705542704,
+    "total": -3.6317935987372
+   },
+   "ai_S_R_S3_V1": {
+    "revenues_income_tax": 12.6572121884519,
+    "outlays_tax_credits": 1.45311266812115,
+    "revenues_payroll_tax": -7.93797064299088,
+    "total": 3.26612887733972
+   }
+  }
+ }
+}

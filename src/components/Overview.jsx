@@ -125,10 +125,9 @@ function Overview() {
         <div className="box-content">
           <h3>Quantifying uncertainty</h3>
           <p>
-            Traditional policy analysis reports only point estimates (e.g., CBO
-            baseline forecasts). AI-driven economic change involves profound
-            uncertainty. We'll model ranges of scenarios to show how policy
-            impacts vary across different AI trajectories.
+            CBO builds its budget projections on one central economic
+            forecast. AI could take the economy down very different paths, so we
+            run a range of scenarios and show how policy impacts vary across them.
           </p>
           <div className="stats-row">
             <div className="stat-item">
