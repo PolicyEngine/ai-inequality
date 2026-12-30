@@ -940,21 +940,16 @@ function DecileImpactChart({
       null
     );
   }, [decileImpacts, selectedShift]);
-  const rows = useMemo(
-    () =>
-      (scenario?.deciles ?? [])
-        .filter((d) => Number.isFinite(d.pct_change))
-        .map((d) => ({
-          decile: `D${d.decile}`,
-          pct: d.pct_change,
-          dollars_b: (d.delta_mean_net * d.weight) / 1e9,
-          delta_mean: d.delta_mean_net,
-          baseline_mean: d.baseline_mean_net,
-        })),
-    [scenario],
-  );
-  // compute_decile_impacts gives no percentage change for a decile whose
-  // baseline mean net income is zero or less, and the chart drops it.
+  const field = unit === "share" ? "pct" : "dollars_b";
+  const rows = (scenario?.deciles ?? [])
+    .map((d) => ({
+      decile: `D${d.decile}`,
+      pct: d.pct_change,
+      dollars_b: Number.isFinite(d.delta_mean_net) && Number.isFinite(d.weight)
+        ? (d.delta_mean_net * d.weight) / 1e9
+        : null,
+    }))
+    .filter((row) => Number.isFinite(row[field]));
   const omitted = (scenario?.deciles ?? [])
     .filter((d) => !Number.isFinite(d.pct_change))
     .map((d) => `D${d.decile}`);
@@ -963,7 +958,6 @@ function DecileImpactChart({
     return null;
   }
 
-  const field = unit === "share" ? "pct" : "dollars_b";
   const values = rows.map((r) => r[field]);
   const absMax =
     Math.max(
@@ -1007,7 +1001,7 @@ function DecileImpactChart({
         {unit === "share"
           ? " Bars show the change in each decile's mean household net income, as a percentage of its baseline mean."
           : ` Bars show the total change in each decile's net income (${currencySymbol}B).`}
-        {omitted.length > 0 &&
+        {unit === "share" && omitted.length > 0 &&
           ` We leave out ${omitted.slice(0, -1).join(", ")}${omitted.length > 1 ? " and " : ""}${omitted[omitted.length - 1]}, whose baseline mean net ${omitted.length > 1 ? "incomes don't" : "income doesn't"} exceed zero.`}
       </p>
       <ResponsiveContainer id="chart-decile-impact" width="100%" height={360}>
