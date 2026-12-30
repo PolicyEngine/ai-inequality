@@ -98,6 +98,8 @@ test("BibTeX entries hold their type's fields and names LaTeX can read", () => {
     if (!authors.includes("{")) {
       for (const name of authors.split(" and ")) {
         expect(name, ref.id).toMatch(/^[^,]+, [^,]+$/);
+        // An organization's name with a comma would pass for a person's.
+        expect(name, ref.id).not.toMatch(/\b(for|of|Department|Bank|Unit)\b/);
       }
     }
   }

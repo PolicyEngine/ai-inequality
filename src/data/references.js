@@ -1111,6 +1111,7 @@ export const references = [
     id: "DfE2023",
     type: "techreport",
     author: "Unit for Future Skills, Department for Education",
+    bibtexAuthor: "{Unit for Future Skills, Department for Education}",
     title: "The Impact of AI on UK Jobs and Training",
     year: 2023,
     institution: "Department for Education",
@@ -1376,7 +1377,7 @@ export const references = [
   {
     id: "OGUSA",
     type: "misc",
-    author: "OG-USA contributors",
+    author: "DeBacker, Jason and Evans, Richard W.",
     title: "OG-USA: Overlapping-Generations Model for the United States",
     label: "OG-USA",
     url: "https://pslmodels.github.io/OG-USA/content/intro/intro.html",
