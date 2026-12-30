@@ -327,3 +327,49 @@ def test_invalid_units_fail(runs, fault, message):
         bad["checkpoint_key"] = saved[1]["checkpoint_key"]
     with pytest.raises(ValueError, match=message):
         joining.join(saved, UNITS, committed=False)
+
+
+@pytest.mark.parametrize("part, field", [
+    ("settings", "target_labor_growth"),
+    ("settings", "target_capital_growth"),
+    ("settings", "effective_capital_growth"),
+    ("settings", "inequality_lambda"),
+    ("settings", "labor_crossover_income"),
+    ("shock", "shocked_positive_labor"),
+    ("shock", "shocked_positive_capital"),
+    ("program_totals", "snap"),
+    ("program_totals", "ssi"),
+    ("program_totals", "tanf"),
+    ("program_totals", "wic"),
+    ("program_totals", "household_net_income"),
+    ("program_totals", "household_net_income_including_health_benefits"),
+    ("metrics", "people_in_poverty"),
+    ("metrics", "market_income_total"),
+    ("metrics", "net_income_total"),
+])
+def test_scenario_amounts_must_agree(runs, part, field):
+    saved = deepcopy(runs[4])
+    bad = saved[3]
+    data = bad["other"] if part == "settings" else bad["sums"]
+    data[part][field] = -987654321
+    with pytest.raises(ValueError) as error:
+        joining.join(saved, UNITS, committed=False)
+    message = str(error.value)
+    assert message.startswith(bad["key"]) and field in message and "987654321" not in message
+
+
+def test_swapped_results_with_original_labels(runs):
+    saved = deepcopy(runs[4])
+    for part in ("other", "sums"):
+        saved[1][part], saved[3][part] = saved[3][part], saved[1][part]
+    with pytest.raises(ValueError, match="settings.inequality_lambda"):
+        joining.join(saved, UNITS, committed=False)
+
+
+def test_swapped_states_keep_national_totals(runs):
+    saved = deepcopy(runs[4])
+    states = saved[1]["other"]["states"]
+    low, *_, high = sorted(states, key=lambda s: states[s]["household_weight"])
+    states[low], states[high] = states[high], states[low]
+    with pytest.raises(ValueError, match="household_weight differs from baseline"):
+        joining.join(saved, UNITS, committed=False)

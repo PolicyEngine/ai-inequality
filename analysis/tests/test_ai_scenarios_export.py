@@ -694,3 +694,15 @@ def test_site_compares_rapid_on_the_matching_federal_basis(monkeypatch, version)
         "budgetLabFullYear": 49.0,  # 100 - 55 + 3 / 0.75
         "budgetLabPublishedFiscalYear": 39.0,  # 40 - 4 + 3
     }
+
+
+def test_general_income_tax_counts_dependents_once():
+    from analysis import emit_paper_values as paper
+
+    older = _scenario_row(fed_income_tax_change_b=80)
+    current = dict(older, dependent_income_tax_change_b=-3)
+    rows = [older, current]
+    payload = ai_scenarios_website_payload(_result(scenarios=rows))
+    assert [row["incomeTaxChange"] for row in payload["scenarios"]] == [80, 77]
+    assert [paper.scenario_federal_income_tax(row) for row in rows] == [80, 77]
+    assert current["fed_income_tax_change_b"] == 80

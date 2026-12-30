@@ -172,13 +172,68 @@ IN_STATES = {
     "state_tax_before_refundable_credits": "household_state_tax_before_refundable_credits",
     "state_refundable_credits": "household_refundable_state_tax_credits",
     "state_benefits": "household_state_benefits",
+    "fed_capital_gains_tax": "capital_gains_tax",
+    "fed_alternative_minimum_tax": "alternative_minimum_tax",
+    "fed_net_investment_income_tax": "net_investment_income_tax",
 }
+
+
+def differs(parts, whole, floor=1000):
+    return abs(parts - whole) > max(floor, 1e-6 * abs(whole))
+
+
+def weight_problems(states, baseline):
+    return [
+        f"{state} household_weight differs from baseline"
+        for state, row in states.items()
+        if differs(row["household_weight"], baseline[state]["household_weight"], 0)
+    ]
+
+
+def amount_problems(revenue, states, measures, distribution):
+    found = []
+    for place, row in (("nation", revenue), *states.items()):
+        if differs(row["federal_health"] + row["state_health"], row["health_total"]):
+            found.append(f"{place} federal_health and state_health differ from health_total")
+    for income in ("net_income", "market_income"):
+        if differs(measures[f"{income}_total"], revenue[f"household_{income}"]):
+            found.append(f"{income}_total differs from household_{income}")
+    if not 0 <= measures["people_in_poverty"] <= measures["people"]:
+        found.append("people_in_poverty outside bounds for people")
+    for suffix in ("", "_including_health_benefits"):
+        field = f"decile_shares{suffix}"
+        if measures[f"net_income{suffix}_total"] and differs(sum(distribution[field]), 1, 0):
+            found.append(f"{field} do not sum to one")
+    return found
+
+
+def payroll_parts(level):
+    components = level["components"]
+    payroll = level["payroll_states"].values()
+    employer = components["employer_social_security_tax"] + components["employer_medicare_tax"]
+    for name in upload.PAYROLL_TAXES.split():
+        total = sum(row[name] for row in payroll)
+        if name in components:
+            yield f"payroll_states {name}", total, components[name]
+        if name.startswith("employer_"):
+            employer += total
+    yield "payroll_states and federal parts of employer_payroll_tax", employer, components[
+        "employer_payroll_tax"
+    ]
 
 
 def _inconsistent(unit, alternative):
     """Where a unit's parts don't add up to its own totals, as messages."""
     levels = {level["shift_pct"]: level for level in unit["levels"]}
     found = []
+    if not alternative:
+        facts = unit["baseline_fact_sums"]
+        if not 0 <= facts["households_with_positive_capital_income"] <= facts["households"]:
+            found.append("households_with_positive_capital_income outside bounds for households")
+        for kind in ("labor_income", "capital_income"):
+            total = sum(unit["constants"]["totals"][kind].values())
+            if not math.isclose(facts[f"positive_{kind}"], total, rel_tol=RELATIVE_TOLERANCE):
+                found.append(f"baseline_fact_sums.positive_{kind} differs from constants")
     for shift, level in sorted(levels.items()):
         components = level["components"]
         states = level["states"].values()
@@ -196,6 +251,13 @@ def _inconsistent(unit, alternative):
         ]
         if not alternative:
             results, deciles = level["results"], level["deciles"]
+            found.extend(
+                f"level {shift}: {problem}"
+                for problem in amount_problems(
+                    components, level["states"], results, level["distribution"]
+                )
+            )
+            dollars.extend(payroll_parts(level))
             households = results["households"]
             counts = [
                 ("the states' households", sum(s["household_weight"] for s in states), households),
@@ -210,7 +272,7 @@ def _inconsistent(unit, alternative):
             f"level {shift}: {name} don't add up to the nation's"
             for sums, least in ((counts, 0), (dollars, 1e3))
             for name, parts, whole in sums
-            if abs(parts - whole) > max(least, 1e-6 * abs(whole))
+            if differs(parts, whole, least)
         ]
     if not alternative and 0 in levels:
         baseline = levels[0]
@@ -273,6 +335,16 @@ def problems_in(units, levels, committed=True):
         found.append(f"more than one unit holds {repeated}")
     if held.count(0) != 1:
         found.append(f"expected one baseline, found {held.count(0)}")
+    if not found:
+        baseline = next(
+            level["states"] for u in units.values() for level in u["levels"] if level["shift_pct"] == 0
+        )
+        found.extend(
+            f"{name}: level {level['shift_pct']}: {problem}"
+            for name, unit in units.items()
+            for level in unit["levels"]
+            for problem in weight_problems(level["states"], baseline)
+        )
     return found
 
 

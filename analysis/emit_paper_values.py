@@ -41,10 +41,12 @@ import pandas as pd
 if __package__:
     from . import data_source
     from . import reconcile_budget_lab as bridge
+    from .website_exports import scenario_federal_income_tax
 else:  # python analysis/emit_paper_values.py
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     from analysis import data_source
     from analysis import reconcile_budget_lab as bridge
+    from analysis.website_exports import scenario_federal_income_tax
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "analysis", "outputs")
@@ -885,7 +887,7 @@ def main(paper_dir=None):
             r = rows[(name, var)]
             T.append(
                 f"{name} / {label} & {r['total_rev_change_b']:+.0f} & "
-                f"{r['fed_income_tax_change_b']:+.0f} & {r['payroll_change_b']:+.0f} & "
+                f"{scenario_federal_income_tax(r):+.0f} & {r['payroll_change_b']:+.0f} & "
                 f"{r['state_tax_change_b']:+.0f} & {100 * r['spm_poverty_rate']:.2f}\\% & "
                 f"{pov(r):+.2f} & {r['net_gini']:.4f} \\\\"
             )
