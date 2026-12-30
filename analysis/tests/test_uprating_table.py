@@ -1301,3 +1301,14 @@ def test_recorder_tracks_direct_cpi_and_january_observations():
     recorder, _ = _build(entry)
     assert recorder.reads["extend_nsa_cpi_u_projections"] == {"gov.bls.cpi.cpi_u"}
     assert recorder.reads["extend_medicaid_totals"] == {table.NHE}
+
+
+@pytest.mark.parametrize("second, intervening", [(14, {13: (13, 13)}), (88, {})])
+def test_part_d_links_reject_separated_calls(second, intervening):
+    path = "gov.hhs.medicare.part_d.irmaa.single"
+    with pytest.raises(table.TableError, match=path):
+        table.formula_links(
+            {path: ["threshold", "amount"]},
+            {"threshold": {12}, "amount": {second + 2}},
+            {12: (10, 12), **intervening, second + 2: (second, second + 2)},
+        )

@@ -595,8 +595,11 @@ def formula_links(code_leaves: dict, calls: dict, spans: dict) -> dict[str, str]
             and len(found) == 2
             and None not in found
         ):
-            # Thresholds and surcharges use consecutive calls.
-            found = {(min(found)[0], max(found)[1])}
+            # Allow one blank line between the two commented calls.
+            first, second = sorted(found)
+            gap = range(first[1] + 1, second[0])
+            if len(gap) <= 1 and not any(line in spans for line in gap):
+                found = {(first[0], second[1])}
         if len(found) != 1 or None in found:
             unmatched.append(f"{path}: {sorted(found, key=str)}")
             continue
@@ -1096,28 +1099,21 @@ def parameter_rows(
             if step == "extend_aca_required_contribution_percentage":
                 spec += (
                     SPEC_SEPARATOR
-                    + f"private health spending growth per enrollee excluding Medigap relative to {GDP} growth through 2035, then long-run projections"
+                    + f"private health spending growth per enrollee excluding Medigap relative to {GDP} growth"
                 )
             elif name.startswith("calibration.gov.hhs.medicaid.totals.spending."):
                 spec += (
                     SPEC_SEPARATOR
-                    + f"population growth times {NHE} growth in 2025, then times {MEDICAID_COST} growth"
+                    + f"population growth times per-person cost growth ({NHE} initially, then {MEDICAID_COST})"
                 )
                 series = MEDICAID_COST
             elif step == "extend_medicaid_per_enrollee":
-                spec += (
-                    SPEC_SEPARATOR + f"{NHE} through 2025, Medicaid growth from 2026"
-                )
+                spec += SPEC_SEPARATOR + f"{NHE} growth initially, then Medicaid growth"
             elif name == "gov.hhs.medicare.part_a.reduced_premium":
                 spec += (
                     SPEC_SEPARATOR
-                    + "55% of gov.hhs.medicare.part_a.full_premium rounded to the nearest dollar"
+                    + "a share of gov.hhs.medicare.part_a.full_premium"
                 )
-            elif (
-                name
-                == "gov.states.mi.tax.income.credits.homestead_property_tax.household_resources_limit"
-            ):
-                spec += SPEC_SEPARATOR + "last positive band of the credit phase-out"
             grown = (name, spec, series, True)
         elif name in direct:
             grown = (name, formula_spec(name, direct[name]), name, True)
