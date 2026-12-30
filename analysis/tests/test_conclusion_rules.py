@@ -978,3 +978,36 @@ def test_missing_tax_line(line):
     del row[line]
     with pytest.raises(ValueError, match=line):
         our_side(row)
+
+
+def test_self_employment_comparison_uses_bridge_and_reports_gaps(scenario_places, tmp_path, capsys):
+    run, bridge, test = tmp_path / "new", tmp_path / "bridge", tmp_path / "test"
+    files = _made_up_run()
+    _write(run, files)
+    _write(bridge, json.loads(json.dumps(files).replace("a" * 64, "b" * 64)))
+
+    # Leave out the poverty interval and change the fifth decile's lead.
+    for path in (SCENARIOS, rules.SCENARIOS_MULTIPLIER):
+        files[path] = scenario_places["new"].read(path)
+    (table,) = files[SWEEP]["metadata"]["baseline_facts"]["decile_impacts"]["scenarios"]
+    table["deciles"][5]["pct_change"] = -3.9
+    _write(test, json.loads(json.dumps(files).replace("a" * 64, "c" * 64)))
+
+    out = tmp_path / "out.json"
+    assert rules.main([
+        "--run", str(run), "--bridge", str(bridge), "--published", str(bridge),
+        "--self-employment", str(test), "--json", str(out),
+    ]) == 1
+    printed = capsys.readouterr().out
+    saved = json.loads(out.read_text())
+    assert "DEPENDS    fifth_decile_loses_most:" in printed
+    assert [r["key"] for r in saved["depends_on_self_employment"]] == ["fifth_decile_loses_most"]
+    assert "UNTESTED   poverty_falls_slightly: missing: poverty sampling interval" in printed
+    assert saved["self_employment_untested"] == [{
+        "key": "poverty_falls_slightly",
+        "conclusion": "Poverty falls slightly with the shift",
+        "missing": ["poverty sampling interval"],
+    }]
+    # The wage rule needs the bridge to keep its verdict in both runs.
+    wage = next(r for r in saved["results"] if r["key"] == "wider_wages_raise_more")
+    assert wage["verdict"] == "keep"
