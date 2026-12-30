@@ -8,6 +8,8 @@ import uk from "../data/ukShiftSweepData.json";
 import revenueLines from "../data/revenueLines.json";
 import ShiftSweep, { decompositionCharts } from "./ShiftSweep";
 import { healthCoverageCopy, linesAt } from "./healthCoverageCopy";
+import Approach from "./Approach";
+import BaselineDistributionSummary from "./BaselineDistributionSummary";
 
 // Read the value axis before Recharts hides ticks to fit the viewport.
 vi.mock("recharts", async (load) => {
@@ -128,4 +130,19 @@ test("health captions follow each revenue and spending change independently", ()
   expect(copy.revenueByGovernment.footnote).toContain("occupations, which rise $12 billion");
   expect(copy.revenueByGovernment.footnote).toContain("net revenue rises $20 billion");
   expect(copy.california.title).toContain("falls $15 billion, and health and benefit spending falls $10 billion");
+});
+
+test("the baseline explains why losses do not receive shifted income", () => {
+  render(<BaselineDistributionSummary />);
+  expect(document.body).toHaveTextContent(
+    "We set capital losses to zero because the shift adds income in proportion to positive capital income.",
+  );
+});
+
+test("the approach counts growth paths in the US and includes the UK baseline", () => {
+  const { rerender } = render(<Approach />);
+  expect(screen.getByText("Growth scenarios").previousElementSibling).toHaveTextContent(/^3$/);
+  rerender(<Approach countryKey="uk" />);
+  expect(screen.getByText("Income-shift levels, including today's baseline").previousElementSibling)
+    .toHaveTextContent(/^11$/);
 });

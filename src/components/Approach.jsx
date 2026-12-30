@@ -1,4 +1,9 @@
 import React from "react";
+import growth from "../data/aiScenariosData.json";
+import shifts from "../data/ukShiftSweepData.json";
+
+const growthCount = new Set(growth.scenarios.map((row) => row.name)).size;
+const shiftCount = new Set(shifts.scenarios.map((row) => row.shift_pct)).size;
 
 const Source = ({ href, children }) => (
   <a
@@ -137,8 +142,10 @@ function Approach({ countryKey = "us" }) {
         </p>
         <div className="uncertainty-stats">
           <div className="uncertainty-stat">
-            <div className="uncertainty-value">5+</div>
-            <div className="uncertainty-label">AI economic scenarios modeled</div>
+            <div className="uncertainty-value">{isUK ? shiftCount : growthCount}</div>
+            <div className="uncertainty-label">
+              {isUK ? "Income-shift levels, including today's baseline" : "Growth scenarios"}
+            </div>
           </div>
           <div className="uncertainty-stat">
             <div className="uncertainty-value">10,000+</div>
