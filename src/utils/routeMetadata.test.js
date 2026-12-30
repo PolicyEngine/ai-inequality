@@ -376,13 +376,11 @@ describe("routeMetadata", () => {
     const { routes } = JSON.parse(
       readFileSync(join(process.cwd(), "vercel.json"), "utf8"),
     );
-    expect(routes).toEqual([
-      {
-        src: "/us/ai-inequality/policy-analysis",
-        has: [{ type: "query", key: "country", value: "uk" }],
-        dest: "/us/ai-inequality/uk/policy-analysis",
-      },
-    ]);
+    expect(routes).toContainEqual({
+      src: "/us/ai-inequality/policy-analysis",
+      has: [{ type: "query", key: "country", value: "uk" }],
+      dest: "/us/ai-inequality/uk/policy-analysis",
+    });
     const slugs = catchAllPage
       .generateStaticParams()
       .map(({ slug }) => slug.join("/"));

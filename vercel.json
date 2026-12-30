@@ -3,6 +3,31 @@
   "framework": "nextjs",
   "routes": [
     {
+      "src": "/",
+      "has": [
+        { "type": "header", "key": "x-forwarded-host", "value": "ai-inequality-theta\\.vercel\\.app" }
+      ],
+      "status": 308,
+      "headers": { "Location": "https://www.policyengine.org/us/ai-inequality" }
+    },
+    {
+      "src": "/us/ai-inequality(/.*)?",
+      "has": [
+        { "type": "header", "key": "x-forwarded-host", "value": "ai-inequality-theta\\.vercel\\.app" },
+        { "type": "query", "key": "country", "value": "uk" }
+      ],
+      "status": 308,
+      "headers": { "Location": "https://www.policyengine.org/uk/ai-inequality$1" }
+    },
+    {
+      "src": "/(.*)",
+      "has": [
+        { "type": "header", "key": "x-forwarded-host", "value": "ai-inequality-theta\\.vercel\\.app" }
+      ],
+      "status": 308,
+      "headers": { "Location": "https://www.policyengine.org/$1" }
+    },
+    {
       "src": "/us/ai-inequality/policy-analysis",
       "has": [{ "type": "query", "key": "country", "value": "uk" }],
       "dest": "/us/ai-inequality/uk/policy-analysis"
