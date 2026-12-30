@@ -56,6 +56,13 @@ export const EXPERIMENT_LIMITS = {
   uk: "We model no behavioural responses.",
 };
 
+// Topic titles, blurbs and page headings are written in US English, so UK
+// visitors get "labour" for "labor". Only text the site writes goes through
+// this, never a source's title or a record's summary.
+export function localSpelling(text, countryKey) {
+  return countryKey === "uk" ? text.replace(/\b([Ll])abor/g, "$1abour") : text;
+}
+
 export function aiInequalityUrl(countryKey) {
   return `https://www.policyengine.org/${countryKey}/ai-inequality`;
 }
