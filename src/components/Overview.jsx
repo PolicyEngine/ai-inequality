@@ -125,9 +125,9 @@ function Overview() {
         <div className="box-content">
           <h3>Quantifying uncertainty</h3>
           <p>
-            CBO builds its budget projections on one central economic
-            forecast. AI could take the economy down very different paths, so we
-            run a range of scenarios and show how policy impacts vary across them.
+            CBO builds its budget projections on one central economic forecast.
+            AI could take the economy down very different paths, so we run a
+            range of scenarios and show how policy impacts vary across them.
           </p>
           <div className="stats-row">
             <div className="stat-item">

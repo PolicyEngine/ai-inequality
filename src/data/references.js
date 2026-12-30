@@ -32,7 +32,7 @@ export const TOPICS = {
   exposure_measurement: {
     title: "Occupational exposure measurement",
     blurb:
-      "Methods for measuring how exposed occupations, industries, places and skills are to AI. Projections such as PWBM's (2025) start from these measures; PWBM uses Eloundou et al.'s (2024) task exposure scores.",
+      "Methods for measuring how exposed occupations, industries, places and skills are to AI. Projections such as PWBM's (2025) start from these measures; PWBM sorts tasks with Eloundou et al.'s (2024) classification.",
   },
   ai_adoption: {
     title: "AI adoption and diffusion",
@@ -116,7 +116,7 @@ export const references = [
     number: 2,
     pages: "889-942",
     doi: "10.1093/qje/qjae044",
-    url: "https://academic.oup.com/qje/article/140/2/889/7929399",
+    url: "https://academic.oup.com/qje/article/140/2/889/7990658",
     topics: ["productivity_empirical"],
     summary:
       "Studying the staggered rollout of a generative AI assistant to 5,172 customer-support agents, the authors find access raised issues resolved per hour by 15% on average. Less skilled and less experienced agents resolved 30% more issues per hour and improved on every productivity measure, while the most experienced and highest-skilled agents saw small gains in speed and small declines in quality.",
@@ -165,7 +165,7 @@ export const references = [
     url: "https://www.hbs.edu/faculty/Pages/item.aspx?num=64700",
     topics: ["productivity_empirical"],
     summary:
-      "In a preregistered experiment run with Boston Consulting Group, 758 knowledge workers were randomly assigned; those given GPT-4 completed 12.2% more of 18 realistic consulting tasks inside AI's capability frontier, finished them 25.1% faster on average and produced significantly higher-quality work. On one complex task selected to lie outside the frontier, they were 19% less likely to reach a correct solution.",
+      "In a preregistered experiment with 758 Boston Consulting Group consultants, those given GPT-4 completed 12.2% more of 18 realistic tasks inside AI's capability frontier, worked about 25% faster and produced higher-quality work. On one complex task outside the frontier, they were 19 percentage points less likely to reach a correct solution.",
   },
   {
     id: "HumlumandVestergaard2024",
@@ -199,7 +199,7 @@ export const references = [
     url: "https://www.science.org/doi/10.1126/science.adj0998",
     topics: ["exposure_measurement"],
     summary:
-      "Eloundou, Manning, Mishkin and Rock estimate that about 80% of workers are in occupations with at least 10% of their tasks exposed to LLMs, meaning an LLM could cut the time a task takes by at least half, and that 18.5% are in occupations with at least half their tasks exposed; higher-wage occupations are more exposed.",
+      "Eloundou, Manning, Mishkin and Rock estimate that about 80% of US workers hold jobs with at least 10% of tasks exposed to LLMs, and 18.5% hold jobs with more than half exposed. A task is exposed if an LLM could halve the time it takes at the same quality; it counts half if that needs additional software. Higher-wage jobs are more exposed.",
   },
   {
     id: "FeltenRajSeamans2021",
@@ -273,7 +273,7 @@ export const references = [
     url: "https://www.anthropic.com/research/economic-index-march-2026-report",
     topics: ["ai_adoption"],
     summary:
-      "Claude conversations through February 2026 involved at least a quarter of listed tasks for about 49% of occupations. In February, 53% of Claude.ai conversations followed augmentation patterns and 44% followed automation patterns.",
+      "Claude conversations through February 2026 involved at least a quarter of listed tasks for about 49% of occupations. From February 5 to 12, 53% of the sampled Claude.ai conversations followed augmentation patterns and 44% followed automation patterns.",
   },
 
   // -------------------------------------------------------------------------
@@ -334,7 +334,7 @@ export const references = [
     url: "https://digitaleconomy.stanford.edu/publication/canaries-in-the-coal-mine-six-facts-about-the-recent-employment-effects-of-artificial-intelligence/",
     topics: ["labor_markets"],
     summary:
-      "In payroll data for a panel of ADP client firms, from November 2022 to June 2026, full-time employment among workers aged 22–25 in the two most AI-exposed quintiles of occupations ended 19% below where it would be had it kept pace with full-time employment of same-age workers in the three least-exposed quintiles.",
+      "In US payroll data for a panel of ADP client firms, from November 2022 to June 2026, full-time employment among workers aged 22–25 in the two most AI-exposed quintiles of occupations ended 19% below where it would be had it kept pace with full-time employment of same-age workers in the three least-exposed quintiles.",
   },
   {
     id: "Bessen2018",
@@ -388,7 +388,9 @@ export const references = [
     author: "Aghion, Philippe and Jones, Benjamin F. and Jones, Charles I.",
     title: "Artificial Intelligence and Economic Growth",
     year: 2019,
-    note: "In A. Agrawal, J. Gans and A. Goldfarb (Eds.), The Economics of Artificial Intelligence: An Agenda. University of Chicago Press",
+    editor: "Agrawal, Ajay and Gans, Joshua and Goldfarb, Avi",
+    booktitle: "The Economics of Artificial Intelligence: An Agenda",
+    publisher: "University of Chicago Press",
     url: "https://web.stanford.edu/~chadj/AJJ-AIandGrowth.pdf",
     topics: ["growth_theory", "transformative_ai"],
     summary:
@@ -396,11 +398,11 @@ export const references = [
   },
   {
     id: "AghionandBunel2024",
-    type: "techreport",
+    type: "misc",
     author: "Aghion, Philippe and Bunel, Simon",
     title: "AI and Growth: Where Do We Stand?",
     year: 2024,
-    institution: "Federal Reserve Bank of San Francisco",
+    note: "Unpublished manuscript, June 2024",
     url: "https://www.frbsf.org/wp-content/uploads/AI-and-Growth-Aghion-Bunel.pdf",
     topics: ["growth_theory"],
   },
@@ -626,7 +628,8 @@ export const references = [
     id: "PWBM2025",
     type: "techreport",
     author: "Arnon, Alexander",
-    title: "The Projected Impact of Generative AI on Future Productivity Growth",
+    title:
+      "The Projected Impact of Generative AI on Future Productivity Growth",
     year: 2025,
     institution: "Penn Wharton Budget Model",
     note: "September 8, 2025",
@@ -634,13 +637,12 @@ export const references = [
     url: "https://budgetmodel.wharton.upenn.edu/p/2025-09-08-the-projected-impact-of-generative-ai-on-future-productivity-growth/",
     topics: ["growth_theory"],
     summary:
-      "PWBM estimates generative AI will raise the level of productivity and GDP by 1.5% by 2035 and nearly 3% by 2055, relative to a path without AI. It estimates generative AI could substantially affect 40% of current GDP; because only some exposed tasks will pay to automate, it expects AI to affect just under 10% of current GDP over time, rising to about 15% within two decades.",
+      "PWBM estimates generative AI will raise the level of US productivity and GDP by 1.5% by 2035 and nearly 3% by 2055, relative to a path without AI. It estimates generative AI could substantially affect 40% of current GDP; because only some exposed tasks will pay to automate, it expects AI to affect just under 10% of current GDP over time, rising to about 15% within two decades.",
   },
   {
     id: "GoldmanSachs2023",
     type: "techreport",
-    author:
-      "Hatzius, Jan and Briggs, Joseph and Kodnani, Devesh and Pierdomenico, Giovanni",
+    author: "Briggs, Joseph and Kodnani, Devesh",
     title:
       "The Potentially Large Effects of Artificial Intelligence on Economic Growth",
     year: 2023,
@@ -661,7 +663,7 @@ export const references = [
     url: "https://www.weforum.org/publications/the-future-of-jobs-report-2025/",
     topics: ["ai_adoption", "labor_markets"],
     summary:
-      "Drawing on a survey of more than 1,000 employers in 55 economies, the World Economic Forum projects that from 2025 to 2030 job creation and destruction will together amount to 22% of today's total jobs: about 170 million jobs created and 92 million displaced, a net gain of 78 million. Of these employers, 86% expect advances in AI and information processing to transform their business by 2030.",
+      "The World Economic Forum surveyed more than 1,000 employers in 55 economies. Across the formal jobs its analysis covers, it projects that economic and technological changes will create 170 million jobs and displace 92 million from 2025 to 2030, together 22% of those jobs. Of these employers, 86% expect advances in AI and information processing to transform their business by 2030.",
   },
   {
     id: "McKinsey2023",
@@ -692,7 +694,7 @@ export const references = [
     url: "https://philiptrammell.substack.com/p/capital-in-the-22nd-century",
     topics: ["capital_labor", "tax_policy", "scenarios"],
     summary:
-      "Trammell and Patel argue that advanced AI and robotics will likely make capital a substitute for labor, so that without strong redistribution inequality will grow through the generations, as Piketty predicted. They call for a global, highly progressive tax on capital or capital income, and argue that taxing land and natural resources cannot contain inequality on its own.",
+      "Trammell and Patel argue that advanced AI and robotics will likely make capital a substitute for labor, so that without strong redistribution inequality will grow through the generations, as Piketty predicted. Under full automation, they argue, keeping inequality from growing extreme would likely take a global, highly progressive tax on capital or capital income, and taxing natural resources alone would fall short.",
   },
   {
     id: "TrammellandKorinek2023",
@@ -761,7 +763,7 @@ export const references = [
     url: "https://www.nber.org/papers/w30172",
     topics: ["capital_labor", "ubi_transfers"],
     summary:
-      "Korinek and Juelfs model how a utilitarian planner would allocate work and income as autonomous machines substitute for labor and drive down wages. The planner phases out work, starting with workers who have low productivity and job satisfaction, and if wages fall significantly, income must come through well-distributed capital ownership or benefits rather than through labor markets.",
+      "Korinek and Juelfs model how a utilitarian planner would allocate work and income as autonomous machines substitute for labor and drive down wages. The planner phases out work, starting with workers who have low productivity and job satisfaction. If wages fall sharply, avoiding widespread hardship takes broadly distributed capital income or benefits.",
   },
   {
     id: "KorinekandSuh2024",
@@ -806,6 +808,11 @@ export const references = [
     author: "Acemoglu, Daron and Lensman, Todd",
     title: "Regulating Transformative Technologies",
     year: 2024,
+    journal: "American Economic Review: Insights",
+    volume: 6,
+    number: 3,
+    pages: "359-376",
+    doi: "10.1257/aeri.20230353",
     url: "https://economics.mit.edu/sites/default/files/2024-10/Regulating%20Transformative%20Technologies.pdf",
     topics: ["existential_risk", "tax_policy"],
   },
@@ -954,7 +961,8 @@ export const references = [
     id: "KorinekandLockwood2026",
     type: "misc",
     author: "Korinek, Anton and Lockwood, Lee M.",
-    title: "The Future of Tax Policy: A Public Finance Framework for the Age of AI",
+    title:
+      "The Future of Tax Policy: A Public Finance Framework for the Age of AI",
     year: 2026,
     note: "Brookings Institution, January 8, 2026",
     label: "Brookings",
@@ -1011,6 +1019,8 @@ export const references = [
     type: "misc",
     author: "Tax Policy Center",
     title: "Brief Description of the Tax Model",
+    year: 2026,
+    note: "Updated July 31, 2026",
     url: "https://taxpolicycenter.org/resources/tax-model-resources/brief-description-tax-model",
     topics: ["microsimulation"],
   },
@@ -1115,10 +1125,10 @@ export const references = [
     id: "WarwickIER2026",
     type: "techreport",
     author: "Bosworth, Derek and Cárdenas-Rubio, Jeisson",
-    title:
-      "AI Skills for Life and Work: Labour Market and Skills Projections",
+    title: "AI Skills for Life and Work: Labour Market and Skills Projections",
     year: 2026,
-    institution: "Department for Culture, Media and Sport and Department for Science, Innovation and Technology",
+    institution:
+      "Department for Culture, Media and Sport and Department for Science, Innovation and Technology",
     note: "Warwick Institute for Employment Research, January 28, 2026",
     label: "GOV.UK AI skills projections",
     url: "https://www.gov.uk/government/publications/ai-skills-for-life-and-work-labour-market-and-skills-projections/ai-skills-for-life-and-work-labour-market-and-skills-projections",
@@ -1130,6 +1140,7 @@ export const references = [
     id: "DSIT2026",
     type: "techreport",
     author: "Department for Science, Innovation and Technology",
+    bibtexAuthor: "{Department for Science, Innovation and Technology}",
     title: "AI Opportunities Action Plan: One Year On",
     year: 2026,
     institution: "Department for Science, Innovation and Technology",
@@ -1157,8 +1168,9 @@ export const references = [
   {
     id: "HMTDSIT2026",
     type: "techreport",
-    author:
-      "HM Treasury and Department for Science, Innovation and Technology",
+    author: "HM Treasury and Department for Science, Innovation and Technology",
+    bibtexAuthor:
+      "{HM Treasury} and {Department for Science, Innovation and Technology}",
     title: "Introducing the AI Economics Institute",
     year: 2026,
     institution: "HM Treasury",
@@ -1347,7 +1359,8 @@ export const references = [
     author: "Piketty, Thomas",
     title: "Capital in the Twenty-First Century",
     year: 2014,
-    note: "Translated by Arthur Goldhammer. Belknap Press of Harvard University Press",
+    publisher: "Belknap Press of Harvard University Press",
+    note: "Translated by Arthur Goldhammer",
     url: "https://www.hup.harvard.edu/books/9780674430006",
     topics: ["capital_labor"],
   },
@@ -1358,6 +1371,15 @@ export const references = [
     title: "Dynamic OLG",
     label: "PWBM Dynamic OLG model",
     url: "https://budgetmodel.wharton.upenn.edu/model/dynamic-olg/",
+    topics: ["general_equilibrium"],
+  },
+  {
+    id: "OGUSA",
+    type: "misc",
+    author: "OG-USA contributors",
+    title: "OG-USA: Overlapping-Generations Model for the United States",
+    label: "OG-USA",
+    url: "https://pslmodels.github.io/OG-USA/content/intro/intro.html",
     topics: ["general_equilibrium"],
   },
 
@@ -1371,6 +1393,22 @@ export const references = [
     title: "PolicyEngine UK Model Documentation",
     url: "https://policyengine.github.io/policyengine-uk/",
     topics: ["microsimulation"],
+  },
+  {
+    id: "PhiladelphiaFedSPF",
+    type: "misc",
+    author: "Federal Reserve Bank of Philadelphia",
+    title: "Survey of Professional Forecasters",
+    url: "https://www.philadelphiafed.org/surveys-and-data/real-time-data-research/survey-of-professional-forecasters",
+    topics: ["stochastic_forecasting"],
+  },
+  {
+    id: "NewYorkFedOutlookAtRisk",
+    type: "misc",
+    author: "Federal Reserve Bank of New York",
+    title: "Outlook-at-Risk",
+    url: "https://www.newyorkfed.org/research/policy/outlook-at-risk",
+    topics: ["stochastic_forecasting"],
   },
   {
     id: "CBO2023",
@@ -1446,8 +1484,8 @@ function sentence(text) {
 }
 
 /**
- * Generate an APA-style citation string. HTML-safe except for the journal
- * name, which is emitted in <em>...</em>.
+ * Generate an APA-style citation string. HTML-safe except for the journal and
+ * book names, which are emitted in <em>...</em>.
  */
 export function formatAPACitation(reference) {
   const {
@@ -1459,6 +1497,9 @@ export function formatAPACitation(reference) {
     number,
     pages,
     institution,
+    editor,
+    booktitle,
+    publisher,
     note,
   } = reference;
 
@@ -1474,6 +1515,14 @@ export function formatAPACitation(reference) {
     if (number) citation += `(${number})`;
     if (pages) citation += `, ${pages}`;
     citation += ".";
+  }
+
+  if (booktitle) {
+    citation += ` In ${editor} (Eds.), <em>${booktitle}</em>.`;
+  }
+
+  if (publisher) {
+    citation += ` ${sentence(publisher)}`;
   }
 
   // The publisher of a work outside a journal. APA leaves it out when it
@@ -1493,14 +1542,20 @@ export function formatAPACitation(reference) {
   return citation;
 }
 
+// BibTeX reads "First Last" and "and" in a name. Braces keep an organization's
+// name whole; people are "Last, First" and need none.
+function bibtexAuthors({ author, bibtexAuthor }) {
+  return bibtexAuthor ?? (author.includes(",") ? author : `{${author}}`);
+}
+
 /**
- * Generate a BibTeX entry.
+ * Generate a BibTeX entry. Text fields escape the ampersand, which LaTeX
+ * would read as a column break.
  */
 export function formatBibTeX(reference) {
   const {
     id,
     type,
-    author,
     title,
     year,
     journal,
@@ -1508,21 +1563,34 @@ export function formatBibTeX(reference) {
     number,
     pages,
     institution,
+    editor,
+    booktitle,
+    publisher,
     note,
     doi,
     url,
   } = reference;
 
+  const fields = {
+    author: bibtexAuthors(reference),
+    title,
+    journal,
+    editor,
+    booktitle,
+    publisher,
+    institution,
+    year,
+    volume,
+    number,
+    pages,
+    note,
+  };
   let bibtex = `@${type}{${id},\n`;
-  if (author) bibtex += `  author = {${author}},\n`;
-  if (title) bibtex += `  title = {${title}},\n`;
-  if (journal) bibtex += `  journal = {${journal}},\n`;
-  if (institution) bibtex += `  institution = {${institution}},\n`;
-  if (year) bibtex += `  year = {${year}},\n`;
-  if (volume) bibtex += `  volume = {${volume}},\n`;
-  if (number) bibtex += `  number = {${number}},\n`;
-  if (pages) bibtex += `  pages = {${pages}},\n`;
-  if (note) bibtex += `  note = {${note}},\n`;
+  for (const [name, value] of Object.entries(fields)) {
+    if (value) {
+      bibtex += `  ${name} = {${String(value).replaceAll("&", "\\&")}},\n`;
+    }
+  }
   if (doi) bibtex += `  doi = {${doi}},\n`;
   if (url) bibtex += `  url = {${url}},\n`;
   bibtex += "}";

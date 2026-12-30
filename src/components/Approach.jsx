@@ -135,15 +135,20 @@ function Approach({ countryKey = "us" }) {
       <div className="uncertainty-box">
         <h3>Quantifying uncertainty</h3>
         <p>
-          {isUK ? "The OBR" : "CBO"} builds its budget projections on one central economic
-          forecast. AI could take the economy down very different paths, so we
-          run a range of scenarios and show how policy impacts vary across them.
+          {isUK ? "The OBR" : "CBO"} builds its budget projections on one
+          central economic forecast. AI could take the economy down very
+          different paths, so we run a range of scenarios and show how policy
+          impacts vary across them.
         </p>
         <div className="uncertainty-stats">
           <div className="uncertainty-stat">
-            <div className="uncertainty-value">{isUK ? shiftCount : growthCount}</div>
+            <div className="uncertainty-value">
+              {isUK ? shiftCount : growthCount}
+            </div>
             <div className="uncertainty-label">
-              {isUK ? "Income-shift levels, including today's baseline" : "Growth scenarios"}
+              {isUK
+                ? "Income-shift levels, including today's baseline"
+                : "Growth scenarios"}
             </div>
           </div>
           <div className="uncertainty-stat">

@@ -12,6 +12,7 @@ import {
   countryFromSearchParams,
   countrySearchParams,
   incomeShiftUrl,
+  localSpelling,
 } from "../utils/countryConfig";
 
 function Home() {
@@ -37,7 +38,8 @@ function Home() {
         <h2>Dive deeper</h2>
         <p>
           Explore the {country.label} income-shift experiment and the research
-          context behind AI, labour markets, and tax-benefit policy.
+          context behind AI, {localSpelling("labor markets", countryKey)}, and
+          tax-benefit policy.
         </p>
         <div className="dive-deeper-links">
           <a

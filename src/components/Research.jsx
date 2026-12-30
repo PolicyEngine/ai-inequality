@@ -75,25 +75,18 @@ function TopicCard({ slug, countryKey, isExpanded, onClick }) {
       onClick={onClick}
       style={{ cursor: "pointer" }}
     >
-      <h3
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          gap: "0.75rem",
-        }}
-      >
-        <span>{localSpelling(topic.title, countryKey)}</span>
-        <span
-          aria-hidden="true"
-          style={{
-            fontSize: "1.4rem",
-            color: "var(--primary)",
-            flexShrink: 0,
-          }}
+      <h3>
+        {/* The card's own click handler opens it: a press of the button bubbles. */}
+        <button
+          type="button"
+          className="research-toggle"
+          aria-expanded={isExpanded}
         >
-          {isExpanded ? "−" : "+"}
-        </span>
+          <span>{localSpelling(topic.title, countryKey)}</span>
+          <span aria-hidden="true" className="research-toggle-sign">
+            {isExpanded ? "−" : "+"}
+          </span>
+        </button>
       </h3>
       <p>{localSpelling(topic.blurb, countryKey)}</p>
       <p

@@ -8,6 +8,7 @@ import {
 import {
   countryFromSearchParams,
   countrySearchParams,
+  localSpelling,
 } from "../utils/countryConfig";
 
 function References() {
@@ -62,8 +63,10 @@ function References() {
             lineHeight: 1.7,
           }}
         >
-          Academic literature on AI economics, labor impacts, distributional
-          effects, and microsimulation modeling
+          {localSpelling(
+            "Research on AI economics, labor markets, inequality, and tax-benefit microsimulation",
+            countryKey,
+          )}
         </p>
       </div>
 

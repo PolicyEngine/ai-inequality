@@ -1,10 +1,11 @@
 - bump: minor
   changes:
     added:
-      - Add 43 references to the references database, from Brynjolfsson, Li and Raymond (2025) and the IMF (2024) Gen-AI Staff Discussion Note to UK government reports, with each summary checked against the source the record links.
+      - Add 46 references to the references database, among them Brynjolfsson, Li and Raymond (2025) and the IMF (2024) Gen-AI Staff Discussion Note, and summaries checked against the source each record links.
       - Keep as records the 13 sources main's Research cards linked, among them Piketty (2014), the Yale Budget Lab, the St. Louis Fed and PWBM's Dynamic OLG model.
       - Add topic metadata and per-reference summaries, so the Research and References pages read one source.
       - Show the Research view to UK visitors, next to the UK model documentation link.
+      - Open and close the Research cards with the keyboard.
     changed:
       - Build the Research cards from the topics, blurbs and summaries in `references.js`.
       - Order the Research cards by topic relevance per country, and spell "labour" for UK visitors.
@@ -12,5 +13,6 @@
     fixed:
       - Correct authors, titles, years, venues and links that pointed at another version or another work, among them Halperin et al., Agrawal, Gans and Goldfarb, Korinek and Juelfs, Benzell and Ye, and Sam Manning's Brookings commentary in place of "GovAI (2025)".
       - Describe the New York Fed's method as quantile regressions, and budget agencies' projections as built on one central forecast.
+      - Give BibTeX entries whole names for organizations, escaped ampersands and the fields that books and chapters need.
       - Stop citations printing "?." or "..", "Working Paper Working Paper", or a publisher that repeats the author.
       - Preserve `?country=uk` across Research and References back-navigation links.

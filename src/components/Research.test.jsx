@@ -6,9 +6,11 @@ import { vi } from "vitest";
 import Research, { TOPIC_ORDER, UK_TOPIC_ORDER } from "./Research";
 import ResearchPage from "../views/Research";
 import Home from "../views/Home";
+import References from "../views/References";
 import {
   TOPICS,
   formatAPACitation,
+  formatBibTeX,
   getReferenceById,
   getReferencesByTopic,
   references,
@@ -76,6 +78,37 @@ test("citations close each part once and name a series once", () => {
   );
 });
 
+test("BibTeX entries hold their type's fields and names LaTeX can read", () => {
+  const required = {
+    article: ["journal"],
+    techreport: ["institution"],
+    incollection: ["booktitle", "publisher"],
+    book: ["publisher"],
+    misc: [],
+  };
+  for (const ref of references) {
+    const entry = formatBibTeX(ref);
+    for (const field of ["author", "title", ...required[ref.type]]) {
+      expect(entry, ref.id).toContain(`  ${field} = {`);
+    }
+    expect(entry.replace(/^ {2}url = .*$/m, ""), ref.id).not.toMatch(
+      /(?<!\\)&/,
+    );
+    const [, authors] = entry.match(/^ {2}author = \{(.*)\},$/m);
+    if (!authors.includes("{")) {
+      for (const name of authors.split(" and ")) {
+        expect(name, ref.id).toMatch(/^[^,]+, [^,]+$/);
+      }
+    }
+  }
+  expect(formatBibTeX(getReferenceById("HMTDSIT2026"))).toContain(
+    "author = {{HM Treasury} and {Department for Science, Innovation and Technology}}",
+  );
+  expect(formatBibTeX(getReferenceById("CBO2023"))).toContain(
+    "author = {{Congressional Budget Office}}",
+  );
+});
+
 test("DOIs are bare and none is an NBER DOI, which opens a PDF", () => {
   for (const ref of references.filter((r) => r.doi)) {
     expect(ref.doi, ref.id).toMatch(/^10\.\d{4,9}\/\S+$/);
@@ -88,11 +121,12 @@ const RETIRED = [
   ["BrynjolfssonLiRaymond2025", /5,179|\b14%|\b34%|RCT/],
   ["NoyandZhang2023", /37%/],
   ["Pengetal2023", /RCT|Copilot users/],
-  ["DellAcquaetal2023", /Below-median|Working Paper 24-013/],
+  ["DellAcquaetal2023", /Below-median|Working Paper 24-013|19% less/],
   ["Liuetal2025", /200 years|first wave/],
   ["Halperinetal2025", /Ho, Benjamin|Is Automating AI Research Enough\?"/],
   ["KorinekandJuelfs2024", /annurev-economics-082423/],
   ["Agrawal2019", /w24541/],
+  ["GoldmanSachs2023", /Hatzius|Pierdomenico/],
   ["TrammellandMazlish2025", /digitaleconomy\.stanford\.edu\/programs\//],
   ["AcemogluManeraRestrepo2020", /2020\/03\/Acemoglu-et-al-final-paper/],
 ];
@@ -103,13 +137,19 @@ test("retired claims and dead links stay out of the records", () => {
     expect(ref, id).toBeDefined();
     expect(JSON.stringify(ref), id).not.toMatch(pattern);
   }
+  expect(getReferenceById("DellAcquaetal2023").summary).toMatch(
+    /19 percentage points less likely/,
+  );
+  expect(getReferenceById("Eloundouetal2024").summary).toMatch(/US workers/);
   // Sam Manning's Brookings commentary, which this record called "GovAI (2025)".
   expect(getReferenceById("GovAI2025")).toBeUndefined();
   expect(getReferenceById("Manning2024")).toBeDefined();
   expect(TOPICS.productivity_empirical.blurb).not.toMatch(/complementarity/);
   expect(TOPICS.labor_markets.blurb).not.toMatch(/high-skill displacement/);
   expect(TOPICS.ubi_transfers.blurb).not.toMatch(/sovereign|fiscally/);
-  expect(TOPICS.stochastic_forecasting.blurb).not.toMatch(/joint distributions/);
+  expect(TOPICS.stochastic_forecasting.blurb).not.toMatch(
+    /joint distributions/,
+  );
 });
 
 test("an opened card links each record's DOI, else its URL, with its summary", async () => {
@@ -129,6 +169,29 @@ test("an opened card links each record's DOI, else its URL, with its summary", a
   ).toHaveAttribute("href", peng.url);
 });
 
+test("the keyboard opens and closes a card", async () => {
+  const user = userEvent.setup();
+  renderAt("/research", <Research countryKey="us" />);
+  const toggle = screen.getByRole("button", { name: "AI and labor markets" });
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  toggle.focus();
+  await user.keyboard("{Enter}");
+  expect(toggle).toHaveAttribute("aria-expanded", "true");
+  expect(
+    screen.getByText(getReferenceById("Liuetal2025").summary),
+  ).toBeInTheDocument();
+  await user.keyboard(" ");
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+});
+
+test("the References page keeps the country and its spelling", () => {
+  renderAt("/references?country=uk", <References />);
+  expect(
+    screen.getByRole("link", { name: /Back to overview/ }),
+  ).toHaveAttribute("href", "/?country=uk");
+  expect(screen.getByText(/AI economics, labour markets/)).toBeInTheDocument();
+});
+
 test("the UK Research page keeps the country and leaves out US-only sections", () => {
   renderAt("/research?country=uk", <ResearchPage />);
 
@@ -136,7 +199,9 @@ test("the UK Research page keeps the country and leaves out US-only sections", (
     "href",
     "/references?country=uk",
   );
-  for (const back of screen.getAllByRole("link", { name: /Back to overview/ })) {
+  for (const back of screen.getAllByRole("link", {
+    name: /Back to overview/,
+  })) {
     expect(back).toHaveAttribute("href", "/?country=uk");
   }
   const titles = screen
