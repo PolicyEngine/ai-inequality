@@ -172,13 +172,19 @@ def our_side(row, cit=None, additional_medicare=0.0):
     A run on policyengine-us 1.764.6 has no local line: its state line holds the
     local credits.
     """
+    def line(name):
+        if row.get(name) is None:
+            raise ValueError(f"Missing tax line: {name}")
+        return row[name]
+
+    has_local = any(key.startswith("local_") for key in row)
     fed_refundable = (
-        row.get("refundable_credits_change_b", 0.0)
-        - row.get("state_refundable_credits_change_b", 0.0)
-        - row.get("local_refundable_credits_change_b", 0.0)
+        line("refundable_credits_change_b")
+        - line("state_refundable_credits_change_b")
+        - (line("local_refundable_credits_change_b") if has_local else 0.0)
     )
-    iit_net = row.get("fed_income_tax_change_b", 0.0) - fed_refundable
-    payroll = row.get("payroll_change_b", 0.0) + additional_medicare
+    iit_net = line("fed_income_tax_change_b") - fed_refundable
+    payroll = line("payroll_change_b") + additional_medicare
     return _side(FULL_YEAR, iit_net, payroll, cit)
 
 

@@ -44,6 +44,8 @@ def _row(scenario):
         "spm_poverty_rate": 0.13,
         "total_rev_change_b": 100.0,
         "fed_income_tax_change_b": 80.0,
+        "refundable_credits_change_b": 0.0,
+        "state_refundable_credits_change_b": 0.0,
         "payroll_change_b": 10.0,
         "benefits_change_b": -2.0,
         "identity_residual_b": 2e-5,
