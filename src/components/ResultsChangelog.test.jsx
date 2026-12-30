@@ -127,3 +127,12 @@ describe("the shift experiment's results changelog", () => {
     expect(screen.queryByText("Results changelog")).toBeNull();
   });
 });
+
+it("shows signed whole dollars and leaves rounded zero unsigned", () => {
+  expect(FORMATS.dollars(1233.6)).toBe("+$1,234");
+  expect(FORMATS.dollars(-55.5)).toBe("−$56");
+  for (const value of [-0.49, 0, 0.49]) {
+    expect(FORMATS.dollars(value)).toBe("$0");
+    expect(FORMATS.billions(value)).toBe("$0B");
+  }
+});

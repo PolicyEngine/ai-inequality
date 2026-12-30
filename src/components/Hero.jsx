@@ -45,7 +45,7 @@ const HERO_CONTENT = {
       {
         value: "3.9m",
         label:
-          "UK jobs directly involving AI activities by 2035 in an experimental AI-adjusted projection",
+          "UK jobs directly involving AI activities by 2035 in the experimental AI-adjusted projection for the Technological Opportunities scenario",
         source: "GOV.UK AI skills projections",
         url: "https://www.gov.uk/government/publications/ai-skills-for-life-and-work-labour-market-and-skills-projections/ai-skills-for-life-and-work-labour-market-and-skills-projections",
       },
