@@ -1026,7 +1026,7 @@ def _fiscal_sums(sim, year, health):
 
 def scenario_sums(
     sim, scenario, year, capital_income_vars, medicaid_denominator_by_state,
-    log_normalization=None,
+    log_normalization=None, *, move_partners_earnings=False,
 ):
     """A scenario's sums, which add up over groups of states, and what doesn't add up.
 
@@ -1037,6 +1037,7 @@ def scenario_sums(
     branch, shock, settings = shock_sums(
         sim, _branch_name(scenario), scenario, year, capital_income_vars,
         LABOR_INCOME_VARS, log_normalization=log_normalization,
+        move_partners_earnings=move_partners_earnings,
     )
     # Price health before calculating anything else in the branch.
     health = _scenario_health_frame(branch, medicaid_denominator_by_state, year)

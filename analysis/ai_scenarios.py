@@ -173,6 +173,7 @@ CAPITAL_INCOME_VARS_EXCL_RETIREMENT = tuple(
 #: theirs for passive profits and for active profits above the threshold. They
 #: also net losses first, and we leave losses unchanged.
 PASSTHROUGH_VAR = "partnership_s_corp_income"
+PARTNER_EARNINGS = "partnership_self_employment_net_earnings"
 PASSTHROUGH_CAPITAL_SHARE = 0.25
 
 INEQUALITY_VARIANTS = ("compressive", "proportional", "expansive")
@@ -563,8 +564,11 @@ def apply_ai_scenario(
 def shock_sums(
     baseline, branch_name, scenario, year, capital_income_vars,
     labor_income_vars, legacy_built_labor_only=None, log_normalization=None,
+    *, move_partners_earnings=False,
 ):
     """Apply the shock and keep its totals separate from its settings."""
+    if move_partners_earnings and PARTNER_EARNINGS not in baseline.input_variables:
+        raise ValueError(f"--move-partners-earnings requires {PARTNER_EARNINGS}")
     if labor_income_vars is None:
         labor_income_vars = (
             LABOR_INCOME_VARS
@@ -610,6 +614,14 @@ def shock_sums(
                 stored_inputs.append(stored)
 
     related_inputs = []
+    if move_partners_earnings:
+        # Use the baseline profit sign even when the capital scope omits profits.
+        profits = np.asarray(baseline.calculate(PASSTHROUGH_VAR, period=year))
+        earnings = np.asarray(baseline.calculate(PARTNER_EARNINGS, period=year), dtype=float)
+        factor = np.where(profits > 0, 1 + scenario.labor_growth, 1.0)
+        branch.set_input(PARTNER_EARNINGS, year, earnings * factor)
+        related_inputs.append(PARTNER_EARNINGS)
+
     # Everything ``move_with_labor`` moves is paid as wages, so it stays where a
     # caller's ``labor_income_vars`` leaves wages out.
     if move_related and "employment_income" in components:

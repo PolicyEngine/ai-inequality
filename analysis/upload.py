@@ -663,7 +663,8 @@ AI_INTERVAL = {
 AI_UNIT = {
     **AI_KEYS, "study": TEXT, **_numbers("year dataset_end_year"),
     "interval": AI_INTERVAL,
-    "groups": UNIT["groups"], "metadata": AI_METADATA, "constants": AI_CONSTANTS,
+    "groups": UNIT["groups"], "constants": AI_CONSTANTS,
+    "metadata": {**AI_METADATA, "move_partners_earnings": FLAG},
     "sums": {**BASE_SUMS, **AI_SUMS}, "other": {**BASE_OTHER, **AI_OTHER},
 }
 #: What one group's process leaves for ``run_scenario_unit``, beside its households.
@@ -720,6 +721,7 @@ AI_SCENARIOS = {
     "year": NUMBER,
     "metadata": {
         **AI_METADATA, "tanf_counted_once": TANF,
+        "move_partners_earnings": FLAG,
         "budget_lab_version": Match(r"v1\.0\.1", "the October input version"),
         **_numbers("shock_revision output_revision"),
         "state_groups": {

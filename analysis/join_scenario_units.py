@@ -61,7 +61,10 @@ def check_unit(unit, scenario, scope, committed, flags, repays):
         raise ValueError("incomplete metadata or constants")
     national_constants.require_study(unit, "ai_scenarios")
     run_scenario_unit.normalization(constants, scenario)
-    if unit["checkpoint_key"] != run_scenario_unit.checkpoint(unit["key"], scenario, scope):
+    move = meta.get("move_partners_earnings", False)
+    if "move_partners_earnings" in meta and (scenario is None or move is not True):
+        raise ValueError("only scenarios can set move_partners_earnings to true")
+    if unit["checkpoint_key"] != run_scenario_unit.checkpoint(unit["key"], scenario, scope, move):
         raise ValueError("checkpoint key differs")
     if meta["year"] != unit["year"] or any(not meta.get(k) for k in join_units.REQUIRED):
         raise ValueError("incomplete run record")
@@ -177,6 +180,9 @@ def _join(saved, units, committed):
     base = by_key["baseline"]
     meta = base["metadata"]
     flags, repays = check_baseline(base, committed)
+    modes = {u["metadata"].get("move_partners_earnings", False) for u in saved if u is not base}
+    if len(modes) > 1:
+        raise ValueError("scenarios disagree on move_partners_earnings")
     records = {}
     for key, (scenario, scope) in expected.items():
         try:
@@ -199,6 +205,8 @@ def _join(saved, units, committed):
     metadata = {k: v for k, v in meta.items() if k not in (
         "policyengine_core_version", "policyengine_us_version", "code_commit"
     )}
+    if True in modes:
+        metadata["move_partners_earnings"] = True
     metadata["state_groups"] = {
         "dataset_end_year": base["dataset_end_year"], "code_commit": meta["code_commit"],
         "national_totals": base["constants"]["totals"],
