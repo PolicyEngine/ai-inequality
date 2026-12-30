@@ -7,6 +7,7 @@ import us from "../data/shiftSweepData.json";
 import uk from "../data/ukShiftSweepData.json";
 import revenueLines from "../data/revenueLines.json";
 import ShiftSweep, { decompositionCharts } from "./ShiftSweep";
+import { healthCoverageCopy, linesAt } from "./healthCoverageCopy";
 
 // Read the value axis before Recharts hides ticks to fit the viewport.
 vi.mock("recharts", async (load) => {
@@ -91,4 +92,40 @@ test("the state income and use tax band matches California's revenue line", () =
     const row = ca.rows.find(({ shift }) => shift === line.shift_pct);
     expect(row[band.key]).toBeCloseTo(line.california_income_and_use_tax_change_b, 5);
   }
+});
+
+test.each([
+  [-2, 3, "raises household market income by $2B and lowers net revenue by $3B"],
+  [0, -3, "leaves household market income unchanged and raises net revenue by $3B"],
+  [2, 0, "lowers household market income by $2B and leaves net revenue unchanged"],
+])("describes market and revenue costs of %s and %s", (marketIncomeCostB, revenueCostB, text) => {
+  const tilt = { name: "Rapid", year: 2030, marketIncomeCostB, revenueCostB, tiltedRevenueB: 0 };
+  render(
+    <MemoryRouter>
+      <ShiftSweep forecastBand={{ markers: [], maxPct: 1, tilt }} />
+    </MemoryRouter>,
+  );
+  expect(document.body).toHaveTextContent(text);
+  expect(document.body).toHaveTextContent("leaving revenue unchanged");
+});
+
+test("health captions follow each revenue and spending change independently", () => {
+  const line = {
+    ...linesAt(revenueLines, 10),
+    federal_health_change_b: -12,
+    state_health_change_b: 10,
+    additional_medicare_tax_change_b: 0,
+    employee_state_payroll_tax_change_b: 11,
+    local_occupational_tax_change_b: 1,
+    total_rev_change_b: 20,
+    california_income_and_use_tax_change_b: -15,
+    california_net_counting_health_change_b: -5,
+  };
+  const copy = healthCoverageCopy({ ...revenueLines, lines: [line] });
+  expect(copy.section.intro).toContain("spending in the model falls");
+  expect(copy.revenueByGovernment.title).toContain("falls $12 billion for the federal government and rises $10 billion for the states");
+  expect(copy.revenueByGovernment.footnote).toContain("Medicare Tax, which stays unchanged");
+  expect(copy.revenueByGovernment.footnote).toContain("occupations, which rise $12 billion");
+  expect(copy.revenueByGovernment.footnote).toContain("net revenue rises $20 billion");
+  expect(copy.california.title).toContain("falls $15 billion, and health and benefit spending falls $10 billion");
 });

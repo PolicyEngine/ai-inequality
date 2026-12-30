@@ -1310,6 +1310,13 @@ const SWEEP_MARGIN = { left: 20, right: 30, top: 10, bottom: 35 };
 // dollar, in the cards' own numbers: the sliver matches the labor side only.
 function TiltComparison({ tilt }) {
   const dollars = (value) => `$${Math.abs(value).toFixed(0)}B`;
+  const effect = (cost, subject, previous) => {
+    if (cost === 0) return `leaves ${subject} unchanged`;
+    const verb = cost > 0 ? "lowers" : "raises";
+    const prefix = Math.sign(cost) === Math.sign(previous) ? "" : `${verb} `;
+    return `${prefix}${subject} by ${dollars(cost)}`;
+  };
+  const revenue = tilt.tiltedRevenueB;
   return (
     <>
       {" "}
@@ -1320,11 +1327,11 @@ function TiltComparison({ tilt }) {
       {tilt.name}{" "}
       with proportional wage changes and new capital income realized at
       today&apos;s rate, the cards&apos; default. Against the same growth with factor
-      shares held fixed, the tilt lowers household market income by{" "}
-      {dollars(tilt.marketIncomeCostB)}{" "}
-      and net revenue by {dollars(tilt.revenueCostB)} in {tilt.year}, leaving
-      revenue {tilt.tiltedRevenueB >= 0 ? "up" : "down"}{" "}
-      {dollars(tilt.tiltedRevenueB)}{" "}
+      shares held fixed, the tilt{" "}
+      {effect(tilt.marketIncomeCostB, "household market income")} and{" "}
+      {effect(tilt.revenueCostB, "net revenue", tilt.marketIncomeCostB)} in{" "}
+      {tilt.year}, leaving revenue{" "}
+      {revenue === 0 ? "unchanged" : `${revenue > 0 ? "up" : "down"} ${dollars(revenue)}`}{" "}
       on a basis that leaves out health coverage. This sweep holds household
       market income fixed, so its dollar figures
       don&apos;t compare with the scenarios&apos;.
