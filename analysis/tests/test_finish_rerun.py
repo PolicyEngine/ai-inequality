@@ -528,3 +528,14 @@ def test_a_companion_run_shares_the_settings(folder, tmp_path, capsys, study, fi
     rewrite(folder, change)
     error = refuse(folder, tmp_path / "out", capsys)
     assert study.split("_")[-1] in error and field in error and error.rstrip().endswith("differs")
+
+
+@pytest.mark.parametrize("change, accepted", [(1 + 2e-16, True), (1 + 1e-6, False), (None, False)])
+def test_settings_may_differ_in_the_last_digit(change, accepted):
+    """Units come from Linux machines, and a Mac can round a logarithm another way."""
+    from analysis import join_scenario_units as joining
+
+    value = 123456.789
+    saved = None if change is None else value * change
+    assert joining._same(saved, value) is accepted
+    assert joining._same(None, None)

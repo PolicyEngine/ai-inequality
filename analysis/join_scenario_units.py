@@ -15,6 +15,7 @@ lacks a part, and states that don't add up to the nation. It needs no engine.
 
 import argparse
 import json
+import math
 import os
 
 from . import compute_ai_scenarios as runner
@@ -43,6 +44,13 @@ def check_states(sums, states, repays):
         total = (sums["metrics"] if count else revenue)[name]
         if join_units.differs(sum(s[field] for s in states.values()), total, 0 if count else 1000):
             raise ValueError(f"states {field} gap against {name}")
+
+
+def _same(saved, value):
+    """Whether two settings agree, up to the last digits that machines round apart."""
+    if saved is None or value is None:
+        return saved is value
+    return math.isclose(saved, value, rel_tol=join_units.RELATIVE_TOLERANCE)
 
 
 def check_unit(unit, scenario, scope, committed, flags, repays):
@@ -115,7 +123,7 @@ def check_unit(unit, scenario, scope, committed, flags, repays):
             "labor_crossover_income": _crossover(growth, lam, normalization),
         }
         for field, value in expected.items():
-            if settings[field] != value:
+            if not _same(settings[field], value):
                 raise ValueError(f"settings.{field} differs from requested scenario")
         run_scenario_unit.check_shock(sums["shock"], scenario, normalization)
     check_states(sums, other["states"], repays)
