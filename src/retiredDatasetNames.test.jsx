@@ -1196,7 +1196,6 @@ const APP_FILES = {
     "@policyengine/ui-kit/layout",
     "@policyengine/ui-kit/styles.css",
     "./globals.css",
-    "next/script",
   ],
 };
 
